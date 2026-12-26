@@ -46,7 +46,7 @@ impl Backend for Native<'_> {
     async fn list(self, path: String) -> Result<Value> {
         let path = self.resolve(&path)?;
         let directories = self.ctx.directories.clone();
-        tokio::task::spawn_blocking(move || directories.list(&path))
+        tokio::task::spawn_blocking(move || directories.list(path))
             .await
             .map_err(|_| Error::Internal("Directory listing failed".into()))?
             .map_err(Error::from)

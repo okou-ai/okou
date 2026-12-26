@@ -715,7 +715,10 @@ grant, so direct reads and writes there return `403 permission_denied`.
     A provider can hide a rule file entirely. Android marks the scan
     incomplete if a listed rule file has an ambiguous name, cannot be read
     as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
-    in parent directories. Access denial stops the request. Desktop checks
+    in parent directories. If a folder is still loading or unavailable
+    during traversal, Android skips that subtree and marks the scan
+    incomplete. This includes mounts below virtual home. An unavailable
+    requested workspace or an access denial fails the request. Desktop checks
     read access to the workspace directory even on a cache hit. It also
     honors local Git exclusions and checks ancestor rules at the target
     of a directory link.

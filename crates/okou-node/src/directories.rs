@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 #[cfg(any(test, not(target_os = "android")))]
-use std::{fs, io, path::Path};
+use std::{fs, io, path::Component};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -90,10 +90,21 @@ impl DirectoryBrowser {
     }
 
     #[cfg(any(test, not(target_os = "android")))]
-    pub(crate) fn list(&self, path: &Path) -> io::Result<Value> {
+    pub(crate) fn list(&self, mut path: PathBuf) -> io::Result<Value> {
+        // A configured home (unlike a wire address) can contain "..".
+        // Resolve just that prefix so paths stay usable and links below
+        // home keep their names in the picker.
+        let mut home = self.home.clone();
+        if home.components().any(|part| part == Component::ParentDir) {
+            home = home.canonicalize()?;
+            if let Ok(relative) = path.strip_prefix(&self.home) {
+                path = home.join(relative).components().collect();
+            }
+        }
+
         let mut directories = Vec::new();
         let mut truncated = false;
-        for entry in fs::read_dir(path)? {
+        for entry in fs::read_dir(&path)? {
             let Ok(entry) = entry else {
                 truncated = true;
                 continue;
@@ -124,7 +135,7 @@ impl DirectoryBrowser {
         }
         Ok(DirectoryListing {
             path: path.to_string_lossy().into_owned(),
-            home_path: self.home.to_string_lossy().into_owned(),
+            home_path: home.to_string_lossy().into_owned(),
             directories,
             truncated,
         }
@@ -145,7 +156,7 @@ mod tests {
         fs::write(dir.path().join("file.txt"), b"hi").unwrap();
 
         let browser = DirectoryBrowser::new(dir.path().join(""));
-        let result = browser.list(&browser.resolve_path("~").unwrap()).unwrap();
+        let result = browser.list(browser.resolve_path("~").unwrap()).unwrap();
         assert_eq!(result["path"], dir.path().to_str().unwrap());
         assert_eq!(result["homePath"], result["path"]);
         assert_eq!(
@@ -161,6 +172,23 @@ mod tests {
         assert_eq!(
             result.get("truncated").and_then(Value::as_bool),
             Some(false)
+        );
+    }
+
+    #[test]
+    fn picker_returns_reusable_paths_for_a_home_with_parent_components() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("actual");
+        fs::create_dir_all(home.join("nested")).unwrap();
+        std::os::unix::fs::symlink(home.join("nested"), dir.path().join("link")).unwrap();
+        let browser = DirectoryBrowser::new(dir.path().join("link/.."));
+        let listing = browser.list(browser.resolve_path("~").unwrap()).unwrap();
+        let expected = home.canonicalize().unwrap();
+        assert_eq!(listing["homePath"], expected.to_str().unwrap());
+        assert_eq!(listing["path"], listing["homePath"]);
+        assert_eq!(
+            listing["directories"][0]["path"],
+            expected.join("nested").to_str().unwrap()
         );
     }
 

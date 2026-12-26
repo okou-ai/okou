@@ -30,20 +30,16 @@ impl WorkspaceFileIndex {
         self.cache.blocking_lock().invalidate();
     }
 
-    pub async fn search(
-        self: &Arc<Self>,
-        workspace: &Path,
-        query: &str,
-        limit: usize,
-    ) -> SearchResult {
-        let root = normalize(workspace);
+    pub async fn search(self: &Arc<Self>, root: &Path, query: &str, limit: usize) -> SearchResult {
+        // Use the same path that passed the workspace access check. Lexically
+        // folding a parent component in HOME can cross a directory link.
         let limit = limit.clamp(1, 100);
         let lookup = self.cache.lock().await.lookup(
-            &root,
+            root,
             Instant::now(),
             Some(&mut |scan_id| {
                 let index = self.clone();
-                let root = root.clone();
+                let root = root.to_path_buf();
                 tokio::spawn(async move {
                     index.rebuild(&root, scan_id).await;
                 });
@@ -51,7 +47,7 @@ impl WorkspaceFileIndex {
         );
         let snapshot = match lookup {
             Lookup::Hit(snapshot) => snapshot,
-            Lookup::Miss(scan_id) => self.rebuild(&root, scan_id).await,
+            Lookup::Miss(scan_id) => self.rebuild(root, scan_id).await,
         };
         rank(
             &snapshot.items,
@@ -70,20 +66,6 @@ impl WorkspaceFileIndex {
             .publish(root, scan_id, snapshot.clone());
         snapshot
     }
-}
-
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
@@ -325,6 +307,18 @@ mod tests {
             index.search(dir.path(), "中测", 10).await.items,
             vec![item("中文测试.md", "file")]
         );
+    }
+
+    #[tokio::test]
+    async fn search_follows_the_filesystem_parent_of_a_linked_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let actual = dir.path().join("actual");
+        std::fs::create_dir_all(actual.join("nested")).unwrap();
+        std::fs::write(actual.join("note"), "").unwrap();
+        std::os::unix::fs::symlink(actual.join("nested"), dir.path().join("link")).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(&dir.path().join("link/.."), "note", 10).await;
+        assert_eq!(result.items, [item("note", "file")]);
     }
 
     #[tokio::test]

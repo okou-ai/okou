@@ -218,6 +218,32 @@ fn home_matches_labels_but_returns_distinct_mounts_and_rechecks_warm_grants() {
 }
 
 #[test]
+fn an_incomplete_mount_does_not_hide_results_from_the_next_mount() {
+    let index = ProviderIndex::new(2);
+    let result = index
+        .search(
+            "~",
+            "note",
+            10,
+            home(1),
+            |id| {
+                Ok(Some(if id == 0 {
+                    Directory {
+                        truncated: true,
+                        ..listing(&[])
+                    }
+                } else {
+                    listing(&["note"])
+                }))
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(paths(&result), ["m1/note"]);
+    assert!(result.truncated);
+}
+
+#[test]
 fn budget_exhaustion_below_requested_count_survives_a_cache_hit() {
     let index = ProviderIndex::new(2);
     let first = index

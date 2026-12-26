@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -75,6 +76,7 @@ internal class PhoneFilesTest {
 
     private var extraRows = 0
     private var rootFiles = 0
+    private var loadingDirectory: String? = null
     private var duplicate = false
     private var secondName = "Projects"
     private var onRootQuery: (() -> Unit)? = null
@@ -154,6 +156,12 @@ internal class PhoneFilesTest {
                     sortOrder: String?,
                 ) =
                     MatrixCursor(requireNotNull(projection)).apply {
+                        if (parentDocumentId == loadingDirectory)
+                            setExtras(
+                                Bundle().apply {
+                                    putBoolean(DocumentsContract.EXTRA_LOADING, true)
+                                },
+                            )
                         when (parentDocumentId) {
                             "r" -> {
                                 repeat(rootFiles) { index ->
@@ -517,6 +525,33 @@ internal class PhoneFilesTest {
             val exhausted = cold.page(root.handle("folder127"))
             assertEquals(200, exhausted.status)
             assertFalse("body" in exhausted)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun aLoadingDirectoryOnlyFailsSearchWhenItIsTheRequestedWorkspace() = runTest {
+        rootFiles = 1
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-loading-directory")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            loadingDirectory = "sub"
+            val search = session.search(path)
+            val root = search.page().body
+            assertTrue("photo-0.jpg" in root.names)
+            val partial = search.page(root.handle("Reports"))
+            assertEquals(200, partial.status)
+            assertTrue(partial.body.names.isEmpty())
+            assertTrue(partial.body.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(500, session.search("$path/Reports").page().status)
+            loadingDirectory = "r"
+            val home = session.search("~").page().body
+            assertTrue(home.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(500, session.search(path).page().status)
         } finally {
             phone.deactivate()
         }

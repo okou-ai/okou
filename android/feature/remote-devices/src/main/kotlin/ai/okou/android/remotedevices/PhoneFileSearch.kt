@@ -121,8 +121,16 @@ internal class PhoneFileSearch(
             }
         }
 
-        val parent = dir.document ?: dir.tree.resolve(parts.drop(1), ::rule)
-        val children = dir.tree.children(parent, childLimit(dir.depth, remaining))
+        val children =
+            try {
+                val parent = dir.document ?: dir.tree.resolve(parts.drop(1), ::rule)
+                dir.tree.children(parent, childLimit(dir.depth, remaining))
+            } catch (error: IOException) {
+                // A mount is a child when searching home. Keep other branches if
+                // a provider is still loading one of them. Denials always propagate.
+                if (!home && dir.document == null) throw error
+                PhoneChildren(emptyList(), 0, truncated = true)
+            }
         remaining -= children.scanned
         val entries = buildJsonArray {
             for (row in children.entries) {
