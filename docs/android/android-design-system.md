@@ -126,7 +126,7 @@ roles and constructs the Material `ColorScheme`:
 | Content hyperlinks             | `link`                                                             | `tertiary` (`tertiaryContainer` is 12 % link over the page)                                                                                                                                                                          |
 | Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600` (3:1 on page) for checkboxes, off switches, field focus, and latched terminal keys; `outlineVariant` is the `0.5dp` hairline for dividers, tables, and picture frames                                         |
 | Neutral fills on white         | `state-hover`, `state-selected`, `state-pressed` over `background` | `fillHover`, `fillSelected`, `fillPressed`; Material `surfaceVariant`, `surfaceContainerHigh`, and `secondaryContainer` / `surfaceContainerHighest` map here                                                                          |
-| Controls over page / content   | `card`, neutral gray ramp                                          | `floatingControl` (light uses 35% interpolation from `gray-200` to `gray-300`, dark uses `gray-300`), `floatingControlPressed`, `composerFill` (`gray-200`), `cardFill`, `tonalFill`, `fieldFill`                                    |
+| Controls over page / content   | `card`, neutral gray ramp                                          | `floatingControl`, `floatingControlPressed`, `composerFill` (`gray-200`), `cardFill`, `tonalFill`, `fieldFill`                                                                                                                       |
 | Placeholder, trailing, quiet   | `gray-600`, `gray-700`, `gray-500`                                 | `placeholder`, `trailingValue`, `quietMark` (`quietMark` is under 3:1, so text or semantics always name state)                                                                                                                        |
 | Working and unread             | Web `RunningIndicator` `sky-600`                                   | `running` (`#0084D1`, both appearances) for working spinners, unread dots, and Project badges                                                                                                                                        |
 | Grouped pages and sheets       | —                                                                  | `groupedBackground` (`#F2F2F7` light, `#000000` dark) under `groupedRow` cards (white / `#1C1C1E`), `groupedSelected` for chips on grouped grounds                                                                                   |
@@ -221,14 +221,16 @@ Running the script and naming new drawables are documented in
 
 Android renders opaque, borderless, flat tonal surfaces instead of blur or glass:
 
-- **Page & inbox grounds:** Pages use `background`; the Inbox uses the warm `sidebar`
-  ground; grouped screens (Settings, adaptive sheets, catalog index) use
+- Pages use `background` and the Inbox uses the active `sidebar` color.
+  Grouped screens (Settings, adaptive sheets, catalog index) use
   `groupedBackground` under `OkouInsetGroup` (`groupedRow`, 26 dp corners, flat).
 - **Tonal separation, no outlines:** Use `floatingControl` (`OkouFloatingSurface` /
   `OkouFloatingIconButton` / `OkouFloatingCapsule`), `composerFill`, `cardFill`,
   `tonalFill`, and `fieldFill`. `floatingControl` keeps at least 1.09:1 against page,
   sidebar, and grouped grounds across light/dark and all eight palettes
-  (`PaletteColorsTest`), while icons/labels keep 4.5:1. Outlines appear only where
+  (`PaletteColorsTest`), while icons/labels keep 4.5:1. In light mode start 35% of the way
+  from `gray-200` to `gray-300`. Use `gray-300` if that mix misses the grouped contrast
+  floor or the appearance is dark. Outlines appear only where
   meaningful (photo frames, dividers, tables, focused/error fields, checkboxes, off
   switches, latched terminal keys, keyboard focus rings).
 - **Bars and scroll edges:** No edge is blurred. Under floating controls (the Inbox
