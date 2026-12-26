@@ -14,7 +14,9 @@ use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::host_runtime::{self, Endpoint, Host, Registration, Relays};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::host::IrohHost;
-use crate::node::iroh::identity::IrohTransportRegistration as Transport;
+use crate::node::iroh::identity::{
+    IrohTransportRegistration as Transport, LEGACY_IDENTITY_FILE_NAME, remove_legacy_file,
+};
 use crate::node::ticket::TicketKeys;
 use crate::node::v3_presence;
 
@@ -67,13 +69,13 @@ pub async fn run_node_service(
         node_id: None,
     });
 
-    let identity_path = options
+    let legacy_identity_path = options
         .config_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join("iroh-identity.key");
-    let iroh_runtime =
-        IrohHost::start(&identity_path, node.clone(), shutdown.child_token()).await?;
+        .join(LEGACY_IDENTITY_FILE_NAME);
+    remove_legacy_file(&legacy_identity_path);
+    let iroh_runtime = IrohHost::start(node.clone(), shutdown.child_token()).await?;
 
     let mut capabilities = supported_capabilities();
     if let Some(exe) = &service

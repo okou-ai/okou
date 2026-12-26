@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::host::{HostEvent, IrohHost};
+use crate::node::iroh::identity::{LEGACY_IDENTITY_FILE_NAME, remove_legacy_file};
 use crate::node::ticket::TicketKeys;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
@@ -84,12 +85,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         node_id: options.dev_node_id.clone(),
     });
 
-    let mut iroh_runtime = IrohHost::start(
-        &options.home.join(".okou").join("iroh-identity.key"),
-        ctx.clone(),
-        CancellationToken::new(),
-    )
-    .await?;
+    remove_legacy_file(&options.home.join(".okou").join(LEGACY_IDENTITY_FILE_NAME));
+    let mut iroh_runtime = IrohHost::start(ctx.clone(), CancellationToken::new()).await?;
 
     #[cfg(target_os = "macos")]
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())

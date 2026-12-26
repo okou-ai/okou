@@ -33,6 +33,99 @@ async fn shutdown_before_discovery_skips_registration() {
     register.assert_calls_async(0).await;
 }
 
+#[tokio::test]
+async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use tokio_util::sync::CancellationToken;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RegisterPayload {
+        iroh_transport: IrohTransportRegistration,
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let config_dir = home.path().join("config");
+    std::fs::create_dir(&config_dir).unwrap();
+    let config_path = config_dir.join("node.json");
+    let legacy_key = config_dir.join("iroh-identity.key");
+    std::fs::write(&legacy_key, b"legacy-plaintext-key").unwrap();
+
+    let api = MockServer::start_async().await;
+    let seen_endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured = seen_endpoints.clone();
+    api.mock_async(move |when, then| {
+        when.method(POST).path("/api/node-tunnel/v3/register");
+        then.respond_with(move |req: &HttpMockRequest| {
+            let body: RegisterPayload =
+                serde_json::from_slice(req.body_ref()).expect("valid register payload");
+            captured
+                .lock()
+                .unwrap()
+                .push(body.iroh_transport.endpoint_id);
+            HttpMockResponse::builder().status(403).build()
+        });
+    })
+    .await;
+
+    let make_options = || NodeRuntimeOptions {
+        config_path: config_path.clone(),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "local-test".into(),
+        home_dir: home.path().into(),
+    };
+
+    assert!(
+        run_node_service(make_options(), CancellationToken::new(), None)
+            .await
+            .is_err()
+    );
+    assert!(
+        !legacy_key.exists(),
+        "legacy plaintext key file must be removed on standalone startup"
+    );
+
+    #[cfg(unix)]
+    let symlink_target = {
+        let target = home.path().join("keep-target.txt");
+        std::fs::write(&target, b"keep-me").unwrap();
+        std::os::unix::fs::symlink(&target, &legacy_key).unwrap();
+        target
+    };
+
+    assert!(
+        run_node_service(make_options(), CancellationToken::new(), None)
+            .await
+            .is_err()
+    );
+
+    #[cfg(unix)]
+    {
+        assert!(
+            std::fs::symlink_metadata(&legacy_key)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "legacy cleanup must not delete symlinks"
+        );
+        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
+    }
+    #[cfg(not(unix))]
+    assert!(!legacy_key.exists());
+
+    let endpoints = seen_endpoints.lock().unwrap();
+    assert_eq!(endpoints.len(), 2);
+    assert_eq!(endpoints[0].len(), 64);
+    assert_eq!(endpoints[1].len(), 64);
+    assert_ne!(
+        endpoints[0], endpoints[1],
+        "standalone restart must generate a fresh ephemeral endpointId"
+    );
+}
+
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
