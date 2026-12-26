@@ -109,7 +109,7 @@ semibold header row, selectable cell text, and alternating row shading.
 ### Platform differences (Tabular data previews)
 
 - **Android:**
-  - CSV/TSV files and SQLite table/view detail overlays share one tabular
+  - CSV/TSV files and SQLite table detail overlays share one tabular
     reading, sorting, and filtering contract:
   - **Budgets & truncation:** Render up to `64` columns and `500` rows within a
     `4,000`-cell budget (truncating individual SQLite cell previews at `1,024`
@@ -294,8 +294,8 @@ SQLite media types) on-device across remote artifacts, Markdown-linked
 artifacts, chat attachments, local draft/Mail attachments, and archive entries
 under the `SQLite database` type label (`database`). Enforce a `32 MiB` file
 ceiling, demote non-SQLite `.db` files back to generic `File` / unsupported
-preview, and open strictly read-only without modifying files or executing view
-queries during overview discovery.
+preview, and open strictly read-only without modifying files or running view
+queries.
 
 - **Database overview:** Centered `768dp` reading frame with a single-line
   `bodyMedium` `OnSurfaceVariant` summary (table count, view count when present,
@@ -310,18 +310,24 @@ queries during overview discovery.
   `Databases over 32 MB can’t be previewed`, `Couldn’t open this database`)
   shows no manual retry button and keeps permitted export and `Open with`
   actions available.
-- **Table and view detail:** Tapping a table or view opens a full-bleed (`0dp`
-  stage padding) 2D scrolling overlay using the detail top bar (table/view name,
+- **Views:** Tapping a view opens the `Schema` panel directly. Show
+  `No column details available` when the view's columns cannot be resolved.
+  Dismissing the panel returns to the overview. Views have no row actions.
+- **Table detail:** Tapping a table opens a full-bleed (`0dp` stage padding)
+  2D scrolling overlay using the detail top bar (table name,
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
   action with Snackbar confirmation). Follow the shared
   [tabular data preview rules](#tabular-data-previews) (plus italic
   `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
-  filter change, and Back precedence `Schema sheet → close Find → exit wide
-  fullscreen → pop table overlay`). Tapping `Table schema` opens the shared
+  filter change, and Back precedence
+  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`).
+  Tapping `Table schema` opens the shared
   adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
-  present) and restores focus to `Table schema` on dismiss. Back from table
-  detail restores the overview row's scroll position and keyboard focus.
+  present) and restores focus to `Table schema` on dismiss. Include virtual
+  generated columns in the schema. The grid, Find, and copy include only
+  ordinary and stored generated columns. Back from table detail restores the
+  overview row's scroll position and keyboard focus.
 
 ## Verification
 
@@ -341,8 +347,9 @@ queries during overview discovery.
   - Verify multi-file unified diff grouping, wrapped line highlights,
     `Jump to change` navigation, and incomplete-patch fallback.
   - Verify recursive archive drill-down, excluded package/office formats, safety
-    limits, encrypted/unsafe states, SQLite overview/schema/non-SQLite `.db`
-    demotion, and light/dark + `320dp` / `200%` font layout.
+    limits, encrypted/unsafe states, and light/dark + `320dp` / `200%` font layout.
+  - Verify SQLite overview, schema-only views, stored column previews,
+    disabled virtual tables, and non-SQLite `.db` demotion.
 - On iOS:
   - Verify native Quick Look fallback for Office documents, PDFs, and source
     code files, and `"Preview unavailable"` for non-previewable formats.
