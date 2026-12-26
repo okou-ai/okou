@@ -441,8 +441,18 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         assertTouchTargetAtLeast48dp(speed)
         assertTouchTargetAtLeast48dp(tag("artifact_media_mute"))
         assertTrue(time.bottom <= initialBar.bottom && time.right <= initialBar.right)
-        if (width == 720.dp) assertTrue(initialSlider.left >= pause.bounds().right)
-        else assertTrue(initialSlider.bottom <= pause.bounds().top)
+        val pauseBounds = pause.bounds()
+        if (width == 720.dp) {
+            // Material expands the slider's horizontal semantics bounds for TalkBack.
+            val sliderCenter = (initialSlider.left + initialSlider.right) / 2
+            assertTrue(sliderCenter > pauseBounds.right && sliderCenter < time.left)
+            assertEquals(
+                "Expected a single row ($pauseBounds vs $initialSlider)",
+                ((pauseBounds.top + pauseBounds.bottom) / 2).value,
+                ((initialSlider.top + initialSlider.bottom) / 2).value,
+                1f,
+            )
+        } else assertTrue(initialSlider.bottom <= pauseBounds.top)
         if (fontScale == 2f) assertTrue(time.top >= speed.bounds().bottom)
         else assertTrue(time.right <= speed.bounds().left)
     }
