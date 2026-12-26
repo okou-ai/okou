@@ -925,19 +925,27 @@ class R2CiCacheTest(unittest.TestCase):
                 "GITHUB_ENV": str(gh_env),
                 "GITHUB_OUTPUT": str(gh_out),
             }
-            for shard_index, expected_push in (
-                ("", "true"),
-                ("0", "true"),
-                ("1", "false"),
-                ("5", "false"),
-                ("invalid", "false"),
+            for job, shard_index, expected_push in (
+                ("", "", "true"),
+                ("", "0", "true"),
+                ("", "1", "false"),
+                ("", "5", "false"),
+                ("", "invalid", "false"),
+                ("feature-tests", "0", "true"),
+                ("feature-tests", "1", "true"),
+                ("feature-tests", "", "false"),
+                ("feature-tests", "invalid", "false"),
+                ("feature-tests", "../0", "false"),
             ):
-                with self.subTest(shard_index=shard_index):
+                with self.subTest(job=job, shard_index=shard_index):
                     gh_env.write_text("", encoding="utf-8")
                     gh_out.write_text("", encoding="utf-8")
+                    case_env = base_env | {"SHARD_INDEX": shard_index}
+                    if job:
+                        case_env["GITHUB_JOB"] = job
                     start_res = subprocess.run(
                         [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
-                        env=base_env | {"SHARD_INDEX": shard_index},
+                        env=case_env,
                         text=True,
                         capture_output=True,
                     )
@@ -1774,9 +1782,16 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("app-jvm-tests", "instrumentation", "module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
+
+            for shard in ("0", "1"):
+                with_env({"GITHUB_JOB": "feature-tests", "SHARD_INDEX": shard})
+                self.assertEqual(MOD.resolve_gradle_seed_family(), f"feature-tests-shard-{shard}")
+            for bad_shard in (None, "", "invalid", "../0", "1000"):
+                with_env({"GITHUB_JOB": "feature-tests", "SHARD_INDEX": bad_shard})
+                self.assertIsNone(MOD.resolve_gradle_seed_family(), bad_shard)
 
             with_env({"GITHUB_JOB": "capture"})
             self.assertEqual(MOD.resolve_gradle_seed_family(), "instrumentation")
@@ -1798,7 +1813,14 @@ class R2CiCacheTest(unittest.TestCase):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for shard in ("0", "1"):
+                with_env(base_main | {"GITHUB_JOB": "feature-tests", "SHARD_INDEX": shard})
+                self.assertTrue(MOD.is_gradle_seed_writer(), ("feature-tests", shard))
+            for bad_shard in (None, "", "invalid", "../0", "1000"):
+                with_env(base_main | {"GITHUB_JOB": "feature-tests", "SHARD_INDEX": bad_shard})
+                self.assertFalse(MOD.is_gradle_seed_writer(), ("feature-tests", bad_shard))
+
+            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))

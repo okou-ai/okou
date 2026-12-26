@@ -503,9 +503,9 @@ lint with `warningsAsErrors = true` across every Android module), and also verif
 palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
 and local builds keep their default collector. CI runs `check.sh --ci-module-tests`,
-`check.sh --ci-feature-tests`, and `check.sh --ci-lint` on separate runners, each with its own
-four workers and heap, so core tests, feature tests, and Debug lint analysis run in parallel.
-The default local `check.sh` still runs the full suite in one Gradle invocation.
+three `check.sh --ci-feature-tests --shard <0|1|2>` shards, and `check.sh --ci-lint` on separate runners,
+each with its own four workers and heap, so core tests, feature tests, and Debug lint analysis run in
+parallel. The default local `check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -863,13 +863,17 @@ The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
 `:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest` and `:core:ui:testDebugUnitTest`,
 along with dependency discovery and the core test-count checks. The parallel `feature-tests` job
-runs `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest`,
+runs across three balanced shards (`shard: [0, 1, 2]`, driven by `android/scripts/check.sh --ci-feature-tests --shard <index>`)
+covering `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest`,
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
 `:feature:composer:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,
 `:feature:conversation:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`,
 `:feature:remote-devices:testDebugUnitTest`, `:feature:settings:testDebugUnitTest`,
-`:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`, along with the
-feature test-count checks. The parallel `lint` job verifies the generated palette with pinned Node
+`:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`, along with each
+shard's feature test-count checks. Both `module-tests` and `feature-tests` pass
+`-Pokou.moduleUnitTestForks=2` (capped by Gradle's four-worker pool) on CI and run `--rerun-tests`
+on `push` to `refs/heads/main` so main always executes uncached flake verification while still
+publishing fresh Build Cache entries. The parallel `lint` job verifies the generated palette with pinned Node
 and pnpm, runs the parallel source checks with JDK 21 and the Android SDK, then runs Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
 CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
@@ -1206,7 +1210,7 @@ Build Cache artifacts across `module-tests`, `feature-tests`, `lint`, `app-jvm-t
 hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
 
 `start-gradle-proxy` returns immediately while the daemon downloads the job's
-L1 seed archive (`module-tests`, `feature-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+L1 seed archive (`module-tests`, `feature-tests-shard-<index>`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke-apk`, or `release-smoke-aab`; `capture` reads `instrumentation.zip`
 read-only) in the background during SDK setup. After
 validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
@@ -1215,12 +1219,14 @@ CRC32 verification ahead of R2 L2 lookups and even if the R2 circuit breaker is
 open; misses, in-progress downloads, corrupt/oversized seeds, and seed R2
 errors fall through transparently to per-entry R2 L2 without tripping the L2
 circuit breaker. On successful `push` to `refs/heads/main` in `android.yml`
-(`JOB_STATUS=success`, shard `0` for sharded jobs), `stop-gradle-proxy`
+(`JOB_STATUS=success`, shard `0` for `app-jvm-tests`/`instrumentation` and every
+valid shard for disjoint `feature-tests`), `stop-gradle-proxy`
 republishes `<job-family>.zip` only when the seed is missing/corrupt/oversized,
 at least 7 days old (or missing `Last-Modified`), or covers less than 80% of
 the run's eligible (`<= 2 MiB`) observed keys, packing observed entries
 smallest-first up to `128 MiB` and dropping unaccessed keys. PRs,
-`merge_group`, non-zero shards, failed/cancelled runs, and `android-capture.yml`
+`merge_group`, non-zero shards of `app-jvm-tests`/`instrumentation`, failed/cancelled
+runs, and `android-capture.yml`
 are strictly read-only for seed archives. `stop-gradle-proxy` reports
 `seed_hits`, `seed_state`, and `seed_refresh` alongside R2 L2 `hits`, `misses`,
 and `puts`.
@@ -1245,9 +1251,10 @@ device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
-single-instance jobs and shard `0` when `SHARD_INDEX` is unset, empty, or `0`;
-`false` for non-zero parallel test shards so they read shared cache entries
-without racing on duplicate `PutObject` writes), and
+single-instance jobs, every valid numeric `feature-tests` shard, and shard `0`
+of `app-jvm-tests`/`instrumentation`; `false` for non-zero shards of
+`app-jvm-tests`/`instrumentation` so they read shared cache entries without
+racing on duplicate `PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.
@@ -1257,8 +1264,10 @@ subsequent steps so Gradle and test subprocesses never receive R2 credentials.
 `OKOU_MAVEN_CENTRAL_MIRROR_URL` is set (`pluginManagement` stays on
 `mavenCentral()` to preserve `dependencies-v2` initialization reuse).
 `android/build.gradle.kts` also passes `robolectric.dependency.repo.url` to
-`Test` tasks when `OKOU_MAVEN_CENTRAL_MIRROR_URL` is set so Robolectric's
-preinstrumented SDK JAR downloads use the same mirror.
+`Test` tasks through an `@Internal` `CommandLineArgumentProvider` when
+`OKOU_MAVEN_CENTRAL_MIRROR_URL` is set so Robolectric's preinstrumented SDK JAR
+downloads use the same mirror without baking the ephemeral proxy port and token
+into Gradle Build Cache keys.
 
 For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
 rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
@@ -1284,20 +1293,27 @@ With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), stable
 Debug dex/desugar/synthetics intermediates (`mergeExtDexDebug*`,
 `mergeLibDexDebug*`, `dexBuilderDebug*`, `desugar*FileDependencies`, and
-`generate*GlobalSynthetics` for Debug and DebugAndroidTest), and
-cacheable artifact transforms. Android CI validation and AVD-setup jobs in
-`.github/workflows/android.yml` set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace
-`version.txt` with `0.0.1` in their temporary shallow checkouts after validating
-the source version (while `module-tests` clears `OKOU_ANDROID_CI_VERSION_CODE`
-and runs its shallow-history dependency discovery probe on the untouched
-`version.txt` first). This avoids redundant `--unshallow` fetches across CI jobs
-and keeps commit counts and release bumps from invalidating `:app:lintAnalyzeDebug`,
-R8, and version-dependent task entries when the other inputs are unchanged.
-Identify the CI APK and mapping by the revision in the artifact name. Android
-Capture, local builds, Release Please and manual APK/AAB builds keep complete Git
-history and the original `version.txt`.
+`generate*GlobalSynthetics` for Debug and DebugAndroidTest),
+non-app JVM unit tests (`:checks:test`, `:core:*:test`, `:core:*:testDebugUnitTest`,
+and `:feature:*:testDebugUnitTest`), and cacheable artifact transforms. On
+`push` to `refs/heads/main`, `module-tests` and `feature-tests` invoke
+`check.sh --rerun-tests` to pass Gradle's per-task `--rerun` flag to those test
+tasks so `main` runs uncached flake verification while still storing fresh cache
+entries (and restoring JUnit XML reports on `FROM-CACHE` hits for
+`check-jvm-test-counts.py` on PR and `merge_group` runs). Android CI validation
+and AVD-setup jobs in `.github/workflows/android.yml` set
+`OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in their
+temporary shallow checkouts after validating the source version (while
+`module-tests` clears `OKOU_ANDROID_CI_VERSION_CODE` and runs its shallow-history
+dependency discovery probe on the untouched `version.txt` first). This avoids
+redundant `--unshallow` fetches across CI jobs and keeps commit counts and
+release bumps from invalidating `:app:lintAnalyzeDebug`, R8, and
+version-dependent task entries when the other inputs are unchanged. Identify the
+CI APK and mapping by the revision in the artifact name. Android Capture, local
+builds, Release Please and manual APK/AAB builds keep complete Git history and
+the original `version.txt`.
 
-`lintReport*`, tests, capture scenarios, formatting checks, and packaging still
+`lintReport*`, `:app` unit tests, device tests, capture scenarios, formatting checks, and packaging still
 run on each runner. Signing and local builds do not set
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_MAVEN_CENTRAL_MIRROR_URL`, or
 `OKOU_ANDROID_CI_VERSION_CODE` and never read or write the shared R2 proxy
