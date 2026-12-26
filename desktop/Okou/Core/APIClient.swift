@@ -58,11 +58,23 @@ public actor APIClient {
   private let previewCredential: String?
   private let now: @Sendable () -> ContinuousClock.Instant
   private let awakeNow: @Sendable () -> SuspendingClock.Instant
+  private let sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
 
   public init(
     baseURL: URL, version: String, session: URLSession = .shared, previewCredential: String? = nil,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
     awakeNow: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
+  ) {
+    self.init(
+      baseURL: baseURL, version: version, session: session, previewCredential: previewCredential,
+      now: now, awakeNow: awakeNow, sleepUntil: { try await Task.sleep(until: $0) })
+  }
+
+  init(
+    baseURL: URL, version: String, session: URLSession, previewCredential: String? = nil,
+    now: @escaping @Sendable () -> ContinuousClock.Instant,
+    awakeNow: @escaping @Sendable () -> SuspendingClock.Instant,
+    sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void
   ) {
     self.baseURL = baseURL
     self.version = version
@@ -70,6 +82,7 @@ public actor APIClient {
     self.previewCredential = previewCredential
     self.now = now
     self.awakeNow = awakeNow
+    self.sleepUntil = sleepUntil
   }
 
   private func timing(
@@ -131,8 +144,8 @@ public actor APIClient {
     do {
       return try await withThrowingTaskGroup(of: Value.self) { group in
         group.addTask { try await operation(deadline) }
-        group.addTask {
-          try await Task.sleep(until: deadline)
+        group.addTask { [sleepUntil] in
+          try await sleepUntil(deadline)
           let progress = await trace?.snapshot()
           throw APIRequestDeadlineExceeded(phase: progress?.phase)
         }

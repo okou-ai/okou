@@ -672,25 +672,40 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     addTeardownBlock { try await collector.close() }
     let began = expectation(description: "The HTTP request reached the transport")
     let cancelled = expectation(description: "The total operation deadline cancels the transport")
+    let clock = StateClock()
+    let deadline = clock.now().advanced(by: .seconds(10))
     let session = hostTestSession()
     defer { session.invalidateAndCancel() }
     let requests = RequestCount()
     URLProtocolFixture.boundary.set { connection in
       let attempt = requests.next()
       if refreshesToken && attempt == 1 {
+        // The refresh and second transport must share the remaining second.
+        clock.advance(.seconds(9), awake: .seconds(9))
         connection.reply(.object([:]), status: 401)
         return
       }
-      connection.whenStopped { cancelled.fulfill() }
+      connection.whenStopped {
+        XCTAssertEqual(clock.now(), deadline)
+        cancelled.fulfill()
+      }
       began.fulfill()
     }
     let api = APIClient(
-      baseURL: URL(string: "https://api.example.test")!, version: "0.54.11", session: session)
+      baseURL: URL(string: "https://api.example.test")!, version: "0.54.11", session: session,
+      now: clock.now, awakeNow: clock.awakeNow,
+      sleepUntil: { until in
+        await self.fulfillment(of: [began], timeout: 5)
+        try Task.checkCancellation()
+        XCTAssertEqual(until, deadline)
+        let remaining = clock.now().duration(to: until)
+        clock.advance(remaining, awake: remaining)
+      })
     let trace = APIRequestTrace()
     do {
       _ = try await api.authenticatedRequest(
         ApiRoutes.nodeV3State, body: .object([:]),
-        timeout: 0.15, trace: trace,
+        timeout: 10, trace: trace,
         tokenProvider: { force in force ? "refreshed-session" : "session" })
       XCTFail("The total operation must expire while its HTTP request is pending")
     } catch let error as DesktopFailure {
@@ -702,13 +717,15 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       diagnostics.failed(
         error: error, requests: operation.requests, retryDelay: 2, operation: operation)
     }
-    await fulfillment(of: [began, cancelled], timeout: 1, enforceOrder: true)
+    await fulfillment(of: [cancelled], timeout: 1)
     let operation = await trace.snapshot()
     XCTAssertEqual(operation.phase, .httpRequest)
     XCTAssertEqual(operation.deadline, .authenticatedRequest)
     let expectedRequests = refreshesToken ? 2 : 1
     XCTAssertEqual(requests.value, expectedRequests)
     XCTAssertEqual(operation.requests.count, expectedRequests)
+    if refreshesToken { XCTAssertEqual(operation.requests.first?.status, 401) }
+    XCTAssertEqual(operation.requests.last?.timing.duration, .seconds(refreshesToken ? 1 : 10))
     XCTAssertEqual(
       operation.authentication.map(\.phase),
       refreshesToken ? [.tokenLookup, .tokenRefresh] : [.tokenLookup])
@@ -716,8 +733,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let failed = try XCTUnwrap(events.first)
     let context = failed["contexts"]["hostRequest"]["firstFailure"]["operation"]
     XCTAssertEqual(context["budgetScope"].string, "operation")
-    XCTAssertEqual(context["phaseTimings"].array?.first?["phase"].string, "token_lookup")
-    XCTAssertNotNil(context["durationMs"].number)
+    XCTAssertEqual(
+      context["phaseTimings"].array?.compactMap { $0["phase"].string },
+      refreshesToken ? ["token_lookup", "token_refresh"] : ["token_lookup"])
+    XCTAssertEqual(context["durationMs"].number, 10_000)
     XCTAssertNotNil(context["awakeElapsedMs"].number)
     XCTAssertNotNil(context["systemSuspendedMs"].number)
   }
