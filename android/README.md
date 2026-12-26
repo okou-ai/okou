@@ -1294,10 +1294,10 @@ device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
-single-instance jobs, every valid numeric `feature-tests` shard, and shard `0`
-of `app-jvm-tests`/`instrumentation`; `false` for non-zero shards of
-`app-jvm-tests`/`instrumentation` so they read shared cache entries without
-racing on duplicate `PutObject` writes), and
+single-instance jobs, every valid numeric `feature-tests` and `app-jvm-tests`
+shard, and shard `0` of `instrumentation`; `false` for non-zero shards of
+`instrumentation` so they read shared cache entries without racing on duplicate
+`PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.
