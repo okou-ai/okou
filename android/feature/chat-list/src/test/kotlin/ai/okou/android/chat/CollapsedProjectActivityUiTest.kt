@@ -144,7 +144,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             mutableStateOf<Map<String, IndicatorValue>>(
                 mapOf(chatId(0, 0) to IndicatorValue.ACTIVE),
             )
-        var unreadIds by mutableStateOf(fixedUnread)
+        var unreadIds by mutableStateOf<Set<String>>(fixedUnread)
         var expandedIds by mutableStateOf(emptySet<String>())
         val drawTick = mutableIntStateOf(0)
         val unrelatedTick = mutableIntStateOf(0)
@@ -383,10 +383,9 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             unreadBadge.assertIsDisplayed()
 
             // Project archive cutoffs and archiving-in-progress hide suppressed unread counts.
-            val cutoffProjects =
-                projects.mapIndexed { index, project ->
-                    if (index == 25) project.copy(lastArchivedAt = CHAT_DATE) else project
-                }
+            val cutoffProjects = projects.mapIndexed { index, project ->
+                if (index == 25) project.copy(lastArchivedAt = CHAT_DATE) else project
+            }
             updateAndSettle {
                 uiState.value =
                     uiState.value.copy(
@@ -417,18 +416,16 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             project25.assert(stateDesc("Unread 1, Active 1"))
 
             // Archiving and moving chats while scrolled update affected headers accurately.
-            val archivedUnreadRows =
-                initialRows.map { row ->
-                    if (row.id == unreadOnly.id) row.copy(archived = true) else row
-                }
+            val archivedUnreadRows = initialRows.map { row ->
+                if (row.id == unreadOnly.id) row.copy(archived = true) else row
+            }
             updateAndSettle { uiState.value = uiState.value.copy(threads = archivedUnreadRows) }
             project25.assert(stateDesc("Active 1"))
             unreadBadge.assertDoesNotExist()
 
-            val movedActiveRows =
-                archivedUnreadRows.map { row ->
-                    if (row.id == activeAndUnread.id) row.copy(projectId = projectId(24)) else row
-                }
+            val movedActiveRows = archivedUnreadRows.map { row ->
+                if (row.id == activeAndUnread.id) row.copy(projectId = projectId(24)) else row
+            }
             updateAndSettle { uiState.value = uiState.value.copy(threads = movedActiveRows) }
             project25.assert(noStateDesc)
             tag("chat_list").performScrollToNode(hasText(projectName(24)))

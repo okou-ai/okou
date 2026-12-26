@@ -60,8 +60,7 @@ internal fun collapsedProjectActivity(
     var running = 0
     for (thread in threads) {
         if (thread.muted == true) continue
-        if (thread.id in activeChatIds) running++
-        else if (thread.id in unreadChatIds) unread++
+        if (thread.id in activeChatIds) running++ else if (thread.id in unreadChatIds) unread++
     }
     return if (unread == 0 && running == 0) EmptyProjectActivity
     else ProjectActivity(unread, running)
