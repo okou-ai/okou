@@ -265,7 +265,10 @@ sealed interface ArtifactDocumentOverlay {
         val visit: ArtifactPreviewVisit,
         override val initiallyExpanded: Boolean,
         override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
-    ) : ArtifactDocumentOverlay
+    ) : ArtifactDocumentOverlay {
+        // Opening an archive entry temporarily removes the linked page from composition.
+        internal val findStore = PreviewFindStore()
+    }
 
     data class Diagram(
         override val openerArtifactId: String,

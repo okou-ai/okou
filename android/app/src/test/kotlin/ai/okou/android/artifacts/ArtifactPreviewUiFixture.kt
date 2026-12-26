@@ -10,7 +10,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.*
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
 import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -24,6 +29,67 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
 
     protected fun writeFile(name: String, bytes: ByteArray): File =
         temporary.newFile(name).apply { writeBytes(bytes) }
+
+    protected fun directoryZip(count: Int): ByteArray =
+        buildStoredZipBytes(
+            (1..count).map { i ->
+                val name = "dir${i % 3}/item-${i.toString().padStart(4, '0')}.txt"
+                Triple(name, "Body $i".encodeToByteArray(), false)
+            },
+        )
+
+    protected fun buildStoredZipBytes(
+        entries: List<Triple<String, ByteArray, Boolean>>,
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val cd = ByteArrayOutputStream()
+        fun ByteArrayOutputStream.writeLe(size: Int, fill: ByteBuffer.() -> Unit) =
+            write(ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array())
+        fun ByteBuffer.putEntry(gpbf: Short, crc: Int, size: Int, nameLen: Int) {
+            val _ =
+                putShort(20)
+                    .putShort(gpbf)
+                    .putShort(ZipEntry.STORED.toShort())
+                    .putInt(0)
+                    .putInt(crc)
+                    .putInt(size)
+                    .putInt(size)
+                    .putShort(nameLen.toShort())
+        }
+        for ((name, payload, encrypted) in entries) {
+            val localOffset = out.size()
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val gpbf = (0x0800 or if (encrypted) 0x0001 else 0).toShort()
+            val crc = CRC32().apply { update(payload) }.value.toInt()
+            out.writeLe(30) {
+                val _ = putInt(0x04034B50)
+                putEntry(gpbf, crc, payload.size, nameBytes.size)
+                val _ = putShort(0)
+            }
+            out.write(nameBytes)
+            out.write(payload)
+            cd.writeLe(46) {
+                val _ = putInt(0x02014B50).putShort(20)
+                putEntry(gpbf, crc, payload.size, nameBytes.size)
+                val _ = putLong(0L).putInt(0).putInt(localOffset)
+            }
+            cd.write(nameBytes)
+        }
+        val cdOffset = out.size()
+        val cdBytes = cd.toByteArray()
+        out.write(cdBytes)
+        out.writeLe(22) {
+            val _ =
+                putInt(0x06054B50)
+                    .putInt(0)
+                    .putShort(entries.size.toShort())
+                    .putShort(entries.size.toShort())
+                    .putInt(cdBytes.size)
+                    .putInt(cdOffset)
+                    .putShort(0)
+        }
+        return out.toByteArray()
+    }
 
     protected fun openEntry(name: String) {
         awaitLabel(name, 5_000).performClick()

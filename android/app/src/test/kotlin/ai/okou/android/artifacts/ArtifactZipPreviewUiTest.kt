@@ -13,70 +13,16 @@ import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import java.io.*
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.zip.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
-    private fun buildEncryptedZipBytes(
-        entries: List<Triple<String, ByteArray, Boolean>>,
-    ): ByteArray {
-        val out = ByteArrayOutputStream()
-        val cd = ByteArrayOutputStream()
-        fun ByteArrayOutputStream.writeLe(size: Int, fill: ByteBuffer.() -> Unit) =
-            write(ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).apply(fill).array())
-        fun ByteBuffer.putEntry(gpbf: Short, crc: Int, size: Int, nameLen: Int) {
-            val _ =
-                putShort(20)
-                    .putShort(gpbf)
-                    .putShort(ZipEntry.STORED.toShort())
-                    .putInt(0)
-                    .putInt(crc)
-                    .putInt(size)
-                    .putInt(size)
-                    .putShort(nameLen.toShort())
-        }
-        for ((name, payload, encrypted) in entries) {
-            val localOffset = out.size()
-            val nameBytes = name.toByteArray(Charsets.UTF_8)
-            val gpbf = (0x0800 or if (encrypted) 0x0001 else 0).toShort()
-            val crc = CRC32().apply { update(payload) }.value.toInt()
-            out.writeLe(30) {
-                val _ = putInt(0x04034B50)
-                putEntry(gpbf, crc, payload.size, nameBytes.size)
-                val _ = putShort(0)
-            }
-            out.write(nameBytes)
-            out.write(payload)
-            cd.writeLe(46) {
-                val _ = putInt(0x02014B50).putShort(20)
-                putEntry(gpbf, crc, payload.size, nameBytes.size)
-                val _ = putLong(0L).putInt(0).putInt(localOffset)
-            }
-            cd.write(nameBytes)
-        }
-        val cdOffset = out.size()
-        val cdBytes = cd.toByteArray()
-        out.write(cdBytes)
-        out.writeLe(22) {
-            val _ =
-                putInt(0x06054B50)
-                    .putInt(0)
-                    .putShort(entries.size.toShort())
-                    .putShort(entries.size.toShort())
-                    .putInt(cdBytes.size)
-                    .putInt(cdOffset)
-                    .putShort(0)
-        }
-        return out.toByteArray()
-    }
-
     private fun openAndLockedZip(): ByteArray =
-        buildEncryptedZipBytes(
+        buildStoredZipBytes(
             listOf(
                 Triple("open.txt", "Readable".toByteArray(Charsets.UTF_8), false),
                 Triple("locked.txt", byteArrayOf(1, 2, 3), true),
@@ -162,7 +108,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 Triple("secret-a.txt", byteArrayOf(1, 2, 3), true),
                 Triple("secret-b.pdf", byteArrayOf(4, 5, 6), true),
             )
-        val zipBytes = buildEncryptedZipBytes(entries)
+        val zipBytes = buildStoredZipBytes(entries)
         mountZipArtifact(zipBytes, title = "locked.zip") { _, _ ->
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
             assertDisplayed("secret-a.txt", "secret-b.pdf")
@@ -173,7 +119,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun opensAnyEntryAndSwipesAcrossAllFlattenedEntriesIncludingUnsupportedAndEncrypted() {
         val zipBytes =
-            buildEncryptedZipBytes(
+            buildStoredZipBytes(
                 listOf(
                     Triple("a-note.txt", "First note body".toByteArray(Charsets.UTF_8), false),
                     Triple("b-secret.txt", byteArrayOf(1, 2, 3), true),
@@ -364,9 +310,13 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
     fun localFileViewerPreviewsLocalZipRecursivelyAndHandlesCorruptZip() {
-        val innerZip = textZip("inside.txt" to "Local nested text")
-        val outerZipFile = writeFile("draft-bundle.zip", buildZipBytes("sub/inner.zip" to innerZip))
+        val files = (1..25).map { "file-$it.txt" to "Body $it".encodeToByteArray() }
+        val innerZip =
+            buildZipBytes(files + ("sub/inside.txt" to "Local nested text".encodeToByteArray()))
+        val outerZipFile =
+            writeFile("draft-bundle.zip", buildZipBytes(files + ("sub/inner.zip" to innerZip)))
         val corruptZipFile =
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
         mountLocalViewer(
@@ -375,13 +325,23 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 localItem("local-zip-2", PreviewKind.Zip, corruptZipFile, "application/zip"),
             ),
         )
-        waitTag("artifact_zip_dir_sub", 5_000)
+        waitTag("artifact_zip_summary", 5_000)
+        // Start inside the reading column's 20dp side inset, outside the file rows.
+        tag("image_viewer_pager").performTouchInput {
+            val x = 10.dp.toPx()
+            swipe(Offset(x, height * 0.8f), Offset(x, height * 0.2f))
+        }
+        tag("artifact_zip_summary").assertIsNotDisplayed()
+        tag("artifact_preview_surface").performScrollToKey("25:sub/inner.zip")
+        tag("artifact_zip_dir_sub").assertIsDisplayed()
         text("inner.zip").performClick()
+        waitTag("artifact_zip_entry_0", 5_000)
+        tag("artifact_preview_surface").performScrollToKey("25:sub/inside.txt")
         openEntry("inside.txt")
         waitText("Local nested text")
         val backToArchive = str(ArtifactsR.string.artifact_zip_back)
         // Both directories must be present on the first frame with their heading.
-        backToDirectory(backToArchive, "inner.zip", "artifact_zip_entry_0")
+        backToDirectory(backToArchive, "inner.zip", "artifact_zip_entry_25")
         waitText("inside.txt")
         backToDirectory(backToArchive, "draft-bundle.zip", "artifact_zip_dir_sub")
         waitTag("artifact_zip_dir_sub", 5_000)
@@ -394,15 +354,35 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
-    fun rootArchiveRendersScrollableLongDirectoryList() {
-        val entries =
-            (1..25).map { i ->
-                "dir${i % 3}/item-${"%02d".format(i)}.txt" to "Body $i".toByteArray()
-            }
-        mountZipArtifact(buildZipBytes(entries), title = "many-dirs.zip") { _, _ ->
+    @KeyboardInput
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
+    fun remoteDirectoryKeepsPositionOnReloadAndFocusOnBack() {
+        mountZipArtifact(directoryZip(2_000), title = "many-dirs.zip") { model, id ->
             waitTag("artifact_zip_summary", 5_000)
-            text("item-25.txt").scrollAndClick()
-            waitText("Body 25")
+            val zip = model.observePreview(id).value?.content as ArtifactContent.Zip
+            val last = zip.index.entries.last()
+            val lastRow = hasTestTag("artifact_zip_entry_${last.index}")
+            val row = node(lastRow)
+            row.assertDoesNotExist()
+            tag("artifact_preview_surface").performScrollToKey(last.key)
+            tag("artifact_zip_summary").assertDoesNotExist()
+            row.assertIsDisplayed().assertTextContains("item-2000.txt")
+            val top = row.getUnclippedBoundsInRoot().top
+
+            // Release the file before opening any entry so Back cannot mask a lost position.
+            compose.runOnIdle(model::pause)
+            waitGone(lastRow, 5_000)
+            compose.runOnIdle(model::resume)
+            waitMainIdle(5_000) { hasAny(lastRow) }
+            assertEquals(top, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+
+            row.performSemanticsAction(SemanticsActions.RequestFocus)
+            row.assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
+            waitText("Body 2000")
+            desc(str(ArtifactsR.string.artifact_zip_back))
+                .performSemanticsAction(SemanticsActions.OnClick)
+            waitExists(lastRow and isFocused(), 5_000)
+            assertEquals(top, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
         }
     }
 

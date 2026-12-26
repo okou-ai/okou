@@ -8,6 +8,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.*
 import java.io.File
@@ -200,6 +201,85 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_find_bar", 5_000)
         waitText("1 / 3")
         assertDisplayedWithout(tag("artifact_zip_entry_1"), tag("artifact_zip_entry_0"))
+    }
+
+    private fun withLinkedArchive(count: Int, block: (ArtifactCatalogModel) -> Unit) {
+        val guideId = "10000000-3000-4000-8000-000000000011"
+        withRemoteArtifactPreview(
+            id = guideId,
+            filename = "guide.md",
+            kind = ArtifactKind.File,
+            routes = {
+                file(
+                    id = guideId,
+                    filename = "guide.md",
+                    bytes = "[Browse files](/artifacts/zipfiles01.zip)".encodeToByteArray(),
+                    contentType = "text/markdown",
+                    ref = "zipguide01.md",
+                )
+                file(
+                    id = "10000000-3000-4000-8000-000000000012",
+                    filename = "bundle.zip",
+                    bytes = directoryZip(count),
+                    ref = "zipfiles01.zip",
+                )
+            },
+        ) { model ->
+            waitText("Browse files")
+            text("Browse files").performFirstLinkClick()
+            waitTag("artifact_zip_summary", 5_000)
+            block(model)
+        }
+    }
+
+    @Test
+    fun linkedArchiveKeepsItsFilterAfterReturningFromAnEntry() {
+        withLinkedArchive(25) {
+            openFindAndSearch("item-0025")
+            waitText("1 / 25")
+            openEntry("item-0025.txt")
+            waitText("Body 25")
+            waitGone(hasTestTag("artifact_zip_summary"), 5_000)
+            pressBack()
+            waitText("1 / 25")
+            tag("artifact_find_input").assertTextContains("item-0025")
+            text("item-0025.txt").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun linkedArchiveKeepsFilteredPositionOnReloadAndFocusesTheLastViewedFile() {
+        withLinkedArchive(2_000) { model ->
+            openFindAndSearch("dir2")
+            waitText("667 / 2,000")
+            // The fixture interleaves three directories. Consecutive rows are three records apart.
+            tag("artifact_preview_surface").performScrollToKey("997:dir2/item-0998.txt")
+            val anchor = hasText("item-0998.txt")
+            val top = node(anchor).assertIsDisplayed().getUnclippedBoundsInRoot().top
+            compose.runOnIdle(model::pause)
+            waitGone(anchor, 5_000)
+            compose.runOnIdle(model::resume)
+            waitMainIdle(5_000) { hasAny(anchor) }
+            assertEquals(top, node(anchor).assertIsDisplayed().getUnclippedBoundsInRoot().top)
+            tag("artifact_find_input").assertTextContains("dir2")
+            waitText("667 / 2,000")
+
+            val opened = text("item-1001.txt")
+            opened.performSemanticsAction(SemanticsActions.RequestFocus)
+            opened.assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
+            waitText("Body 1001")
+            waitGone(anchor, 5_000)
+            tag("image_viewer_pager").performSemanticsAction(SemanticsActions.PageRight)
+            waitText("Body 1004")
+            pressBack()
+
+            val destination = hasText("item-1004.txt") and isFocused()
+            awaitMatch(destination, 5_000).assertIsDisplayed()
+            tag("artifact_find_input").assertTextContains("dir2")
+            waitText("667 / 2,000")
+            assertEquals(top, node(anchor).assertIsDisplayed().getUnclippedBoundsInRoot().top)
+        }
     }
 
     @Test

@@ -732,28 +732,16 @@ private fun LocalInspectedFilePage(
 ) {
     val showLoading =
         rememberPreparationSkeleton(inspection == null && file != LocalFileState.Unavailable)
-    if (
-        active &&
-            inspection !is ArtifactContent.Zip &&
-            (inspection != null || file is LocalFileState.Unavailable)
-    ) {
-        DisablePreviewFind(find)
-    }
-    ArtifactReadingPreviewFrame(
+    ArtifactReadingViewport(
         wide = wideDetail,
-        saveResult = chrome.saveResult,
-        sharing = chrome.sharing,
-        opening = chrome.opening,
-        shareSnackbar = chrome.shareSnackbar,
+        chrome = chrome,
+        active = active,
         modifier = modifier,
     ) {
-        val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when {
             inspection != null ->
                 FilePreviewBody(
                     content = inspection,
-                    active = active,
-                    modifier = surface,
                     onOpenEntry = onOpenEntry,
                     onOpenObject = onOpenObject,
                     returnFocusKey = returnFocusKey,
@@ -762,10 +750,12 @@ private fun LocalInspectedFilePage(
                     onOpenWith = onOpenWith,
                     openWithEnabled = openWithEnabled,
                 )
-            file is LocalFileState.Unavailable ->
-                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
+            file is LocalFileState.Unavailable -> {
+                if (active) DisablePreviewFind(find)
+                ReadingStatus { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
+            }
             showLoading ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewLoading(
                         Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
                         announce = active && LocalDestinationInteractive.current,
