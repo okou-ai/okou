@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { foregroundChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { MsgPack } from "ably/modular";
 import { http, HttpResponse } from "msw";
 import { array, object, string, unknown as zUnknown } from "zod";
@@ -164,6 +165,24 @@ export function serveAblyPresence(
     ),
   );
   return lookups;
+}
+
+export function serveBackgroundMember(userId: string, orgId: string) {
+  const channel = foregroundChannelName(userId, orgId);
+  server.use(
+    http.get(
+      `https://main.realtime.ably.net/channels/${encodeURIComponent(channel)}/presence`,
+      ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (query.get("clientId") !== userId || query.get("limit") !== "1") {
+          return new HttpResponse(null, { status: 400 });
+        }
+        return HttpResponse.arrayBuffer(encodeAblyMsgPack([]), {
+          headers: { "content-type": "application/x-msgpack" },
+        });
+      },
+    ),
+  );
 }
 
 export function captureAblyBatchPublications(context: TestContext) {

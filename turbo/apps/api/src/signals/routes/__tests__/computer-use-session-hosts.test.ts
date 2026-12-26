@@ -49,6 +49,7 @@ import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { computerUseRoutes } from "../computer-use";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { serveAblyPresence } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
@@ -2825,6 +2826,7 @@ describe("Native Computer Use session authentication", () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const chat = await publicChatActor(context, {
       actor: owner,
+      stripeTransport: "http",
       skipPersonalModel: true,
     });
     chat.ownsFeatureSwitches();
@@ -2872,9 +2874,11 @@ describe("Native Computer Use session authentication", () => {
     expect(execution.appendSystemPrompt).toContain(
       "use agent-desktop directly without Chrome profile discovery",
     );
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: owner.userId }],
-    });
+    const lookups = serveAblyPresence(
+      context,
+      registered.body.v3Channel,
+      owner.userId,
+    );
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
@@ -2891,6 +2895,7 @@ describe("Native Computer Use session authentication", () => {
     expect(profiles.body.error.code).toBe("HOST_UNSUPPORTED");
     const exec = await accept(connect("svc:exec"), [200]);
     expect(exec.body.target.nodeId).toBe(connectionId);
+    expect(lookups).toStrictEqual([owner.userId, owner.userId]);
   });
 
   it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {
