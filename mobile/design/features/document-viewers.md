@@ -138,8 +138,11 @@ semibold header row, selectable cell text, and alternating row shading.
   - **CSV & TSV specifics:** Render in the shared Markdown table card (`8dp`
     card inside a hairline `OutlineVariant` border, `15sp` cells with `12dp`
     padding on every side) (`CSV`/`TSV` + `Copy table` fixed header, `64–240dp`
-    columns, horizontal boundary handoff); require at least two complete rows
-    when truncated, and fall back to raw selectable text when empty, malformed,
+    columns, horizontal boundary handoff). Open long tables with the first
+    screen of rows and load more into view as the document scrolls. Keep
+    scrolling continuous. Select all includes every body cell in the current
+    result, even beyond the screen. Require at least two complete rows when
+    truncated, and fall back to raw selectable text when empty, malformed,
     ragged, or over `64` columns.
 - **iOS:**
   - Renders `.csv` files only (`.tsv` files render as plain monospace text)

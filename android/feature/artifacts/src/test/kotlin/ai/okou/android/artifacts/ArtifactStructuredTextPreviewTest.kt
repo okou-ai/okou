@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
@@ -71,6 +74,115 @@ internal abstract class ArtifactPreviewFixture {
 @Config(qualifiers = "en-rUS-w320dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
+    fun narrowLargeTextCsvBoundsInitialCellLayouts() {
+        checkInitialTableCells(DocumentFormat.Csv, wide = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h840dp-mdpi")
+    fun wideTsvBoundsInitialCellLayouts() {
+        checkInitialTableCells(DocumentFormat.Tsv, wide = true)
+    }
+
+    private fun numericTable(rowCount: Int, separator: String = ",") =
+        (0 until rowCount).joinToString("\n") { row ->
+            (0..7).joinToString(separator) { column ->
+                if (row == 0) "Header$column" else (8 * row + column).toString()
+            }
+        }
+
+    private fun checkInitialTableCells(format: DocumentFormat, wide: Boolean) {
+        val size = mutableIntStateOf(11)
+        val separator = if (format == DocumentFormat.Csv) "," else "\t"
+        setThemedContent {
+            key(size.intValue) {
+                val raw = remember { numericTable(size.intValue, separator) }
+                val table = remember { parseStructured(format, raw) }
+                StructuredPreview("numbers", "numbers", raw, table, wide = wide)
+            }
+        }
+
+        fun bodyCells(): Int {
+            val nodes =
+                compose
+                    .onAllNodes(
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and
+                            hasAnyAncestor(hasTestTag("artifact_csv_table_grid")) and
+                            !hasAnyAncestor(hasTestTag("artifact_csv_table_header")),
+                        useUnmergedTree = true,
+                    )
+                    .fetchSemanticsNodes()
+            val measured = nodes.count { it.size.width > 0 && it.size.height > 0 }
+            assertEquals(nodes.size, measured)
+            text("8").assertIsDisplayed()
+            return measured
+        }
+        assertEquals(80, bodyCells())
+        updateAndSettle { size.intValue = 101 }
+        val initial = bodyCells()
+        assertTrue("Initial body cells = $initial", initial in 80..320)
+        updateAndSettle { size.intValue = 500 }
+        assertEquals(initial, bodyCells())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
+    fun largeCsvReachesLastCellAndHandsOffAtTheHorizontalEdge() {
+        val raw = numericTable(500)
+        val table = parseStructured(DocumentFormat.Csv, raw)
+        val position = ScrollState(0)
+        lateinit var scope: CoroutineScope
+        setThemedContent {
+            scope = rememberCoroutineScope()
+            HorizontalPager(rememberPagerState(pageCount = { 2 }), Modifier.fillMaxSize()) { page ->
+                if (page == 0) {
+                    StructuredPreview("csv", "numbers.csv", raw, table, position = position)
+                } else {
+                    Text("Next document")
+                }
+            }
+        }
+
+        val grid = tag("artifact_csv_table_grid")
+        scrollBy(grid, 20_000f)
+        text("Header7").assertIsDisplayed()
+        updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
+        text("3999").performScrollTo().assertIsDisplayed()
+        assertEquals("tnum", text("3999").textLayout().layoutInput.style.fontFeatureSettings)
+        grid.performTouchInput { swipeLeft() }
+        text("Next document").assertIsDisplayed()
+    }
+
+    @Test
+    fun largeCsvSortAndFilterReachRowsBeyondTheInitialScreen() {
+        val raw = numericTable(500)
+        val table = parseStructured(DocumentFormat.Csv, raw)
+        lateinit var find: PreviewFindController
+        setThemedContent {
+            find = rememberPreviewFindController("numbers")
+            StructuredPreview("csv", "numbers.csv", raw, table, find = find)
+        }
+        val header = tag("artifact_csv_header_0")
+        val width = header.getUnclippedBoundsInRoot().width
+        header.performClick()
+        header.performClick()
+        compose.waitUntilRowOrder("3992", "3984")
+        header.performClick()
+        compose.waitUntilRowOrder("8", "16")
+        updateAndSettle {
+            find.open()
+            find.commitQuery("3992")
+        }
+        compose.awaitText("3992")
+        assertTrue(text("3992").textLayout().layoutInput.text.spanStyles.isNotEmpty())
+        assertEquals(width, header.getUnclippedBoundsInRoot().width)
+        copyButton(UiR.string.conversation_table_copy).performClick()
+        compose.waitUntil(5_000) { clipboard() != null }
+        assertEquals(numericTable(500, "\t"), clipboard())
+    }
 
     @Test
     fun csvTableRendersScrollsKeepsCopyActionFixedAndCopiesTsv() {
@@ -800,6 +912,8 @@ internal fun StructuredPreview(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     find: PreviewFindController? = null,
+    wide: Boolean = false,
+    position: ScrollState = rememberScrollState(),
 ) {
     val item = ArtifactItem(id, title, ArtifactKind.File, null)
     val preview =
@@ -810,8 +924,8 @@ internal fun StructuredPreview(
         )
     ArtifactPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
-        position = rememberScrollState(),
-        wide = false,
+        position = position,
+        wide = wide,
         chrome = ViewerPageChrome(onFeedback = null),
         modifier = modifier,
         active = active,

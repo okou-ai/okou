@@ -294,6 +294,30 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
     }
 
     @Test
+    fun csvSelectAllQuotesTheWholeBodyIncludingRowsBeyondTheFirstScreen() {
+        val rows = (1..100).map { listOf("Item ${it.toString().padStart(3, '0')}", "Value $it") }
+        val table = ArtifactStructuredText.Table("CSV", listOf(listOf("Item", "Value")) + rows)
+        val preview =
+            artifactPreview(
+                "art-csv",
+                "metrics.csv",
+                "file-csv",
+                ArtifactContent.Text(
+                    table.rows.joinToString("\n") { it.joinToString(",") },
+                    structured = table,
+                ),
+                contentType = "text/csv",
+            )
+        val quotes = mutableListOf<ComposerFeedbackSelection>()
+        val target = recordingQuoteTarget("file-csv", "metrics.csv", "art-csv", quotes)
+        val provider = renderArtifactPreview({ preview }, target = { target })
+        val menu = longClickMenu(provider, "Item 001")
+        val expanded = selectAll(provider, menu).second
+        invokeMenuItem(provider, expanded.single { it.key == MenuKeys.Quote })
+        assertEquals(rows.flatten().joinToString("\n"), quotes.single().quote)
+    }
+
+    @Test
     fun codePreviewPreservesActiveSelectionAcrossStyleOnlyRehighlightAndAppliesAfterClear() {
         val quoted = mutableListOf<ComposerFeedbackSelection>()
         val target =

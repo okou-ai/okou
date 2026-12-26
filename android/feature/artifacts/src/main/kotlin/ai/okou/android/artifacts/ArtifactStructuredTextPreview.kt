@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,9 +79,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val StructuredTableHorizontalPadding = 12.dp
 // iOS's CSV reader pads every cell by 12 pt on all sides.
-internal val StructuredTableCellPadding = PaddingValues(StructuredTableHorizontalPadding)
+private val StructuredTablePadding = 12.dp
+internal val StructuredTableCellPadding = PaddingValues(StructuredTablePadding)
 private val StructuredTableMinimumColumnWidth = 64.dp
 private val StructuredTableMaximumColumnWidth = 240.dp
 
@@ -99,6 +102,7 @@ fun ArtifactStructuredTextPreview(
                 modifier = modifier,
                 active = active,
                 find = find,
+                selectionActive = selectionActive,
             )
         is ArtifactStructuredText.FormattedJson ->
             ArtifactCodePreview(
@@ -138,6 +142,7 @@ fun ArtifactStructuredTextPreview(
 private fun ArtifactTablePreview(
     table: ArtifactStructuredText.Table,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
+    selectionActive: () -> Boolean,
     modifier: Modifier = Modifier,
     active: Boolean = true,
     find: PreviewFindController? = null,
@@ -155,16 +160,6 @@ private fun ArtifactTablePreview(
         mode = PreviewFindMode.FilterRows,
     )
     val allDataRows = remember(rows) { rows.drop(1) }
-    val numericCells =
-        remember(allDataRows) {
-            buildSet {
-                for (row in allDataRows) {
-                    for (cell in row) {
-                        if (isNumericTableCell(cell)) add(cell)
-                    }
-                }
-            }
-        }
     val display =
         rememberTableDisplayState(
             tableKey = rows,
@@ -212,37 +207,26 @@ private fun ArtifactTablePreview(
                         .width(gridWidth)
                         .testTag("artifact_csv_table_grid"),
                 ) {
-                    val bodyStyle = MaterialTheme.typography.bodyMedium
-                    val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
-                    val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
                     TableHeaderRow(
                         titles = rows.first(),
                         widths = widths,
                         sortState = display.sortState,
                         hasSortableRows = hasSortableRows,
                         interactive = interactiveActive,
-                        style = headerStyle,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                         onToggleColumn = display.onToggleColumn,
                         rowTag = "artifact_csv_table_header",
                         cellTagPrefix = "artifact_csv_header_",
                     )
-                    for ((dataIndex, row) in display.rows.withIndex()) {
-                        Row(
-                            if (dataIndex % 2 == 1) Modifier.background(okouColors.fillHover)
-                            else Modifier,
-                        ) {
-                            for ((column, value) in row.withIndex()) {
-                                TableCellText(
-                                    text = value,
-                                    highlightQuery = display.activeHighlightQuery,
-                                    style = if (value in numericCells) numberStyle else bodyStyle,
-                                    modifier =
-                                        Modifier.width(widths[column])
-                                            .padding(StructuredTableCellPadding),
-                                )
-                            }
-                        }
-                    }
+                    TableBodyRows(
+                        rows = display.rows,
+                        widths = widths,
+                        highlightQuery = display.activeHighlightQuery,
+                        selectionActive = selectionActive,
+                    )
                 }
                 if (display.emptyFilter) {
                     DisableSelection {
@@ -266,6 +250,73 @@ private fun ArtifactTablePreview(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TableBodyRows(
+    rows: List<List<String>>,
+    widths: List<Dp>,
+    highlightQuery: String,
+    selectionActive: () -> Boolean,
+) {
+    val scroll = LocalReadingScroll.current
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val density = LocalDensity.current
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val minHeight = with(density) { bodyStyle.lineHeight.toDp() + StructuredTablePadding * 2 }
+    val minHeightPx = with(density) { minHeight.roundToPx() }
+    val total = rows.size
+    // Wrapping and the header can only push a row farther down. Include one extra batch
+    // ahead of the screen and retain the same row identities when selection expands the table.
+    val count by
+        remember(scroll, windowHeight, minHeightPx, total, selectionActive) {
+            derivedStateOf {
+                if (scroll == null || selectionActive()) total
+                else {
+                    val batch = 8
+                    val bottom = (scroll.value + windowHeight) / minHeightPx
+                    minOf(total, (bottom / batch + 2) * batch)
+                }
+            }
+        }
+    val stripe = LocalOkouColors.current.fillHover
+    val plainRow = Modifier.heightIn(min = minHeight)
+    val stripedRow = plainRow.background(stripe)
+    for (index in 0 until count) {
+        TableBodyRow(
+            rows[index],
+            widths,
+            highlightQuery,
+            if (index % 2 == 1) stripedRow else plainRow,
+        )
+    }
+    if (count < total) {
+        // Reserve the unrendered rows at their minimum height, rounding each row separately.
+        val remaining = with(density) { (minHeightPx * (total - count)).toDp() }
+        Spacer(Modifier.size(width = 0.dp, height = remaining))
+    }
+}
+
+@Composable
+private fun TableBodyRow(
+    row: List<String>,
+    widths: List<Dp>,
+    highlightQuery: String,
+    modifier: Modifier,
+) {
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
+    Row(modifier) {
+        for ((column, value) in row.withIndex()) {
+            val numeric = remember(value) { isNumericTableCell(value) }
+            TableCellText(
+                text = value,
+                highlightQuery = highlightQuery,
+                style = if (numeric) numberStyle else bodyStyle,
+                modifier = Modifier.width(widths[column]).padding(StructuredTableCellPadding),
+            )
         }
     }
 }
@@ -546,7 +597,7 @@ internal fun structuredTableColumnWidths(
         with(density) {
             val headerStyle = body.copy(fontWeight = FontWeight.SemiBold)
             // Modifier.padding rounds each side separately.
-            val padding = StructuredTableHorizontalPadding.roundToPx() * 2
+            val padding = StructuredTablePadding.roundToPx() * 2
             val maxTextPx =
                 (StructuredTableMaximumColumnWidth.roundToPx() - padding).coerceAtLeast(1)
             val constraints = Constraints(maxWidth = maxTextPx)
