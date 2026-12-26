@@ -7,6 +7,7 @@ import ai.okou.android.chat.HistoryTranscript as Transcript
 import ai.okou.android.chat.RunOutputSignal as Signal
 import ai.okou.android.designsystem.foundations.OkouMotion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -288,5 +289,102 @@ class RunOutputModelTest {
         assertNull(owner.model.target.value)
         assertTrue(owner.current.controlRunIds(owner.model.state.value).isEmpty())
         assertTrue(owner.model.state.value.messages.isEmpty())
+    }
+
+    @Test
+    fun fastAndSlowCadenceReplaysKeepEarlierSnapshotsImmutableIncludingLongUnicode() {
+        fun replay(chunks: Int, spacingMillis: Long, piece: String): List<RunOutputState> {
+            val owner = Owner()
+            val target = owner.target
+            val snapshots = mutableListOf<RunOutputState>()
+            val dispatcher = UnconfinedTestDispatcher(owner.clock.testScheduler)
+            val collector =
+                owner.clock.backgroundScope.launch(dispatcher) {
+                    owner.model.state.collect { state ->
+                        if (state.messages.isNotEmpty()) snapshots.add(state)
+                    }
+                }
+            for (index in 0 until chunks) {
+                owner.model.receive(target, delta(index.toLong(), piece))
+                if (index + 1 < chunks) {
+                    owner.clock.advanceTimeBy(spacingMillis)
+                    owner.clock.runCurrent()
+                }
+            }
+            owner.clock.advanceUntilIdle()
+            owner.model.close()
+            collector.cancel()
+            return snapshots
+        }
+
+        val ascii = "0123456789abcdefghijklmn"
+        val fastSnapshots = replay(chunks = 60, spacingMillis = 50L, piece = ascii)
+        assertEquals(20, fastSnapshots.size)
+        fastSnapshots.forEachIndexed { index, snapshot ->
+            assertEquals(
+                ascii.repeat((index + 1) * 3),
+                snapshot.messages.single().blocks.single().text,
+            )
+        }
+
+        val slowSnapshots = replay(chunks = 20, spacingMillis = 150L, piece = ascii)
+        assertEquals(20, slowSnapshots.size)
+        slowSnapshots.forEachIndexed { index, snapshot ->
+            assertEquals(ascii.repeat(index + 1), snapshot.messages.single().blocks.single().text)
+        }
+
+        val unicode = "含中文 🐈".repeat(10)
+        val unicodeSnapshots = replay(chunks = 120, spacingMillis = 50L, piece = unicode)
+        assertEquals(40, unicodeSnapshots.size)
+        unicodeSnapshots.forEachIndexed { index, snapshot ->
+            assertEquals(
+                unicode.repeat((index + 1) * 3),
+                snapshot.messages.single().blocks.single().text,
+            )
+        }
+    }
+
+    @Test
+    fun unchangedBlocksReuseSnapshotsAcrossMultiBlockFlushesEmptyDeltasAndReconcile() {
+        val owner = Owner()
+        val target = owner.target
+        owner.receive(target, delta(0, "First block"))
+        val firstPublished = owner.model.state.value.messages.single()
+
+        owner.model.receive(target, delta(0, "Second ", "second-event"))
+        owner.model.receive(target, delta(1, "block", "second-event"))
+        owner.clock.advanceUntilIdle()
+
+        val multiBlockMessages = owner.model.state.value.messages
+        assertEquals(listOf(eventId, "second-event"), multiBlockMessages.map { it.id })
+        assertSame(firstPublished, multiBlockMessages[0])
+        assertEquals("Second block", multiBlockMessages[1].blocks.single().text)
+        val secondPublished = multiBlockMessages[1]
+
+        // Reconciling a persisted sibling emits a new state while reusing surviving snapshots.
+        owner.receive(target, delta(0, "Third block", "third-event"))
+        assertEquals(3, owner.model.state.value.messages.size)
+        val settledThird = owner.current.transcript!!.copy(persistedIds = setOf("third-event"))
+        owner.current = owner.current.copy(transcript = settledThird)
+        owner.model.reconcile()
+        val afterReconcile = owner.model.state.value.messages
+        assertEquals(listOf(eventId, "second-event"), afterReconcile.map { it.id })
+        assertSame(firstPublished, afterReconcile[0])
+        assertSame(secondPublished, afterReconcile[1])
+
+        // An empty delta keeps its cached snapshot when a sibling update emits a new state.
+        owner.model.receive(target, delta(2, "", "second-event"))
+        owner.model.receive(target, delta(1, " updated"))
+        owner.clock.advanceUntilIdle()
+        val afterUpdate = owner.model.state.value.messages
+        assertEquals("First block updated", afterUpdate[0].blocks.single().text)
+        assertEquals("First block", firstPublished.blocks.single().text)
+        assertSame(secondPublished, afterUpdate[1])
+
+        owner.model.close()
+        assertTrue(owner.model.state.value.messages.isEmpty())
+        assertEquals("First block", firstPublished.blocks.single().text)
+        assertEquals("First block updated", afterUpdate[0].blocks.single().text)
+        assertEquals("Second block", secondPublished.blocks.single().text)
     }
 }
