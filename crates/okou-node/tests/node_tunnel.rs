@@ -1291,6 +1291,37 @@ async fn fs_preserves_names_and_distinguishes_missing_from_invalid_paths() {
 }
 
 #[tokio::test]
+async fn fs_upload_follows_parent_links_and_rejects_destination_links() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("folder");
+    let link = dir.path().join("link");
+    let note = link.join("note");
+    let alias = dir.path().join("alias");
+    std::fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    std::os::unix::fs::symlink(&note, &alias).unwrap();
+
+    for (path, status) in [(&note, 204), (&link, 400), (&alias, 400)] {
+        let request = format!(
+            "PUT /v1/fs/write?path={} HTTP/1.1\r\nContent-Length: 4\r\n\r\nnote",
+            path.display()
+        );
+        let response = client.http("svc:fs", request).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status}")),
+            "{response}"
+        );
+    }
+    assert_eq!(std::fs::read_link(link).unwrap(), folder);
+    assert_eq!(std::fs::read_link(alias).unwrap(), note);
+    assert_eq!(std::fs::read(folder.join("note")).unwrap(), b"note");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[tokio::test]
 async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1502,9 +1533,10 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
 }
 
 #[tokio::test]
-async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
+async fn fs_flushes_416_and_rejects_fifo_reads_and_writes() {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileTypeExt;
 
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1546,6 +1578,14 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
     .expect("fs_read must not hang on a FIFO");
     assert!(fifo_resp.starts_with("HTTP/1.1 400"), "{fifo_resp}");
     assert!(fifo_resp.contains("Path is not a file"), "{fifo_resp}");
+
+    let write = format!(
+        "PUT /v1/fs/write?path={} HTTP/1.1\r\n\r\n",
+        fifo_path.display()
+    );
+    let response = service_http(&node, "svc:fs", &write).await;
+    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    assert!(fifo_path.metadata().unwrap().file_type().is_fifo());
 }
 
 #[tokio::test]

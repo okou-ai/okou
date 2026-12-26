@@ -741,6 +741,9 @@ grant, so direct reads and writes there return `403 permission_denied`.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
   committed by atomic rename (`204`). Read-only folders reject writes.
+  Desktop and standalone nodes allow links in parent directories. If the
+  destination itself is a link or another non-regular entry, the upload
+  fails with `400 bad_request` before rename.
   Committing a write invalidates the host's search snapshots, including
   aliases and Android home. The next search rebuilds its index. Older scans
   cannot repopulate the cache after invalidation.

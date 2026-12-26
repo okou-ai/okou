@@ -160,6 +160,14 @@ impl Writer for Upload {
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
+            // Rename replaces the final entry itself, even for a link to a directory.
+            match std::fs::symlink_metadata(&self.path) {
+                Ok(meta) if !meta.is_file() => {
+                    return Err(Error::BadRequest("Destination is not a regular file"));
+                }
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err.into()),
+                _ => {}
+            }
             std::fs::rename(&self.temp, &self.path)?;
             self.index.invalidate();
             let _ = self.temp.keep();
