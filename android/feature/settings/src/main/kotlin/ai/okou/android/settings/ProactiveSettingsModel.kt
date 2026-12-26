@@ -114,7 +114,8 @@ class ProactiveSettingsModel(
     }
 
     fun refresh() {
-        feedSources.invalidate()
+        // A scheduled retry covers the refresh. Rows still restoring must share its delay.
+        if (feedSources.failedReaders.none { get(it).reading }) feedSources.invalidate()
         settings.values.forEach { it.refresh() }
     }
 
@@ -135,6 +136,9 @@ private class ProactiveFeedSourcesRead(
 
     // Cache restore can stagger rows. Each row consumes a shared failure once per attempt.
     private val attempts = mutableListOf<Read>()
+
+    val failedReaders: Set<ProactiveSetting>
+        get() = attempts.lastOrNull()?.failedFor.orEmpty()
 
     suspend fun read(setting: ProactiveSetting): ForYouSources {
         val read = attempts.firstOrNull { setting !in it.failedFor } ?: startRead()
@@ -233,6 +237,9 @@ class ProactiveSettingOwner(
                     mutable.value = current.copy(initialReadStartedAt = null)
             },
         )
+
+    internal val reading: Boolean
+        get() = reader.running
 
     fun show() {
         if (visible) return

@@ -4,6 +4,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -16,6 +17,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -513,6 +515,46 @@ class ForYouSourceSettingsTest {
         model.suggestions.awaitConfirmed(false)
         model.morningBrief.awaitConfirmed(false)
         assertEquals(1, fixture.reads.count { it == "feed-sources" })
+    }
+
+    @Test
+    fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
+        val attempts = mutableListOf<Long>()
+        val identity = WorkspaceIdentity("https://example.test", "member", "session", "workspace")
+        ApiTransport(
+                identity.apiOrigin.toHttpUrl(),
+                tokens = {
+                    attempts += testScheduler.currentTime
+                    throw httpError(429, retryAfter = 9)
+                },
+                version = "0.1.0",
+                dispatcher = StandardTestDispatcher(testScheduler),
+            )
+            .use { transport ->
+                val model =
+                    ProactiveSettingsModel(
+                        this,
+                        ProactivePreferencesService(transport),
+                        identity,
+                        cache = null,
+                        authorized = { true },
+                        onSessionFailure = { throw it },
+                        notice = {},
+                        clock = TimeSource.Monotonic,
+                    )
+                val first = model[Setting.WhatsNew]
+                val late = model[Setting.Offers]
+                runStep { first.show() }
+                advanceAndRun(100)
+                model.refresh()
+                // Another row reaches the feed after restoring its cache.
+                advanceAndRun(100)
+                late.show()
+                advanceUntilIdle()
+                assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+                assertTrue(first.state.value.readFailed)
+                assertTrue(late.state.value.readFailed)
+            }
     }
 
     @Test
