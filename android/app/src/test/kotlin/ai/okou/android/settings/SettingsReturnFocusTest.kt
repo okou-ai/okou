@@ -96,7 +96,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 focus: FocusManager,
                 setMode: (InputMode) -> Unit,
                 currentSession: () -> SessionModel,
-                replaceSession: () -> SessionModel,
+                replaceSession: () -> Unit,
             ) -> Unit,
     ) {
         val stores = mutableListOf<ViewModelStore>()
@@ -172,7 +172,6 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                         replacement.uiState.value.generation,
                     )
                     onIdle { activeSession = replacement }
-                    replacement
                 },
             )
         } finally {
@@ -288,6 +287,49 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                     assertReturnFocus("Email updates", returnMode, setMode)
                     text("Account and security").assertIsNotFocused()
                 }
+
+                // Direct Email updates sheet dismissal also uses input mode on return.
+                for ((openMode, returnMode) in
+                    listOf(
+                        InputMode.Touch to InputMode.Keyboard,
+                        InputMode.Keyboard to InputMode.Touch,
+                    )) {
+                    activateRow(focus, openMode, setMode, email)
+                    awaitLabel("Check your account email", 5_000)
+                    onIdle { setMode(returnMode) }
+                    pressDialogBack()
+                    waitGone(hasText("Check your account email"), 5_000)
+                    assertEquals(emailBounds, email.assertIsDisplayed().bounds())
+                    assertReturnFocus("Email updates", returnMode, setMode)
+                }
+            }
+        }
+
+    @Test
+    fun settingsOverviewSignOutCancelCoversAllInputModesAndConfirmRetires() =
+        compose.withKeyboardInput {
+            withSettingsSession { focus, setMode, _, _ ->
+                val signOut = text("Sign out").performScrollTo()
+                val signOutBounds = signOut.assertIsDisplayed().bounds()
+                for ((openMode, returnMode) in modeCombinations) {
+                    activateRow(focus, openMode, setMode, signOut)
+                    awaitLabel("Sign out of Okou?", 5_000)
+                    onIdle { setMode(returnMode) }
+                    text("Cancel").performClick()
+                    waitGone(hasText("Sign out of Okou?"), 5_000)
+                    assertEquals(signOutBounds, signOut.assertIsDisplayed().bounds())
+                    assertReturnFocus("Sign out", returnMode, setMode)
+                }
+
+                val auth = app.authentication as TestAuthentication
+                onIdle { auth.signOutAction = { error("Sign-out failed") } }
+                activateRow(focus, InputMode.Touch, setMode, signOut)
+                awaitLabel("Sign out of Okou?", 5_000)
+                onIdle { setMode(InputMode.Keyboard) }
+                node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+                waitGone(hasText("Sign out of Okou?"), 5_000)
+                awaitLabel(app.getString(R.string.auth_sign_out_failed), 5_000)
+                text("Sign out").performScrollTo().assertIsNotFocused()
             }
         }
 
@@ -357,12 +399,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
                     // Deliberately focusing another control while waiting retires the return.
                     onIdle { setMode(InputMode.Keyboard) }
-                    val account = text("Account and security").performScrollTo()
-                    account.focus(assertSuccess = false).assertIsFocused()
+                    val signOut = text("Sign out").performScrollTo()
+                    signOut.focus(assertSuccess = false).assertIsFocused()
 
                     gate.release.countDown()
                     awaitLabel("Developer options", 5_000)
-                    account.assertIsFocused()
+                    signOut.assertIsFocused()
                     text("Developer options").assertIsNotFocused()
                 }
 

@@ -25,10 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,16 +39,14 @@ fun EmailSubscriptionSetting(
     openAccount: () -> Unit,
 ) {
     val title = stringResource(R.string.settings_email_updates)
-    var dismissToken by remember { mutableIntStateOf(0) }
     SettingsTrigger(
-        dismissToken = dismissToken,
         content = { dismiss ->
             EmailSubscriptionSheet(
                 title,
                 model,
                 dismiss,
                 openAccount = {
-                    dismissToken++
+                    dismiss.withoutFocusReturn()
                     openAccount()
                 },
                 actionsEnabled,

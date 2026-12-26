@@ -89,6 +89,14 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         row.assertIsNotFocused()
         compose.runOnIdle { mode = InputMode.Keyboard }
         row.assertIsNotFocused()
+
+        // Touch open followed by Keyboard return restores focus to the App updates row.
+        compose.runOnIdle { mode = InputMode.Touch }
+        row.assertIsNotFocused().performClick()
+        text("Retry check").assertIsDisplayed()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        compose.runOnIdle { open = false }
+        row.assertIsFocused()
     }
 
     @Test

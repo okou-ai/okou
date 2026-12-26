@@ -40,9 +40,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -98,13 +100,18 @@ fun UpdateSettingsRow(
     open: () -> Unit,
 ) {
     val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(detailsOpen, restoreFocus) {
         if (!detailsOpen && restoreFocus) {
             restoreFocus = false
-            focus.restoreFocusIfKeyboard(inputMode)
+            if (inputMode.inputMode == InputMode.Touch) {
+                if (focused) focusManager.clearFocus()
+            } else {
+                focus.restoreFocusIfKeyboard(inputMode)
+            }
         }
     }
     // Two lines of body text can be taller than the title and its smaller version caption.
@@ -123,7 +130,8 @@ fun UpdateSettingsRow(
         valueMaxLines = if (settingsDetailsStacked()) 1 else 2,
         reserveValueSpace = true,
         onClick = {
-            restoreFocus = focused
+            if (focused) focusManager.clearFocus()
+            restoreFocus = true
             open()
         },
         valueLeading =
