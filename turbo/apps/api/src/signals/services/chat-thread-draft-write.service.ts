@@ -17,6 +17,7 @@ import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { publishThreadListChanged$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { repairUserMessageText } from "./chat-user-message.service";
+import { replacementUpdate } from "./chat-thread-draft-receipts";
 
 interface ChatThreadDraftWrite {
   readonly snapshot?: {
@@ -181,11 +182,7 @@ export const persistChatThreadDraft$ = command(
           : undefined,
         set: {
           ...snapshot,
-          // Ordinary edits omit this column. On delivery keep the edit identity
-          // for lost responses, but drop the previous epoch's signed content.
-          draftReplacement: sent
-            ? sql`${chatThreadDrafts.draftReplacement} - 'sync'`
-            : draftReplacement,
+          draftReplacement: replacementUpdate(sent, draftReplacement),
           draftUserMessage,
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,

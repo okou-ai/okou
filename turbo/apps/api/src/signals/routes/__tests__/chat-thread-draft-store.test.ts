@@ -11,6 +11,7 @@ import {
 import { projectChatContract } from "@okouai/api-contracts/contracts/project-chat";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { mockNow, now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { projectChatRoutes } from "../project-chat";
@@ -682,8 +683,81 @@ test("equal replacements keep the winning writer, including on an explicit erase
   expect(cleared.replacement).toStrictEqual({ ...erase, sync: cleared.sync });
   expect(
     (await recoverDraft(member, id, replacement.id)).replacement,
-  ).toBeUndefined();
+  ).toStrictEqual(replacement);
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
+});
+
+test("a lost save is still acknowledged after other replacements and deliveries", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const first = { id: randomUUID(), revision: 7 };
+  const second = { id: randomUUID(), revision: 2 };
+  const third = { id: randomUUID(), revision: 4 };
+  const start = now();
+  const day = 24 * 60 * 60 * 1000;
+  mockNow(start);
+  let { sync } = await recoverDraft(member, id);
+  async function replace(text: string, replacement: typeof first) {
+    const { body } = await accept(
+      syncDraft(member, id, {
+        sync,
+        sent: "replaceIfUnchanged",
+        replacement,
+        draftUserMessage: textDocument(text),
+      }),
+      [200],
+    );
+    expect(body.refresh).toBeFalsy();
+    sync = body.sync;
+  }
+  async function deliver() {
+    const { body } = await accept(
+      syncDraft(member, id, {
+        sync,
+        sent: "ifUnchanged",
+        draftUserMessage: null,
+      }),
+      [200],
+    );
+    expect(body.refresh).toBeFalsy();
+    sync = body.sync;
+  }
+
+  await replace("C", first);
+  await deliver();
+  mockNow(start + day);
+  await replace("X", second);
+  mockNow(start + 2 * day);
+  await replace("B", third);
+  const latest = await recoverDraft(member, id);
+  expect(latest.draftUserMessage).toStrictEqual(textDocument("B"));
+  expect(latest.replacement).toBeUndefined();
+  for (const receipt of [first, second, { ...third, sync }]) {
+    await expect(recoverDraft(member, id, receipt.id)).resolves.toStrictEqual({
+      ...latest,
+      replacement: receipt,
+    });
+  }
+
+  await deliver();
+  mockNow(start + 31 * day - 1);
+  const cleared = await recoverDraft(member, id, first.id);
+  expect(cleared.draftUserMessage).toBeNull();
+  expect(cleared.replacement).toStrictEqual(first);
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+
+  // Retention starts at supersession. Later writes cannot extend it.
+  mockNow(start + 31 * day);
+  expect(
+    (await recoverDraft(member, id, first.id)).replacement,
+  ).toBeUndefined();
+  expect((await recoverDraft(member, id, second.id)).replacement).toStrictEqual(
+    second,
+  );
+  expect((await recoverDraft(member, id, third.id)).replacement).toStrictEqual(
+    third,
+  );
 });
 
 test("a delayed delivery clears only the submitted version of a private draft", async () => {

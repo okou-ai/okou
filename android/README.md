@@ -1857,10 +1857,16 @@ sends that ID and the local edit revision with `sent: "replaceIfUnchanged"`.
 At commit the server checks the submitted version again. A match saves the
 draft and a receipt with the ID, local edit revision and signed snapshot in
 one operation. A conflict leaves the winning draft untouched. Ordinary edits
-and erasures preserve the receipt. Each thread draft keeps at most one
-receipt. Another conditional replacement overwrites it. Delivery removes
-the signed snapshot and keeps only the ID and local edit revision. A legacy
-draft write discards the receipt.
+and erasures preserve the receipt. Only the latest replacement can carry a
+signed snapshot. Delivery removes that snapshot and keeps the ID and local
+edit revision.
+
+When another conditional replacement succeeds, the server moves the previous
+ID and revision into the same draft row's history. It keeps up to 128 past
+receipts per draft for 30 days from the time each was superseded. Expired
+receipts stop matching immediately and are pruned on the next replacement.
+A legacy draft write discards all receipts. Once a receipt is unavailable,
+Android cannot distinguish a lost response from a save that never committed.
 
 After a conflict or lost response, Android includes the pending ID in the
 next draft GET. It also makes this read if the user edits the draft while
@@ -1868,12 +1874,13 @@ the conditional save is in flight. Another device may already have sent the
 draft by the time the response arrives.
 
 Only a matching ID returns the receipt alongside the current draft.
-If the acknowledged edit is still the last local edit, Android
-adopts the current draft, including a later deletion. Newer typing or an
-explicit erase merges from the signed snapshot in the receipt, even after
-a restart. If another device already sent the draft, the ID and revision
-still confirm the save. Android adopts the current draft and treats any
-newer local input as independent of the delivered draft.
+If the acknowledged edit is still the last local edit, Android adopts the
+current draft, including a later deletion. While a signed snapshot is
+available, newer typing or an explicit erase merges from it, even after a
+restart. If another device sent the draft or independently replaced it,
+the ID and revision still confirm the save. Android keeps the latest draft
+and treats newer local input as independent. The old receipt can no longer
+authorize a clear.
 
 If the user sends the replacement before the save response arrives, the
 pending send keeps the replacement ID. On acceptance Android records it

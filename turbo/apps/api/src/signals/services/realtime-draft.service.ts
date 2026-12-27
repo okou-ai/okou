@@ -25,6 +25,11 @@ import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
+import {
+  draftReplacementWithoutSync,
+  findReplacement,
+  recordReplacement,
+} from "./chat-thread-draft-receipts";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { repairUserMessageText } from "./chat-user-message.service";
 import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
@@ -76,7 +81,13 @@ function signed(
   return { ...state, signature: signature(target, state) };
 }
 
-async function readRow(db: ReadonlyDb, target: Target, replacementId?: string) {
+type ReceiptRead = "recover" | "supersede";
+
+async function readRow(
+  db: ReadonlyDb,
+  target: Target,
+  receiptRead?: ReceiptRead,
+) {
   if (target.threadId === null) {
     const [draft] = await db
       .select()
@@ -87,15 +98,14 @@ async function readRow(db: ReadonlyDb, target: Target, replacementId?: string) {
           eq(composerDrafts.userId, target.userId),
         ),
       );
-    return { draft, replacement: null };
+    return { draft, receipts: null };
   }
   // Do not fetch a second Y.Doc for ordinary reads or compare-and-swap attempts.
   const { draftReplacement, ...draft } = getTableColumns(chatThreadDrafts);
+  const receipts =
+    receiptRead === "recover" ? draftReplacement : draftReplacementWithoutSync;
   const [row] = await db
-    .select({
-      draft,
-      ...(replacementId ? { replacement: draftReplacement } : {}),
-    })
+    .select({ draft, ...(receiptRead ? { receipts } : {}) })
     .from(chatThreads)
     .leftJoin(
       chatThreadDrafts,
@@ -119,9 +129,9 @@ async function readRow(db: ReadonlyDb, target: Target, replacementId?: string) {
 async function readSnapshot(
   db: ReadonlyDb,
   target: Target,
-  replacementId?: string,
+  receiptRead?: ReceiptRead,
 ) {
-  const row = await readRow(db, target, replacementId);
+  const row = await readRow(db, target, receiptRead);
   if (!row) {
     return null;
   }
@@ -144,9 +154,7 @@ async function readSnapshot(
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
-    ...(row.replacement && row.replacement.id === replacementId
-      ? { replacement: row.replacement }
-      : {}),
+    receipts: row.receipts,
     draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
       target,
@@ -158,8 +166,18 @@ async function readSnapshot(
 }
 
 export function realtimeDraft(target: Target, replacementId?: string) {
-  return computed((get) => {
-    return readSnapshot(get(db$), target, replacementId);
+  return computed(async (get) => {
+    const current = await readSnapshot(
+      get(db$),
+      target,
+      replacementId ? "recover" : undefined,
+    );
+    if (!current) {
+      return null;
+    }
+    const { receipts, ...draft } = current;
+    const replacement = findReplacement(receipts, replacementId);
+    return replacement ? { ...draft, replacement } : draft;
   });
 }
 
@@ -277,7 +295,11 @@ const writeDraft$ = command(
     // Only a competing commit requires another merge.
     for (;;) {
       signal.throwIfAborted();
-      const current = await readSnapshot(db, target);
+      const current = await readSnapshot(
+        db,
+        target,
+        replacement ? "supersede" : undefined,
+      );
       signal.throwIfAborted();
       if (!current) {
         return chatThreadNotFound();
@@ -340,9 +362,11 @@ const writeDraft$ = command(
             snapshot: {
               ...fields,
               sent,
-              draftReplacement: replacement
-                ? { ...replacement, sync: committed }
-                : undefined,
+              draftReplacement: recordReplacement(
+                current.receipts,
+                replacement,
+                committed,
+              ),
             },
           },
           signal,
