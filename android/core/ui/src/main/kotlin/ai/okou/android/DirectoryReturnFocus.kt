@@ -241,10 +241,11 @@ fun Modifier.directoryReturnRowFocus(
     canChooseAlternative: Boolean,
     request: DirectoryReturnFocus.Request? = returnFocus.pending,
     rowStillPresent: (() -> Boolean)? = null,
-): Modifier =
-    when {
+): Modifier {
+    val row = then(LocalListPaneFocusObserver.current)
+    return when {
         request != null && rowKey == returnRowKey -> {
-            val base = then(PreserveReturnRowPosition).focusRequester(requester)
+            val base = row.then(PreserveReturnRowPosition).focusRequester(requester)
             if (rowStillPresent == null) {
                 base
             } else {
@@ -256,6 +257,7 @@ fun Modifier.directoryReturnRowFocus(
             }
         }
         canChooseAlternative ->
-            then(with(returnFocus) { PreserveReturnRowPosition.alternativeRow(rowKey) })
-        else -> this
+            row.then(with(returnFocus) { PreserveReturnRowPosition.alternativeRow(rowKey) })
+        else -> row
     }
+}

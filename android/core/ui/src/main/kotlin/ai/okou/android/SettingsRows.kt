@@ -525,8 +525,8 @@ fun SettingsMenuTrigger(
         }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
-    YieldToListFocus(restoreFocus && !open && !holdFocusReturn && !enabled) {
-        restoreFocus = false
+    if (restoreFocus && !open && !holdFocusReturn && !enabled) {
+        YieldToFocusMove { restoreFocus = false }
     }
     LaunchedWhenInteractive(
         open,

@@ -108,12 +108,12 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         withGatedStore(initiallyHeld = false) { _, store ->
             compose.withKeyboardInput {
                 val current = mutableStateOf("Asia/Shanghai")
-                val listFocus = ListPaneFocus()
+                val listFocus = PaneFocus()
                 var hostFocused by mutableStateOf(true)
                 renderPicker(store) {
                     val window = LocalWindowInfo.current
                     CompositionLocalProvider(
-                        LocalListPaneFocus provides listFocus,
+                        LocalPaneFocus provides listFocus,
                         LocalWindowInfo provides
                             object : WindowInfo by window {
                                 override val isWindowFocused: Boolean

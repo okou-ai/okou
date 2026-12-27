@@ -108,21 +108,22 @@ fun WorkspaceSearchInput(
             commitHistory.committedSelection = state.selection
         }
     }
-    val revertOnBlur = Modifier.onFocusChanged { focusState ->
-        val wasFocused = commitHistory.focused
-        commitHistory.focused = focusState.isFocused
-        if (
-            wasFocused &&
-                !focusState.isFocused &&
-                (commitHistory.composing || state.composition != null)
-        ) {
-            commitHistory.composing = false
-            state.revertUncommittedSearchText(
-                commitHistory.committedText,
-                commitHistory.committedSelection,
-            )
+    val revertOnBlur =
+        LocalListPaneFocusObserver.current.onFocusChanged { focusState ->
+            val wasFocused = commitHistory.focused
+            commitHistory.focused = focusState.isFocused
+            if (
+                wasFocused &&
+                    !focusState.isFocused &&
+                    (commitHistory.composing || state.composition != null)
+            ) {
+                commitHistory.composing = false
+                state.revertUncommittedSearchText(
+                    commitHistory.committedText,
+                    commitHistory.committedSelection,
+                )
+            }
         }
-    }
     if (leadingAction != null) {
         val hasText = state.text.isNotEmpty()
         WorkspaceSearchField(

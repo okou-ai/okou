@@ -50,30 +50,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Gates input and effects. A passive page is still drawn through the transition. Keep control
  * colors, opacity and layout tied to the underlying action's availability.
  */
 val LocalDestinationInteractive = compositionLocalOf { true }
-
-/** Only focus gained while a detail action is waiting can cancel its return. */
-class ListPaneFocus {
-    internal val gains = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
-    val observer = Modifier.onFocusChanged { if (it.hasFocus) onFocusGained() }
-
-    internal fun onFocusGained() {
-        gains.tryEmit(Unit)
-    }
-}
-
-// A focus group stays active when its children exchange focus. Observe inside scrollable lists
-// and toolbar groups as well as at the pane boundary. Only the list provides this modifier.
-val LocalListPaneFocusObserver = compositionLocalOf<Modifier> { Modifier }
-
-val LocalListPaneFocus = compositionLocalOf<ListPaneFocus?> { null }
 
 val LocalPagerSettled = compositionLocalOf { true }
 

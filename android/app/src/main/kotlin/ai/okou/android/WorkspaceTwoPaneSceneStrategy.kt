@@ -94,7 +94,7 @@ internal class WorkspaceTwoPaneScene(
 
     override val content: @Composable () -> Unit = {
         val detailExpanded = detailEntry != null && isPaneActive(key) && expandHost.expanded
-        val listFocus = remember { ListPaneFocus() }
+        val focus = remember { PaneFocus() }
         // A side bar or cutout widens the list pane, whose ground runs under it.
         val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val listEnd =
@@ -105,7 +105,7 @@ internal class WorkspaceTwoPaneScene(
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
-                    .then(listFocus.observer)
+                    .then(focus.observer)
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
             LiveTransitionLayer(
@@ -114,7 +114,7 @@ internal class WorkspaceTwoPaneScene(
                     if (detailExpanded) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
                 modifier = listModifier,
             ) {
-                CompositionLocalProvider(LocalListPaneFocusObserver provides listFocus.observer) {
+                CompositionLocalProvider(LocalListPaneFocusObserver provides focus.observer) {
                     listEntry.Content()
                 }
             }
@@ -134,7 +134,7 @@ internal class WorkspaceTwoPaneScene(
                                     .consumeWindowInsets(sides.only(WindowInsetsSides.Start)),
                         )
                 Box(detailModifier) {
-                    CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
+                    CompositionLocalProvider(LocalPaneFocus provides focus) {
                         detailEntry.Content()
                     }
                 }

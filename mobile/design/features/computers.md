@@ -107,7 +107,8 @@ shared row never gets local controls. The active workspace is implicit.
   inline **Unlink** action in the offline slot note opens the same destructive
   confirmation as the overflow menu. On cancellation, return keyboard focus
   to the entry that opened the dialog once it is available again. Cancel the
-  return if the phone is no longer linked or the user moved to the list pane.
+  return if the phone is no longer linked or the user focuses another control
+  in the list or detail pane while waiting.
   Keep a failed removal retryable. Remove the entry only after confirmed
   deletion. If the phone then fails to clear its saved link, keep the detail
   open and retry only local cleanup.
@@ -524,6 +525,8 @@ iOS, outdated computers surface the Help card message
   focus to search while access is being saved and verify it stays there when
   the write finishes. Repeat with search already focused behind the dialog.
   Move to a category tab during the save and verify the tab keeps focus.
+  With no matching computers, repeat the move to the empty state's
+  `Clear search` button and verify it keeps focus when the save finishes.
 - On Android, cancel an update while the action is temporarily disabled.
   Check that focus returns when `Update` becomes available again. Repeat
   after moving focus to Back and verify that Back keeps focus. With sharing

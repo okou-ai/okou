@@ -384,6 +384,7 @@ fun WorkspaceToolFilterButton(
                     ),
                 modifier =
                     Modifier.size(OkouControl.minimumTarget)
+                        .then(LocalListPaneFocusObserver.current)
                         .focusRequester(focusRequester)
                         .onFocusChanged { focused = it.isFocused }
                         .testTag(testTag)

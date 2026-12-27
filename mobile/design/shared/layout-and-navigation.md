@@ -285,9 +285,10 @@ and restores focus while active write locks hold the panel open.
     guards as system Back, dragging the sheet down, or tapping outside it.
     Keep native Back (including Android 14+ predictive sheet dismissal) when
     unguarded. Return keyboard focus to the trigger once the last modal
-    closes and the original window regains focus. In a split view, focus
-    behind the modal does not cancel that return. If the trigger is still
-    disabled after dismissal, let the user move to the list and stay there.
+    closes and the original window regains focus. Focus already behind
+    the modal does not cancel that return. If the trigger is still disabled,
+    wait until it is available. Cancel the return if the user moves focus
+    to another control while waiting, including within either pane.
 - **iOS:**
   - Uses native navigation Back (`chevron-left`), interactive right-swipe pop
     from Chat or For You back to the Sidebar (restricted to the leading edge on

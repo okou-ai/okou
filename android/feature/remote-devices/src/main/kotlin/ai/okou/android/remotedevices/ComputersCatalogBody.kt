@@ -465,7 +465,6 @@ fun ComputersCatalogBody(
                         request = returnRequest,
                         rowStillPresent = stillPresent,
                     )
-                    .then(LocalListPaneFocusObserver.current)
                     .testTag(rowKey)
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
@@ -884,7 +883,6 @@ private fun CloudComputersCard(
                             onClick = onManageLimit,
                             modifier =
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .then(LocalListPaneFocusObserver.current)
                                     .testTag("cloud-manage-limit"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {

@@ -234,6 +234,27 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
 
         // Moving within an already focused pane does not change its focus group's state.
         verification = SuspendGate()
+        moveFromSearchDuringAccessSave(verification, tag("search_type_Computers"))
+    }
+
+    @Test
+    @KeyboardInput
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun accessSaveKeepsFocusOnClearSearchWhenNoComputersMatch() {
+        val verification = SuspendGate()
+        val model = buildModel(DirectoryStub(reverifyHandler = { verification.hold() }))
+        compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
+        tag("chat_search_query").focus().replaceTextAndExpect("no matching computer") {
+            awaitLabel("No matching computers").assertIsDisplayed()
+        }
+        moveFromSearchDuringAccessSave(verification, text("Clear search"))
+    }
+
+    private fun moveFromSearchDuringAccessSave(
+        verification: SuspendGate,
+        destination: SemanticsNodeInteraction,
+    ) {
+        val access = tag("computer-agent-access-row")
         completeOnExit(verification.release) {
             access.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             text("Allow for 1 hour").performSemanticsAction(SemanticsActions.OnClick)
@@ -241,11 +262,10 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             tag("computer-access-sheet").assertDoesNotExist()
             access.assertIsNotEnabled()
             assertTrue(verification.started.isCompleted)
-            search.assertIsFocused()
-            val category = tag("search_type_Computers")
-            category.assertIsNotFocused().focus().assertIsFocused()
+            tag("chat_search_query").assertIsFocused()
+            destination.assertIsNotFocused().focus().assertIsFocused()
             verification.release.signalAndAwait { access.assertIsEnabled() }
-            category.assertIsFocused()
+            destination.assertIsFocused()
         }
     }
 

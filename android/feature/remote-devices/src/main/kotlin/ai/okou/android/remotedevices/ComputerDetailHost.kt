@@ -22,6 +22,7 @@ import ai.okou.android.PaneReadNotice
 import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
+import ai.okou.android.RestoreModalFocus
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -31,6 +32,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.WorkspaceDetailColumn
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
@@ -56,7 +58,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
-import ai.okou.android.restoreDetailFocusAfterModal
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workspaceDetailHorizontalInset
@@ -78,7 +79,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -315,21 +315,19 @@ fun ComputerDetailHost(
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
         val ground = LocalOkouColors.current.groupedBackground
-        val focusObserver =
-            Modifier.restoreDetailFocusAfterModal(
+        WorkspaceDetailColumn(scroll, modifier.fillMaxSize().pageGround(ground)) { body ->
+            RestoreModalFocus(
                 pending = restoreFocus != null && !modalVisible,
                 target = returnTarget,
                 targetEnabled = targetEnabled,
             ) {
                 restoreFocus = null
             }
-        Column(modifier.fillMaxSize().pageGround(ground)) {
             WorkspaceDetailTopBar(
                 title =
                     stringResource(
                         if (phone == null) R.string.computers_details else R.string.phone_title,
                     ),
-                modifier = focusObserver,
                 onBack = onBack.takeUnless { wide },
                 noBackTitleStartInset = inset,
                 containerColor = ground,
@@ -423,11 +421,7 @@ fun ComputerDetailHost(
                             presence?.state == RemoteDeviceHostLiveState.Online
 
                     Column(
-                        Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-                            .fillMaxWidth()
-                            .verticalScroll(scroll)
-                            .then(focusObserver)
-                            .pageBottomInset()
+                        body
                             .padding(horizontal = inset)
                             .padding(top = OkouSpace.sm, bottom = OkouSpace.xxl)
                             .testTag("computer-detail"),

@@ -338,7 +338,7 @@ internal class ComputerToolsUiTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp-mdpi")
-    fun cancellingUnlinkReturnsToItsOpenerUnlessFocusMovesToSearch() {
+    fun cancellingUnlinkReturnsToItsOpenerUnlessFocusMovesInEitherPane() {
         val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "unlink-focus")
         val id = "linked-phone"
         store.updateHostId(store.getOrCreateInstallationId().installationId, id)
@@ -348,14 +348,14 @@ internal class ComputerToolsUiTest {
             lateinit var input: InputModeManager
             openPhone {
                 input = LocalInputModeManager.current
-                val listFocus = remember { ListPaneFocus() }
+                val listFocus = remember { PaneFocus() }
                 Row {
                     BasicTextField(
                         state = rememberTextFieldState(),
                         modifier =
                             Modifier.width(344.dp).testTag("search").then(listFocus.observer),
                     )
-                    CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
+                    CompositionLocalProvider(LocalPaneFocus provides listFocus) {
                         Detail(ThisPhoneId, actionsEnabled = enabled)
                     }
                 }
@@ -395,14 +395,23 @@ internal class ComputerToolsUiTest {
             compose.runOnIdle { enabled = true }
             menu.assertIsFocused()
 
-            for (open in listOf(::openLink, ::openMenu)) {
-                cancelWhileDisabled(open, compose.onNodeWithContentDescription("Back"))
-                search.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
-                search.assertIsFocused()
+            fun moveWhileDisabled(
+                open: () -> Unit,
+                from: SemanticsNodeInteraction,
+                to: SemanticsNodeInteraction,
+            ) {
+                cancelWhileDisabled(open, from)
+                to.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
+                to.assertIsFocused()
                 compose.runOnIdle { enabled = true }
                 menu.assertIsEnabled().assertIsNotFocused()
                 slot.assert(!hasAnyDescendant(isFocused()))
-                search.assertIsFocused()
+                to.assertIsFocused()
+            }
+            val back = compose.onNodeWithContentDescription("Back")
+            for (open in listOf(::openLink, ::openMenu)) {
+                moveWhileDisabled(open, back, search)
+                moveWhileDisabled(open, search, back)
             }
             compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
         }

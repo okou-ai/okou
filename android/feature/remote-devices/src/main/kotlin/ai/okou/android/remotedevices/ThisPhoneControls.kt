@@ -41,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -364,7 +363,7 @@ internal fun PhoneConnection(
                         val open =
                             rememberModalOpener(
                                 focus,
-                                unlinkOpen || !LocalWindowInfo.current.isWindowFocused,
+                                unlinkOpen,
                                 onUnlink,
                                 enabled = enabled,
                             )

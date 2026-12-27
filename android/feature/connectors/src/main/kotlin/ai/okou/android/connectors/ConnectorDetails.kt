@@ -16,6 +16,7 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedback
 import ai.okou.android.PaneReadSnackbarHost
+import ai.okou.android.RestoreModalFocus
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -27,6 +28,7 @@ import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.SingleChoiceSharingForm
+import ai.okou.android.WorkspaceDetailColumn
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
@@ -51,7 +53,6 @@ import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberSingleChoiceSharingDraft
-import ai.okou.android.restoreDetailFocusAfterModal
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
@@ -71,7 +72,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -461,19 +461,20 @@ fun ConnectorDetails(
     if (paneSnackbar != null && entry != null) {
         PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
     }
-    val focusObserver =
-        Modifier.restoreDetailFocusAfterModal(
+    WorkspaceDetailColumn(
+        scroll,
+        Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background),
+    ) { body ->
+        RestoreModalFocus(
             pending = restoreAddFocus,
             target = addFocus.takeIf { panel == null && showsAddAccount },
             targetEnabled = canModify,
         ) {
             restoreAddFocus = false
         }
-    Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.connector_title),
-                modifier = focusObserver,
                 onBack = onBack,
                 backEnabled = !busy,
                 actions =
@@ -508,11 +509,7 @@ fun ConnectorDetails(
         } else {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(
-                    Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-                        .fillMaxWidth()
-                        .verticalScroll(scroll)
-                        .then(focusObserver)
-                        .pageBottomInset()
+                    body
                         .padding(horizontal = inset)
                         .padding(top = topPadding, bottom = 24.dp)
                         .testTag("connector-detail"),
