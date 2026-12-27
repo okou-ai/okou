@@ -73,13 +73,21 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             performRowAction = archiveOnSwipe(state, ChatRowAction.Archive),
             animationScale = 0f,
         )
-        val target = boundsOf(MENU_CHAT_A).top
+        val outgoing = chatNode(MENU_CHAT_A)
+        val start = outgoing.bounds()
         compose.runWithManualClock {
-            chatNode(MENU_CHAT_A).swipeLeft()
-            advanceAndExpect(32) {
-                chatNode(MENU_CHAT_A).assertDoesNotExist()
-                assertEquals(target, boundsOf(MENU_CHAT_B).top)
+            outgoing.performTouchInput {
+                down(centerRight - Offset(8.dp.toPx(), 0f))
+                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
+            nextFrameAndSettle()
+            assertTrue(outgoing.bounds().left < start.left)
+            outgoing.performTouchInput { up() }
+            onIdle { assertTrue(state.value.threads.first { it.id == MENU_CHAT_A }.archived) }
+            // Let the lazy list measure the removal and place the next child on separate frames.
+            repeat(2) { nextFrameAndSettle() }
+            assertEquals(start.top, boundsOf(MENU_CHAT_B).top)
+            outgoing.assertDoesNotExist()
         }
     }
 
