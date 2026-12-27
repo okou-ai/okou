@@ -1,4 +1,4 @@
-import { okouApiWorkerPreviewJobRef } from "@okouai/core/platform-service-origin";
+import { okouApiPreviewJobRef } from "@okouai/core/platform-service-origin";
 
 export interface SiteApiEnv {
   readonly OKOU_PREVIEW_JOB_REF?: string;
@@ -18,7 +18,9 @@ export function fetchSiteApi(
     !secret ||
     endpoint.protocol !== "https:" ||
     endpoint.port ||
-    okouApiWorkerPreviewJobRef(endpoint.hostname) !== ref
+    endpoint.username ||
+    endpoint.password ||
+    okouApiPreviewJobRef(endpoint.hostname) !== ref
   ) {
     throw new Error("Invalid hosted site preview authority");
   }

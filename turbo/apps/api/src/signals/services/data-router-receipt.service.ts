@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { okouApiWorkerPreviewJobRef } from "@okouai/core/platform-service-origin";
+import { okouApiPreviewJobRef } from "@okouai/core/platform-service-origin";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   dataRouterBillingRuns,
@@ -24,7 +24,7 @@ export function dataRouterBillingTarget() {
     return "production";
   }
   return backend.protocol === "https:"
-    ? okouApiWorkerPreviewJobRef(backend.hostname)
+    ? okouApiPreviewJobRef(backend.host)
     : null;
 }
 
