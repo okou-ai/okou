@@ -72,6 +72,7 @@ data class SqliteColumn(
     val name: String,
     val declaredType: String,
     val isPrimaryKey: Boolean,
+    val isVirtual: Boolean = false,
 )
 
 @Immutable
@@ -121,6 +122,13 @@ sealed interface SqliteCellValue {
 
     data class Text(val value: String) : SqliteCellValue
 }
+
+/** Rows that fit in a preview of the given number of stored columns. */
+fun sqlitePreviewRowLimit(
+    columnCount: Int,
+    maxRows: Int = MAX_SQLITE_ROWS,
+    maxCells: Int = MAX_SQLITE_CELLS,
+): Int = minOf(maxRows, maxOf(1, maxCells / columnCount))
 
 @Immutable
 data class SqliteTablePage(
@@ -312,7 +320,7 @@ object SqliteDatabaseReader {
                     readColumns(conn, schemaObject.name, maxColumns, storedOnly = true)
                 if (columns.isEmpty()) return SqliteTableReadResult.Failed
                 val colLimit = columns.size
-                val rowLimit = minOf(maxRows, maxOf(1, maxCells / colLimit))
+                val rowLimit = sqlitePreviewRowLimit(colLimit, maxRows, maxCells)
                 val projection =
                     columns.joinToString(", ") { column ->
                         val q = quoteSqliteIdentifier(column.name)
@@ -473,12 +481,14 @@ object SqliteDatabaseReader {
         var hasMore = false
         conn.prepare("PRAGMA main.table_xinfo($quoted)").use { stmt ->
             while (stmt.step()) {
-                when (stmt.getLong(6)) {
-                    0L,
-                    3L -> Unit // Ordinary and STORED generated columns.
-                    2L -> if (storedOnly) continue // VIRTUAL generated columns are schema-only.
-                    else -> continue
-                }
+                val isVirtual =
+                    when (stmt.getLong(6)) {
+                        0L,
+                        3L -> false // Ordinary and STORED generated columns.
+                        2L -> true // VIRTUAL generated columns are schema-only.
+                        else -> continue
+                    }
+                if (storedOnly && isVirtual) continue
                 if (columns.size >= maxColumns) {
                     hasMore = true
                     break
@@ -486,7 +496,14 @@ object SqliteDatabaseReader {
                 val name = if (stmt.isNull(1)) "" else stmt.getText(1)
                 val type = if (stmt.isNull(2)) "" else stmt.getText(2).trim()
                 val isPk = !stmt.isNull(5) && stmt.getLong(5) > 0L
-                columns.add(SqliteColumn(name = name, declaredType = type, isPrimaryKey = isPk))
+                columns.add(
+                    SqliteColumn(
+                        name = name,
+                        declaredType = type,
+                        isPrimaryKey = isPk,
+                        isVirtual = isVirtual,
+                    ),
+                )
             }
         }
         return columns to hasMore

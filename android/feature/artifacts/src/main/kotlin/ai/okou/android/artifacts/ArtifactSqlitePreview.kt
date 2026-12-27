@@ -69,6 +69,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -81,6 +82,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -587,7 +589,8 @@ private fun SqliteTableDetailContent(
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (val state = loadState) {
-                    SqliteTableLoadState.Loading -> SqliteTableLoadingSkeleton(overlay.schemaObject)
+                    SqliteTableLoadState.Loading ->
+                        SqliteTableLoadingSkeleton(overlay.schemaObject, canExport)
                     SqliteTableLoadState.Failed ->
                         Box(
                             Modifier.fillMaxSize().pageBottomInset(),
@@ -685,18 +688,11 @@ private fun SqliteFullScreenTableBody(
 
     val bottomInset = rememberPageBottomInset()
     Column(modifier.then(bottomInset.modifier)) {
-        if (page.truncatedRows || page.truncatedColumns) {
-            Text(
-                text = sqliteTableTruncationNotice(page, canExport),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("artifact_sqlite_truncation_notice"),
-                style = bodyStyle,
-                color = colors.onSurfaceVariant,
-            )
-            HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
-        }
+        SqliteTableTruncationNotice(
+            rowLimit = page.rows.size.takeIf { page.truncatedRows },
+            columnLimit = page.columns.size.takeIf { page.truncatedColumns },
+            canExport = canExport,
+        )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val widths =
                 structuredTableColumnWidths(
@@ -862,15 +858,16 @@ private fun SqliteSchemaSheet(
 }
 
 @Composable
-private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject) {
+private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject, canExport: Boolean) {
     val visible = rememberPreparationSkeleton(preparing = true)
     if (!visible) return
     val interactive = LocalDestinationInteractive.current
     val loadingLabel = stringResource(MediaR.string.artifact_preview_loading)
     val colors = MaterialTheme.colorScheme
     val okou = LocalOkouColors.current
-    // Bound work on wide tables until actual cell values determine the column widths.
-    val columns = table.columns.size.coerceIn(1, 4)
+    // Estimate the notice from the overview. Only the page can confirm the final projection.
+    val storedColumns = table.columns.count { !it.isVirtual }.coerceAtLeast(1)
+    val rowLimit = sqlitePreviewRowLimit(storedColumns)
     Column(
         Modifier.fillMaxSize()
             .semantics(mergeDescendants = true) {
@@ -879,6 +876,14 @@ private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject) {
             }
             .testTag("artifact_sqlite_table_loading"),
     ) {
+        SqliteTableTruncationNotice(
+            rowLimit = rowLimit.takeIf { (table.rowCount ?: 0) > it },
+            columnLimit = storedColumns.takeIf { table.hasMoreColumns && table.rowCount != 0 },
+            canExport = canExport,
+            loading = true,
+        )
+        // Bound work on wide tables until actual cell values determine the column widths.
+        val columns = storedColumns.coerceAtMost(4)
         repeat(6) { index ->
             val header = index == 0
             if (!header)
@@ -889,8 +894,9 @@ private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject) {
                     index % 2 == 0 -> okou.fillHover
                     else -> colors.background
                 }
+            val row = if (header) Modifier.testTag("artifact_sqlite_loading_header") else Modifier
             Row(
-                Modifier.fillMaxWidth()
+                row.fillMaxWidth()
                     .background(fill)
                     .heightIn(
                         min = if (header && table.rowCount != 1) TableHeaderMinHeight else 0.dp,
@@ -963,32 +969,55 @@ private fun sqliteTableDetailSubtitle(
 }
 
 @Composable
-private fun sqliteTableTruncationNotice(page: SqliteTablePage, canExport: Boolean): String {
+private fun SqliteTableTruncationNotice(
+    rowLimit: Int?,
+    columnLimit: Int?,
+    canExport: Boolean,
+    loading: Boolean = false,
+) {
+    val firstLimit = rowLimit ?: columnLimit ?: return
     val locale = LocalLocale.current.platformLocale
     val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val rowsLabel = numberFormat.format(page.rows.size)
-    val columnsLabel = numberFormat.format(page.columns.size)
-    return when {
-        page.truncatedRows && page.truncatedColumns && canExport ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_rows_and_columns_exportable,
-                rowsLabel,
-                columnsLabel,
-            )
-        page.truncatedRows && page.truncatedColumns ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_rows_and_columns,
-                rowsLabel,
-                columnsLabel,
-            )
-        page.truncatedRows && canExport ->
-            stringResource(R.string.artifact_table_truncated_exportable, rowsLabel)
-        page.truncatedRows -> stringResource(R.string.artifact_table_truncated, rowsLabel)
-        canExport ->
-            stringResource(
-                R.string.artifact_sqlite_truncated_columns_exportable,
-                columnsLabel,
-            )
-        else -> stringResource(R.string.artifact_sqlite_truncated_columns, columnsLabel)
+    val firstLabel = numberFormat.format(firstLimit)
+    val notice =
+        when {
+            rowLimit != null && columnLimit != null ->
+                stringResource(
+                    if (canExport) R.string.artifact_sqlite_truncated_rows_and_columns_exportable
+                    else R.string.artifact_sqlite_truncated_rows_and_columns,
+                    firstLabel,
+                    numberFormat.format(columnLimit),
+                )
+            rowLimit != null ->
+                stringResource(
+                    if (canExport) R.string.artifact_table_truncated_exportable
+                    else R.string.artifact_table_truncated,
+                    firstLabel,
+                )
+            else ->
+                stringResource(
+                    if (canExport) R.string.artifact_sqlite_truncated_columns_exportable
+                    else R.string.artifact_sqlite_truncated_columns,
+                    firstLabel,
+                )
+        }
+    val style = MaterialTheme.typography.bodyMedium
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = notice,
+            modifier =
+                if (loading) Modifier.clearAndSetSemantics {}.alpha(0f)
+                else Modifier.testTag("artifact_sqlite_truncation_notice"),
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (loading) OkouSkeletonLine(style.lineHeight, Modifier.fillMaxWidth(.8f))
     }
+    HorizontalDivider(
+        thickness = OkouSpace.hairline,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }

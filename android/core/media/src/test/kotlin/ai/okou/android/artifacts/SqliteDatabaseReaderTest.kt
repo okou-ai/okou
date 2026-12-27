@@ -384,6 +384,7 @@ class SqliteDatabaseReaderTest {
                     as TableResult.Ready)
                 .page
         assertEquals(listOf("id", "qty", "price", "total"), page.columns.map { it.name })
+        assertEquals(orders.columns.filterNot { it.isVirtual }, page.columns)
         assertEquals(
             listOf(listOf("1", "3", "15", "45"), listOf("2", "4", "20", "80")),
             page.rows.map { row -> row.map { (it as SqliteCellValue.Number).value } },
