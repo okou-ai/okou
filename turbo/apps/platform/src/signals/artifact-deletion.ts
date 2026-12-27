@@ -4,7 +4,7 @@ import {
 } from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import type { CatalogArtifactDetail } from "./artifacts-page/create-artifact-catalog-signals.ts";
-import { animationFrame } from "signal-timers";
+import type { MessageArtifactRead } from "./chat-page/chat-artifact-preview.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import type {
@@ -20,14 +20,18 @@ import { onRef, resetSignal } from "./utils.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 export type ArtifactDeletionSourceKind = "shared-thread" | "reference";
 
-export interface ArtifactDeletionIdentity {
+interface ArtifactDeletionIdentity {
   readonly artifactId: string;
   readonly sourceKind?: ArtifactDeletionSourceKind;
   readonly catalogDetail$?: Computed<Promise<CatalogArtifactDetail | null>>;
 }
-type PreviewDeletionIdentity = Computed<
-  Promise<ArtifactDeletionIdentity | null>
->;
+export type ArtifactDeletionSource =
+  ArtifactDeletionIdentity | MessageArtifactRead;
+
+export interface ArtifactDeletionRequest {
+  readonly target: ArtifactSummary;
+  readonly trigger: HTMLElement;
+}
 
 export const emptyArtifactDeletionDetail$ = computed(() => {
   return Promise.resolve<ArtifactDetail | null>(null);
@@ -53,7 +57,7 @@ export const artifactCatalogViewportRef$ = onRef(
   }),
 );
 
-const deleteOwnedArtifact$ = command(
+export const deleteOwnedArtifact$ = command(
   async ({ get, set }, artifactId: string, signal: AbortSignal) => {
     await accept(
       get(apiClient$)(artifactCatalogContract).delete({
@@ -73,37 +77,28 @@ const deleteOwnedArtifact$ = command(
   },
 );
 
-function createArtifactDeletionDetails(
-  source: ArtifactDeletionIdentity | PreviewDeletionIdentity,
+export function createArtifactDeletion(
+  identity$: Computed<
+    ArtifactDeletionIdentity | null | Promise<ArtifactDeletionIdentity | null>
+  >,
   surface: "dialog" | "sidebar" | "page" | "catalog-row",
 ) {
-  const identity$ = computed(
-    async (get): Promise<ArtifactDeletionIdentity | null> => {
-      return "artifactId" in source ? source : await get(source);
-    },
-  );
-  const verifyOwnership$ = state(surface !== "catalog-row");
-  // Shared pages carry source resource IDs. Only an owner-scoped catalog read
-  // can resolve the identity accepted by deletion, including for public links.
   const detail$ = computed(async (get) => {
-    if (!get(verifyOwnership$)) {
+    const identity = await get(identity$);
+    if (!identity) {
       return null;
     }
-    if ("artifactId" in source && source.catalogDetail$) {
-      const detail = await get(source.catalogDetail$);
-      return detail?.id === source.artifactId &&
+    if (identity.catalogDetail$) {
+      const detail = await get(identity.catalogDetail$);
+      return detail?.id === identity.artifactId &&
         detail.accessRole !== "editor" &&
         detail.isOwner !== false
         ? detail
         : null;
     }
+    // Shared pages need an owner-scoped read to resolve the catalog ID.
     get(artifactCatalogReload$);
-    // A token refresh must not reload the action and unmount its focus target.
     if (surface === "page" && !get(authenticatedSessionKey$)) {
-      return null;
-    }
-    const identity = await get(identity$);
-    if (!identity) {
       return null;
     }
     const { artifactId, sourceKind } = identity;
@@ -144,96 +139,34 @@ function createArtifactDeletionDetails(
       ? result.body
       : null;
   });
+  const pending$ = state<ArtifactDeletionRequest | null>(null);
+  const cancelledTrigger$ = state<HTMLElement | null>(null);
   return {
-    identity$,
     detail$,
-    verifyOwnership$: command(({ set }) => {
-      set(verifyOwnership$, true);
+    pending$: computed((get) => {
+      return get(pending$);
     }),
-  };
-}
-
-export function createArtifactDeletionSession(
-  source: ArtifactDeletionIdentity | PreviewDeletionIdentity,
-  surface: "dialog" | "sidebar" | "page" | "catalog-row",
-) {
-  const { identity$, detail$, verifyOwnership$ } =
-    createArtifactDeletionDetails(source, surface);
-  const target$ = state<ArtifactSummary | null>(null);
-  const trigger$ = state<HTMLElement | null>(null);
-  const completed$ = state(false);
-  const requestFromSummary$ = command(
-    (
-      { set },
-      target: ArtifactSummary,
-      trigger: HTMLElement,
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      set(trigger$, trigger);
-      set(completed$, false);
-      set(target$, target);
-    },
-  );
-  return {
-    identity$,
-    detail$,
-    verifyOwnership$,
-    target$: computed((get) => {
-      return get(target$);
-    }),
-    requestFromSummary$,
     request$: command(
-      async ({ get, set }, trigger: HTMLElement, signal: AbortSignal) => {
-        const detail = await get(detail$);
-        signal.throwIfAborted();
-        if (detail) {
-          set(requestFromSummary$, detail, trigger, signal);
-        }
+      ({ set }, target: ArtifactSummary, trigger: HTMLElement) => {
+        set(cancelledTrigger$, null);
+        set(pending$, { target, trigger });
       },
     ),
-    close$: command(({ set }) => {
-      set(target$, null);
+    clear$: command(({ set }) => {
+      set(pending$, null);
     }),
-    finalFocus$: command(({ get }) => {
-      if (!get(completed$)) {
-        const trigger = get(trigger$);
-        return trigger?.isConnected
-          ? trigger
-          : (get(internalViewport$) ?? false);
+    cancel$: command(({ get, set }) => {
+      set(cancelledTrigger$, get(pending$)?.trigger ?? null);
+      set(pending$, null);
+    }),
+    finalFocus$: command(({ get, set }) => {
+      const trigger = get(cancelledTrigger$);
+      set(cancelledTrigger$, null);
+      if (trigger?.isConnected) {
+        return trigger;
       }
-      // On success the preview itself closes. Let its outer dialog restore
-      // chat focus, or let the standalone page's destination own focus. The
-      // catalog has a stable viewport after its card is removed.
       return surface === "page" ? false : (get(internalViewport$) ?? false);
     }),
-    confirm$: command(
-      async ({ get, set }, onDeleted: () => void, signal: AbortSignal) => {
-        const target = get(target$);
-        if (!target) {
-          return;
-        }
-        // Submission belongs to the page, not a transient row or menu mount.
-        await set(deleteOwnedArtifact$, target.id, signal);
-        signal.throwIfAborted();
-        set(completed$, true);
-        set(target$, null);
-        onDeleted();
-        const viewport = get(internalViewport$);
-        if ((surface === "sidebar" || surface === "catalog-row") && viewport) {
-          // Removing the row or closing the sidebar can unmount its dialog.
-          // Restore focus after that commit, when the catalog is no longer inert.
-          animationFrame(
-            () => {
-              if (viewport.isConnected) {
-                viewport.focus({ preventScroll: true });
-              }
-            },
-            { signal },
-          );
-        }
-      },
-    ),
   };
 }
 
@@ -253,35 +186,36 @@ function createPreviewDeletionScope(surface: "dialog" | "sidebar" | "page") {
       );
     }),
   );
-  const source$ = state<{
-    readonly identity: ArtifactDeletionIdentity | PreviewDeletionIdentity;
-  } | null>(null);
-  const session$ = computed((get) => {
-    const source = get(source$);
-    return source
-      ? createArtifactDeletionSession(source.identity, surface)
-      : null;
-  });
-  const resetSession$ = resetSignal();
+  const source$ = state<ArtifactDeletionSource | null>(null);
+  const identity$ = computed(
+    async (get): Promise<ArtifactDeletionIdentity | null> => {
+      const source = get(source$);
+      if (!source || "artifactId" in source) {
+        return source;
+      }
+      const artifactId = (await get(source))?.owner?.artifactId;
+      return artifactId ? { artifactId } : null;
+    },
+  );
+  const deletion = createArtifactDeletion(identity$, surface);
+  const resetSelection$ = resetSignal();
   const select$ = command(
     (
-      { get, set },
-      identity: ArtifactDeletionIdentity | PreviewDeletionIdentity | null,
+      { set },
+      source: ArtifactDeletionSource | null,
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
-      const signal = set(resetSession$, parentSignal);
-      const source = identity ? { identity } : null;
-      set(source$, source);
+      const signal = set(resetSelection$, parentSignal);
       if (!source) {
         return;
       }
+      set(source$, source);
       signal.addEventListener(
         "abort",
         () => {
-          if (get(source$) === source) {
-            set(source$, null);
-          }
+          set(source$, null);
+          set(deletion.clear$);
         },
         { once: true },
       );
@@ -289,32 +223,31 @@ function createPreviewDeletionScope(surface: "dialog" | "sidebar" | "page") {
   );
   const requestFromMenu$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      const session = get(session$);
+      const source = get(source$);
       const trigger = get(menuTrigger$);
-      if (session && trigger) {
-        // The menu item unmounts on selection; return to the persistent trigger.
-        await set(session.request$, trigger, signal);
+      if (!source || !trigger) {
+        return;
+      }
+      const detail = await get(deletion.detail$);
+      signal.throwIfAborted();
+      if (detail && get(source$) === source && get(menuTrigger$) === trigger) {
+        // The menu item unmounts on selection. Restore focus to its trigger.
+        set(deletion.request$, detail, trigger);
       }
     },
   );
   return {
-    session$,
+    ...deletion,
     source$: computed((get) => {
       return get(source$);
     }),
-    identity$: computed(async (get) => {
-      const session = get(session$);
-      return session ? await get(session.identity$) : null;
-    }),
+    identity$,
     select$,
     menuTriggerRef$,
     requestFromMenu$,
   };
 }
 
-export type ArtifactDeletionSession = ReturnType<
-  typeof createArtifactDeletionSession
->;
 // Each preview surface owns its selected artifact; no URL cache.
 const previewDeletionScopes = Object.freeze({
   dialog: createPreviewDeletionScope("dialog"),

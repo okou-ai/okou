@@ -274,11 +274,7 @@ function createAttachmentCommands(
           url: ref.url,
           shareAvailable: ref.shareAvailable,
           artifactShareIdentity$: ref.artifactShareIdentity$,
-          deletionIdentity: computed(async (get) => {
-            const id = (await get(ref.artifactReads.detail$))?.owner
-              ?.artifactId;
-            return id ? { artifactId: id } : null;
-          }),
+          deletionSource: ref.artifactReads.detail$,
         },
         sessionSignal,
       );

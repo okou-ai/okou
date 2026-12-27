@@ -46,11 +46,10 @@ export function ArtifactPreviewActionGroup({
   url,
 }: ArtifactPreviewActionGroupProps) {
   const deletion = artifactPreviewDeletionScope(surface);
-  const deletionSession = useGet(deletion.session$);
   const deletionIdentity = useLastResolved(deletion.identity$);
   const ownershipPending = usePreviewActionPending(
     artifactId !== undefined && deletionIdentity?.artifactId === artifactId
-      ? deletionSession?.detail$
+      ? deletion.detail$
       : undefined,
   );
   const sharing = getArtifactShareScope(surface);

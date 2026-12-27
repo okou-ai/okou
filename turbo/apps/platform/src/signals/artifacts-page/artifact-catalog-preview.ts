@@ -46,7 +46,7 @@ export function createCatalogPreviewSessionsRefresh$(
       {
         url,
         artifactId: detail.id,
-        deletionIdentity: {
+        deletionSource: {
           artifactId: detail.id,
           catalogDetail$: catalog.selectedArtifactDetail$,
         },

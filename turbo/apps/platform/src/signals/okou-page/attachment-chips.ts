@@ -28,10 +28,7 @@ import { onRef, resetSignal } from "../utils.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { createArtifactDiagramPreviewSignals } from "../artifact-diagram-preview.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
-import {
-  emptyMessageArtifact$,
-  type MessageArtifactReads,
-} from "../chat-page/chat-artifact-preview.ts";
+import type { MessageArtifactReads } from "../chat-page/chat-artifact-preview.ts";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 
 // ---------------------------------------------------------------------------
@@ -171,14 +168,6 @@ export const lightboxUrl$ = computed((get) => {
   return get(internalLightboxState$);
 });
 
-const lightboxDeletionIdentity$ = computed(async (get) => {
-  const preview = get(internalLightboxState$);
-  const id = (
-    await get(preview?.artifactReads?.detail$ ?? emptyMessageArtifact$)
-  )?.owner?.artifactId;
-  return id ? { artifactId: id } : null;
-});
-
 // Register against the viewing thread before publishing: no observer sees
 // an intermediate preview without the selected thread's ownership reads.
 const publishLightbox$ = command(
@@ -194,15 +183,10 @@ const publishLightbox$ = command(
         return pane?.threadId === entry.threadId;
       },
     );
-    set(
-      internalLightboxState$,
-      thread
-        ? {
-            ...entry,
-            artifactReads: set(thread.cardArtifactDetails.register$, entry.url),
-          }
-        : entry,
-    );
+    const artifactReads = thread
+      ? set(thread.cardArtifactDetails.register$, entry.url)
+      : undefined;
+    set(internalLightboxState$, { ...entry, artifactReads });
     set(
       selectArtifactPreviewSessions$,
       "dialog",
@@ -210,7 +194,7 @@ const publishLightbox$ = command(
         url: entry.url,
         shareAvailable: entry.shareAvailable,
         artifactShareIdentity$: entry.artifactShareIdentity$,
-        deletionIdentity: lightboxDeletionIdentity$,
+        deletionSource: artifactReads?.detail$ ?? null,
       },
       ownerSignal,
     );

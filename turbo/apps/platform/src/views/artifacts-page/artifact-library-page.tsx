@@ -84,7 +84,10 @@ import {
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
-import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
+import {
+  ArtifactDeleteDialog,
+  ArtifactDeleteMoreMenu,
+} from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import { useClosePanel } from "../okou-page/use-panel-actions.ts";
 import {
@@ -102,10 +105,7 @@ import {
   artifactKindIcon,
   useArtifactKindLabel,
 } from "./artifact-catalog-cover.tsx";
-import {
-  ArtifactCatalogRowActions,
-  ArtifactCatalogRowDeleteDialog,
-} from "./artifact-catalog-row-actions.tsx";
+import { ArtifactCatalogRowActions } from "./artifact-catalog-row-actions.tsx";
 
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import {
@@ -1493,7 +1493,7 @@ export function ArtifactLibraryPage({
       <ArtifactLibraryTabs view={view}>
         <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
       </ArtifactLibraryTabs>
-      <ArtifactCatalogRowDeleteDialog />
+      <ArtifactDeleteDialog origin={{ kind: "catalog-row" }} />
     </main>
   );
 }

@@ -1,10 +1,9 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
 import type { Computed } from "ccstate";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { ArrowUpRight, MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { emptyArtifactDeletionDetail$ } from "../../signals/artifact-deletion.ts";
 import {
   addCatalogArtifactToChat$,
   artifactCatalogRowDeletionScope,
@@ -17,10 +16,7 @@ import {
   ArtifactFavoriteButton,
   ArtifactFavoriteMenuItem,
 } from "../okou-page/artifact-favorite-menu-item.tsx";
-import {
-  ArtifactDeleteDialog,
-  ArtifactDeleteMoreMenu,
-} from "../okou-page/artifact-deletion.tsx";
+import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { Link } from "../router/link.tsx";
 
 /** Favorites verify ownership before exposing the owner-scoped catalog actions. */
@@ -44,8 +40,7 @@ export function ArtifactCatalogRowActions({
   const addToChat = useSet(addCatalogArtifactToChat$);
   const rememberScrollTarget = useSet(rememberArtifactCatalogScrollTarget$);
   const dismiss = useSet(scope.dismiss$);
-  const session = useGet(scope.session$);
-  const detail = useLoadable(session?.detail$ ?? emptyArtifactDeletionDetail$);
+  const detail = useLoadable(scope.detail$);
   const ownedDetail =
     detail.state === "hasData" && detail.data?.id === artifact.id
       ? detail.data
@@ -131,12 +126,4 @@ export function ArtifactCatalogRowActions({
       </ArtifactDeleteMoreMenu>
     </div>
   );
-}
-
-/** A confirmation stays mounted while the catalog refreshes or changes pages. */
-export function ArtifactCatalogRowDeleteDialog() {
-  const session = useGet(artifactCatalogRowDeletionScope.session$);
-  return session ? (
-    <ArtifactDeleteDialog session={session} origin={{ kind: "catalog-row" }} />
-  ) : null;
 }

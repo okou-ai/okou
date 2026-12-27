@@ -28,13 +28,13 @@ import { useTranslation } from "react-i18next";
 import {
   artifactPreviewDeletionScope,
   emptyArtifactDeletionDetail$,
-  type ArtifactDeletionSession,
   type ArtifactDeletionSourceKind,
 } from "../../signals/artifact-deletion.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   artifactDeletionSurface,
+  artifactDeletionScope,
   closeArtifactDeletion$,
   confirmArtifactDeletion$,
   type ArtifactDeletionOrigin,
@@ -159,17 +159,13 @@ export function ArtifactDeleteButton({
   const { t } = useTranslation();
   const surface = artifactDeletionSurface(origin);
   const scope = artifactPreviewDeletionScope(surface);
-  const session = useGet(scope.session$);
   const identity = useLastResolved(scope.identity$);
   const selected =
-    session &&
     artifactId &&
     identity?.artifactId === artifactId &&
-    identity.sourceKind === sourceKind
-      ? session
-      : null;
+    identity.sourceKind === sourceKind;
   const detail = useLastLoadable(
-    selected?.detail$ ?? emptyArtifactDeletionDetail$,
+    selected ? scope.detail$ : emptyArtifactDeletionDetail$,
   );
   const favorite = usePreviewFavorite(surface, artifactId, favoriteUrl);
   const canDelete = selected && detail.state === "hasData" && detail.data;
@@ -212,16 +208,14 @@ export function ArtifactDeleteButton({
           <Trash2 size={iconSize} />
         </Button>
       )}
-      {selected && <ArtifactDeleteDialog session={selected} origin={origin} />}
+      {selected && <ArtifactDeleteDialog origin={origin} />}
     </span>
   );
 }
 
 export function ArtifactDeleteDialog({
-  session,
   origin,
 }: {
-  readonly session: ArtifactDeletionSession;
   readonly origin: ArtifactDeletionConfirmationOrigin;
 }) {
   const viewSignal = useViewSignal();
@@ -230,21 +224,27 @@ export function ArtifactDeleteDialog({
   const surfaceSignal = useGet(
     origin.kind === "preview-dialog" ? rootSignal$ : pageSignal$,
   );
-  const target = useGet(session.target$);
+  const scope = artifactDeletionScope(origin);
+  const request = useGet(scope.pending$);
   const close = useSet(closeArtifactDeletion$);
-  const finalFocus = useSet(session.finalFocus$);
+  const finalFocus = useSet(scope.finalFocus$);
   const [deletion, confirm] = useLoadableSet(confirmArtifactDeletion$);
   return (
     <ArtifactDeleteConfirmation
-      target={target}
+      target={request?.target ?? null}
       busy={deletion.state === "loading"}
       finalFocus={finalFocus}
       onCancel={() => {
-        close(origin, session);
+        if (request) {
+          close(origin, request);
+        }
       }}
       onConfirm={() => {
+        if (!request) {
+          return;
+        }
         detach(
-          confirm(origin, session, surfaceSignal, viewSignal),
+          confirm(origin, request, surfaceSignal, viewSignal),
           Reason.DomCallback,
           "delete preview artifact",
         );

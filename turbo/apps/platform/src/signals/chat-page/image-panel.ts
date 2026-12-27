@@ -167,11 +167,7 @@ export const selectGalleryImage$ = command(
           url: ref.url,
           shareAvailable: ref.shareAvailable,
           artifactShareIdentity$: ref.artifactShareIdentity$,
-          deletionIdentity: computed(async (get) => {
-            const artifactId = (await get(ref.artifactReads.detail$))?.owner
-              ?.artifactId;
-            return artifactId ? { artifactId } : null;
-          }),
+          deletionSource: ref.artifactReads.detail$,
         },
         owner,
       );

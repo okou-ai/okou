@@ -13,9 +13,6 @@ import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 export type MessageArtifactRead = Computed<
   Promise<MessageArtifactDetail | null>
 >;
-export const emptyMessageArtifact$ = computed(() => {
-  return Promise.resolve(null);
-});
 export interface MessageArtifactReads {
   readonly beginOpen$: Command<AbortSignal, AbortSignal[]>;
   readonly detail$: MessageArtifactRead;

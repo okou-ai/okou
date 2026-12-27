@@ -1071,6 +1071,77 @@ test("A denied row deletion keeps the artifact and lets the user cancel", async 
   });
 });
 
+test("A late deletion leaves the preview restored by browser Back open", async () => {
+  const first = textDetail(FIRST_ID, "keep.txt");
+  const second = textDetail(SECOND_ID, "remove.txt");
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const deleted = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: deleted.settled() ? [first] : [first, second],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    return respond(200, params.artifactId === FIRST_ID ? first : second);
+  });
+  context.mocks.http.get("https://artifacts.example.com/keep.txt", () => {
+    return HttpResponse.text("Retained preview");
+  });
+  context.mocks.http.get("https://artifacts.example.com/remove.txt", () => {
+    return HttpResponse.text("Outgoing preview");
+  });
+  context.mocks.api(
+    artifactCatalogContract.delete,
+    async ({ params, respond }) => {
+      expect(params.artifactId).toBe(SECOND_ID);
+      started.resolve();
+      await release.promise;
+      deleted.resolve();
+      return respond(200, { deleted: true });
+    },
+  );
+
+  await setupLibraryPage();
+  click(await findArtifactAction(first.title));
+  await screen.findByText("Retained preview");
+  click(await findArtifactAction(second.title));
+  await screen.findByText("Outgoing preview");
+  const requestDeletion = async (title: string) => {
+    const sidebar = screen.getByTestId("artifact-sidebar");
+    click(
+      await waitFor(() => {
+        return getButtonByName("More artifact actions", sidebar);
+      }),
+    );
+    click(getDeleteMenuItem(await screen.findByRole("menu")));
+    return screen.findByRole("dialog", { name: `Delete ${title}?` });
+  };
+  const dialog = await requestDeletion(second.title);
+  click(getButtonByName("Delete", dialog));
+  await started.promise;
+
+  window.history.back();
+  await screen.findByText("Retained preview");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await requestDeletion(first.title);
+  // Back cancels the old panel's request, but the server can still commit it.
+  release.resolve();
+  await deleted.promise;
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: SECOND_ID });
+  });
+  await waitFor(() => {
+    expect(within(getCatalogViewport()).queryByText(second.title)).toBeNull();
+  });
+  expect(queryParams().get("pnl_artifactId")).toBe(FIRST_ID);
+  const current = await screen.findByRole("dialog", {
+    name: "Delete keep.txt?",
+  });
+  expect(getButtonByName("Delete", current)).toBeEnabled();
+});
+
 test("Row deletion retries in its own confirmation and keeps another artifact's sidebar open", async () => {
   const keep = textDetail(FIRST_ID, "keep-open.txt");
   const remove = textDetail(SECOND_ID, "remove-me.txt");

@@ -1,7 +1,7 @@
-import { command, type Computed } from "ccstate";
+import { command } from "ccstate";
 import {
   artifactPreviewDeletionScope,
-  type ArtifactDeletionIdentity,
+  type ArtifactDeletionSource,
 } from "./artifact-deletion.ts";
 import {
   getArtifactShareScope,
@@ -16,9 +16,7 @@ import {
 } from "./artifact-favorites.ts";
 
 interface ArtifactPreviewSelection extends ArtifactShareSource {
-  readonly deletionIdentity:
-    | ArtifactDeletionIdentity
-    | Computed<Promise<ArtifactDeletionIdentity | null>>;
+  readonly deletionSource: ArtifactDeletionSource | null;
   readonly shareAvailable?: boolean;
   readonly managementAvailable?: boolean;
   readonly favoriteTarget?: ArtifactFavoriteSource;
@@ -36,13 +34,14 @@ function sameShareSource(
   );
 }
 
-function sameDeletionIdentity(
-  current: ArtifactPreviewSelection["deletionIdentity"] | undefined,
-  identity: ArtifactPreviewSelection["deletionIdentity"],
+function sameDeletionSource(
+  current: ArtifactDeletionSource | null,
+  identity: ArtifactDeletionSource | null,
 ) {
   return (
     current === identity ||
     (current &&
+      identity &&
       "artifactId" in current &&
       "artifactId" in identity &&
       current.artifactId === identity.artifactId &&
@@ -126,14 +125,9 @@ export const selectArtifactPreviewSessions$ = command(
       set(sharing.select$, null, signal);
     }
     const deletion = artifactPreviewDeletionScope(surface);
-    const currentDeletion = get(deletion.source$);
-    const identity = managementAvailable ? source.deletionIdentity : null;
-    if (identity === null) {
-      if (currentDeletion) {
-        set(deletion.select$, null, signal);
-      }
-    } else if (!sameDeletionIdentity(currentDeletion?.identity, identity)) {
-      set(deletion.select$, identity, signal);
+    const deletionSource = managementAvailable ? source.deletionSource : null;
+    if (!sameDeletionSource(get(deletion.source$), deletionSource)) {
+      set(deletion.select$, deletionSource, signal);
     }
   },
 );

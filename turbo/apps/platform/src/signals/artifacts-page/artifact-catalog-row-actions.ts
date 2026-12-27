@@ -5,7 +5,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { createArtifactDeletionSession } from "../artifact-deletion.ts";
+import { createArtifactDeletion } from "../artifact-deletion.ts";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
 import { ROUTES } from "../route-paths.ts";
@@ -18,27 +18,21 @@ function createArtifactCatalogRowDeletionScope() {
   const activeRow$ = state<{
     readonly artifactId: string;
     readonly trigger: HTMLElement;
+    readonly verifyOwnership: boolean;
   } | null>(null);
-  const session$ = computed((get) => {
+  const identity$ = computed((get) => {
     const row = get(activeRow$);
-    return row
-      ? createArtifactDeletionSession(
-          { artifactId: row.artifactId },
-          "catalog-row",
-        )
-      : null;
+    return row?.verifyOwnership ? { artifactId: row.artifactId } : null;
   });
-  const confirmationActive$ = state(false);
-  const resetSessionSignal$ = resetSignal();
+  const deletion = createArtifactDeletion(identity$, "catalog-row");
+  const resetMenu$ = resetSignal();
   const dismiss$ = command(({ set }) => {
-    set(resetSessionSignal$);
-    set(confirmationActive$, false);
-    set(activeRow$, null);
+    set(resetMenu$);
   });
 
   return {
-    session$,
-    // Every row may mount this ref; only the opened row owns a session.
+    ...deletion,
+    // An open confirmation survives the originating row unmounting.
     menuTriggerRef$: onRef(
       command(
         ({ get, set }, element: HTMLButtonElement, signal: AbortSignal) => {
@@ -47,7 +41,7 @@ function createArtifactCatalogRowDeletionScope() {
             () => {
               if (
                 get(activeRow$)?.trigger === element &&
-                !get(confirmationActive$)
+                !get(deletion.pending$)
               ) {
                 set(dismiss$);
               }
@@ -71,32 +65,30 @@ function createArtifactCatalogRowDeletionScope() {
       ) => {
         const { open, trigger, selectingDelete } = change;
         if (!open) {
-          // Selection hands this session to the confirmation after the menu exits.
-          if (get(activeRow$)?.artifactId === artifactId) {
-            if (selectingDelete) {
-              set(confirmationActive$, true);
-            } else if (!get(confirmationActive$)) {
-              set(dismiss$);
-            }
+          if (
+            !selectingDelete &&
+            get(activeRow$)?.artifactId === artifactId &&
+            !get(deletion.pending$)
+          ) {
+            set(dismiss$);
           }
           return;
         }
         if (!(trigger instanceof HTMLElement)) {
           return;
         }
-        const sessionSignal = set(resetSessionSignal$, signal);
-        set(confirmationActive$, false);
-        set(activeRow$, { artifactId, trigger });
-        const session = get(session$)!;
-        if (change.verifyOwnership) {
-          set(session.verifyOwnership$);
-        }
-        sessionSignal.addEventListener(
+        signal.throwIfAborted();
+        const menuSignal = set(resetMenu$, signal);
+        set(activeRow$, {
+          artifactId,
+          trigger,
+          verifyOwnership: change.verifyOwnership,
+        });
+        menuSignal.addEventListener(
           "abort",
           () => {
-            if (get(session$) === session) {
-              set(activeRow$, null);
-            }
+            set(activeRow$, null);
+            set(deletion.clear$);
           },
           { once: true },
         );
@@ -104,12 +96,11 @@ function createArtifactCatalogRowDeletionScope() {
     ),
     requestFromMenu$: command(
       ({ get, set }, artifact: ArtifactSummary, signal: AbortSignal) => {
+        signal.throwIfAborted();
         const row = get(activeRow$);
-        const session = get(session$);
-        if (row?.artifactId === artifact.id && session) {
-          // The authorized row supplies the confirmation; DELETE rechecks access.
-          set(confirmationActive$, true);
-          set(session.requestFromSummary$, artifact, row.trigger, signal);
+        if (row?.artifactId === artifact.id) {
+          // The authorized row supplies the confirmation. DELETE rechecks access.
+          set(deletion.request$, artifact, row.trigger);
         }
       },
     ),
