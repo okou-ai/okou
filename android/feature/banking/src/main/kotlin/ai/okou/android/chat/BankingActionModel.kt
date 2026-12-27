@@ -79,6 +79,7 @@ enum class BankingWrite {
 
 data class BankingState(
     val status: BankingWorkspaceSnapshot? = null,
+    val grantInvalidated: Boolean = false,
     val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
@@ -209,7 +210,9 @@ class BankingActionModel(
         )
 
     fun onChatChanges(changes: ChatChanges) {
-        if (changes.resync || changes.bankingAccess) refresh()
+        if (!changes.resync && !changes.bankingAccess) return
+        mutable.update { it.copy(grantInvalidated = true) }
+        refresh()
     }
 
     fun activate(key: BankingCardKey) {
@@ -395,6 +398,9 @@ class BankingActionModel(
             val updated =
                 it.copy(
                     status = status,
+                    // A change received after dispatch still needs the trailing read.
+                    grantInvalidated =
+                        it.grantInvalidated && (statusRead.pending || refreshAfterWrite),
                     locallyExpired = expired,
                     reading = false,
                     failed = false,
@@ -534,6 +540,7 @@ class BankingActionModel(
         val current = currentCard(key, request)
         if (
             current.followup.isReceipt ||
+                current.workspace.grantInvalidated ||
                 !current.workspace.matches(request) ||
                 !begin(BankingWrite.Continue, cardId = key.clientEventId)
         ) {
@@ -573,7 +580,7 @@ class BankingActionModel(
     }
 
     private fun finish(needsRefresh: Boolean) {
-        val refreshRequested = needsRefresh || refreshAfterWrite
+        val refreshRequested = needsRefresh || refreshAfterWrite || mutable.value.grantInvalidated
         refreshAfterWrite = false
         mutable.update {
             it.copy(
@@ -628,6 +635,7 @@ class BankingActionModel(
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { clearCached },
+                grantInvalidated = !clearCached && it.grantInvalidated,
                 locallyExpired = !clearCached && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,

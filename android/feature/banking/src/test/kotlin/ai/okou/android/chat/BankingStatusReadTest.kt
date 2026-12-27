@@ -15,6 +15,11 @@ import org.junit.Test
 internal class BankingStatusReadTest {
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingUrl)
     private val resync = ChatChanges(resync = true)
+    private val accessChanged = ChatChanges(bankingAccess = true)
+    private val active = bankingStatusFixture(granted = true)
+    private val revoked =
+        active.copy(grant = active.grant!!.copy(status = BankingGrantStatus.REVOKED))
+    private val continuation = FakeBankingContinuation()
     private val times = mutableListOf<Long>()
     private val sessions = mutableListOf<ApiFailure>()
 
@@ -42,7 +47,138 @@ internal class BankingStatusReadTest {
 
                 override suspend fun revoke() = error("Unexpected revoke")
             }
-        return BankingActionModel(service, FakeBankingContinuation(), {}, { sessions += it }, this)
+        return BankingActionModel(service, continuation, {}, { sessions += it }, this)
+    }
+
+    private fun TestScope.openReview(
+        read: suspend () -> BankingWorkspaceSnapshot,
+    ): BankingActionModel {
+        val model = model { if (times.size == 1) active else read() }
+        model.activate(key)
+        runCurrent()
+        assertTrue(model.openEditor(key, bankingRequest))
+        model.activate(key)
+        return model
+    }
+
+    @Test
+    fun continueCannotCancelARevocationRead() = runTest {
+        val refresh = SuspendGate()
+        val model = openReview {
+            refresh.hold()
+            revoked
+        }
+        completeOnExit(refresh.release) {
+            model.onChatChanges(accessChanged)
+            refresh.started.await()
+            model.continueRequest(key, bankingRequest)
+            runCurrent()
+            assertEquals(0, continuation.attempts.get())
+        }
+        advanceUntilIdle()
+
+        val card = model.currentCard(key, bankingRequest)
+        assertEquals(revoked, card.workspace.status)
+        assertEquals(emptySet<String>(), card.workspace.editor?.selectedAccountIds)
+        model.continueRequest(key, bankingRequest)
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+        assertEquals(2, times.size)
+    }
+
+    @Test
+    fun revocationDuringAFailedSendPreventsAStaleRetry() = runTest {
+        val send = SuspendGate()
+        val refresh = SuspendGate()
+        continuation.onSend = { send.hold() }
+        continuation.failWith = ApiFailure.Network(IOException("offline"))
+        val model = openReview {
+            refresh.hold()
+            revoked
+        }
+        completeOnExit(send.release, refresh.release) {
+            model.continueRequest(key, bankingRequest)
+            send.started.await()
+            model.onChatChanges(accessChanged)
+            assertEquals(1, times.size)
+            send.release.complete(Unit)
+            refresh.started.await()
+            assertEquals(FollowupState.Failed, model.currentCard(key, bankingRequest).followup)
+            model.continueRequest(key, bankingRequest)
+        }
+        advanceUntilIdle()
+
+        val card = model.currentCard(key, bankingRequest)
+        assertEquals(revoked, card.workspace.status)
+        assertEquals(emptySet<String>(), card.workspace.editor?.selectedAccountIds)
+        assertEquals(FollowupState.Idle, card.followup)
+        assertEquals(1, continuation.attempts.get())
+        assertEquals(2, times.size)
+    }
+
+    @Test
+    fun aFailedRefreshCannotRevalidateCachedAccess() = runTest {
+        val model = openReview {
+            if (times.size == 2) throw httpError(400)
+            active
+        }
+        model.onChatChanges(accessChanged)
+        model.continueRequest(key, bankingRequest)
+        advanceUntilIdle()
+        assertTrue(model.state.value.failed)
+        model.continueRequest(key, bankingRequest)
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+
+        model.refresh()
+        advanceUntilIdle()
+        model.continueRequest(key, bankingRequest)
+        advanceUntilIdle()
+        assertEquals(FollowupState.Sent, model.currentCard(key, bankingRequest).followup)
+    }
+
+    @Test
+    fun onlyAReadCoveringTheLatestChangeCanRestoreExplicitContinue() = runTest {
+        val older = SuspendGate()
+        val latest = SuspendGate()
+        val model = openReview {
+            if (times.size == 2) older.hold() else latest.hold()
+            active
+        }
+        completeOnExit(older.release, latest.release) {
+            model.refresh()
+            older.started.await()
+            model.onChatChanges(resync)
+            older.release.complete(Unit)
+            latest.started.await()
+            model.continueRequest(key, bankingRequest)
+        }
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+
+        model.continueRequest(key, bankingRequest)
+        advanceUntilIdle()
+        assertEquals(1, continuation.attempts.get())
+        assertEquals(3, times.size)
+    }
+
+    @Test
+    fun ordinaryRefreshDoesNotBlockContinueOrCauseAnotherRead() = runTest {
+        val refresh = SuspendGate()
+        val model = openReview {
+            refresh.hold()
+            active
+        }
+        completeOnExit(refresh.release) {
+            model.refresh()
+            refresh.started.await()
+            model.continueRequest(key, bankingRequest)
+            runCurrent()
+            assertEquals(FollowupState.Sent, model.currentCard(key, bankingRequest).followup)
+        }
+        advanceUntilIdle()
+        assertEquals(1, continuation.attempts.get())
+        assertEquals(2, times.size)
     }
 
     @Test
