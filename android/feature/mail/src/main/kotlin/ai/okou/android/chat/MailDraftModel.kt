@@ -1492,8 +1492,7 @@ class MailDraftModel(
                     previous?.memberOf(member.mailDraftId)?.status,
                     status,
                 )
-                if (status != MailDraftStatus.DRAFT)
-                    acceptBatchStatus(id, member.mailDraftId, status)
+                acceptBatchStatus(id, member.mailDraftId, status)
             }
             // Compare against the loaded detail before publishing the card's status.
             if (draft == null) continue
@@ -1508,6 +1507,12 @@ class MailDraftModel(
     }
 
     private fun acceptBatchStatus(batchId: String, id: String, status: MailDraftStatus) {
+        // Gmail can require approval to read queued and sent mail too. A sibling refresh
+        // must preserve that approval unless this message changed status, including rollback.
+        val read = gmailReads[id]
+        if (read != null && read.draft.status != status) cancelGmailRead(id)
+        if (status == MailDraftStatus.DRAFT) return
+
         // An older stream cannot undo an observed send.
         batchReviewStreams[batchId]?.writesAcknowledgedDuringStream?.add(id)
         val resolved = recordWriteStatus(id, status, canVerifyOutlookDelete = false)
@@ -1605,9 +1610,8 @@ class MailDraftModel(
                 else -> summary != shown.toReviewDraft()
             }
 
-        // A late Gmail read grant can publish an editable draft before the next detail GET.
-        // Retire it on the conflicting header or status, even while keeping the old body visible.
-        if (changed(gmailReads[id]?.draft)) cancelGmailRead(id)
+        // A late Gmail grant must not replace a conflicting header while the old body is visible.
+        if (summary != null && changed(gmailReads[id]?.draft)) cancelGmailRead(id)
 
         var retired = changed(mutableDraftReviews.value[id]?.deleteConfirmation?.draft)
         if (retired) dismissDeleteConfirmation(id)
@@ -2424,6 +2428,7 @@ class MailDraftModel(
         summaryBatchId: String? = null,
     ) {
         activeWrites[id]?.readInvalidated = true
+        cancelGmailRead(id)
         retireApproval(id)
         val unconfirmedError = unconfirmedReadError(id)
         drafts.clearPending(id)
