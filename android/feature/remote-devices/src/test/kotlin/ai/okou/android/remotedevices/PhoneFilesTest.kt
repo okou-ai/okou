@@ -41,11 +41,14 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -277,12 +280,28 @@ internal class PhoneFilesTest {
 
     private fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) = newTransfer(expiry) {}
 
-    private fun PhoneFileTransfer.open(op: String, path: String, extra: String = ""): JsonObject {
-        val key = if (op == "rename") "source" else "path"
-        val request = """{"op":"$op","$key":"$path"$extra}"""
-        return Json.parseToJsonElement(begin(request.encodeToByteArray()).decodeToString())
-            .jsonObject
+    private fun PhoneFileTransfer.open(
+        op: String,
+        path: String? = null,
+        fields: JsonObjectBuilder.() -> Unit = {},
+    ): JsonObject {
+        val request = buildJsonObject {
+            put("op", op)
+            if (path != null) put("path", path)
+            fields()
+        }
+        val response = begin(request.toString().encodeToByteArray())
+        return Json.parseToJsonElement(response.decodeToString()).jsonObject
     }
+
+    private fun PhoneFileTransfer.rename(source: String, destination: String) =
+        open("rename") {
+            put("source", source)
+            put("destination", destination)
+        }
+
+    private fun PhoneFileTransfer.openWrite(path: String, overwrite: Boolean = true) =
+        open("write", path) { put("overwrite", overwrite) }
 
     private val JsonObject.status
         get() = getValue("status").jsonPrimitive.int
@@ -293,7 +312,7 @@ internal class PhoneFilesTest {
     private fun PhoneFileSession.search(path: String) =
         transfer().also { assertEquals(200, it.open("search", path).status) }
 
-    private fun PhoneFileTransfer.page(id: Int = 0) = open("directory", "/", ""","id":$id""")
+    private fun PhoneFileTransfer.page(id: Int = 0) = open("directory") { put("id", id) }
 
     private val JsonObject.names
         get() =
@@ -655,7 +674,7 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         fun listing(limit: Int = 8192) =
-            session.transfer().open("entries", path, ""","limit":$limit""").body
+            session.transfer().open("entries", path) { put("limit", limit) }.body
         try {
             documentQueries = 0
             val entries = listing()
@@ -667,20 +686,11 @@ internal class PhoneFilesTest {
             assertEquals(0, item.getValue("size").jsonPrimitive.int)
             assertTrue(item.getValue("readOnly").jsonPrimitive.boolean)
             assertEquals(item, session.transfer().open("stat", "$path/note.txt").body)
-            for (op in listOf("mkdir", "write", "remove")) {
+            for (op in listOf("mkdir", "remove")) {
                 assertEquals(403, session.transfer().open(op, "$path/note.txt").status)
             }
-            assertEquals(
-                403,
-                session
-                    .transfer()
-                    .open(
-                        "rename",
-                        path,
-                        ""","source":"$path/note.txt","destination":"$path/changed"""",
-                    )
-                    .status,
-            )
+            assertEquals(403, session.transfer().openWrite("$path/note.txt").status)
+            assertEquals(403, session.transfer().rename("$path/note.txt", "$path/changed").status)
             duplicate = true
             assertTrue(listing().names.isEmpty())
             assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
@@ -692,7 +702,7 @@ internal class PhoneFilesTest {
             assertTrue(listing().names.isEmpty())
             phone.remove(mount)
             assertEquals(403, session.transfer().open("stat", "$path/note.txt").status)
-            assertEquals(403, session.transfer().open("entries", path, ""","limit":10""").status)
+            assertEquals(403, session.transfer().open("entries", path) { put("limit", 10) }.status)
         } finally {
             phone.deactivate()
         }
@@ -733,7 +743,7 @@ internal class PhoneFilesTest {
             var queries = 0
             onRootQuery = { queries++ }
             val warm = session.search(path)
-            assertEquals(200, warm.open("checkSearch", "/").status)
+            assertEquals(200, warm.open("checkSearch").status)
             assertEquals(0, queries)
             val cold = session.search(path)
             val root = cold.page().body
@@ -942,11 +952,11 @@ internal class PhoneFilesTest {
             val running = session.search("/")
             assertTrue(running.page().body.names.isEmpty())
             fun verify(vararg expected: String) {
-                assertEquals(200, running.open("checkSearch", "/").status)
+                assertEquals(200, running.open("checkSearch").status)
                 for (path in listOf("/", "/$mount")) {
                     val fresh = session.search(path)
                     assertEquals(expected.toList(), fresh.page().body.names)
-                    assertEquals(200, fresh.open("checkSearch", "/").status)
+                    assertEquals(200, fresh.open("checkSearch").status)
                     fresh.cancel()
                 }
             }
@@ -954,7 +964,7 @@ internal class PhoneFilesTest {
                 val upload = session.transfer()
                 assertEquals(
                     200,
-                    upload.open("write", "/$mount/note.txt", ""","overwrite":$overwrite""").status,
+                    upload.openWrite("/$mount/note.txt", overwrite).status,
                 )
                 assertEquals(200, upload.write(text.encodeToByteArray()))
                 assertEquals(204, upload.write(null))
@@ -964,10 +974,7 @@ internal class PhoneFilesTest {
             }
             save("first", false)
             save("second", true)
-            val rename =
-                session
-                    .transfer()
-                    .open("rename", "/$mount/note.txt", ""","destination":"/$mount/moved.txt"""")
+            val rename = session.transfer().rename("/$mount/note.txt", "/$mount/moved.txt")
             assertEquals(200, rename.status)
             assertEquals("second", root.resolve("moved.txt").readText())
             verify("moved.txt")
@@ -978,10 +985,10 @@ internal class PhoneFilesTest {
             verify("archive")
             phone.setReadOnly(mount, true)
             phone.setReadOnly(mount, false)
-            assertEquals(403, running.open("checkSearch", "/").status)
+            assertEquals(403, running.open("checkSearch").status)
             val mounted = session.search("/$mount")
             phone.remove(mount)
-            assertEquals(403, mounted.open("checkSearch", "/").status)
+            assertEquals(403, mounted.open("checkSearch").status)
         } finally {
             phone.deactivate()
         }
@@ -1004,7 +1011,7 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         val transfer = session.transfer()
-        val mounted = session.transfer().open("entries", "~", ""","limit":8192""").body
+        val mounted = session.transfer().open("entries", "~") { put("limit", 8192) }.body
         assertEquals(listOf("Projects", "Projects"), mounted.names)
         assertEquals(
             listOf("/$firstMount", "/$secondMount"),
@@ -1017,7 +1024,7 @@ internal class PhoneFilesTest {
         val reports = transfer.page().body.handle("Reports")
         assertEquals(listOf("note.txt"), transfer.page(reports).body.names)
         assertEquals(listOf("note.pdf"), transfer.page(1).body.names)
-        assertEquals(200, transfer.open("checkSearch", "/").status)
+        assertEquals(200, transfer.open("checkSearch").status)
         val scoped = session.transfer().open("search", "~/$firstMount").body
         assertFalse("mounts" in scoped)
         assertEquals(scope["revision"], scoped["revision"])
@@ -1037,14 +1044,14 @@ internal class PhoneFilesTest {
         assertEquals(200, read.open("read", "~/$first").status)
         assertEquals("hello", checkNotNull(read.read()).decodeToString())
         read.cancel()
-        assertEquals(403, session.transfer().open("write", "/").status)
+        assertEquals(403, session.transfer().openWrite("/").status)
         var cancelled = false
         val browsing = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
         assertEquals(200, browsing.open("search", "~/").status)
         secondName = "Receipts"
         phone.refresh()
         assertFalse(cancelled)
-        assertEquals(403, browsing.open("checkSearch", "/").status)
+        assertEquals(403, browsing.open("checkSearch").status)
         val renamed = session.transfer().open("search", "~").body
         assertNotEquals(scope["revision"], renamed["revision"])
         assertEquals(
@@ -1068,7 +1075,7 @@ internal class PhoneFilesTest {
         assertEquals(listOf(secondMount), remainingScope.mounts)
         val active = session.search("/$secondMount")
         phone.resolver.releasePersistableUriPermission(second, flags)
-        assertEquals(403, active.open("checkSearch", "/").status)
+        assertEquals(403, active.open("checkSearch").status)
         assertEquals(403, session.transfer().open("search", "/$secondMount").status)
         assertTrue(session.transfer().open("search", "~").body.mounts.isEmpty())
         phone.refresh()
@@ -1099,7 +1106,7 @@ internal class PhoneFilesTest {
             assertTrue(phone.activity.value.isEmpty())
 
             val denied = session.transfer()
-            assertEquals(403, denied.open("write", "/$otherMount/note.pdf").status)
+            assertEquals(403, denied.openWrite("/$otherMount/note.pdf").status)
             // The host can reject a range after discovering the descriptor length.
             val abandoned = session.transfer()
             val opened = abandoned.open("read", path)
@@ -1147,7 +1154,7 @@ internal class PhoneFilesTest {
         assertEquals(400, session.transfer().open("read", "/$mount/Reports").status)
         assertEquals(400, session.transfer().open("list", path).status)
         assertEquals(404, session.transfer().open("read", "/$mount/missing").status)
-        assertEquals(403, session.transfer().open("write", path).status)
+        assertEquals(403, session.transfer().openWrite(path).status)
         assertEquals(403, session.transfer().open("read", "/unknown/secret").status)
         assertEquals(403, session.transfer(0).open("read", path).status)
         assertEquals(400, session.transfer().open("read", "/$mount/../x").status)
