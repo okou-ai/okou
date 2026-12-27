@@ -453,6 +453,53 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     }
 
     @Test
+    fun codeFindRevealsDistantMatchesAndUpdatesBothHighlightsWhenThePaletteChanges() {
+        val source = "// hit " + "word ".repeat(40) + "hit"
+        val code = kotlinCode(source)
+        var palette by mutableStateOf(OkouColorPalette.DEFAULT)
+        val controller =
+            renderFindPreview(pageKey = "wide-code") { find ->
+                OkouTheme(dark = false, palette = palette) {
+                    ArtifactStructuredTextPreview(code, onCopyFeedback = null, find = find)
+                }
+            }
+        val text = compose.text(source)
+        val starts = listOf(source.indexOf("hit"), source.lastIndexOf("hit"))
+        fun expectVisibleHit(index: Int) {
+            val colors = okouColors(dark = false, palette = palette)
+            val active =
+                SpanStyle(background = colors.primaryAction, color = colors.primaryActionLabel)
+            val passive =
+                SpanStyle(
+                    background = colors.scheme.secondaryContainer,
+                    color = colors.scheme.onSecondaryContainer,
+                )
+            val expected = starts.mapIndexed { i, start ->
+                AnnotatedString.Range(if (i == index) active else passive, start, start + 3)
+            }
+            compose.waitUntil(5_000) {
+                val layout = text.textLayout()
+                val node = text.fetchSemanticsNode()
+                val center = node.positionInRoot + layout.getBoundingBox(starts[index]).center
+                node.boundsInRoot.contains(center) &&
+                    layout.layoutInput.text.spanStyles.takeLast(2) == expected
+            }
+        }
+
+        openFindAndType(controller, query = "hit")
+        compose.awaitText("1 / 2")
+        expectVisibleHit(0)
+        findNext().performClick()
+        compose.awaitText("2 / 2")
+        expectVisibleHit(1)
+        compose.runOnIdle { palette = OkouColorPalette.BERRY_BLUSH }
+        expectVisibleHit(1)
+        findPrev().performClick()
+        compose.awaitText("1 / 2")
+        expectVisibleHit(0)
+    }
+
+    @Test
     fun imeSearchWithPendingEditSearchesNewQueryInsteadOfNavigatingStaleMatches() {
         val controller =
             renderTextFindPreview(pageKey = "ime-pending", text = "alpha one alpha two beta")
