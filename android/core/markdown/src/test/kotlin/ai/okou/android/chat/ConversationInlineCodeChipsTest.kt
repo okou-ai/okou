@@ -203,7 +203,8 @@ class ConversationInlineCodeChipsTest {
             Column {
                 Sample("ltr", "See `abc אבגדה` שלום")
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Sample("rtl", "ראו `אבג abcde`")
+                    // A single narrow letter fits inside the combined padding of two fragments.
+                    Sample("rtl", "ראו `אבג abcde`i")
                 }
                 Sample("wrapped", "See `abc مرحبا abc مرحبا abc مرحبا`", Modifier.width(120.dp))
             }
@@ -216,28 +217,27 @@ class ConversationInlineCodeChipsTest {
             val text = layout.layoutInput.text
             val code =
                 text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length).single()
-            fun backgroundAt(offset: Int): Color {
-                val center = layout.getBoundingBox(offset).center
-                return pixels[center.x.toInt(), center.y.toInt()]
-            }
-            for (offset in code.start until code.end) {
+            for (offset in text.indices) {
                 if (text[offset].isWhitespace()) continue
-                assertEquals("$tag at offset $offset", chipFill, backgroundAt(offset))
+                val center = layout.getBoundingBox(offset).center
+                val expected = if (offset in code.start until code.end) chipFill else Color.White
+                val actual = pixels[center.x.toInt(), center.y.toInt()]
+                assertEquals("$tag at offset $offset", expected, actual)
             }
-            when (tag) {
-                "ltr" -> {
-                    // The following Hebrew word appears between the Latin and Hebrew code.
-                    val prose = text.text.indexOf("שלום") + 1
-                    val x = layout.getBoundingBox(prose).center.x
-                    assertTrue(x > layout.getBoundingBox(code.start).right)
-                    assertTrue(x < layout.getBoundingBox(code.end - 1).left)
-                    assertEquals(Color.White, backgroundAt(prose))
+            if (tag == "wrapped") {
+                assertTrue(
+                    layout.getLineForOffset(code.end - 1) > layout.getLineForOffset(code.start),
+                )
+            } else {
+                if (tag == "rtl") {
+                    assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
                 }
-                "rtl" -> assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
-                "wrapped" ->
-                    assertTrue(
-                        layout.getLineForOffset(code.end - 1) > layout.getLineForOffset(code.start),
-                    )
+                // Both suffixes must actually appear between the two pieces of code.
+                val first = layout.getBoundingBox(code.start)
+                val last = layout.getBoundingBox(code.end - 1)
+                val suffixX = layout.getBoundingBox(text.lastIndex).center.x
+                assertTrue(suffixX > minOf(first.right, last.right))
+                assertTrue(suffixX < maxOf(first.left, last.left))
             }
         }
     }

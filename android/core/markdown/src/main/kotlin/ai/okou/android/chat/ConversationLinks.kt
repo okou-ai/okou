@@ -752,16 +752,16 @@ internal fun computeInlineCodeChipRects(
     val length = measured.layoutInput.text.length
     val code = fontSizePx * 0.85f
     // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
-    val padding = code * 0.3f
+    val outerPadding = code * 0.3f
     val topOffset = code * 0.95f
     val height = code * 1.3f
     return buildList {
         for (range in ranges) {
             val end = minOf(range.end, length)
             if (range.start >= end) continue
-            measured.forEachVisualFragment(range.start, end) { line, bounds ->
+            measured.forEachVisualFragment(range.start, end, outerPadding) { line, bounds ->
                 val top = measured.getLineBaseline(line) - topOffset
-                add(Rect(bounds.left - padding, top, bounds.right + padding, top + height))
+                add(Rect(bounds.left, top, bounds.right, top + height))
             }
         }
     }
@@ -801,6 +801,7 @@ private fun Rect.limitHeight(height: Float): Rect {
 private inline fun TextLayoutResult.forEachVisualFragment(
     start: Int,
     end: Int,
+    outerPadding: Float = 0f,
     draw: (line: Int, bounds: Rect) -> Unit,
 ) {
     val first = getLineForOffset(start)
@@ -814,16 +815,18 @@ private inline fun TextLayoutResult.forEachVisualFragment(
             (from until to)
                 .mapNotNull { getBoundingBox(it).takeIf { box -> box.width > 0 } }
                 .sortedBy { it.left }
-        var fragment = boxes.firstOrNull() ?: continue
+        // Padding on both sides of a gap could cover a narrow letter outside the range.
+        val firstBox = boxes.firstOrNull() ?: continue
+        var left = firstBox.left - outerPadding
+        var right = firstBox.right
         for (index in 1 until boxes.size) {
             val box = boxes[index]
-            if (box.left > fragment.right) {
-                draw(line, fragment)
-                fragment = box
-            } else {
-                fragment = fragment.copy(right = maxOf(fragment.right, box.right))
+            if (box.left > right) {
+                draw(line, firstBox.copy(left = left, right = right))
+                left = box.left
             }
+            right = maxOf(right, box.right)
         }
-        draw(line, fragment)
+        draw(line, firstBox.copy(left = left, right = right + outerPadding))
     }
 }
