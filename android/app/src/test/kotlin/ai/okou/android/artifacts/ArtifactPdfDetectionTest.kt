@@ -801,19 +801,35 @@ class ArtifactPdfDetectionTest {
         }
     }
 
+    @Test fun queuedRefreshKeepsTheNewPdfAvailableToTheViewer() = checkPdfRefresh(duringLoad = true)
+
     @Test
-    fun queuedRefreshKeepsTheNewPdfAvailableToTheViewer() =
-        checkQueuedRefresh("queued.pdf", "application/pdf", "%PDF-1.7 queued") {
+    fun refreshAfterPdfLoadKeepsTheFileUntilTheViewerMounts() = checkPdfRefresh(duringLoad = false)
+
+    private fun checkPdfRefresh(duringLoad: Boolean) =
+        checkRefreshBeforeViewerPin(
+            duringLoad,
+            "queued.pdf",
+            "application/pdf",
+            "%PDF-1.7 queued",
+        ) {
             (it as Content.Pdf).source
         }
 
     @Test
-    fun queuedRefreshKeepsTheNewImageAvailableToTheViewer() =
-        checkQueuedRefresh("queued.png", "image/png", "PNG") {
+    fun queuedRefreshKeepsTheNewImageAvailableToTheViewer() = checkImageRefresh(duringLoad = true)
+
+    @Test
+    fun refreshAfterImageLoadKeepsTheFileUntilTheViewerMounts() =
+        checkImageRefresh(duringLoad = false)
+
+    private fun checkImageRefresh(duringLoad: Boolean) =
+        checkRefreshBeforeViewerPin(duringLoad, "queued.png", "image/png", "PNG") {
             (it as Content.OriginalImage).source
         }
 
-    private fun checkQueuedRefresh(
+    private fun checkRefreshBeforeViewerPin(
+        duringLoad: Boolean,
         filename: String,
         contentType: String,
         body: String,
@@ -848,14 +864,20 @@ class ArtifactPdfDetectionTest {
             },
         ) { _, _, model ->
             releaseLatches(first, followUp) {
+                val preview = model.observePreview(id)
                 model.select(id)
                 assertEquals(1, started.receive())
-                model.previewStore.refreshActivePreviews()
+                if (duringLoad) model.previewStore.refreshActivePreviews()
                 first.countDown()
+                val content = checkNotNull(preview.first { it?.content != null }?.content)
+                if (!duringLoad) {
+                    runCurrent()
+                    model.previewStore.refreshActivePreviews()
+                }
                 assertEquals(2, started.receive())
 
                 // The viewer has not mounted yet. Its first pin must still succeed.
-                val content = checkNotNull(model.observePreview(id).value?.content)
+                assertSame(content, preview.value?.content)
                 val source = sourceOf(content)
                 checkNotNull(source.pin()).use { assertEquals(body, source.file.readText()) }
                 followUp.countDown()
@@ -869,6 +891,49 @@ class ArtifactPdfDetectionTest {
                 runCurrent()
                 assertNull(source.pin())
                 assertEquals(5, attempts.get())
+            }
+        }
+    }
+
+    @Test
+    fun refreshKeepsTheOriginalImageUntilItsLastViewerCloses() {
+        val id = "10000000-1000-4000-8000-000000000111"
+        val refresh = LatchGate()
+        val requests = AtomicInteger()
+        withPdfCatalog(
+            routes = { path ->
+                when (path) {
+                    "/api/artifacts/catalog/$id" -> {
+                        if (requests.incrementAndGet() > 1) refresh.hold(10)
+                        catalogPdf(id, "Photo", "photo.png", contentType = "image/png")
+                    }
+                    "/artifact-bytes/photo.png" -> MockResponse().setBody("PNG")
+                    else -> null
+                }
+            },
+        ) { _, _, model ->
+            releaseLatches(refresh.release) {
+                model.select(id)
+                val original =
+                    model.await<Content.OriginalImage>(id).content as Content.OriginalImage
+                val preview = model.observePreview(id)
+                checkNotNull(original.source.pin()).use { _ ->
+                    checkNotNull(original.source.pin()).use { _ ->
+                        runStep { model.previewStore.refreshActivePreviews() }
+                        assertTrue(refresh.started.await(10, TimeUnit.SECONDS))
+                    }
+                    assertSame(original, preview.value?.content)
+                    assertEquals("PNG", original.source.file.readText())
+                }
+                runCurrent()
+                assertNull(original.source.pin())
+                assertTrue(preview.value?.content is Content.PreparedImage)
+                assertNotNull(preview.value?.readStartedAt)
+                refresh.release.countDown()
+                val restored =
+                    model.await<Content.OriginalImage>(id).content as Content.OriginalImage
+                assertNotSame(original.source, restored.source)
+                checkNotNull(restored.source.pin()).close()
             }
         }
     }
