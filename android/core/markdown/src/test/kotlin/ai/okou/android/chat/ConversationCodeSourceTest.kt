@@ -260,6 +260,32 @@ class ConversationCodeSourceTest {
     }
 
     @Test
+    fun staticReplyDocumentCountsEveryManagedImageAttributeBeforeRendering() = runTest {
+        val icon = "data:image/png;base64,dGVzdA=="
+        val photo = "data:image/png;base64,".padEnd(4 * 1024 * 1024 - icon.length, 'A')
+        val images =
+            mapOf("photo" to photo, "icon" to icon, "badge" to "data:image/png;base64,YQ==")
+        suspend fun render(html: String) = staticChatDocument(html) { images.getValue(it) }
+
+        val source =
+            """
+            <img src="photo" width="48" alt="Ada">
+            <svg><image href="icon" xlink:href="#local"/></svg>
+            <img src="$icon">
+            """
+                .trimIndent()
+        val document = Jsoup.parse(checkNotNull(render(source)))
+        assertEquals(listOf(photo, icon), document.select("img").map { it.attr("src") })
+        assertEquals("48", document.select("img[alt=Ada]").attr("width"))
+        assertEquals(icon, document.select("image").attr("href"))
+        assertEquals("#local", document.select("image").attr("xlink:href"))
+
+        assertTrue("Repeated image exceeds the limit", render("$source<img src='icon'>") == null)
+        val withBadge = source.replace("#local", "badge")
+        assertTrue("Distinct SVG image exceeds the limit", render(withBadge) == null)
+    }
+
+    @Test
     fun syntaxKeepsTheTextAndMovesUnreadableInksTowardItsColor() {
         val colors = lightColorScheme(onSurface = Color.Black)
         val text = "val attempt = 3 // result"
