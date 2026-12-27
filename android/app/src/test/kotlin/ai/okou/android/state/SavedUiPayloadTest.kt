@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
@@ -112,7 +111,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 "workflow",
                 WorkflowTab.Automations,
                 WorkflowScope.Shared,
-                WorkflowDraftReturn(WorkflowDraftAction.Use, true),
+                WorkflowDraftAction.Use,
                 "workflow:row",
                 src,
             )
@@ -260,7 +259,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         .also {
                             it.returnFocus.returningFrom(
                                 "return",
-                                InputMode.Keyboard,
                                 previousIndex = 7,
                                 rowOffset = 13,
                             )
@@ -282,7 +280,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertTrue(find.needsSnapshot)
                 val f = checkNotNull(find.returnFocus.pending)
                 assertEquals("return", f.rowKey)
-                assertEquals(InputMode.Keyboard, f.inputMode)
                 assertEquals(7, f.previousIndex)
                 assertEquals(13, f.rowOffset)
                 val t = checkNotNull(find.target)
@@ -303,8 +300,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                     findVisit(conversationFindTarget).also {
                         it.returnFocus.returningFrom(
                             "touch-return",
-                            InputMode.Touch,
-                            keyboardOnly = false,
                         )
                     }
             }
@@ -315,8 +310,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertNull(find.focusedResult)
                 val touchReturn = checkNotNull(find.returnFocus.pending)
                 assertEquals("touch-return", touchReturn.rowKey)
-                assertEquals(InputMode.Touch, touchReturn.inputMode)
-                assertEquals(false, capturedFindMaps.last()["returnByKeyboard"])
+                assertFalse("returnByKeyboard" in capturedFindMaps.last())
                 val t = checkNotNull(find.target)
                 assertEquals("run", t.id)
                 assertEquals("block", t.markdownBlockPath)
@@ -361,7 +355,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             listOf(
                 "focusedResult",
                 "returnKey",
-                "returnByKeyboard",
                 "restoreActionsFocus",
                 "focusOnEntry",
                 "hasTarget",
@@ -633,7 +626,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 Button(
                     onClick = {
                         host.visit.restoreQuery("ok")
-                        host.visit.returnToResult(oversizedSearchKey, InputMode.Keyboard)
+                        host.visit.returnToResult(oversizedSearchKey)
                         route =
                             WorkflowsRoute(
                                 mode = WorkflowsMode.Chat,

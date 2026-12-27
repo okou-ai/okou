@@ -13,6 +13,7 @@ import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -43,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -247,20 +249,21 @@ fun ViewportFocusEffects(
     focusOnCondition: Boolean = false,
 ) {
     val settled = LocalPagerSettled.current
+    val input = LocalInputModeManager.current
     val latestFocusOnEntry by rememberUpdatedState(focusOnEntry)
     val latestOnFocusRestored by rememberUpdatedState(onFocusRestored)
     if (focusOnEntry != null) {
         LaunchedWhenInteractive(focus, enabled = settled) {
-            if (latestFocusOnEntry?.invoke() == true) focus.requestFocus()
+            if (latestFocusOnEntry?.invoke() == true) focus.restoreFocusIfKeyboard(input)
         }
     }
     if (onFocusRestored != null) {
         LaunchedWhenInteractive(focus, enabled = settled) {
-            if (focus.requestFocus()) latestOnFocusRestored?.invoke()
+            if (focus.restoreFocusIfKeyboard(input)) latestOnFocusRestored?.invoke()
         }
     }
     if (focusOnCondition) {
-        LaunchedWhenInteractive(focus, enabled = settled) { focus.requestFocus() }
+        LaunchedWhenInteractive(focus, enabled = settled) { focus.restoreFocusIfKeyboard(input) }
     }
 }
 

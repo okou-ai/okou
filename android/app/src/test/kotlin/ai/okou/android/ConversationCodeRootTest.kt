@@ -280,6 +280,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @KeyboardInput
     fun startsAtTheTappedImageAndReturnsToItsMessageAfterPaging() {
         val fixture = openSentImageConversation()
         desc(fixture.second).clickAndExpect { awaitSentImage(fixture.second) }
@@ -321,6 +322,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @KeyboardInput
     fun dragKeepsTheCurrentPageUntilSettledAndKeyboardCanLeaveARevokedItem() {
         val fixture = openSentImageConversation()
         desc(fixture.first).clickAndExpect { awaitSentImage(fixture.first) }
@@ -346,6 +348,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @KeyboardInput
     fun plusZoomsTheFocusedImageFromFit() {
         val fixture = openSentImageConversation()
         // Keep the thumbnail in place throughout the keyboard interaction.
@@ -364,6 +367,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @KeyboardInput
     fun shareThatLosesAccessToAZoomedImageLeavesTheGroupNavigable() {
         val fixture = openSentImageConversation()
         val releaseOriginal = CountDownLatch(1)

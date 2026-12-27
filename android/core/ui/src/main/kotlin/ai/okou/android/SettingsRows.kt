@@ -563,11 +563,7 @@ fun SettingsMenuTrigger(
                 }
             } else if (!open && enabled && (restoreFocus || resumeOrigin)) {
                 restoreFocus = false
-                if (inputMode == InputMode.Touch) {
-                    if (focused) focusManager.clearFocus()
-                } else {
-                    focus.restoreFocusIfKeyboard(inputModeManager)
-                }
+                focus.restoreOrClearFocus(inputModeManager, focusManager, focused)
             } else if (resumeOrigin) {
                 restoreFocus = true
             }

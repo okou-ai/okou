@@ -54,7 +54,6 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowChatReturn
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
-import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsMode
@@ -246,11 +245,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         models.computers?.select(null)
     }
 
-    fun clearWorkflowDraftReturn(draftReturn: WorkflowDraftReturn?) {
+    fun clearWorkflowDraftReturn(draftReturn: WorkflowDraftAction?) {
         val route = state.workflowRoute
         if (
             route.mode == WorkflowsMode.Directory &&
-                draftReturn?.restoreFocus == true &&
+                draftReturn != null &&
                 route.draftReturn == draftReturn
         ) {
             state.workflowRoute = route.copy(draftReturn = null)
@@ -436,7 +435,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val activeSearchHost = state.searchHost
         activeSearchHost.reset()
         resetHubTransientState(artifactId = artifactId)
-        chrome.restoreSearchFocus = platform.returnInputMode.inputMode == InputMode.Keyboard
+        chrome.restoreSearchFocus = true
         state.navigation = state.navigation.copy(search = SearchRoute.Closed, artifacts = null)
     }
 
@@ -451,10 +450,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val search = state.activeHubSearch
         if (search.type == WorkspaceSearchType.All) {
             closeSearch()
-        } else if (
-            selectHubSearchType(WorkspaceSearchType.All) &&
-                platform.returnInputMode.inputMode == InputMode.Keyboard
-        ) {
+        } else if (selectHubSearchType(WorkspaceSearchType.All)) {
             search.requestTypeFocus()
         }
     }
@@ -478,7 +474,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.linkPosition = null
             clearArtifactSelection()
         }
-        chrome.restoreSearchFocus = chrome.searchEntryFocused
+        chrome.restoreSearchFocus = true
         platform.focus.clearFocus()
         clearConversationReturnFocus()
         state.artifactVisit.search.reset()
@@ -623,8 +619,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         visit.returnFocus.returningFrom(
             current,
-            platform.returnInputMode.inputMode,
-            keyboardOnly = false,
             previousIndex = artifactPage.openingRow?.index,
             rowOffset = artifactPage.openingRow?.offset.takeUnless { denied },
         )
@@ -640,8 +634,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Workflows) {
                 chrome.workflowReturnFocus.returningFrom(
                     id,
-                    platform.returnInputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = chrome.workflowOpeningRow?.index,
                     rowOffset = chrome.workflowOpeningRow?.offset,
                 )
@@ -684,8 +676,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Connectors) {
                 chrome.connectorReturnFocus.returningFrom(
                     target.rowKey,
-                    platform.returnInputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = chrome.connectorOpeningRow?.index,
                     rowOffset = chrome.connectorOpeningRow?.offset,
                 )
@@ -709,8 +699,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
                 chrome.computersReturnFocus.returningFrom(
                     computerRowKey(deviceId),
-                    platform.returnInputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = chrome.computersOpeningRow?.index,
                     rowOffset = chrome.computersOpeningRow?.offset,
                 )
@@ -755,8 +743,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         ) {
             chrome.computersReturnFocus.returningFrom(
                 activeCloudChatRowKey(returningThreadId),
-                platform.returnInputMode.inputMode,
-                keyboardOnly = false,
                 previousIndex = chrome.computersOpeningRow?.index,
                 rowOffset = chrome.computersOpeningRow?.offset,
             )
@@ -1174,13 +1160,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun workflowDraft(
         prefix: String,
         workflowId: String? = null,
-        draftReturn: WorkflowDraftReturn? = null,
+        draftReturn: WorkflowDraftAction? = null,
     ) {
         val activeComposer = models.composer ?: return
         val activeWorkflows = models.workflows ?: return
         if (!state.workspaceReady) return
         val route = state.workflowRoute
-        val useOriginTab = route.tab.takeIf { draftReturn?.action == WorkflowDraftAction.Use }
+        val useOriginTab = route.tab.takeIf { draftReturn == WorkflowDraftAction.Use }
         val started =
             activeWorkflows.startDraftHandoff(
                 workflowId,
@@ -1192,7 +1178,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             }
         if (!started) return
         platform.cancelNotificationRouting()
-        if (draftReturn?.restoreFocus == true) {
+        if (draftReturn != null) {
             state.workflowRoute = route.copy(draftReturn = draftReturn)
         }
         state.workflowDraftError = null
@@ -1234,7 +1220,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 val find = state.findVisit
                 if (find?.target != null) {
                     platform.focus.clearFocus()
-                    find.returnToResults(platform.returnInputMode.inputMode)
+                    find.returnToResults()
                 }
             }
             is WorkspaceBackStep.NavigateSettings -> {
@@ -1416,9 +1402,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
     }
 
-    fun openSettings(restoreFocus: Boolean) {
+    fun openSettings() {
         platform.cancelNotificationRouting()
-        chrome.restoreSettingsFocus = restoreFocus
+        chrome.restoreSettingsFocus = true
         clearConversationReturnFocus()
         platform.focus.clearFocus()
         platform.keyboard?.hide()
@@ -1511,7 +1497,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val find = state.findVisit
         if (find != null) {
             platform.focus.clearFocus()
-            find.returnToResults(platform.returnInputMode.inputMode)
+            find.returnToResults()
         } else {
             val history = models.authorizedHistory
             val transcript =
@@ -1552,10 +1538,10 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         platform.keyboard?.hide()
     }
 
-    fun createWorkflow(focused: Boolean) {
+    fun createWorkflow() {
         workflowDraft(
             "${platform.strings.workflowCreationPrompt}\n\n",
-            draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Create, focused),
+            draftReturn = WorkflowDraftAction.Create,
         )
     }
 

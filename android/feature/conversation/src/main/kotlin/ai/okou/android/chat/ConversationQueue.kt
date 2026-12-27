@@ -15,6 +15,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,6 +55,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -181,6 +183,7 @@ private fun ConversationQueue(
     position: LazyListState,
 ) {
     var focused by remember { mutableStateOf<QueueFocus?>(null) }
+    val input = LocalInputModeManager.current
     val latestEntries by rememberUpdatedState(entries)
     val requesters = remember { mutableStateMapOf<String, FocusRequester>() }
     LaunchedEffect(entries) {
@@ -192,18 +195,18 @@ private fun ConversationQueue(
         }
         if (entries.isEmpty()) {
             focused = null
-            titleFocus.requestFocus()
+            titleFocus.restoreFocusIfKeyboard(input)
             return@LaunchedEffect
         }
+        focused = null
         val nextIndex = previous.adjacentIndexIn(entries)
         val nextId = entries[nextIndex].message.id
         if (position.layoutInfo.visibleItemsInfo.none { it.key == nextId }) {
             position.scrollToItem(nextIndex)
         }
         val nextFocus = snapshotFlow { requesters[nextId] }.filterNotNull().first()
-        if (!nextFocus.requestFocus()) {
-            focused = null
-            titleFocus.requestFocus()
+        if (!nextFocus.restoreFocusIfKeyboard(input)) {
+            titleFocus.restoreFocusIfKeyboard(input)
         }
     }
     if (entries.isEmpty()) return
@@ -238,7 +241,7 @@ private fun ConversationQueue(
                                     focused = null
                             }
                             .focusable(),
-                    beforeAction = { if (focused?.id == id) focus.requestFocus() },
+                    beforeAction = { if (focused?.id == id) focus.restoreFocusIfKeyboard(input) },
                 )
             }
         }

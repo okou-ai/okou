@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.state.ArtifactImageViewerState
+import ai.okou.android.withTouchMode
 import android.graphics.*
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -79,35 +80,37 @@ class ImageViewerFirstFrameTest {
         val thumbnail = solid(160, 80, Color.BLUE)
         val original = solid(320, 240, Color.RED)
         val nextAction = CustomAccessibilityAction("Next image") { true }
-        withManualFirstFrame(
-            thumbnail = thumbnail,
-            pagingFocus = ViewerPagingFocus(actions = listOf(nextAction)),
-            animationScale = 0f,
-        ) { harness ->
-            harness.drawFrame()
-            assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
+        withTouchMode(false) {
+            withManualFirstFrame(
+                thumbnail = thumbnail,
+                pagingFocus = ViewerPagingFocus(actions = listOf(nextAction)),
+                animationScale = 0f,
+            ) { harness ->
+                harness.drawFrame()
+                assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
 
-            harness.runEffects()
-            harness.drawFrame()
-            assertTrue("Next image" in harness.imageCustomActionLabels())
-            assertTrue("Zoom in" in harness.imageCustomActionLabels())
-            assertTrue(harness.isImageFocused())
+                harness.runEffects()
+                harness.drawFrame()
+                assertTrue("Next image" in harness.imageCustomActionLabels())
+                assertTrue("Zoom in" in harness.imageCustomActionLabels())
+                assertTrue(harness.isImageFocused())
 
-            harness.setOriginal(original)
-            harness.drawFrame()
-            assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
-            assertTrue(harness.isImageFocused())
-            assertFalse(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
-            assertFalse(harness.zoom.zoomable.isZoomed)
+                harness.setOriginal(original)
+                harness.drawFrame()
+                assertEquals(listOf("Next image"), harness.imageCustomActionLabels())
+                assertTrue(harness.isImageFocused())
+                assertFalse(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
+                assertFalse(harness.zoom.zoomable.isZoomed)
 
-            harness.runEffects()
-            harness.drawFrame()
-            assertTrue("Zoom in" in harness.imageCustomActionLabels())
-            assertTrue(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
-            harness.runEffects()
-            harness.drawFrame()
-            assertTrue(harness.zoom.zoomable.isZoomed)
-            assertTrue("Fit image" in harness.imageCustomActionLabels())
+                harness.runEffects()
+                harness.drawFrame()
+                assertTrue("Zoom in" in harness.imageCustomActionLabels())
+                assertTrue(harness.dispatchKeyDown(KeyEvent.KEYCODE_PLUS))
+                harness.runEffects()
+                harness.drawFrame()
+                assertTrue(harness.zoom.zoomable.isZoomed)
+                assertTrue("Fit image" in harness.imageCustomActionLabels())
+            }
         }
     }
 

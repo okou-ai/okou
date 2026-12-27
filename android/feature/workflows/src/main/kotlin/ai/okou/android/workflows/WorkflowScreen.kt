@@ -54,7 +54,6 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowDraftAction
-import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberSavedBoolean
@@ -103,10 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -166,7 +162,7 @@ fun WorkflowDetailHost(
     state: WorkflowState?,
     workflowId: String?,
     tab: WorkflowTab,
-    draftReturn: WorkflowDraftReturn?,
+    draftReturn: WorkflowDraftAction?,
     onTab: (WorkflowTab) -> Unit,
     positions: List<LazyListState>,
     wide: Boolean,
@@ -176,7 +172,7 @@ fun WorkflowDetailHost(
     detailReadAnnouncements: PaneReadAnnouncements,
     detailPaneFeedback: @Composable (List<PaneFeedbackError>, SnackbarHostState) -> Unit,
     onBack: () -> Unit,
-    onUse: (WorkflowUseTarget, Boolean) -> Unit,
+    onUse: (WorkflowUseTarget) -> Unit,
     onDraftFocusRestored: () -> Unit,
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
@@ -273,7 +269,6 @@ fun WorkflowDetailHost(
                 detail?.automations?.any { it.id == id } == true
         }
     var discard by key(workflowId, editing != null) { rememberSavedBoolean() }
-    val draftFocusAction = draftReturn?.action
     fun exitEditor() {
         val current = model?.state?.value ?: return
         if (handoffPending || current.writing || current.editing !== editing) return
@@ -421,15 +416,10 @@ fun WorkflowDetailHost(
                             editorReturnFocus = null
                             savedRuleId?.let(model::ruleSaveFocusRestored)
                         },
-                        onEdit = { edit, focused ->
+                        onEdit = { edit ->
                             model.edit(edit)
                             editorReturnFocus =
-                                if (
-                                    model.state.value.editing != null &&
-                                        (focused || (edit as? WorkflowEdit.Rule)?.id != null)
-                                )
-                                    edit.focusKey
-                                else null
+                                edit.focusKey.takeIf { model.state.value.editing != null }
                         },
                         onToggle = model::toggle,
                         onViewConnection = onViewConnection,
@@ -439,10 +429,8 @@ fun WorkflowDetailHost(
                         actionsEnabled = actionsEnabled,
                         useError = useError,
                         onUse = onUse,
-                        restoreUseFocus =
-                            !handoffPending && draftFocusAction == WorkflowDraftAction.Use,
-                        keepUseFocus =
-                            handoffPending && draftFocusAction == WorkflowDraftAction.Use,
+                        restoreUseFocus = !handoffPending && draftReturn == WorkflowDraftAction.Use,
+                        keepUseFocus = handoffPending && draftReturn == WorkflowDraftAction.Use,
                         onUseFocusRestored = onDraftFocusRestored,
                     )
             }
@@ -479,7 +467,7 @@ private fun WorkflowCatalogHeaderRow(
     unavailable: Boolean,
     restoreCreateFocus: Boolean,
     onCreateFocusRestored: () -> Unit,
-    onCreate: (Boolean) -> Unit,
+    onCreate: () -> Unit,
 ) {
     val actionEnabled = canCreate && canNavigate && !keepCreateFocus && !unavailable
     val pending = canCreate && keepCreateFocus && !unavailable
@@ -512,8 +500,8 @@ private fun WorkflowCatalogHeaderRow(
         )
         OkouActionButton(
             label = stringResource(R.string.workflow_new),
-            onClick = { onCreate(actionFocus.keyboardFocused) },
-            modifier = actionFocus.modifier.testTag("workflow_create"),
+            onClick = onCreate,
+            modifier = Modifier.focusRequester(actionFocus).testTag("workflow_create"),
             enabled = actionEnabled,
             treatment = OkouActionTreatment.Text,
             pending = pending,
@@ -602,7 +590,7 @@ fun WorkflowCatalogBody(
     startupRecovery: (@Composable () -> Unit)?,
     keepCreateFocus: Boolean,
     createError: Int?,
-    onCreate: (Boolean) -> Unit,
+    onCreate: () -> Unit,
     restoreCreateFocus: Boolean,
     onCreateFocusRestored: () -> Unit,
     onScope: (WorkflowScope) -> Unit,
@@ -1091,7 +1079,7 @@ private fun WorkflowDetailPane(
     editorReturnFocus: String?,
     savedRuleId: String?,
     onEditorFocusRestored: () -> Unit,
-    onEdit: (WorkflowEdit, Boolean) -> Unit,
+    onEdit: (WorkflowEdit) -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
     onViewConnection: ((slug: String, ruleId: String?) -> Unit)?,
     connectionReturn: WorkflowConnectorVisit?,
@@ -1099,7 +1087,7 @@ private fun WorkflowDetailPane(
     handoffPending: Boolean,
     actionsEnabled: Boolean,
     useError: Int?,
-    onUse: (WorkflowUseTarget, Boolean) -> Unit,
+    onUse: (WorkflowUseTarget) -> Unit,
     restoreUseFocus: Boolean,
     keepUseFocus: Boolean,
     onUseFocusRestored: () -> Unit,
@@ -1219,8 +1207,8 @@ private fun WorkflowDetailPane(
                                             enabled = editEnabled,
                                             restoreFocus = sectionRevealed && restoreSectionAction,
                                             onFocusRestored = onEditorFocusRestored,
-                                        ) { focused ->
-                                            onEdit(detail.editableInstructions(), focused)
+                                        ) {
+                                            onEdit(detail.editableInstructions())
                                         }
                                     }
                                 }
@@ -1270,13 +1258,12 @@ private fun WorkflowDetailPane(
                                             enabled = editEnabled,
                                             restoreFocus = sectionRevealed && restoreSectionAction,
                                             onFocusRestored = onEditorFocusRestored,
-                                        ) { focused ->
+                                        ) {
                                             onEdit(
                                                 WorkflowEdit.Rule(
                                                     null,
                                                     RuleFields(ScheduleFields(timezone)),
                                                 ),
-                                                focused,
                                             )
                                         }
                                     }
@@ -1344,8 +1331,8 @@ private fun WorkflowDetailPane(
                     detail.shadowedBy != null -> R.string.workflow_shadowed
                     else -> R.string.workflow_command_unavailable
                 },
-            onUse = { focused ->
-                command?.let(model::useTarget)?.let { onUse(it, focused) }
+            onUse = {
+                command?.let(model::useTarget)?.let(onUse)
             },
             restoreFocus = restoreUseFocus,
             onFocusRestored = onUseFocusRestored,
@@ -1398,7 +1385,7 @@ private fun WorkflowUseBar(
     restoreFocus: Boolean = false,
     pending: Boolean = false,
     onFocusRestored: () -> Unit = {},
-    onUse: (Boolean) -> Unit,
+    onUse: () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -1409,10 +1396,10 @@ private fun WorkflowUseBar(
         val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
         OkouActionButton(
             stringResource(R.string.workflow_use_in_chat),
-            { onUse(actionFocus.keyboardFocused) },
+            onUse,
             enabled = enabled && !pending,
             pending = enabled && pending,
-            modifier = actionFocus.modifier.testTag("workflow_use"),
+            modifier = Modifier.focusRequester(actionFocus).testTag("workflow_use"),
         )
     }
 }
@@ -1496,24 +1483,16 @@ private fun WorkflowSectionHeader(label: Int, action: (@Composable () -> Unit)? 
     }
 }
 
-internal class WorkflowActionFocus(private val inputMode: InputModeManager) {
-    val requester = FocusRequester()
-    private var focused = false
-    val modifier = Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }
-    val keyboardFocused: Boolean
-        get() = focused && inputMode.inputMode == InputMode.Keyboard
-}
-
 @Composable
 internal fun rememberWorkflowReturnFocus(
     restoreFocus: Boolean,
     enabled: Boolean,
     onFocusRestored: () -> Unit,
-): WorkflowActionFocus {
+): FocusRequester {
     val input = LocalInputModeManager.current
-    val focus = remember(input) { WorkflowActionFocus(input) }
+    val focus = remember { FocusRequester() }
     LaunchedWhenInteractive(restoreFocus, enabled) {
-        if (restoreFocus && enabled && focus.requester.restoreFocusIfKeyboard(input)) {
+        if (restoreFocus && enabled && focus.restoreFocusIfKeyboard(input)) {
             onFocusRestored()
         }
     }

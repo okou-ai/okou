@@ -275,8 +275,6 @@ internal fun WorkspaceHubStandalone(
         }
         artifactReturnFocus.returningFrom(
             current,
-            inputMode.inputMode,
-            keyboardOnly = false,
             previousIndex = artifactPage.openingRow?.index,
             rowOffset = artifactPage.openingRow?.offset.takeUnless { denied },
         )
@@ -296,8 +294,6 @@ internal fun WorkspaceHubStandalone(
             if (!wide && searchState.type == SearchType.Workflows)
                 workflowReturnFocus.returningFrom(
                     id,
-                    inputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = null,
                     rowOffset = null,
                 )
@@ -309,8 +305,6 @@ internal fun WorkspaceHubStandalone(
     fun restoreConnectorRow(target: ConnectorTarget) {
         connectorReturnFocus.returningFrom(
             target.rowKey,
-            inputMode.inputMode,
-            keyboardOnly = false,
             previousIndex = connectorOpeningRow?.index,
             rowOffset = connectorOpeningRow?.offset,
         )
@@ -387,8 +381,6 @@ internal fun WorkspaceHubStandalone(
             if (!wide && searchState.type == SearchType.Computers)
                 computersReturnFocus.returningFrom(
                     computerRowKey(deviceId),
-                    inputMode.inputMode,
-                    keyboardOnly = false,
                     previousIndex = computersOpeningRow?.index,
                     rowOffset = computersOpeningRow?.offset,
                 )
@@ -632,7 +624,7 @@ internal fun WorkspaceHubStandalone(
                                 detailReadAnnouncements = workflowDetailAnnouncements,
                                 detailPaneFeedback = { _, _ -> },
                                 onBack = ::closeWorkflowDetail,
-                                onUse = { _, _ -> },
+                                onUse = {},
                                 onDraftFocusRestored = {
                                     workflowRoute = workflowRoute.copy(draftReturn = null)
                                 },

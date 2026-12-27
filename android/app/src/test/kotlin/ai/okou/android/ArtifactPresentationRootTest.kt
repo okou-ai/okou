@@ -464,6 +464,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun websiteDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
         val fixture = openSite(coverless = true)
         openSource()

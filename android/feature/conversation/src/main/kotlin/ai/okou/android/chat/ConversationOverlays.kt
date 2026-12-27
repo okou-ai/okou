@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.restoreOrClearFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -366,18 +365,13 @@ fun rememberCardOverlayFocus(
                 pending = null
                 return@LaunchedWhenInteractive
             }
-            if (busy) {
-                if (input.inputMode == InputMode.Touch && currentHasFocus()) {
-                    focusManager.clearFocus()
-                }
-                return@LaunchedWhenInteractive
-            }
-            pending = null
-            if (input.inputMode == InputMode.Touch) {
-                if (currentHasFocus()) focusManager.clearFocus()
-            } else if (enabled) {
-                requester.restoreFocusIfKeyboard(input)
-            }
+            if (!busy) pending = null
+            requester.restoreOrClearFocus(
+                input,
+                focusManager,
+                currentHasFocus(),
+                enabled = enabled && !busy,
+            )
         }
     }
     val focusTracker =

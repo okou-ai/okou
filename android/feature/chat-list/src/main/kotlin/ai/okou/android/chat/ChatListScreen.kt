@@ -711,10 +711,7 @@ fun ChatListScreen(
         }
         val undoFocus = undoReturnFocus.pending.takeIf { resumed }
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
-            if (
-                undoReturnFocus.isCurrent(request, inputMode.inputMode) &&
-                    inputMode.inputMode == InputMode.Keyboard
-            ) {
+            if (undoReturnFocus.isCurrent(request) && inputMode.inputMode == InputMode.Keyboard) {
                 val enabled =
                     if (request.rowKey == ForYouRowKey) forYou != null else chatActionsEnabled
                 val visible = enabled && listState.shows(request.rowKey)
@@ -738,7 +735,7 @@ fun ChatListScreen(
                     Modifier.onGloballyPositioned { finishUndoFocus(undoFocus) }
                 } else {
                     LaunchedEffect(undoFocus, anchor) {
-                        if (undoReturnFocus.isCurrent(undoFocus, inputMode.inputMode)) {
+                        if (undoReturnFocus.isCurrent(undoFocus)) {
                             listState.revealMovedProject(undoFocus.rowKey, anchor.index, size)
                         }
                         finishUndoFocus(undoFocus)
@@ -951,8 +948,6 @@ fun ChatListScreen(
                                                     }
                                                     undoReturnFocus.returningFrom(
                                                         key,
-                                                        inputMode.inputMode,
-                                                        keyboardOnly = false,
                                                         revealItemSize = row?.size,
                                                     )
                                                 }
@@ -975,7 +970,6 @@ fun ChatListScreen(
                                             if (setProjectArchived(project.id, !archived))
                                                 undoReturnFocus.returningFrom(
                                                     key,
-                                                    inputMode.inputMode,
                                                 )
                                         },
                                     )

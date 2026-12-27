@@ -36,8 +36,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.util.UUID
@@ -258,13 +256,11 @@ internal class ChatSearchState(
         commitQuery("")
     }
 
-    fun returnToResult(key: String, inputMode: InputMode) {
+    fun returnToResult(key: String) {
         cancelComposition()
         pendingAnchor = savedAnchor()
         returnFocus.returningFrom(
             key,
-            inputMode,
-            keyboardOnly = false,
             previousIndex =
                 position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.index,
         )
@@ -330,7 +326,6 @@ internal fun rememberChatSearchHost(
     initialType: WorkspaceSearchType = WorkspaceSearchType.All,
     uptimeMillis: () -> Long = SystemClock::uptimeMillis,
 ): ChatSearchHost {
-    val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
             Saver<ChatSearchHost, Map<*, *>>(
@@ -355,7 +350,6 @@ internal fun rememberChatSearchHost(
                             "type" to search.type.name,
                             "returnKey" to request?.rowKey,
                             "anchorIndex" to anchor?.index,
-                            "returnByKeyboard" to (request?.inputMode == InputMode.Keyboard),
                             "scopeStartMillis" to search.savedScopeStartMillis(),
                         )
                     } else if (search.type != initialType) {
@@ -394,17 +388,11 @@ internal fun rememberChatSearchHost(
                             uptimeMillis = uptimeMillis,
                         )
                         .also { search ->
-                            val mode =
-                                when (fields["returnByKeyboard"] as? Boolean) {
-                                    true -> InputMode.Keyboard
-                                    false -> InputMode.Touch
-                                    null -> inputMode.inputMode
-                                }
                             val target =
                                 (fields["returnKey"] as? String)?.takeIf {
                                     it.isNotEmpty() && it.length <= MAX_SAVED_SEARCH_QUERY_CHARS
                                 }
-                            search.returnFocus.returningFrom(target, mode, keyboardOnly = false)
+                            search.returnFocus.returningFrom(target)
                         }
                         .let { ChatSearchHost(initialType, uptimeMillis, it) }
                 },
@@ -775,7 +763,7 @@ internal data class WorkflowsRoute(
     val id: String? = null,
     val tab: WorkflowTab = WorkflowTab.Instructions,
     val scope: WorkflowScope = WorkflowScope.All,
-    val draftReturn: WorkflowDraftReturn? = null,
+    val draftReturn: WorkflowDraftAction? = null,
     val sourceReturnRow: String? = null,
     val triggerSource: ConversationLinkSource? = null,
 )
@@ -827,8 +815,7 @@ private fun WorkflowsRoute.savedFields(): HashMap<String, Any> {
         "id" to id,
         "tab" to tab.name,
         "scope" to scope.name,
-        "draftAction" to draftReturn?.action?.name,
-        "draftRestoreFocus" to draftReturn?.restoreFocus?.takeIf { it },
+        "draftAction" to draftReturn?.name,
         "sourceReturnRow" to sourceReturnRow,
         "triggerKey" to savedTrigger?.key,
         "triggerAnchorId" to savedTrigger?.anchor?.eventId,
@@ -843,12 +830,9 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
         tab = WorkflowTab.valueOf(fields["tab"] as String),
         scope = WorkflowScope.valueOf(fields["scope"] as String),
         draftReturn =
-            (fields["draftAction"] as? String)?.takeIf(String::isNotEmpty)?.let { action ->
-                WorkflowDraftReturn(
-                    WorkflowDraftAction.valueOf(action),
-                    fields["draftRestoreFocus"] == true,
-                )
-            },
+            (fields["draftAction"] as? String)
+                ?.takeIf(String::isNotEmpty)
+                ?.let(WorkflowDraftAction::valueOf),
         sourceReturnRow = (fields["sourceReturnRow"] as? String)?.ifEmpty { null },
         triggerSource =
             (fields["triggerKey"] as? String)

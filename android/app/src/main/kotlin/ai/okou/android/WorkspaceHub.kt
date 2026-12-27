@@ -136,7 +136,7 @@ internal fun WorkspaceHubPane(
     onSelectArtifactItem: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     onSelectWorkflowScope: (WorkflowScope) -> Unit,
     onSelectWorkflowItem: (String) -> Unit,
-    onCreateWorkflow: (Boolean) -> Unit,
+    onCreateWorkflow: () -> Unit,
     onWorkflowDraftFocusRestored: () -> Unit,
     onSelectConnectorScope: (ConnectorDirectoryScope) -> Unit,
     onSelectConnectorCategory: (String?) -> Unit,
@@ -370,7 +370,7 @@ internal fun WorkspaceHubPane(
         workflowsTab = { clearQuery, fallbackFocus ->
             val canNavigate = !workflowEditing && !workflowWriting && !handoffPending
             val draftFocusAction =
-                workflowRoute.takeIf { it.mode == WorkflowsMode.Directory }?.draftReturn?.action
+                workflowRoute.takeIf { it.mode == WorkflowsMode.Directory }?.draftReturn
             WorkflowCatalogBody(
                 model = workflows,
                 state = resolvedWorkflowState,

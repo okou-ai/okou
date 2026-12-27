@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
@@ -30,7 +31,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -136,10 +136,8 @@ internal fun ComposerFocusEffects(
     LaunchedWhenInteractive(restoreSendFocus.value, activeEditorReady) {
         if (restoreSendFocus.value && (sendEnabled || activeEditorReady)) {
             withFrameNanos {}
-            if (inputMode.inputMode == InputMode.Keyboard) {
-                if (sendEnabled) sendFocus.requestFocus()
-                else latestActiveFocus.value.requestFocus()
-            }
+            val targetFocus = if (sendEnabled) sendFocus else latestActiveFocus.value
+            targetFocus.restoreFocusIfKeyboard(inputMode)
             restoreSendFocus.value = false
         }
     }
@@ -155,11 +153,11 @@ internal fun ComposerFocusEffects(
         val returning =
             model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
         if (returning.restoreKeyboard) input.keyboardRequested = true
-        else if (inputMode.inputMode == InputMode.Keyboard) returnImage.value = returning.returnKey
+        else returnImage.value = returning.returnKey
     }
     LaunchedWhenInteractive(returnImage.value, attachmentsEmpty) {
         if (returnImage.value != null && attachmentsEmpty) {
-            attachmentOptionsFocus.requestFocus()
+            attachmentOptionsFocus.restoreFocusIfKeyboard(inputMode)
             returnImage.value = null
         }
     }

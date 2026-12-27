@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
@@ -500,8 +499,6 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         updateAndSettle {
             returnFocus.returningFrom(
                 activeCloudChatRowKey("chat-1"),
-                InputMode.Keyboard,
-                keyboardOnly = false,
                 previousIndex = 4,
                 rowOffset = 0,
             )

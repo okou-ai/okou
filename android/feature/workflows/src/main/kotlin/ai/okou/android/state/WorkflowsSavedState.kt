@@ -22,8 +22,6 @@ enum class WorkflowDraftAction {
     Use,
 }
 
-data class WorkflowDraftReturn(val action: WorkflowDraftAction, val restoreFocus: Boolean)
-
 data class WorkflowConnectorVisit(val slug: String, val ruleId: String?)
 
 @Composable

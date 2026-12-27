@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
@@ -66,6 +67,7 @@ class ImageViewerPagerContainmentTest {
         platformScale: MutableFloatState? = null,
         page0PresentationUrl: String? = null,
         countMode: ViewerCountMode = ViewerCountMode.Visible,
+        mode: () -> InputMode = { InputMode.Touch },
         onRootView: (View) -> Unit = {},
         imagePage: (Int) -> Pair<Bitmap?, String>,
     ) = compose.setContent {
@@ -119,11 +121,12 @@ class ImageViewerPagerContainmentTest {
                 }
             }
         }
-        if (platformScale != null)
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                body()
-            }
-        else body()
+        CompositionLocalProvider(
+            LocalInputModeManager provides remember(mode) { testInputModeManager(mode) },
+            LocalPlatformAnimationScale provides
+                (platformScale ?: LocalPlatformAnimationScale.current),
+            content = body,
+        )
     }
 
     @Test
@@ -200,7 +203,7 @@ class ImageViewerPagerContainmentTest {
                 hasTestTag("artifact_image_transform") and hasContentDescription("Second image"),
             )
             .assertIsDisplayed()
-            .assertIsFocused()
+            .assertIsNotFocused()
     }
 
     @Test
@@ -221,12 +224,13 @@ class ImageViewerPagerContainmentTest {
     }
 
     @Test
-    fun touchOpenImageViewerKeepsKeyboardZoomAndPagingImmediatelyAvailable() {
+    fun touchOpenWaitsForKeyboardNavigationBeforeZoomAndPaging() {
+        var mode by mutableStateOf(InputMode.Touch)
         val pager = PagerState(currentPage = 0) { 2 }
         val firstBitmap = testBitmap()
         val secondBitmap = testBitmap()
 
-        renderImagePager(pager, platformScale = mutableFloatStateOf(0f)) { index ->
+        renderImagePager(pager, platformScale = mutableFloatStateOf(0f), mode = { mode }) { index ->
             if (index == 0) firstBitmap to "Photo 1" else secondBitmap to "Photo 2"
         }
 
@@ -235,7 +239,13 @@ class ImageViewerPagerContainmentTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(first and hasCustomAction("Zoom in")).fetchSemanticsNodes().size == 1
         }
-        compose.onNode(first).assertIsFocused()
+        compose.onNode(first).assertIsNotFocused()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        compose
+            .onNode(first)
+            .assertIsNotFocused()
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
 
         compose.onNode(first).performKeyInput { pressKey(Key.Plus) }
         compose.waitUntil(5_000) {

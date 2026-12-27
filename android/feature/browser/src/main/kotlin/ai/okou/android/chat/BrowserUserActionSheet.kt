@@ -7,6 +7,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -17,6 +18,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -31,6 +33,7 @@ fun BrowserUserActionSheet(
     val request = entry.request
     val form = editor.form
     val fields = form?.action?.fields
+    val inputMode = LocalInputModeManager.current
     val inputs = editor.textInputs
     val fieldPositions =
         remember(request, fields) {
@@ -131,7 +134,9 @@ fun BrowserUserActionSheet(
                         }
                         ?.key ?: return@LaunchedEffect
                 fieldPositions[firstInvalid]?.bringIntoView()
-                fieldFocus[firstInvalid]?.requestFocus()
+                val requester = fieldFocus.getValue(firstInvalid)
+                if (firstInvalid in inputs) requester.requestFocus()
+                else requester.restoreFocusIfKeyboard(inputMode)
             }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (field in form.action.fields) key(field.key) {

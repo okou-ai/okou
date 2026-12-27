@@ -67,7 +67,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         render { ElicitationActionCard(nameForm()) }
         openSheet()
         text("Submit").clickAndExpect { await("This field is required.") }
-        node(hasSetTextAction()).performTextInput("Discard")
+        node(hasSetTextAction()).assertIsFocused().performTextInput("Discard")
         closeSheet()
         openSheet()
         text("Submit").clickAndExpect { await("This field is required.") }
@@ -271,7 +271,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             await("Select at least one option.")
             text("This field is required.").assertIsDisplayed().assert(politeLiveRegion)
             text("Select at least one option.").assertIsDisplayed().assert(politeLiveRegion)
-            text("Fast").clickAndExpect { assertMissing("This field is required.") }
+            text("Fast").assertIsNotFocused().clickAndExpect {
+                assertMissing("This field is required.")
+            }
             closeSheet()
         } finally {
             Settings.Global.putString(resolver, setting, savedScale)

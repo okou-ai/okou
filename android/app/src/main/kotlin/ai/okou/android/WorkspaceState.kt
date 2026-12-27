@@ -249,7 +249,6 @@ internal class WorkspaceChromeState(
     val shareCloseFocus = FocusRequester()
 
     var focusSearch by mutableStateOf(false)
-    var searchEntryFocused by mutableStateOf(false)
     var restoreSearchFocus by mutableStateOf(false)
     var restoreSettingsFocus by mutableStateOf(false)
     var restoreConversationActionsThreadId by mutableStateOf<String?>(null)

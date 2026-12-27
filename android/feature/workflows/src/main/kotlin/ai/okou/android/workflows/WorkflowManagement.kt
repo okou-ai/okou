@@ -128,7 +128,7 @@ internal fun WorkflowRuleRow(
     state: WorkflowState,
     actionsEnabled: Boolean,
     timezone: String,
-    onEdit: (WorkflowEdit.Rule, Boolean) -> Unit,
+    onEdit: (WorkflowEdit.Rule) -> Unit,
     restoreEditorFocus: Boolean,
     onEditorFocusRestored: () -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
@@ -239,8 +239,8 @@ internal fun WorkflowRuleRow(
                 enabled = enabled,
                 restoreFocus = restoreEditorFocus,
                 onFocusRestored = onEditorFocusRestored,
-            ) { focused ->
-                onEdit(editable, focused)
+            ) {
+                onEdit(editable)
             }
         var deleting by remember(rule.id) { mutableStateOf(false) }
         WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, title)) { close ->
@@ -374,13 +374,13 @@ internal fun WorkflowEditorAction(
     enabled: Boolean,
     restoreFocus: Boolean,
     onFocusRestored: () -> Unit,
-    onEdit: (Boolean) -> Unit,
+    onEdit: () -> Unit,
 ) {
     val actionFocus = rememberWorkflowReturnFocus(restoreFocus, enabled, onFocusRestored)
     WorkflowAction(
         stringResource(label),
-        { onEdit(actionFocus.keyboardFocused) },
-        actionFocus.modifier,
+        onEdit,
+        Modifier.focusRequester(actionFocus),
         enabled = enabled,
     )
 }

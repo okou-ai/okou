@@ -945,6 +945,7 @@ class BrowserUserActionCardTest {
                 assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
                 click("Fill & return")
                 text(validationError).assertIsDisplayed()
+                text("I agree (required)").assertIsDisplayed().assertIsNotFocused()
                 click("I agree (required)").assertIsOn()
                 assertAbsent(validationError)
                 closeSheet()
