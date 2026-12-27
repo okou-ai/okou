@@ -812,6 +812,26 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun unreadableReplacementReceiptDoesNotDuplicateTheSavedDraftOnRefresh() = check { f ->
+        val (model, _) = rejectOriginal(f, "ABC")
+        val saved = syncSnapshot(5)
+        f.api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            f.api.requests += request
+            f.api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            """{"sync":$saved,"refresh":""".toJsonResponse()
+        }
+        model.edit(target, "C")
+        val failed = model.awaitSync(ComposerSync.Failed, durable = true)
+        assertTrue(checkNotNull(failed.draft(target)).needsSave)
+
+        model.open(target)
+        val confirmed = model.awaitSync(durable = true)
+        assertEquals("C", confirmed.entry(target).text)
+        assertEquals(saved, confirmed.draft(target)?.sync)
+        assertEquals(1, f.api.requests.count { it.method == "PUT" })
+    }
+
+    @Test
     fun typingDuringReopenContinuesTheDraftSavedBeforeTheLostReceipt() = check { f ->
         val (model, _) = rejectOriginal(f, "ABC")
         val saved = syncSnapshot(5)

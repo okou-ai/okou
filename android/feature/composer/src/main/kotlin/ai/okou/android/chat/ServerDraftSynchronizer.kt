@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -383,13 +383,13 @@ internal class ServerDraftSynchronizer(
                                 break
                             } catch (error: ApiFailure) {
                                 if (!work.current()) return@launch
-                                val transient = error.isTransientApiFailure()
+                                // An unreadable success stops retries but still needs confirmation.
                                 if (
                                     write is DraftSyncSession.Write.Replacement &&
-                                        (!transient || error.canRetryUnexecutedWrite())
+                                        error.writeDidNotExecute()
                                 )
                                     session.pendingWrite(null)
-                                if (!transient) throw error
+                                if (!error.isTransientApiFailure()) throw error
                                 if (state.value.journal?.drafts?.get(target.key) != draft) continue
                                 val wait =
                                     error.boundedApiRetryDelayMillis(failures++) ?: throw error

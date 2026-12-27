@@ -1859,10 +1859,11 @@ the latest input still pending, including after a failed read and restart.
 A recovery read can finish before a save whose response was lost. While the
 version remains unchanged, Android remembers those attempts in memory. If the
 next version matches a complete attempted draft, Android continues from that
-version with any newer typing. A definitive failure rules out that attempt,
-even if another device saves identical input. After restart only the draft
-restored from the journal is available for comparison. Android captures it
-before applying new edits.
+version with any newer typing. An unreadable success response stops automatic
+retries and leaves the save pending for the next read. A definitive rejection
+rules out that attempt even if another device saves identical input.
+After restart Android can compare only the draft restored from the journal.
+It captures that draft before applying new edits.
 
 When another device replaces the original before the read or the commit,
 Android shows the saved draft first, appends the independent input after a
