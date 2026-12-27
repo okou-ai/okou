@@ -483,8 +483,7 @@ internal class DocumentTree(
                     }
                     commit {
                         // Recheck both names locally without querying the provider again.
-                        if (location.attributes().fileKey() != directoryKey)
-                            throw SecurityException()
+                        location.verifySource(directoryKey)
                         file.verifySource(key)
                         Files.delete(file.toPath())
                     }
@@ -537,7 +536,7 @@ internal class DocumentTree(
     private fun verifyDirectory(parent: PhoneDocument, pinned: PhoneDirectory) {
         val current = localDirectory(parent) ?: throw SecurityException()
         current.use {
-            if (it.identity != pinned.identity) throw SecurityException()
+            if (it.identity != pinned.identity) throw FileOperationFailure(409, "directory_changed")
         }
     }
 }

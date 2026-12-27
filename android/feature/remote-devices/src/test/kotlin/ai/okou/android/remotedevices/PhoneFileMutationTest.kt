@@ -133,6 +133,20 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals("old", old.readText())
             assertEquals("new", file.readText())
             phone.setReadOnly(b, false)
+            // Both grants remain writable, but reopening the destination finds another volume.
+            afterLocalListing = { listed ->
+                if (listed == other) {
+                    afterLocalListing = null
+                    otherDevice = 2L
+                }
+            }
+            val conflict = session.transfer().rename(source, "/$b/new")
+            assertEquals(409, conflict.status)
+            assertEquals("directory_changed", conflict.getValue("reason").jsonPrimitive.content)
+            assertFalse("changed" in conflict)
+            assertEquals("new", file.readText())
+            assertFalse(other.resolve("new").exists())
+            otherDevice = 1L
             val secondUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "second")
             // Resolving the source can block after both grants were checked.
             onRootQuery = {
@@ -287,9 +301,12 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     error("Unexpected rename")
                 }
             }
-        assertThrows(SecurityException::class.java) {
-            tree.remove(listOf("folder"), true) { it() }
-        }
+        val failure =
+            assertThrows(FileOperationFailure::class.java) {
+                tree.remove(listOf("folder"), true) { it() }
+            }
+        assertEquals(409, failure.status)
+        assertEquals("directory_changed", failure.reason)
         assertEquals("original", moved.resolve("note").readText())
         assertEquals("replacement", folder.resolve("note").readText())
     }
