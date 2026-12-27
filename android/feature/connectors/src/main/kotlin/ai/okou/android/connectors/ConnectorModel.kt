@@ -431,7 +431,7 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val editor = reconcileCustomEditorAfterRead(data.customDefinition)
+                val editor = reconcileCustomEditorAfterRead(target, data.customDefinition)
                 mutableState.update { state ->
                     state.copy(
                         detail = read,
@@ -458,8 +458,9 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val unavailableCustom = (target as? ConnectorTarget.Custom)?.takeIf { denied }
-                val editor = reconcileCustomEditorAfterRead(unavailableTarget = unavailableCustom)
+                val editor =
+                    if (denied) reconcileCustomEditorAfterRead(target, null)
+                    else mutableState.value.customEditor
                 mutableState.update { state ->
                     state.copy(
                         detail = read.retaining(state.detail),
@@ -1479,54 +1480,67 @@ class ConnectorModel(
     }
 
     private fun applyCustomDirectory(list: List<CustomConnectorDefinition>) {
+        val confirmedAt = snapshotClock.markNow()
         fun definition(id: String) = list.firstOrNull {
             !it.integrationManaged && it.id.equals(id, ignoreCase = true)
         }
 
         // A directory refresh can finish without a detail read. Reopening the editor must
         // use the same definition without extending the lifetime of the detail snapshot.
-        fun ConnectorRead<ConnectorServiceDetail>.refreshed():
-            ConnectorRead<ConnectorServiceDetail> {
+        fun ConnectorRead<ConnectorServiceDetail>.refreshed(
+            target: ConnectorTarget?,
+        ): ConnectorRead<ConnectorServiceDetail> {
+            if (target !is ConnectorTarget.Custom || failure == ConnectorReadFailure.Unavailable)
+                return this
+            // The full directory omits a shared connector when its owner makes it private.
+            val latest =
+                definition(target.id)
+                    ?: return ConnectorRead(
+                        failure = ConnectorReadFailure.Unavailable,
+                        confirmedAt = confirmedAt,
+                    )
             val detail = data ?: return this
-            val previous = detail.customDefinition ?: return this
-            val latest = definition(previous.id) ?: return this
-            if (latest == previous) return this
+            if (latest == detail.customDefinition) return this
             return copy(
                 data = detail.copy(entry = latest.toConnectorEntry(), customDefinition = latest),
             )
         }
 
-        recentServices.updateValues { _, cached ->
-            val detail = cached.detail.refreshed()
+        recentServices.updateValues { target, cached ->
+            val detail = cached.detail.refreshed(target)
             if (detail === cached.detail) cached else cached.copy(detail = detail)
         }
         val current = mutableState.value
         val editing = current.customEditor?.session?.baseline
         val editor =
             if (
-                editing?.target == current.target &&
-                    current.detail.failure == ConnectorReadFailure.Unavailable
+                editing == null ||
+                    (editing.target == current.target &&
+                        current.detail.failure == ConnectorReadFailure.Unavailable)
             )
                 current.customEditor
-            else reconcileCustomEditorAfterRead(editing?.let { definition(it.id) })
-        val confirmedAt = snapshotClock.markNow()
+            else reconcileCustomEditorAfterRead(editing.target, definition(editing.id))
         mutableState.update { state ->
+            val detail = state.detail.refreshed(state.target)
             state.copy(
                 customConnectors = ConnectorRead(list, confirmedAt = confirmedAt),
-                detail = state.detail.refreshed(),
+                detail = detail,
+                selectedPreview =
+                    state.selectedPreview.takeUnless {
+                        detail.failure == ConnectorReadFailure.Unavailable
+                    },
                 customEditor = editor,
             )
         }
     }
 
     private fun reconcileCustomEditorAfterRead(
-        definition: CustomConnectorDefinition? = null,
-        unavailableTarget: ConnectorTarget.Custom? = null,
+        target: ConnectorTarget,
+        definition: CustomConnectorDefinition?,
     ): CustomConnectorEditorState? {
         val editor = mutableState.value.customEditor ?: return null
         val previous = editor.session.baseline ?: return editor
-        val id = definition?.id ?: unavailableTarget?.id ?: return editor
-        if (!previous.id.equals(id, ignoreCase = true)) return editor
+        if (previous.target != target) return editor
 
         val unsent =
             if (editor.saving && definition != previous) unsentCustomUpdate.getAndSet(null)

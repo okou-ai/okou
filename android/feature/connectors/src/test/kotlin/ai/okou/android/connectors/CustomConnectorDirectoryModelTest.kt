@@ -891,6 +891,58 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
         }
 
     @Test
+    fun directoryRemovalRetiresOAuthConfirmationAndCancelsUnsentUpdates() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            val edited = "https://shared.example.com/v2"
+            session.prefixesRaw.setTextAndPlaceCursorAtEnd(edited)
+
+            suspend fun loseAccess() {
+                fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+                val removed = model.await { it.userCustomByTarget?.containsKey(target) == false }
+                val editor = checkNotNull(removed.customEditor)
+                assertFalse(editor.oauthConfirmPending)
+                assertFalse(editor.saving)
+                assertEquals(SaveProblem.Unavailable, editor.problem)
+                assertEquals(edited, session.prefixesRaw.text.toString())
+                assertFalse(model.confirmCustomEditorOAuthSave())
+                assertFalse(model.requestCustomEditorSave())
+            }
+
+            assertTrue(model.requestCustomEditorSave())
+            loseAccess()
+
+            fixture.addCustomConnector(oauthHttpConnector())
+            model.invalidateTarget(target)
+            model.await {
+                it.detail.data != null &&
+                    it.userCustomByTarget?.containsKey(target) == true &&
+                    it.accounts.startedAt == null &&
+                    it.connected.startedAt == null
+            }
+            assertTrue(model.requestCustomEditorSave())
+            fixture.whileAwaitingCredentials(model::confirmCustomEditorOAuthSave) { loseAccess() }
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+            model.closeCustomEditor()
+            assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
+        }
+
+    @Test
+    fun directoryRemovalRetiresTheCachedDetailBeforeReentry() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)
+            model.select(null)
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+            model.await { it.userCustomByTarget?.containsKey(target) == false }
+
+            model.select(target)
+            assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
+        }
+
+    @Test
     fun unavailableDetailBlocksActionsEvenWhenTheDirectoryStillListsTheOwner() =
         withCustomModel(httpConnector(accessMode = "viewer")) { fixture, model ->
             model.setOpen(true, loadBrowse = false)

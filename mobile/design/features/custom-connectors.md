@@ -101,10 +101,13 @@ discard on Back and hub navigation; saving locks exit.
   Breaking edits to existing OAuth connectors confirm disconnecting existing
   workspace OAuth accounts before submitting. If a refresh changes the
   definition or revokes access, dismiss any open confirmation and cancel
-  any update still waiting for credentials, including a rename. Keep the
-  draft and ask again if saving would still disconnect accounts. An identical
-  refresh leaves the save in progress. Once the update has been sent, wait
-  for its response even if a refresh already shows the new values. A
+  any update still waiting for credentials, including a rename. A connector
+  missing from a successful refresh of the full directory is unavailable.
+  Clear its current and cached details. Keep the draft read-only until a
+  detail read restores access. Ask again if saving would still disconnect
+  accounts. An identical refresh leaves the save in progress.
+  Once the update has been sent, wait for its response even if a refresh
+  already shows the new values. A
   successful response closes the editor. If a refresh changed the route
   or permissions in the meantime, keep the refreshed configuration for
   the next edit while the normal post-save refresh runs. If access was
