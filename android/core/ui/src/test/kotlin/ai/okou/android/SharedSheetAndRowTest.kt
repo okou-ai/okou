@@ -105,7 +105,7 @@ class SharedSheetAndRowTest : CoreUiActivityFixture() {
                 }
             }
         }
-        val placeholder = compose.onNodeWithTag("value")
+        val placeholder = compose.onNodeWithTag("value", useUnmergedTree = true)
         val value = compose.onNodeWithText("Read", useUnmergedTree = true)
         assertDp(value.bounds().right, placeholder.bounds().right)
         compose.runOnIdle { width.value = 300.dp }
