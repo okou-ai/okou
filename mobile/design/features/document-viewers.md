@@ -321,7 +321,12 @@ queries.
   2D scrolling overlay using the detail top bar (table name,
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
-  action with Snackbar confirmation). Follow the shared
+  action with Snackbar confirmation). Show a header and rows of cell
+  placeholders while reading the table. Use the stored column count, excluding
+  virtual generated columns, to predict whether the preview will be truncated.
+  If so, reserve the height of the localized notice above
+  the grid. Only display and announce the notice once the page confirms it.
+  Follow the shared
   [tabular data preview rules](#tabular-data-previews) (plus italic
   `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
   filter change, and Back precedence
@@ -335,6 +340,9 @@ queries.
 
 ## Verification
 
+- On Android, check the grid starts at the same height before and after a
+  SQLite table loads, including when the truncation notice wraps. The toolbar
+  stays available and a table within the preview limits has no banner gap.
 - Verify shared Markdown rendering, UTF-8 text and pretty-printed JSON reading,
   on-device CSV 2D tables, and ZIP `32 MiB` / `2,000`-entry limits, macOS
   metadata filtering, traversal rejection, and entry search on both platforms.

@@ -1,6 +1,7 @@
 package ai.okou.android.designsystem.catalog
 
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsSwitchRowPlaceholder
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
 import ai.okou.android.designsystem.components.listsandrows.OkouChatRowLabel
@@ -269,6 +270,8 @@ private fun ToggleAndChoiceSamples() {
                 detail = "The switch appears once the setting has loaded",
                 leading = { OkouRowIcon(UiR.drawable.okou_ic_settings) },
             )
+            OkouInsetDivider()
+            SettingsSwitchRowPlaceholder(leading = true)
         }
     }
     CatalogSampleLabel("One choice")

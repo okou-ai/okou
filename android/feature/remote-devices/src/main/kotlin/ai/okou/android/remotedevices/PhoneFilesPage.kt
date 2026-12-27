@@ -8,11 +8,13 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPage
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetDescription
@@ -20,10 +22,12 @@ import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
+import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberSavedKey
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -38,6 +42,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
@@ -227,7 +233,7 @@ internal fun PhoneFilesPage(
             stringResource(R.string.phone_files_add),
             { pick() },
             style,
-            enabled = active,
+            enabled = active && rows != null,
             pending = pending && entry == null,
             leadingIcon = { Icon(painterResource(UiR.drawable.okou_ic_add), null) },
         )
@@ -261,29 +267,45 @@ internal fun PhoneFilesPage(
                 if (!rows.isNullOrEmpty()) {
                     FolderAccessStatus(status, policy, active, onBack, onAccess)
                 }
-                when {
-                    rows == null -> OkouSkeletonBlock(Modifier.fillMaxWidth().height(64.dp))
-                    rows.isEmpty() ->
-                        ContentEmpty(
-                            message = R.string.phone_files_empty,
-                            viewportHeight = height,
-                            supportingText = R.string.phone_files_intro,
-                            icon = UiR.drawable.okou_ic_folder,
-                            picture = {
-                                Image(
-                                    painterResource(R.drawable.okou_phone_folder),
-                                    null,
-                                    Modifier.height(144.dp),
-                                )
-                            },
-                            action = { add(Modifier) },
-                        )
-                    else ->
-                        SettingsSection(
-                            stringResource(R.string.phone_files_list),
-                            footer = stringResource(R.string.phone_files_scope),
-                        ) {
-                            SettingsGroup {
+                if (rows == null && !rememberPreparationSkeleton(preparing = true))
+                    return@SettingsPage
+                if (rows?.isEmpty() == true) {
+                    ContentEmpty(
+                        message = R.string.phone_files_empty,
+                        viewportHeight = height,
+                        supportingText = R.string.phone_files_intro,
+                        icon = UiR.drawable.okou_ic_folder,
+                        picture = {
+                            Image(
+                                painterResource(R.drawable.okou_phone_folder),
+                                null,
+                                Modifier.height(144.dp),
+                            )
+                        },
+                        action = { add(Modifier) },
+                    )
+                } else {
+                    SettingsSection(
+                        stringResource(R.string.phone_files_list),
+                        footer = stringResource(R.string.phone_files_scope),
+                    ) {
+                        SettingsGroup {
+                            if (rows == null) {
+                                repeat(3) { index ->
+                                    if (index > 0) SettingsDivider()
+                                    SettingsRowPlaceholder(
+                                        leading = true,
+                                        value = {
+                                            OkouSkeletonLine(
+                                                MaterialTheme.typography.bodyLarge.lineHeight,
+                                                Modifier.width(64.dp),
+                                            )
+                                        },
+                                    ) {
+                                        OkouSkeletonBlock(Modifier.size(OkouIconSize.inline))
+                                    }
+                                }
+                            } else
                                 rows.forEachIndexed { index, row ->
                                     if (index > 0) SettingsDivider()
                                     SettingsRow(
@@ -309,12 +331,12 @@ internal fun PhoneFilesPage(
                                         },
                                     )
                                 }
-                            }
                         }
+                    }
                 }
             }
         }
-        if (!rows.isNullOrEmpty())
+        if (rows == null || rows.isNotEmpty())
             add(
                 Modifier.widthIn(max = 720.dp)
                     .pageBottomInset()

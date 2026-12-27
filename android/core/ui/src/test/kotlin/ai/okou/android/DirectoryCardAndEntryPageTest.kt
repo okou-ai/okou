@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import org.junit.*
 import org.junit.Assert.assertEquals
 import org.robolectric.annotation.*
@@ -34,6 +35,28 @@ class DirectoryCardAndEntryPageTest : CoreUiActivityFixture() {
                 .onAllNodes(hasTestTag("workspace_tool_skeleton_text"), useUnmergedTree = true)
                 .onFirst()
         assertEquals(title.bounds().left.value, line.bounds().left.value, 0.5f)
+    }
+
+    @Test
+    fun workflowPlaceholderReservesBothDescriptionAndStatus() {
+        compose.setOkouContent {
+            Column {
+                OkouDirectoryCardSkeleton(Modifier.testTag("loading"), showDescription = true)
+                OkouDirectoryCard(
+                    "Report",
+                    selected = false,
+                    onClick = {},
+                    modifier = Modifier.testTag("loaded"),
+                    mark = {},
+                ) {
+                    Text("Daily summary")
+                    Text("Manual")
+                }
+            }
+        }
+        val loading = compose.onNodeWithTag("loading").bounds()
+        val loaded = compose.onNodeWithTag("loaded").bounds()
+        assertEquals(loaded.height.value, loading.height.value, 2f)
     }
 
     @Test

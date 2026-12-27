@@ -236,8 +236,20 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             compose.waitUntil(5_000) { hasSkeletons() }
             val first = compose.onAllNodes(hasTestTag("artifact_row_skeleton"))[0].displayedBounds()
             assertTrue("Large-font skeleton height was ${first.height}", first.height > 80.dp)
+            val slot =
+                compose
+                    .onAllNodesWithTag("artifact_row_trailing", useUnmergedTree = true)[0]
+                    .displayedBounds()
+            val actions =
+                hasContentDescription("Artifact actions") and
+                    hasAnyAncestor(hasTestTag("artifact_list"))
+            compose.onAllNodes(actions).assertCountEquals(0)
             releaseCatalog.signalAndAwait { awaitText(fixture.checklist.title) }
             assertFalse(hasSkeletons())
+            val loaded = compose.onAllNodes(hasTestTag("artifact_row"))[0].displayedBounds()
+            assertEquals(first.left, loaded.left)
+            assertEquals(first.top.value, loaded.top.value, 1f)
+            assertEquals(slot.cx, compose.onAllNodes(actions)[0].displayedBounds().cx, 1f)
         }
     }
 

@@ -7,12 +7,15 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 private const val CAL_READ = "读取日历与日程"
 private const val CAL_WRITE = "创建和更新日程"
@@ -29,6 +32,39 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     private fun assertOtherUntouched(model: ConnectorModel) = onIdle {
         assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun permissionSearchEnablesInPlaceWhenTheCatalogArrives() {
+        val release = CountDownLatch(1)
+        releaseLatches(release) {
+            withEditor(animationScale = 0f, configure = { it.firewallCatalogGate = release }) {
+                fixture,
+                _ ->
+                compose.awaitNode(hasContentDescription("Loading permissions…"))
+                val search = desc("Search permissions")
+                val before = search.assertIsNotEnabled().bounds()
+                val footer = compose.awaitNode(hasTestTag("connector-permissions-footer"))
+                val footerBefore = footer.assertIsDisplayed().bounds()
+                val scope = unmergedTag("connector-permissions-scope")
+                val scopeBefore = scope.displayedBounds()
+                val note = "Applies to all accounts and chats for this connector in this workspace."
+                assertMissing(note, "Reset", "Cancel", "Apply")
+                release.signalAndAwait { compose.waitText("Calendar") }
+                assertEquals(before, search.assertIsEnabled().bounds())
+                val noteBounds = text(note).displayedBounds()
+                assertTrue(
+                    "Expected a wrapped scope note taller than 48 dp, got $noteBounds",
+                    noteBounds.height > 48.dp,
+                )
+                assertEquals(scopeBefore, scope.displayedBounds())
+                assertEquals(footerBefore, footer.bounds())
+                text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                assertTrue(fixture.firewallWrites.isEmpty())
+            }
+        }
     }
 
     @Test
@@ -231,6 +267,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
+            desc("Search permissions").assertIsDisplayed().assertIsNotEnabled()
             assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }

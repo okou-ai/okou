@@ -296,6 +296,28 @@ class SqliteDatabaseReaderTest {
     }
 
     @Test
+    fun schemaOverflowOnlyTruncatesThePreviewWhenStoredColumnsExceedTheLimit() = runTest {
+        val columns = (1 until MAX_SQLITE_COLUMNS).joinToString(", ") { "c$it INTEGER" }
+        val schema = "$columns, computed AS (c1 + 1) VIRTUAL, last_stored INTEGER"
+        val db =
+            createDatabase(
+                "computed.sqlite",
+                "CREATE TABLE fits ($schema)",
+                "CREATE TABLE over ($schema, extra INTEGER)",
+            )
+        val tables = inspectReady(db).tables.associateBy { it.name }
+        for (name in listOf("fits", "over")) {
+            val table = tables.getValue(name)
+            assertTrue(table.hasMoreColumns)
+            assertEquals("computed", table.columns.last().name)
+            val page = (DatabaseReader.readTablePage(db, table) as TableResult.Ready).page
+            assertEquals("last_stored", page.columns.last().name)
+            assertEquals(name == "over", page.truncatedColumns)
+            assertEquals(page.truncatedColumns, table.storedColumnCount > MAX_SQLITE_COLUMNS)
+        }
+    }
+
+    @Test
     fun capsInspectedObjectsAtTwoHundred() = runTest {
         val statements =
             (1..202).map { "CREATE TABLE t_${it.toString().padStart(3, '0')} (id INT)" }
@@ -384,6 +406,7 @@ class SqliteDatabaseReaderTest {
                     as TableResult.Ready)
                 .page
         assertEquals(listOf("id", "qty", "price", "total"), page.columns.map { it.name })
+        assertEquals(page.columns.size, orders.storedColumnCount)
         assertEquals(
             listOf(listOf("1", "3", "15", "45"), listOf("2", "4", "20", "80")),
             page.rows.map { row -> row.map { (it as SqliteCellValue.Number).value } },
