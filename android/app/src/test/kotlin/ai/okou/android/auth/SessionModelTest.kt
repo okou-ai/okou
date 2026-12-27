@@ -1800,6 +1800,43 @@ private suspend fun ChatCacheStore.seedStartupChat(
 
 class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     @Test
+    fun returningToForegroundRefreshesTheRetainedListWhileMetadataRetries() {
+        val preferences = gate()
+        var preferenceReads = 0
+        var listReads = 0
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            val resource = Resource(identity, tokens, TestChatComposerService())
+            resource.loadPreferences = {
+                if (++preferenceReads == 1) throw httpError(400)
+                preferences.await()
+                testPreferences()
+            }
+            object : WorkspaceSession by resource {
+                override suspend fun chatEvents(since: Long?) =
+                    resource.chatEvents(since).also { listReads++ }
+            }
+        }
+        check(
+            memberAuth(),
+            prepareCache = { seedStartupChat(testConfirmedChat()) },
+            workspaceFactory = factory,
+        ) { model, _ ->
+            runCurrent()
+            assertEquals(Stage.Unavailable, model.stage)
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            assertEquals(ChatListSource.Cache, opened.chats.uiState.value.source)
+            assertEquals(0, listReads)
+
+            step { model.foregroundChanged(true) }
+            assertEquals(2, preferenceReads)
+            assertEquals(ChatListSource.Network, opened.chats.uiState.value.source)
+            open(preferences)
+            assertSame(opened.chats, model.readyWorkspace().chats)
+            assertEquals(1, listReads)
+        }
+    }
+
+    @Test
     fun metadataRetryKeepsThePendingCacheReadForTheSameList() {
         val chat = testConfirmedChat()
         var reads = 0

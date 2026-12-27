@@ -1781,7 +1781,8 @@ class SessionModel(
                 snapshot.session?.workspaceId != null
         ) {
             retry(state.generation)
-            return
+            // A metadata retry keeps the list and settings that were paused in the background.
+            if (generation != state.generation) return
         }
         val settings = state.ready?.settings ?: state.opening.entryModels()?.settings
         settings?.defaultModel?.foreground(active)
