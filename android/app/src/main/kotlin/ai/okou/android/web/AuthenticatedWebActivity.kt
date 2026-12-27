@@ -6,7 +6,6 @@ import ai.okou.android.OkouApplication
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.effectiveForSession
 import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.findActivity
@@ -58,19 +57,18 @@ internal fun AuthenticationState.matchesScope(
 
 @Composable
 internal fun rememberAuthenticatedWebOpener(
-    identity: WorkspaceIdentity,
+    sessionScope: AuthenticatedWebSessionScope?,
     themeMode: () -> OkouThemeMode = { OkouThemeMode.SYSTEM },
     colorPalette: () -> OkouColorPalette = { OkouColorPalette.DEFAULT },
     supportedOverride: Boolean? = null,
 ): AuthenticatedWebOpener? {
     val context = LocalContext.current
     val app = context.applicationContext as? OkouApplication ?: return null
-    if (supportedOverride == false) return null
+    if (sessionScope == null || supportedOverride == false) return null
     val policy = app.authenticatedWebPolicy
     val latestThemeMode by rememberUpdatedState(themeMode)
     val latestColorPalette by rememberUpdatedState(colorPalette)
-    return remember(context, app, policy, identity, supportedOverride) {
-        val sessionScope = app.authenticatedWebProfileStore.sessionScope(identity)
+    return remember(context, app, policy, sessionScope, supportedOverride) {
         AuthenticatedWebOpener(
             canOpen = { url ->
                 policy.isAllowedDestination(url) &&

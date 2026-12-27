@@ -221,9 +221,10 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                     }
                 }
             } else null
+        val app = compose.activity.application as TestOkouApplication
         val opener =
             rememberAuthenticatedWebOpener(
-                cardIdentity,
+                app.authenticatedWebProfileStore.sessionScope(cardIdentity),
                 { themeMode },
                 { colorPalette },
                 supportedOverride = true,

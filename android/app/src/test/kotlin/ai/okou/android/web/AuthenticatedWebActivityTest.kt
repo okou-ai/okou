@@ -3,6 +3,7 @@ package ai.okou.android.web
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import android.content.*
@@ -311,7 +312,8 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         try {
             controller.setup()
             var opener: AuthenticatedWebOpener? = null
-            controller.get().setContent { opener = rememberAuthenticatedWebOpener(identity) }
+            val scope = app.authenticatedWebProfileStore.sessionScope(identity)
+            controller.get().setContent { opener = rememberAuthenticatedWebOpener(scope) }
             compose.waitUntil(5_000) { opener != null }
             val resolved = checkNotNull(opener)
             assertEquals(0, app.supportChecks.get())
@@ -426,6 +428,69 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             waitMainIdle(5_000) { activity.isFinishing }
             assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
             assertNull(extract(app, pending))
+        }
+    }
+
+    @Test
+    fun organizationRefreshRevokesWebOnRoleChangeAndAllowsANewLaunch() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = app.authentication as TestAuthentication
+        val signedIn = testAuthenticationState("user-a", "sess-a")
+        auth.state.value = signedIn
+        auth.available = listOf(WorkspaceMembership("org-a", "Workspace A", "org:admin"))
+        var organization = testOrganization().copy(role = OrganizationRole.ADMIN)
+        val pending = launchIntent(app)
+        withLaunchedActivity(app) { activity ->
+            compose.waitUntil(5_000) { app.transferCalls.isNotEmpty() }
+            check(
+                auth,
+                configure = { it.verifyOrganization = { organization } },
+                authenticatedWebProfileStore = app.authenticatedWebProfileStore,
+            ) { model, _ ->
+                val original = expectCurrent { checkNotNull(model.uiState.value.webSessionScope) }
+                organization = organization.copy(computerLimit = 12L)
+                runStep { model.foregroundChanged(true) }
+                assertEquals(12L, model.readyWorkspace().organization.computerLimit)
+                assertEquals(original, model.uiState.value.webSessionScope)
+                assertNotNull(extract(app, pending))
+
+                model.foregroundChanged(false)
+                organization = organization.copy(role = OrganizationRole.MEMBER)
+                runStep { model.foregroundChanged(true) }
+                assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
+                assertEquals(signedIn, auth.state.value)
+                assertNull(extract(app, pending))
+                val current = checkNotNull(model.uiState.value.webSessionScope)
+                val fresh = launchIntent(app, sessionScope = current)
+                assertNotNull(
+                    AuthenticatedWebActivity.extractLaunchRequest(
+                        fresh,
+                        app.authenticatedWebPolicy,
+                        app.authenticatedWebProfileStore.launchToken.value,
+                        model.readyWorkspace().identity.apiOrigin,
+                    ),
+                )
+            }
+            waitMainIdle(5_000) { activity.isFinishing }
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+        }
+    }
+
+    @Test
+    fun chooserRefreshRevokesWebOnlyWhenTheSelectedRoleChanges() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val pending = launchIntent(app)
+        check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            val (selected, other) = auth.available
+            auth.available = listOf(selected, other.copy(role = "org:admin"))
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertNotNull(extract(app, pending))
+            auth.available = listOf(selected.copy(role = "org:admin"), other)
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertNull(extract(app, pending))
+            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
         }
     }
 

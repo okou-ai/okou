@@ -44,6 +44,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.web.AuthenticatedWebProfileStore
+import ai.okou.android.web.AuthenticatedWebSessionScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -192,6 +193,7 @@ data class SessionUiState(
     val entryPageGeneration: Long = generation,
     val workspaceSwitch: WorkspaceSwitch? = null,
     val signingOut: Boolean = false,
+    internal val webSessionScope: AuthenticatedWebSessionScope? = null,
 )
 
 // A transient entry error can change the screen while the same read keeps retrying.
@@ -562,7 +564,12 @@ class SessionModel(
     }
 
     private fun setUiState(state: SessionUiState) {
-        mutable.value = state
+        // Bind the launch to this presentation. A role refresh can revoke Web without
+        // replacing the native workspace, and an old opener must keep its old token.
+        val identity = state.ready?.identity ?: state.opening?.identity
+        val webScope = identity?.let { authenticatedWebProfileStore?.sessionScope(it) }
+        mutable.value =
+            if (state.webSessionScope == webScope) state else state.copy(webSessionScope = webScope)
         syncPushForeground(state)
         homeScreenSync?.update(this, state.toHomeScreenSource(requiredUpdate))
     }
@@ -1443,9 +1450,14 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
                     membershipsComplete = true
-                    if (memberships.none { it.id == session.workspaceId }) {
+                    val selected = memberships.firstOrNull { it.id == session.workspaceId }
+                    if (selected == null) {
                         returnToPickerAfterRemoval(snapshot, memberships)
                         return@launch
+                    }
+                    val previous = mutable.value.memberships.firstOrNull { it.id == selected.id }
+                    if (previous != null && previous.role != selected.role) {
+                        authenticatedWebProfileStore?.clearAllAsync()
                     }
                     confirmMemberships(session.userId, memberships)
                     setUiState(
@@ -1571,6 +1583,9 @@ class SessionModel(
                         val state = mutable.value
                         val ready = state.ready ?: continue
                         if (ready.organization != updated) {
+                            if (ready.organization.role != updated.role) {
+                                authenticatedWebProfileStore?.clearAllAsync()
+                            }
                             setUiState(state.copy(ready = ready.copy(organization = updated)))
                         }
                     } catch (cancelled: CancellationException) {

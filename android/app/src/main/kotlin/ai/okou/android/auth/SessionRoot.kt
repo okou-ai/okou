@@ -484,7 +484,7 @@ internal fun SessionRoot(
                         remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
                     val authenticatedWebOpener =
                         rememberAuthenticatedWebOpener(
-                            identity = identity,
+                            sessionScope = state.webSessionScope,
                             themeMode = {
                                 (ready?.preferences?.uiState?.value?.theme
                                         ?: state.cachedPreferences?.theme)
