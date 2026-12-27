@@ -145,7 +145,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         assertDisplayedWithout("Allow agent access?", "Block access")
         assertTrue(service.accessCalls.isEmpty())
         // Another duration returns to the choices with nothing granted.
-        clickThrough("Choose a different duration", "Allow for 24 hours")
+        text("Choose a different duration").performClick()
+        text("Allow for 1 hour").assertIsNotFocused()
+        text("Allow for 24 hours").performClick()
         assertTrue(service.accessCalls.isEmpty())
         tag("computer-access-confirm").clickAndSettle()
         assertTrue(service.accessCalls.single() is RemoteDevicePolicyChoice.Allow)
@@ -798,6 +800,29 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         duration.assertIsNotEnabled().assert(!isFocused())
         onIdle { enabled = true }
         duration.assertIsEnabled().assertIsFocused()
+        assertTrue(service.accessCalls.isEmpty())
+    }
+
+    @Test
+    @KeyboardInput
+    fun withdrawingTheReviewedDurationDisablesConfirmationAndReturnsFocusToAsk() {
+        var device = ownedDevice()
+        val service = screenDirectoryService(listHandler = { listOf(device) })
+        mountHub(buildModel(service, invalidations), initialComputerId = device.id)
+        tag("computer-agent-access-row").scrollAndClick()
+        text("Allow for 24 hours").performClick()
+        val confirm = tag("computer-access-confirm").assertIsEnabled()
+
+        onIdle {
+            device = device.copy(accessDurations = listOf("1h"))
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        confirm.assertIsNotEnabled()
+        pressDialogBack()
+        text("Allow for 24 hours").assertDoesNotExist()
+        text("Allow for 1 hour").assertIsEnabled()
+        node(hasText("Ask every time") and inTag("computer-access-sheet")).assertIsFocused()
+        assertEquals(0, service.reverifyCalls)
         assertTrue(service.accessCalls.isEmpty())
     }
 
