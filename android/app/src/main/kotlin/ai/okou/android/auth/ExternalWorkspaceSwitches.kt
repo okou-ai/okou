@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
+// The third transient entry failure changes the screen while the same read keeps retrying.
+private val SessionUiState.retryingInitialEntry: Boolean
+    get() = entryReadFailed && retrying
+
 /** Inboxes own chat destinations. A switch only owns the work to reach their workspace. */
 internal class ExternalWorkspaceSwitches(
     private val scope: CoroutineScope,
@@ -48,7 +52,7 @@ internal class ExternalWorkspaceSwitches(
         fun accepts(request: Request, session: NativeSession, ui: SessionUiState): Boolean =
             request.userId == session.userId &&
                 (ui.stage != SessionStage.AccessRemoved || trackedId == request.id) &&
-                (ui.stage != SessionStage.Unavailable || ui.working)
+                (ui.stage != SessionStage.Unavailable || ui.working || ui.retryingInitialEntry)
     }
 
     private val notifications = Source {
@@ -178,7 +182,7 @@ internal class ExternalWorkspaceSwitches(
             source.trackedId = request.id
             if (request.workspaceId in activations) continue
             val initial =
-                ui.stage == SessionStage.LoadingWorkspace &&
+                (ui.stage == SessionStage.LoadingWorkspace || ui.retryingInitialEntry) &&
                     (!snapshot.complete || !session.active || session.workspaceId == null)
             if (initial && ui.memberships.none { it.id == request.workspaceId }) continue
             val activation =

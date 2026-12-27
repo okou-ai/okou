@@ -89,8 +89,9 @@ localized default workspace (`My Workspace`) when creation is permitted
 (converging cleanly if another device creates it concurrently).
 
 On Android, a chat opened from a notification, shortcut or widget takes
-precedence over automatic entry. Once access is confirmed, start switching
-without waiting for invitations. Keep the picker hidden during the switch.
+precedence over automatic entry. Keep the latest chat while Android retries
+the initial membership or invitation read. Once access is confirmed, start
+switching without waiting for invitations. Keep the picker hidden during the switch.
 If the user picks another chat in that workspace, finish the switch once and
 open only the latest chat. If the initial switch fails, show the picker with
 one error and wait for the user's choice. A new system share cancels the

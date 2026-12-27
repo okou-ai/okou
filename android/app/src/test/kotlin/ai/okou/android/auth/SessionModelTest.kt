@@ -2009,6 +2009,78 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun invitationRetriesKeepThePendingSwitchForTheLatestChat() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val first = notificationTap()
+        val taps = NotificationTapInbox().apply { submit(first) }
+        val entries = AppEntryInbox()
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-2"))
+        val invitations = gate()
+        val activation = gate()
+        var attempts = 0
+        auth.pendingInvitationsAction = {
+            invitations.await()
+            if (++attempts <= 3) throw httpError(503)
+            emptyList()
+        }
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps, appEntries = entries) { model, _ ->
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf("org-b"), selections)
+            open(invitations)
+            expectAfter(6_000) { assertTrue(model.state.entryReadFailed) }
+            assertEquals(first, taps.pending.value)
+            step {
+                taps.clear()
+                entries.submit(latest)
+            }
+            expectAfter(6_000) { assertEquals(4, attempts) }
+            assertEquals(listOf("org-b"), selections)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(latest, entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun aTapDuringMembershipRecoveryWaitsForTheRetryAndFailsOnlyOnce() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        var reads = 0
+        auth.membershipsAction = {
+            if (++reads <= 3) throw httpError(503)
+            auth.available
+        }
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id ->
+            selections += id
+            throw IOException("Selection failed")
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            step { model.foregroundChanged(true) }
+            expectAfter(6_000) { assertTrue(model.state.entryReadFailed) }
+            step { taps.submit(tap) }
+            assertEquals(3, reads)
+            assertTrue(selections.isEmpty())
+            expectAfter(6_000) { assertEquals(Stage.ChooseWorkspace, model.stage) }
+            assertEquals(4, reads)
+            assertEquals(listOf("org-b"), selections)
+            assertEquals(tap.id, model.notificationSwitchFailureId.value)
+            assertNull(taps.pending.value)
+        }
+    }
+
+    @Test
     fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() {
         val auth = noWorkspaceAuth()
         val first = gate()
