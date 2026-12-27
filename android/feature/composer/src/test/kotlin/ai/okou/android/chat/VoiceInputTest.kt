@@ -427,15 +427,15 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         assertTrue(mixed.canSend(existing))
         val skip = checkNotNull(mixed.attachmentSkip(existing))
 
-        val retryStarted = service.gate()
+        val retriedKey = CompletableDeferred<String>()
         val finishRetry = service.gate()
         service.setAttachmentService({ _, attachment ->
-            retryStarted.complete(Unit)
+            retriedKey.complete(attachment.key)
             finishRetry.await()
             voiceReference(attachment.key)
         })
         model.retryAttachment(clip.key)
-        retryStarted.await()
+        assertEquals(clip.key, retriedKey.await())
         assertFalse("Cannot send Notes while the clip is uploading", model.canSend())
         completeAndRun(finishRetry)
         val ready = model.awaitUploaded()

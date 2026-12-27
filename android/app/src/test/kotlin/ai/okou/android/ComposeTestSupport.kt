@@ -704,18 +704,12 @@ internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
         val bounds = card.boundsInRoot
         val row = nodes.single { actions.matches(it) && it.boundsInRoot.top >= bounds.bottom }
         val bar = row.boundsInRoot
-        val gap = with(compose.density) { (bar.top - bounds.bottom).toDp() }
-        val offsetGap = row.positionInRoot.y - card.positionInRoot.y - card.size.height
-        println(
-            "Stopped turn placement gap=$gap offset gap=${with(compose.density) { offsetGap.toDp() }}",
-        )
         assertEquals(card.size.height.toFloat(), bounds.height, 0f)
         assertEquals(row.size.height.toFloat(), bar.height, 0f)
-        assertEquals(
-            8.dp,
-            with(compose.density) { (bounds.top - title.boundsInRoot.bottom).toDp() },
-        )
-        assertEquals(8.dp, gap)
+        with(compose.density) {
+            assertEquals(8.dp, (bounds.top - title.boundsInRoot.bottom).toDp())
+            assertEquals(8.dp, (bar.top - bounds.bottom).toDp())
+        }
         row.id
     }
     return Matcher("stopped turn reply actions") { it.id == rowId }
