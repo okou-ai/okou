@@ -208,9 +208,9 @@ internal class ServerDraftSynchronizer(
                 ChatDependencyRetry().read(isCurrent = { current() }) {
                     // Each attempt covers refreshes received during the preceding backoff.
                     refresh = false
+                    val order = ChatDraftOrder.next()
                     val draft = state.value.journal?.drafts?.get(target.key)
                     val replacementId = session.pendingReplacementId(draft)
-                    val order = ChatDraftOrder.next()
                     DraftRead(order, connection.service.composerDraft(target, replacementId))
                 }
             currentCoroutineContext().ensureActive()
