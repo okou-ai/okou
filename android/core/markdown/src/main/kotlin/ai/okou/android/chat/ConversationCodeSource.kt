@@ -78,6 +78,8 @@ fun Node.conversationCodeSource(lineEndings: List<String>): ConversationCodeSour
     return ConversationCodeSource(language, source, closed = fence?.closingFenceLength != null)
 }
 
+fun codeTabWidth(column: Int): Int = 4 - column % 4
+
 fun codeDisplayText(source: String): String {
     val normalized = source.replace("\r\n", "\n").replace('\r', '\n').removeSuffix("\n")
     if ('\t' !in normalized) return normalized
@@ -90,7 +92,7 @@ fun codeDisplayText(source: String): String {
                     column = 0
                 }
                 '\t' -> {
-                    val spaces = 4 - column % 4
+                    val spaces = codeTabWidth(column)
                     repeat(spaces) { append(' ') }
                     column += spaces
                 }
