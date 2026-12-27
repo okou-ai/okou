@@ -323,11 +323,13 @@ test("A publication arriving before the card metadata still replaces its cover",
   });
   const card = await screen.findByTestId("attachment-preview-html");
   try {
-    await started.promise;
     await waitFor(() => {
       expect(card.querySelector("img")?.src).toContain("cover-v1.png");
     });
+    expect(publication.reads.details).toBe(0);
     await publication.publish(2, "artifact");
+    await started.promise;
+    expect(card.querySelector("img")?.src).toContain("cover-v1.png");
   } finally {
     release.resolve();
   }

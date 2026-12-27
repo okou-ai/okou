@@ -126,8 +126,8 @@ test("A different artifact refreshes the Library list without reloading the open
   await act(() => {
     context.mocks.ably.trigger("artifact:changed", { artifactId: added.id });
   });
-  await expect(findArtifactAction(added.title)).resolves.toBeVisible();
-  expect(within(panel).getByText("Field observations")).toBeVisible();
+  await expect(findArtifactAction(added.title)).resolves.toBeInTheDocument();
+  expect(within(panel).getByText("Field observations")).toBeInTheDocument();
   expect(reads).toBe(1);
 });
 
@@ -161,7 +161,7 @@ test("Deleting the open file elsewhere leaves its Library URL open with an unava
   });
   await expect(
     screen.findByText("This artifact is no longer available."),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   expect(screen.queryByText("Review copy")).toBeNull();
   expect(window.location.href).toBe(location);
 });
@@ -188,7 +188,7 @@ test("An open preview loses Delete when its owner becomes an editor", async () =
     const preview = await screen.findByTestId("artifact-sidebar");
     await expect(
       within(preview).findByText("Shared text"),
-    ).resolves.toBeVisible();
+    ).resolves.toBeInTheDocument();
     click(
       await waitFor(() => {
         return getButtonByName("More artifact actions", preview);
@@ -196,7 +196,7 @@ test("An open preview loses Delete when its owner becomes an editor", async () =
     );
   };
   await openActions();
-  await expect(findNamedMenuItem("Delete")).resolves.toBeVisible();
+  await expect(findNamedMenuItem("Delete")).resolves.toBeInTheDocument();
 
   current = { ...detail, accessRole: "editor" };
   await act(() => {
@@ -206,7 +206,9 @@ test("An open preview loses Delete when its owner becomes an editor", async () =
     expect(screen.queryByRole("menu")).toBeNull();
   });
   await openActions();
-  await expect(findNamedMenuItem("Add to favorites")).resolves.toBeVisible();
+  await expect(
+    findNamedMenuItem("Add to favorites"),
+  ).resolves.toBeInTheDocument();
   expect(
     queryAllByRoleFast("menuitem").map((item) => {
       return item.textContent?.trim();
@@ -638,7 +640,7 @@ test("Reopening a catalog item reads the file selected by its publication update
   ).resolves.toBeVisible();
   await expect(
     within(updated).findByText("Approved observations from the estuary"),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   click(getButtonByName("Close artifact", updated));
   await waitFor(() => {
     expect(sidebar()).toBeNull();

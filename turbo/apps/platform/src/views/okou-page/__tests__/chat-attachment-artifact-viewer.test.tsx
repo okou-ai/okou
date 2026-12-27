@@ -82,9 +82,12 @@ test("A website without an artifact ID stays in the dialog and leaves the URL al
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
 });
 
-test("An obsolete link hash cannot trigger a chat history lookup", async () => {
+test("Closing an unavailable file opened by ID returns to the Library without loading a transcript", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [], nextCursor: null });
+  });
+  mockMessageArtifactDetails(context, () => {
+    return [];
   });
   let reads = 0;
   context.mocks.api(chatThreadEventsContract.rows, ({ respond }) => {
@@ -96,10 +99,21 @@ test("An obsolete link hash cannot trigger a chat history lookup", async () => {
   const params = new URLSearchParams({
     pnl_type: "attachment",
     pnl_threadId: ATTACHMENT_THREAD_ID,
-    pnl_attachmentId: "link:ac043276",
+    pnl_attachmentId: "file:" + crypto.randomUUID(),
   });
   await setupPage({ context, path: "/artifacts?" + params.toString() });
-  await screen.findByTestId("thread-sidebar-artifact-unavailable");
+  const panel = await screen.findByTestId(
+    "thread-sidebar-artifact-unavailable",
+  );
+  expect(panel).toHaveTextContent("This artifact is no longer available.");
+  click(await findAction("button", "Close artifact", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(location.pathname).toBe("/artifacts");
+  expect(
+    new URLSearchParams(location.search).has("pnl_attachmentId"),
+  ).toBeFalsy();
   expect(reads).toBe(0);
 });
 

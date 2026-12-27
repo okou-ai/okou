@@ -2475,7 +2475,6 @@
       "deselectGroup": "メッセージグループの選択を解除",
       "done": "完了",
       "everyone": "全員",
-      "linkCopied": "リンクをコピーしました",
       "linkCreated_other": "{{count}}件のメッセージのリンクを作成しました",
       "messageShareFailed": "共有リンクを作成できませんでした。",
       "organizationDescription": "組織内のメンバーのみ",

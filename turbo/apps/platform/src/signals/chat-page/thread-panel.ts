@@ -246,8 +246,10 @@ export function createThreadPanelSignals(
       },
       { once: true },
     );
-    detach(set(refreshWorkspaceLayout$, signal), Reason.DomCallback);
-    await set(setupPreview$, signal);
+    await Promise.all([
+      set(refreshWorkspaceLayout$, signal),
+      set(setupPreview$, signal),
+    ]);
   });
 
   const close$ = command(({ set }, signal: AbortSignal) => {

@@ -2475,7 +2475,6 @@
       "deselectGroup": "메시지 그룹 선택 해제",
       "done": "완료",
       "everyone": "모든 사용자",
-      "linkCopied": "링크가 복사되었습니다",
       "linkCreated_other": "메시지 {{count}}개의 링크를 만들었습니다",
       "messageShareFailed": "공유 링크를 만들지 못했습니다.",
       "organizationDescription": "조직 내 구성원만",

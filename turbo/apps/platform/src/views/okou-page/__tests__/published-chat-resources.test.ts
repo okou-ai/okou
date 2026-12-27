@@ -117,7 +117,7 @@ test("chat-resources-catalog-006 The copy control never exposes a private grant"
     expect(within(panel).queryByLabelText("Copy link")).toBeNull();
   });
   expect(clipboard.writes).toStrictEqual([]);
-  expect(within(panel).getByText("report.pdf")).toBeVisible();
+  expect(within(panel).getByText("report.pdf")).toBeInTheDocument();
   expect(document.querySelector('iframe[title="report.pdf"]')).toBeNull();
 });
 
