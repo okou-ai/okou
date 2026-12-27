@@ -22,6 +22,7 @@ import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.net.ConnectException
+import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -2087,6 +2088,130 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(second, model.entry().receipt!!.eventId)
             assertEquals(Disposition.Accepted, model.entry().receipt!!.disposition)
         }
+}
+
+internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
+    private enum class UploadHandoff {
+        BeforeDetach,
+        DuringCleanup,
+        AfterCleanup,
+        AfterCopy,
+        ReplaceSuccessor,
+        RemoveFile,
+    }
+
+    @Test
+    fun attachingBeforeDetachResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.BeforeDetach)
+
+    @Test
+    fun attachingDuringCleanupResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.DuringCleanup)
+
+    @Test
+    fun attachingAfterCleanupResumesPendingFilesOnceAndEnablesSend() =
+        verifyUploadHandoff(UploadHandoff.AfterCleanup)
+
+    @Test
+    fun reopeningAfterTheCopyFinishesUploadsTheSiblingWhileTheFirstFileCleansUp() =
+        verifyUploadHandoff(UploadHandoff.AfterCopy)
+
+    @Test
+    fun replacingTheSuccessorDuringCleanupResumesOnTheRemainingPresentation() =
+        verifyUploadHandoff(UploadHandoff.ReplaceSuccessor)
+
+    @Test
+    fun removingThePendingFileDuringCleanupOnlyUploadsTheSibling() =
+        verifyUploadHandoff(UploadHandoff.RemoveFile)
+
+    private fun verifyUploadHandoff(handoff: UploadHandoff) = check { service, store, create ->
+        val key = UUID.randomUUID().toString()
+        val first = draftAttachment(key, "first.txt", 2, staged = true)
+        val _ = store.stageFile(identity, key, "ok")
+        store.persistDraft(existing, attachments = listOf(first))
+        val started = service.gate()
+        val release = service.gate()
+        var finished = false
+        val original = Service()
+        original.setAttachmentService({ _, attachment ->
+            started.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            finished = true
+            textAttachmentRef(attachment.filename)
+        })
+        val uploaded = mutableListOf<String>()
+        var overlap = false
+        service.enableAttachments {
+            if (it.key == key && !finished) overlap = true
+            uploaded += it.filename
+        }
+
+        val owner = ViewModelStore()
+        try {
+            val old = createComposer(owner, original, store)
+            val oldJob = old.viewModelScope.coroutineContext.job
+            suspend fun finishCleanup() {
+                release.complete(Unit)
+                oldJob.join()
+                runCurrent()
+            }
+
+            started.await()
+            val other = create(false, identity.copy(workspaceId = "org-b"))
+            other.uiState.first { it.journal != null }
+            val input = PipedInputStream()
+            val attached =
+                PipedOutputStream(input).use { output ->
+                    // Local copying keeps the editor alive until this pipe closes.
+                    val second = store.registerAttachment("second.txt", input)
+                    old.addAttachments(existing.key, existing.key, listOf(second))
+                    old.uiState.first { it.attachments(existing).size == 2 }
+                    val early =
+                        when (handoff) {
+                            UploadHandoff.BeforeDetach,
+                            UploadHandoff.ReplaceSuccessor -> create(false, identity)
+                            else -> null
+                        }
+                    owner.clear()
+                    runCurrent()
+                    output.write("second".toByteArray())
+                    if (handoff == UploadHandoff.AfterCopy) return@use null
+                    if (handoff == UploadHandoff.AfterCleanup) finishCleanup()
+                    val next =
+                        if (handoff == UploadHandoff.ReplaceSuccessor) create(true, identity)
+                        else early ?: create(false, identity)
+                    if (handoff == UploadHandoff.RemoveFile) next.removeAttachment(key)
+                    assertFalse(next.canSend())
+                    if (handoff != UploadHandoff.AfterCleanup) finishCleanup()
+                    next
+                }
+            val active =
+                attached
+                    ?: run {
+                        old.uiState.first { it.attachments(existing).last().staged }
+                        val reopened = create(false, identity)
+                        reopened.uiState.first {
+                            it.attachments(existing).lastOrNull()?.reference != null
+                        }
+                        assertEquals(listOf("second.txt"), uploaded)
+                        assertFalse(reopened.canSend())
+                        finishCleanup()
+                        reopened
+                    }
+            val ready = active.uiState.first { it.canSend(existing) }
+            assertFalse(overlap)
+            val expected =
+                if (handoff == UploadHandoff.RemoveFile) listOf("second.txt")
+                else listOf("first.txt", "second.txt")
+            assertEquals(expected, uploaded.sorted())
+            val files = ready.attachments(existing)
+            assertEquals(expected, files.map { it.filename })
+            assertEquals(files.map { it.key }, files.map { it.reference?.id })
+            assertTrue(other.attachments().isEmpty())
+        } finally {
+            owner.clear()
+        }
+    }
 }
 
 internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() {
