@@ -52,6 +52,15 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         userId: String = "user-a",
     ) = forwardedEntry(AppEntryAction.OpenChat(userId, workspaceId, threadId))
 
+    private fun threadANotification(workspaceId: String) =
+        Intent(app, MainActivity::class.java).apply {
+            putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
+            putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, workspaceId)
+            putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_A)
+            putExtra(PushNotificationRenderer.EXTRA_RUN_ID, RUN_A)
+            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
+        }
+
     private fun withManualDestroyController(
         block: (ActivityController<MainActivity>, destroy: () -> Unit) -> Unit,
     ) {
@@ -245,7 +254,8 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             withMainController(forwardedOpenChat(THREAD_MISSING, "org-b")) { activity, sendNewIntent
                 ->
                 waitMainIdle { memberships.started.isCompleted }
-                sendNewIntent(forwardedOpenChat(THREAD_A, "org-b"))
+                sendNewIntent(threadANotification("org-b"))
+                assertEquals(THREAD_A, app.notificationTaps.pending.value?.threadId)
                 assertTrue(selections.isEmpty())
                 memberships.release.complete(Unit)
                 waitMainIdle { activation.started.isCompleted }
@@ -258,7 +268,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 waitMainText("Answer B", substring = true)
                 assertMissing("Answer A")
                 waitMainIdle { activity.readyWorkspaceId() == "org-b" }
-                assertNull(app.appEntries.pending.value)
+                assertAllNull(app.notificationTaps.pending.value, app.appEntries.pending.value)
                 assertEquals(1, reads)
                 assertEquals(listOf("org-b"), selections)
             }
@@ -681,15 +691,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 app.incomingShares.submit(IncomingShare(text = "Stale share before notification"))
                 app.incomingShares.submit(IncomingShare(text = "Second stale share before notif"))
                 assertEquals(2, app.incomingShares.pending.value.size)
-                val notificationIntent =
-                    Intent(app, MainActivity::class.java).apply {
-                        putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
-                        putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "org-a")
-                        putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_A)
-                        putExtra(PushNotificationRenderer.EXTRA_RUN_ID, RUN_A)
-                        putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
-                    }
-                sendNewIntent(notificationIntent)
+                sendNewIntent(threadANotification("org-a"))
                 assertTrue(app.incomingShares.pending.value.isEmpty())
                 waitMainText("Answer A", substring = true)
             }

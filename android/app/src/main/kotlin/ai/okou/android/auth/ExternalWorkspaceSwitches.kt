@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -123,7 +124,9 @@ internal class ExternalWorkspaceSwitches(
 
     fun observe() {
         if (taps == null && entries == null) return
-        scope.launch {
+        // Main.immediate could see the gap between clearing the other inbox and submitting
+        // the replacement in the same Activity callback. Read both after that callback.
+        scope.launch(Dispatchers.Main) {
             combine(
                     taps?.pending ?: flowOf(null),
                     entries?.pending ?: flowOf(null),
