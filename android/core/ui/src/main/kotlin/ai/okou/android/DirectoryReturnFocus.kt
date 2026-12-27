@@ -159,6 +159,8 @@ fun Modifier.restoreDirectoryFocus(
     val focusKey = revealRow?.key ?: request.rowKey
     val refreshRow = request.refreshRow
     if (rowEnabled && refreshRow != null && refreshRow == revealRow) {
+        // A Touch return has no focused row to signal when the user navigates elsewhere.
+        if (refreshInProgress && request.revealOnly) return observeReturnFocus(returnFocus)
         if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
         return this
     }

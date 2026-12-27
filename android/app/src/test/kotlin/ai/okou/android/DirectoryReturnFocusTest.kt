@@ -180,31 +180,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         val position = LazyListState()
         var rows by mutableStateOf(List(60) { "row-$it" })
         var refreshing by mutableStateOf(true)
-        compose.setContent {
-            val row = remember { FocusRequester() }
-            val fallback = remember { FocusRequester() }
-            val target = returns.pending?.rowKey
-            Column(
-                Modifier.restoreDirectoryFocus(
-                    returns,
-                    ready = true,
-                    position = position,
-                    row = row,
-                    fallback = fallback,
-                    rowEnabled = true,
-                    revealRow =
-                        target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
-                    refreshInProgress = refreshing,
-                ),
-            ) {
-                LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
-                    items(rows, key = { it }) { key ->
-                        val focus = if (key == target) Modifier.focusRequester(row) else Modifier
-                        Button(onClick = {}, modifier = focus) { Text(key) }
-                    }
-                }
-            }
-        }
+        compose.setContent { RefreshingDirectory(returns, position, rows, refreshing) }
 
         text("row-8").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { assertEquals("row-8", returns.pending?.refreshRow?.key) }
@@ -223,6 +199,33 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals(afterDrag, firstVisible())
             assertNull(returns.pending)
         }
+    }
+
+    @Test
+    @KeyboardInput
+    fun keyboardNavigationAfterATouchReturnCancelsThePendingScrollOnRefresh() {
+        val returns = DirectoryReturnFocus()
+        val position = LazyListState()
+        var rows by mutableStateOf(List(30) { "row-$it" })
+        var refreshing by mutableStateOf(true)
+        var mode by mutableStateOf(InputMode.Touch)
+        compose.setContent {
+            FocusReturnTestContent(mode) {
+                RefreshingDirectory(returns, position, rows, refreshing)
+            }
+        }
+        text("Anchor").focus(assertSuccess = false).assertIsFocused()
+        updateAndSettle { returns.returningFrom("row-1") }
+        text("row-1").assertIsDisplayed().assertIsNotFocused()
+        updateAndSettle { mode = InputMode.Keyboard }
+        compose.runOnIdle { assertEquals("row-1", returns.pending?.refreshRow?.key) }
+        text("row-2").focus().assertIsFocused()
+        compose.runOnIdle {
+            assertNull(returns.pending)
+            rows = rows - "row-1" + "row-1"
+            refreshing = false
+        }
+        text("row-2").assertDisplayedAndFocused()
     }
 
     @Test
@@ -719,6 +722,37 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 }
 
 private fun pendingReturn() = DirectoryReturnFocus().apply { returningFrom("row") }
+
+@Composable
+private fun RefreshingDirectory(
+    returns: DirectoryReturnFocus,
+    position: LazyListState,
+    rows: List<String>,
+    refreshing: Boolean,
+) {
+    val row = remember { FocusRequester() }
+    val fallback = remember { FocusRequester() }
+    val target = returns.pending?.rowKey
+    Column(
+        Modifier.restoreDirectoryFocus(
+            returns,
+            ready = true,
+            position = position,
+            row = row,
+            fallback = fallback,
+            rowEnabled = true,
+            revealRow = target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
+            refreshInProgress = refreshing,
+        ),
+    ) {
+        LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
+            items(rows, key = { it }) { key ->
+                val focus = if (key == target) Modifier.focusRequester(row) else Modifier
+                Button(onClick = {}, modifier = focus) { Text(key) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun Directory(
