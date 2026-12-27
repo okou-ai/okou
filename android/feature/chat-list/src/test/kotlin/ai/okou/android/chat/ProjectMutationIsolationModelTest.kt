@@ -637,6 +637,90 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         }
     }
 
+    private fun withQueuedMedium(
+        loseHighResponse: Boolean = false,
+        block: TestScope.(ModelService, ChatListModel, CompletableDeferred<Unit>) -> Unit,
+    ) {
+        val holdHigh = gate()
+        modelEditTest({ request ->
+            if (request.reasoningEffort == Effort.HIGH) {
+                holdHigh.await()
+                if (loseHighResponse) throw ApiFailure.Network(SocketTimeoutException())
+            }
+        }) { service, model ->
+            runStep { model.selectModel("a") }
+            runStep { model.editModel("a", Effort.MEDIUM) }
+            service.requests.clear()
+
+            runStep { model.editModel("a", Effort.HIGH) }
+            assertEquals(Effort.HIGH, service.requests.single().reasoningEffort)
+            model.editModel("a", Effort.MEDIUM)
+            block(service, model, holdHigh)
+        }
+    }
+
+    @Test
+    fun switchingAwayAndBackPreservesTheQueuedEffort() = withQueuedMedium { service, model, high ->
+        model.selectModel("b")
+        assertNull(model.displayedChat.effortOf("b"))
+        model.selectModel("a")
+        assertEquals("a", model.displayedChat.selectedModel)
+        assertEquals("MEDIUM", model.displayedChat.effortOf("a"))
+
+        release(high)
+        assertEquals(listOf("a", "a"), service.models)
+        assertEquals(Effort.MEDIUM, service.requests.last().reasoningEffort)
+        assertEquals(Present(null), service.requests.last().codexServiceTier)
+        assertEquals("a", model.confirmedChat.selectedModel)
+        assertEquals("MEDIUM", model.confirmedChat.effortOf("a"))
+        assertNull(model.edits)
+    }
+
+    @Test
+    fun returningAfterAnUncertainWriteExplicitlyRestoresTheQueuedEffort() =
+        withQueuedMedium(loseHighResponse = true) { service, model, high ->
+            model.selectModel("b")
+            model.selectModel("a")
+            release(high)
+
+            assertEquals(listOf("a", "a"), service.models)
+            assertEquals(Effort.MEDIUM, service.requests.last().reasoningEffort)
+            model.dismissSingleSaveFailure(R.string.chat_model_save_unconfirmed)
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun aNewerEffortReplacesTheRestoredChoiceBeforeDispatch() =
+        withQueuedMedium { service, model, high ->
+            model.selectModel("b")
+            model.selectModel("a")
+            model.editModel("a", Effort.LOW)
+            assertEquals("LOW", model.displayedChat.effortOf("a"))
+
+            release(high)
+            assertEquals(listOf("a", "a"), service.models)
+            assertEquals(Effort.LOW, service.requests.last().reasoningEffort)
+            assertEquals("LOW", model.confirmedChat.effortOf("a"))
+            assertNull(model.edits)
+        }
+
+    @Test
+    fun settlingOnAnotherModelDiscardsTheQueuedEffortAndSpeed() =
+        withQueuedMedium { service, model, high ->
+            model.editModel("a", fast = true)
+            model.selectModel("b")
+            assertEquals("b", model.displayedChat.selectedModel)
+            assertNull(model.displayedChat.serviceTier)
+
+            release(high)
+            assertEquals(listOf("a", "b"), service.models)
+            assertNull(service.requests.last().reasoningEffort)
+            assertEquals(Present(null), service.requests.last().codexServiceTier)
+            assertEquals("b", model.confirmedChat.selectedModel)
+            assertNull(model.confirmedChat.effortOf("b"))
+            assertNull(model.edits)
+        }
+
     @Test
     fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() {
         val holdFirst = gate()

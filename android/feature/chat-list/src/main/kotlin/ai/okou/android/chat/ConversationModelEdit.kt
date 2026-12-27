@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 
 @ConsistentCopyVisibility
 data class ConversationModelEdits
@@ -20,6 +21,7 @@ internal constructor(
 internal data class ConversationModelEdit(
     val request: SetThreadModelRequest,
     val expectedModel: String?,
+    val deferredEfforts: Map<String, SetThreadModelRequestReasoningEffort> = emptyMap(),
 ) {
     fun appliesTo(chat: ConfirmedChat): Boolean =
         expectedModel == null ||
@@ -96,8 +98,28 @@ internal fun List<ConversationModelEdit>.enqueue(
 ): List<ConversationModelEdit> {
     if (isEmpty()) return listOf(edit)
     val inFlight = first()
-    if (edit.isModelSwitch) return listOf(inFlight, edit)
     val tail = drop(1)
+    val switch = tail.firstOrNull { it.isModelSwitch }
+    if (edit.isModelSwitch) {
+        // Carry only unsent efforts until the latest switch settles. Never carry a speed change
+        // or replay the in-flight request, whose outcome is still unknown.
+        val efforts = (switch ?: inFlight).deferredEfforts.toMutableMap()
+        for (queued in tail) {
+            val effort = queued.request.reasoningEffort ?: continue
+            efforts[checkNotNull(queued.request.model)] = effort
+        }
+        val request = edit.request.copy(reasoningEffort = efforts.remove(edit.request.model))
+        return listOf(inFlight, edit.copy(request = request, deferredEfforts = efforts))
+    }
+    // Replace a restored effort before dispatch instead of sending two choices for the same model.
+    if (
+        switch?.request?.reasoningEffort != null &&
+            edit.request.reasoningEffort != null &&
+            switch.request.model == edit.request.model
+    ) {
+        val request = switch.request.copy(reasoningEffort = edit.request.reasoningEffort)
+        return map { if (it === switch) switch.copy(request = request) else it }
+    }
     val existingIndex = tail.indexOfLast { it.sameDimensionAs(edit) }
     if (existingIndex < 0) return this + edit
     val merged = checkNotNull(tail[existingIndex].mergeSameDimension(edit))
