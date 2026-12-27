@@ -173,8 +173,17 @@ class CanonicalChatComposerServiceTest {
                 requests
                     .filter { it.path == "/api/uploads/prepare" }
                     .map { parseJsonObject(it.body.readUtf8()) }
-            assertEquals(sizeFor.keys.toList(), prepares.map { it.stringField("filename") })
-            prepares.forEach { assertNull(it["requirePrivateArtifact"]) }
+            assertEquals(
+                listOf(
+                    parseJsonObject(
+                        """{"filename":"direct.bin","contentType":"application/octet-stream","size":3}""",
+                    ),
+                    parseJsonObject(
+                        """{"filename":"multipart.bin","contentType":"application/octet-stream","size":${chunk + 3},"multipart":true}""",
+                    ),
+                ),
+                prepares,
+            )
             val transfers = requests.filter { it.method == "PUT" }
             val transfersByPath = transfers.associateBy { it.requestUrl!!.encodedPath }
             assertEquals(setOf("/put/direct", "/put/part1", "/put/part2"), transfersByPath.keys)
@@ -238,9 +247,13 @@ class CanonicalChatComposerServiceTest {
             assertEquals(listOf(uploaded to file), cached)
             assertEquals(0, progress.first())
             assertEquals(100, progress.last())
+            val expectedPrepare =
+                parseJsonObject(
+                    """{"filename":"clip.ogg","contentType":"audio/ogg","size":3,"requirePrivateArtifact":true}""",
+                )
             repeat(2) {
                 val body = requireRequest("POST", "/api/uploads/prepare").body.readUtf8()
-                assertEquals(JsonPrimitive(true), parseJsonObject(body)["requirePrivateArtifact"])
+                assertEquals(expectedPrepare, parseJsonObject(body))
                 assertNull(requireRequest("PUT", "/put/clip").getHeader("Authorization"))
                 requireRequest("POST", "/api/uploads/complete")
             }
