@@ -586,6 +586,7 @@ internal class ConnectorAuthorizationController(
                 runner.runExclusive(
                     onStart = { startBusyAction(action) },
                     onFailure = { error ->
+                        runner.recordRetryAfter(error)
                         updateAction {
                             it.copy(
                                 problem =

@@ -269,14 +269,22 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         }
 
     @Test
-    fun resumingDeviceVerificationKeepsTheOriginalRetryDeadline() =
+    fun resumingDeviceVerificationHonorsEachServerDeadline() =
         runTest(timeout = 15.seconds) {
-            withDeviceExpiringDuringRetryAfter(expectedPollTimes = listOf(2_000L, 11_000L)) {
-                model,
-                _ ->
+            withDeviceExpiringDuringRetryAfter(
+                retryAfterSeconds = listOf(9, 7),
+                expectedPollTimes = listOf(2_000L, 11_000L, 18_000L),
+            ) { model, _ ->
                 model.pause()
                 advanceAndRun(2_000)
                 model.resume()
+                model.uiState.first { it.action?.busy == true }
+                model.uiState.first {
+                    it.action?.problem == ConnectorProblem.VerificationPending && !it.action.busy
+                }
+
+                advanceAndRun(2_000)
+                model.pauseAndResume()
                 model.uiState.first { it.action?.result == ConnectorResult.Authorized }
             }
         }
@@ -317,6 +325,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
 
     private suspend fun TestScope.withDeviceExpiringDuringRetryAfter(
         status: Int = 503,
+        retryAfterSeconds: List<Int> = listOf(9),
         authorized: () -> Boolean = { true },
         expectedPollTimes: List<Long> = listOf(2_000L),
         block: suspend (ConnectorModel, ConnectorAuthorization.Device) -> Unit,
@@ -334,8 +343,9 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         ) { fixture, model ->
             fixture.devicePollHandler = { attempt ->
                 pollTimes.add(testScheduler.currentTime)
-                if (attempt == 1) MockResponse().setResponseCode(status).setHeader("Retry-After", 9)
-                else null
+                retryAfterSeconds.getOrNull(attempt - 1)?.let {
+                    MockResponse().setResponseCode(status).setHeader("Retry-After", it)
+                }
             }
             val device = model.startAndOpenBrowser<ConnectorAuthorization.Device>("device-auth")
             model.uiState.first { it.action?.authorization !is ConnectorAuthorization.Device }
