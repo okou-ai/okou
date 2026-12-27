@@ -4,6 +4,7 @@ use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
     agent_tools,
     context::NodeContext,
+    frame::MAX_HEADER_BYTES,
     process_group::{DropPolicy, ManagedProcessGroup, SessionSetup},
     shell::ShellEnv,
 };
@@ -143,15 +144,59 @@ struct Entry {
     resumable: bool,
 }
 
-#[derive(Default, Serialize)]
-#[serde(tag = "type", rename = "agents")]
+#[derive(Default)]
 struct Catalog {
     agents: Vec<Value>,
     sessions: Vec<Entry>,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum CatalogFrame<'a> {
+    AgentSessions {
+        sessions: &'a [Entry],
+    },
+    Agents {
+        agents: &'a [Value],
+        sessions: &'a [Entry],
+    },
+}
+
 impl Catalog {
-    async fn apply(&mut self, change: &Change, tools: &Tools) -> io::Result<bool> {
+    async fn send(&self, out: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        // Reserve the larger, final envelope on every frame. Measure encoded
+        // bytes so escaped paths and multi-byte characters count correctly.
+        let last = |sessions| CatalogFrame::Agents {
+            agents: &self.agents,
+            sessions,
+        };
+        let overhead = serde_json::to_vec(&last(&[]))?.len();
+        let mut remaining = self.sessions.as_slice();
+        let mut count = 0;
+        let mut size = overhead;
+        let mut row = Vec::new();
+        for entry in &self.sessions {
+            row.clear();
+            serde_json::to_writer(&mut row, entry)?;
+            if count > 0 && size + 1 + row.len() > MAX_HEADER_BYTES {
+                let (sessions, rest) = remaining.split_at(count);
+                write_json(out, &CatalogFrame::AgentSessions { sessions }).await?;
+                remaining = rest;
+                count = 0;
+                size = overhead;
+            }
+            size += row.len() + usize::from(count > 0);
+            count += 1;
+        }
+        write_json(out, &last(remaining)).await
+    }
+
+    async fn apply(
+        &mut self,
+        change: &Change,
+        tools: &Tools,
+        out: &mut (impl AsyncWrite + Unpin),
+    ) -> io::Result<()> {
         match change {
             Change::Status { address, state } => {
                 let Some(entry) = self
@@ -159,22 +204,27 @@ impl Catalog {
                     .iter_mut()
                     .find(|s| s.address.as_ref() == Some(address) && s.state != "ended")
                 else {
-                    return Ok(false);
+                    return Ok(());
                 };
                 if entry.state == *state {
-                    return Ok(false);
+                    return Ok(());
                 }
                 entry.state.clone_from(state);
+                write_json(
+                    out,
+                    &json!({"type":"agentStatus","name":entry.name,"state":state}),
+                )
+                .await
             }
             Change::Reload(cell) => {
                 let sessions = cell.get_or_try_init(|| tools.sessions()).await?;
                 if self.sessions == *sessions {
-                    return Ok(false);
+                    return Ok(());
                 }
                 self.sessions.clone_from(sessions);
+                self.send(out).await
             }
         }
-        Ok(true)
     }
 }
 
@@ -451,16 +501,14 @@ async fn serve_tools(
                 request = &mut request => break request?,
                 changed = changes.recv(), if watching => {
                     match changed {
-                        Ok(change) => {
-                            if !catalog.apply(&change, &tools).await? { continue; }
-                        }
+                        Ok(change) => catalog.apply(&change, &tools, &mut out).await?,
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             changes = changes.resubscribe();
                             catalog.sessions = tools.sessions().await?;
+                            catalog.send(&mut out).await?;
                         }
                         Err(broadcast::error::RecvError::Closed) => return Err(io::ErrorKind::BrokenPipe.into()),
                     }
-                    write_json(&mut out, &catalog).await?;
                 }
                 event = next_event(&mut viewer) => match event {
                     Some(Event::Output { bytes, alternate }) => {
@@ -509,7 +557,7 @@ async fn serve_tools(
                 changes = changes.resubscribe();
                 catalog.agents = tools.installed().await?;
                 catalog.sessions = tools.sessions().await?;
-                write_json(&mut out, &catalog).await?;
+                catalog.send(&mut out).await?;
             }
             other => {
                 let attach = matches!(other, Request::Attach { .. });
@@ -527,7 +575,7 @@ async fn serve_tools(
                 if !attach || viewer.is_none() {
                     changes = changes.resubscribe();
                     catalog.sessions = tools.sessions().await?;
-                    write_json(&mut out, &catalog).await?;
+                    catalog.send(&mut out).await?;
                 }
             }
         }
@@ -566,6 +614,75 @@ mod tests {
             if text.contains(expected) {
                 return text.into_owned();
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn large_catalog_keeps_history_and_the_live_session_in_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let history = (0..500).map(|i| {
+            json!({
+                "name":format!("build-{i}"), "state":"finished", "agent":"claude",
+                "cwd":"/Users/dev/项目/一个很长的工作目录/remote-agent", "native_id": "saved"
+            })
+        });
+        let live = json!({"name":"live", "agent":"codex", "cwd":"/project", "state":"live", "status":{"state":"idle"}});
+        let rows: Vec<_> = history.chain([live]).collect();
+        fs::write(dir.join("sessions"), serde_json::to_vec(&rows).unwrap()).unwrap();
+        executable(
+            &dir.join("kantutani"),
+            r#"#!/bin/sh
+case "$1" in
+    agents) echo '[{"agent":"codex","executable":"/bin/codex"}]' ;;
+    list) cat "$(dirname "$0")/sessions" ;;
+    *) exit 1 ;;
+esac"#,
+        );
+        executable(
+            &dir.join("herdr-core"),
+            "#!/bin/sh\nexec cat \"$KANTUTANI_HC.events\"\n",
+        );
+        nix::unistd::mkfifo(
+            &dir.join("herdr-core.events"),
+            nix::sys::stat::Mode::S_IRWXU,
+        )
+        .unwrap();
+        let agents = Agents::default();
+        let tools = Tools {
+            dir: dir.to_owned(),
+            shell: Arc::new(ShellEnv {
+                program: "/bin/sh".into(),
+                vars: None,
+            }),
+        };
+        let directories = crate::directories::DirectoryBrowser::new(dir.to_owned());
+        let (mut client, server) = tokio::io::duplex(65536);
+        let verify = async {
+            write_json(&mut client, &json!({"type":"list"}))
+                .await
+                .unwrap();
+            let mut sessions = vec![];
+            loop {
+                let frame: Value = read_json(&mut client).await.unwrap();
+                sessions.extend(frame["sessions"].as_array().unwrap().iter().cloned());
+                if frame["type"] == "agents" {
+                    assert_eq!(frame["agents"], json!(["codex"]));
+                    break;
+                }
+                assert_eq!(frame["type"], "agentSessions");
+            }
+            assert_eq!(sessions.len(), rows.len());
+            for (session, row) in sessions.iter().zip(rows) {
+                assert_eq!(session["name"], row["name"]);
+                assert_eq!(session["cwd"], row["cwd"]);
+            }
+            assert_eq!(sessions[0]["resumable"], true);
+            assert_eq!(sessions[500]["state"], "idle");
+        };
+        tokio::select! {
+            result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
+            result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
     }
 
@@ -639,9 +756,11 @@ exec cat "$KANTUTANI_HC.events"
                 }});
                 writeln!(events, "{event}").unwrap();
             }
-            let update = receive(&mut client, "agents").await;
-            assert_eq!(update["sessions"][0]["state"], "done");
-            assert!(update["sessions"][0].get("kind").is_none());
+            let update = receive(&mut client, "agentStatus").await;
+            assert_eq!(
+                update,
+                json!({"type":"agentStatus","name":"one","state":"done"})
+            );
         };
         tokio::select! {
             result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
@@ -659,8 +778,8 @@ exec cat "$KANTUTANI_HC.events"
     #[cfg(bundled_agent_tools)]
     async fn wait_state(client: &mut DuplexStream, expected: &str) {
         loop {
-            let list = receive(client, "agents").await;
-            if list["sessions"][0]["state"] == expected {
+            let update = receive(client, "agentStatus").await;
+            if update["name"] == "pair" && update["state"] == expected {
                 return;
             }
         }

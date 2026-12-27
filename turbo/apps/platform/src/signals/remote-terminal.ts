@@ -183,7 +183,11 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         }
         const view = get(view$);
         const id = get(sessionId$);
-        if (view.phase === "ready" && id && id !== view.id) {
+        if (
+          (view.phase === "ready" || view.phase === "unavailable") &&
+          id &&
+          id !== view.id
+        ) {
           set(terminalAction$, { type: "attach", id });
         }
       },

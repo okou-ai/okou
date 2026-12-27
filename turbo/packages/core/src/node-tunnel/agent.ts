@@ -18,7 +18,9 @@ const session = object({
   state: string(),
   resumable: boolean(),
 });
-const catalog = object({ agents: array(localAgent), sessions: array(session) });
+const page = object({ sessions: array(session) });
+const catalog = object({ agents: array(localAgent), ...page.shape });
+const status = object({ name: string(), state: string() });
 const envelope = object({ type: string() });
 const named = object({ name: string() });
 export type AgentCatalog = Infer<typeof catalog>;
@@ -34,6 +36,12 @@ export type AgentAction =
 
 function parseAgentEvent(data: unknown) {
   const { type } = envelope.parse(data);
+  if (type === "agentSessions") {
+    return { type, ...page.parse(data) } as const;
+  }
+  if (type === "agentStatus") {
+    return { type, ...status.parse(data) } as const;
+  }
   if (type === "agents") {
     return { type, ...catalog.parse(data) } as const;
   }
@@ -55,8 +63,34 @@ function parseAgentEvent(data: unknown) {
 }
 
 export function agentChannel(stream: NodeTunnelStream) {
-  return framedChannel<
+  const channel = framedChannel<
     AgentAction | TerminalInput,
     ReturnType<typeof parseAgentEvent>
   >(stream, parseAgentEvent);
+  return {
+    send: channel.send,
+    async receive() {
+      const start = channel.received;
+      const first = await channel.receive();
+      if (first.type !== "agentSessions") {
+        return first;
+      }
+      // The host accepts up to 4 MiB of helper output. Allow room for the
+      // projected fields and envelopes while bounding incomplete transfers.
+      const sessions = first.sessions;
+      for (;;) {
+        const frame = await channel.receive();
+        if (channel.received - start > 8 * 1024 * 1024) {
+          throw new Error("Oversized agent catalog");
+        }
+        if (frame.type !== "agentSessions" && frame.type !== "agents") {
+          throw new Error("Incomplete agent catalog");
+        }
+        sessions.push(...frame.sessions);
+        if (frame.type === "agents") {
+          return { ...frame, sessions };
+        }
+      }
+    },
+  };
 }

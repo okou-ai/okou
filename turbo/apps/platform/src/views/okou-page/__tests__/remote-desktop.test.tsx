@@ -44,8 +44,16 @@ vi.mock("ghostty-web", () => {
     },
     Terminal: class {
       loadAddon() {}
-      open() {}
-      onData() {}
+      private readonly keyboard = document.createElement("textarea");
+      open(element: HTMLElement) {
+        this.keyboard.setAttribute("aria-label", "Terminal input");
+        element.append(this.keyboard);
+      }
+      onData(send: (value: string) => void) {
+        this.keyboard.addEventListener("input", () => {
+          send(this.keyboard.value);
+        });
+      }
       focus() {}
       write() {}
       reset() {}
@@ -1738,16 +1746,147 @@ test("an expired Agent link does not attach the keyboard to a different live ses
   click(await findFastControl("tab", /^Agent/));
   click(await findFastControl("menuitem", /two/));
   await screen.findByText("Claude Code");
-  window.history.pushState(
-    null,
-    "",
+  navigatePanel(
     `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=missing`,
   );
-  window.dispatchEvent(new PopStateEvent("popstate"));
   await screen.findByText(/Couldn.t open this session/);
   expect(requests).toStrictEqual([
     { type: "list" },
     { type: "attach", name: "two" },
+  ]);
+});
+
+function navigatePanel(path: string) {
+  act(() => {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
+test("an unnamed Agent link disarms the old keyboard until the default session attaches", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  const release = context.mocks.deferred<void>();
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    beforeAttach: vi
+      .fn<NonNullable<TerminalPeer["beforeAttach"]>>()
+      .mockResolvedValueOnce("snapshot")
+      .mockImplementationOnce(async () => {
+        await release.promise;
+        return "snapshot";
+      }),
+  });
+  const path = `/computers?pnl_type=agent&pnl_connectionId=${connectionId}`;
+  await setupPage({
+    context,
+    path: path + "&pnl_agentSession=two",
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  await screen.findByText("Claude Code");
+  const keyboard = screen.getByLabelText("Terminal input");
+  navigatePanel(path);
+  fireEvent.input(keyboard, { target: { value: "stale" } });
+  release.resolve();
+  await screen.findByText("Codex");
+  expect(new URLSearchParams(location.search).get("pnl_agentSession")).toBe(
+    "one",
+  );
+  fireEvent.input(keyboard, { target: { value: "fresh" } });
+  await waitFor(() => {
+    expect(requests).toContainEqual(
+      expect.objectContaining({ type: "input", data: "fresh" }),
+    );
+  });
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "attach", name: "two" },
+    { type: "attach", name: "one" },
+    { type: "input", id: expect.any(String), data: "fresh" },
+  ]);
+});
+
+test("a session that becomes live can be opened from the Agent menu at the same URL", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true, onStream: stream.resolve });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=branch`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  await screen.findByText(/Couldn.t open this session/);
+  const publish = await stream.promise;
+  await publish({
+    type: "agentSessions",
+    sessions: Array.from({ length: 300 }, (_, i) => {
+      return {
+        name: "past-" + i,
+        agent: "claude",
+        cwd: "~/code",
+        state: "ended",
+        resumable: true,
+      };
+    }),
+  });
+  await publish({
+    type: "agents",
+    agents: ["claude"],
+    sessions: [
+      {
+        name: "branch",
+        agent: "claude",
+        state: "idle",
+        cwd: "~/live",
+        resumable: true,
+      },
+    ],
+  });
+  click(await findFastControl("tab", /^Agent/));
+  await expect(
+    findFastControl("menuitem", /Ended sessions/),
+  ).resolves.toHaveTextContent("300");
+  click(await findFastControl("menuitem", /branch/));
+  await screen.findByText("Claude Code");
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "attach", name: "branch" },
+  ]);
+});
+
+test("terminal navigation can select a valid shell after an unavailable one", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const missing = crypto.randomUUID();
+  const requests: unknown[] = [];
+  arrangeDesktop({
+    ids,
+    requests,
+    beforeAttach: vi
+      .fn<NonNullable<TerminalPeer["beforeAttach"]>>()
+      .mockResolvedValue("snapshot")
+      .mockResolvedValueOnce("unavailable"),
+  });
+  const path = `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}&pnl_sessionId=`;
+  await setupPage({ context, path: path + missing });
+  await screen.findByText(/Cannot open this terminal/);
+  navigatePanel(path + ids[1]);
+  await findFastControl("tab", "Logs");
+  expect(requests).toStrictEqual([
+    { type: "attach", id: missing },
+    { type: "attach", id: ids[1] },
   ]);
 });
 
@@ -1792,10 +1931,7 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     });
     await attaching.promise;
-    act(() => {
-      window.history.pushState(null, "", path(next));
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
+    navigatePanel(path(next));
     release.resolve();
     await expect(
       findFastControl("tab", agent ? /Agent.*two/ : "Logs"),
@@ -1831,19 +1967,7 @@ test("a shared agent stops remotely while its end confirmation is open", async (
   });
   await screen.findByText("Claude Code");
   const publish = await stream.promise;
-  await publish({
-    type: "agents",
-    agents: ["claude"],
-    sessions: [
-      {
-        name: "two",
-        agent: "claude",
-        cwd: "~/other",
-        state: "blocked",
-        resumable: true,
-      },
-    ],
-  });
+  await publish({ type: "agentStatus", name: "two", state: "blocked" });
   await screen.findByText("Needs input");
   click(await findFastControl("tab", /^Agent/));
   click(await findFastControl("menuitem", "End session"));

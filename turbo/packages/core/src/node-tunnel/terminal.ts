@@ -25,6 +25,9 @@ export function framedChannel<Request, Reply>(
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   return {
+    get received() {
+      return channel.received;
+    },
     async receive() {
       const length = new DataView((await channel.read(4)).buffer).getUint32(0);
       if (length > 65536) throw new Error("Oversized terminal frame");

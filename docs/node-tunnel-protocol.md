@@ -828,13 +828,18 @@ The transport still opens `terminal`. The host selects the Agent protocol
 only from the verified, single-use grant. An ordinary terminal grant
 cannot select it by sending a different first frame.
 
-Use the same length and JSON framing. Send `list` for an `agents` response
-with installed agent names and managed sessions. The first `list` subscribes
-the stream to full catalog updates on Core status and lifecycle events.
-The host applies status changes to the matching live session and refreshes
-the session list on lifecycle events. Only an explicit `list` discovers
-installed agents. Opening a menu uses the subscribed catalog. Clients never
-need to poll.
+Send `list` to discover installed agents, read the catalog and subscribe to
+updates. The host sends `agents` (agents, sessions). A large catalog starts
+with consecutive `agentSessions` frames (sessions), followed by exactly one
+`agents` frame containing the remaining sessions. Each JSON frame fits the
+64 KiB limit. Concatenate sessions in wire order and publish the catalog
+only after the final frame. Reject interleaved events, incomplete transfers
+and catalogs exceeding 8 MiB including framing.
+
+Core lifecycle events refresh the catalog. A status change sends only
+`agentStatus` (name, state) for the matching live session. The Core address
+stays on the host. Only an explicit `list` discovers installed agents.
+Opening a menu uses the subscribed catalog. Clients never need to poll.
 
 Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,

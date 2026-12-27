@@ -68,16 +68,24 @@ const action$ = command(({ get, set }, action: Action) => {
     return;
   }
   set(dialog$, null);
-  if (action.type === "attach") {
-    set(select$, action.name);
-    return;
-  }
+  // A newly live session can already be named in an unavailable deep link.
+  // Issue the user's request even when there is no URL change to deliver.
   set(phase$, "pending");
   if (action.type !== "stop") {
     set(select$, action.name);
   }
   set(input.send$, action);
 });
+
+const clearSelection$ = command(
+  ({ get, set }, phase: "empty" | "unavailable") => {
+    set(phase$, phase);
+    set(select$, undefined);
+    if (get(dialog$) === "end") {
+      set(dialog$, null);
+    }
+  },
+);
 
 const run$ = command(
   async (
@@ -98,7 +106,9 @@ const run$ = command(
     // The viewer id is issued by the host and is valid only on this stream.
     let viewer: string | undefined;
     const controlledId = () => {
-      return get(phase$) === "ready" ? viewer : undefined;
+      return get(phase$) === "ready" && sentName === get(session$)
+        ? viewer
+        : undefined;
     };
     const screen = createScreen(
       element,
@@ -119,6 +129,16 @@ const run$ = command(
             if (get(phase$) === "connecting") {
               set(attach$);
             }
+            break;
+          }
+          case "agentStatus": {
+            const catalog = get(catalog$);
+            const sessions = catalog.sessions.map((session) => {
+              return session.name === frame.name && session.state !== "ended"
+                ? { ...session, state: frame.state }
+                : session;
+            });
+            set(catalog$, { ...catalog, sessions });
             break;
           }
           case "snapshot": {
@@ -161,11 +181,10 @@ const run$ = command(
               set(attach$);
               break;
             }
-            set(phase$, frame.type === "stopped" ? "empty" : "unavailable");
-            set(select$, undefined);
-            if (get(dialog$) === "end") {
-              set(dialog$, null);
-            }
+            set(
+              clearSelection$,
+              frame.type === "stopped" ? "empty" : "unavailable",
+            );
             break;
           }
         }
@@ -203,10 +222,12 @@ export const agentPanel = Object.freeze({
         return;
       }
       const phase = get(phase$);
+      // Removing the name from a live panel selects the same default as
+      // opening it. A stop or detach clears the name after leaving "ready".
       if (
         selectionChanged &&
-        get(session$) &&
-        (phase === "ready" || phase === "unavailable" || phase === "empty")
+        (phase === "ready" ||
+          ((phase === "unavailable" || phase === "empty") && get(session$)))
       ) {
         set(attach$);
       }
