@@ -1,3 +1,8 @@
+import {
+  startOAuth,
+  completeOAuth,
+  completeRedirect,
+} from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { builtinConnectorAutomaticContract } from "@okouai/api-contracts/contracts/connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -62,15 +67,29 @@ async function requestStart(
 ) {
   act(actor);
   return await accept(
-    automatic.start({
-      headers,
-      params: { connectorSlug: fixture.slug },
-      body: {
-        authMethod: "smart-connect",
-        account,
-        ...(nativeCallback ? { nativeCallback } : {}),
+    startOAuth(
+      context,
+      ({ extraHeaders, completion }) => {
+        return automatic.start({
+          extraHeaders,
+          headers,
+          params: { connectorSlug: fixture.slug },
+          body: {
+            completion,
+            authMethod: "smart-connect",
+            account,
+            ...(nativeCallback ? { nativeCallback } : {}),
+          },
+        });
       },
-    }),
+      {
+        native: !!nativeCallback,
+        login: () => {
+          act(actor);
+          return headers;
+        },
+      },
+    ),
     statuses,
   );
 }
@@ -114,7 +133,9 @@ async function callback(query: {
   readonly error?: string;
 }) {
   const response = await accept(
-    automatic.callback({ query: { ...query, responseMode: "json" } }),
+    completeOAuth(context, { kind: "automatic" }, query, {
+      baseUrl: "https://api.okou.ai",
+    }),
     [200],
   );
   return response.body;
@@ -317,11 +338,19 @@ async function dcrIssuerBindingFlow(row: DcrRow) {
   });
   const actor = member();
   const foreignAttempt = await authorize(actor, fixture);
-  const foreign = await callback({
-    state: foreignAttempt.state,
-    iss: "https://other.example.test",
-    code: "foreign-code",
-  });
+  const foreign = await accept(
+    completeOAuth(
+      context,
+      { kind: "automatic" },
+      {
+        state: foreignAttempt.state,
+        iss: "https://other.example.test",
+        code: "foreign-code",
+      },
+      { baseUrl: "https://api.okou.ai" },
+    ),
+    [400],
+  );
   const foreignReceipt = await receipt(
     actor,
     fixture,
@@ -366,7 +395,7 @@ async function dcrIssuerBindingFlow(row: DcrRow) {
 function expectDcrIssuerBinding(
   flow: Awaited<ReturnType<typeof dcrIssuerBindingFlow>>,
 ): void {
-  expect(flow.foreign.status).toBe("error");
+  expect(flow.foreign.status).toBe(400);
   expect(flow.foreignReceipt.status).toBe(404);
   expect(flow.connected.status).toBe("success");
   expect(flow.reconnected.status).toBe("success");
@@ -409,7 +438,10 @@ describe("builtin MCP automatic authentication", () => {
     };
     const completed = await callback(query);
     const completion = await receipt(actor, fixture, started.oauthAttemptId);
-    const replay = await callback(query);
+    const replay = await accept(
+      completeOAuth(context, { kind: "automatic" }, query),
+      [400],
+    );
 
     expect(started.nativeCallbackUrl).toBe(
       `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}`,
@@ -423,7 +455,7 @@ describe("builtin MCP automatic authentication", () => {
       },
     });
     expect(completion.status).toBe(200);
-    expect(replay.nativeAppReturn).toBeUndefined();
+    expect(replay.status).toBe(400);
   });
 
   it("connectors-automatic-002 returns a native Automatic OAuth attempt after consent or refusal (denied=true)", async () => {
@@ -441,25 +473,29 @@ describe("builtin MCP automatic authentication", () => {
       error: "access_denied",
     });
     const completion = await receipt(actor, fixture, started.oauthAttemptId);
-    const later = await callback({
-      state: started.state,
-      iss: provider.issuer,
-      code: "late-code",
-    });
+    const later = await accept(
+      completeOAuth(
+        context,
+        { kind: "automatic" },
+        {
+          state: started.state,
+          iss: provider.issuer,
+          code: "late-code",
+        },
+        { baseUrl: "https://api.okou.ai" },
+      ),
+      [400],
+    );
 
     expect(started.nativeCallbackUrl).toBe(
       `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}`,
     );
-    expect(refused).toMatchObject({
+    expect(refused).toStrictEqual({
       status: "error",
-      nativeAppReturn: {
-        platform: "ios",
-        attemptId: started.oauthAttemptId,
-        httpsHost: "app.okou.ai",
-      },
+      message: "Connector authorization cancelled",
     });
     expect(completion.status).toBe(404);
-    expect(later.nativeAppReturn).toBeUndefined();
+    expect(later.status).toBe(400);
   });
 
   it("redirects an Android Automatic OAuth callback directly to the verified App Link URL", async () => {
@@ -485,9 +521,19 @@ describe("builtin MCP automatic authentication", () => {
       }),
       [307],
     );
-    expect(direct.headers.get("location")).toBe(
-      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    expect((await receipt(actor, fixture, started.oauthAttemptId)).status).toBe(
+      404,
     );
+    const result = await accept(
+      completeRedirect(
+        context,
+        direct,
+        started.oauthAttemptId,
+        started.nativeCallbackUrl,
+      ),
+      [200],
+    );
+    expect(result.body.status).toBe("success");
     expect(direct.headers.get("cache-control")).toBe("no-store");
     expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
 
@@ -833,17 +879,26 @@ describe("builtin MCP automatic authentication", () => {
 
     const cancelled = await callback({
       state: started.state,
+      iss: provider.issuer,
       error: "access_denied",
     });
-    const later = await callback({
-      state: started.state,
-      iss: provider.issuer,
-      code: "late-code",
-    });
+    const later = await accept(
+      completeOAuth(
+        context,
+        { kind: "automatic" },
+        {
+          state: started.state,
+          iss: provider.issuer,
+          code: "late-code",
+        },
+        { baseUrl: "https://api.okou.ai" },
+      ),
+      [400],
+    );
     const completion = await receipt(actor, fixture, started.oauthAttemptId);
 
     expect(cancelled.status).toBe("error");
-    expect(later.status).toBe("error");
+    expect(later.status).toBe(400);
     expect(completion.status).toBe(404);
   });
 
@@ -1101,7 +1156,10 @@ describe("builtin MCP automatic authentication", () => {
       fixture,
       receiptConnection(completion),
     );
-    const replay = await callback(query);
+    const replay = await accept(
+      completeOAuth(context, { kind: "automatic" }, query),
+      [400],
+    );
     const peerRead = await receipt(peer, fixture, started.oauthAttemptId);
 
     expect(started.url.searchParams.get("resource")).toBe(origin);
@@ -1120,7 +1178,7 @@ describe("builtin MCP automatic authentication", () => {
     });
     expect(provider.tokenBodies[0]?.get("redirect_uri")).toBe(CALLBACK);
     expect(provider.tokenBodies[0]?.get("resource")).toBe(origin);
-    expect(replay.status).toBe("error");
+    expect(replay.status).toBe(400);
     expect(peerRead.status).toBe(404);
   });
 
@@ -1272,14 +1330,16 @@ describe("builtin MCP automatic authentication", () => {
       [307],
     );
 
-    const location = new URL(redirect.headers.get("location") ?? "");
-    expect(`${location.origin}${location.pathname}`).toBe(
-      `https://app.okou.ai/connectors/${fixture.slug}/callback/success`,
+    const result = await accept(
+      completeRedirect(
+        context,
+        redirect,
+        started.oauthAttemptId,
+        started.nativeCallbackUrl,
+      ),
+      [200],
     );
-    expect(location.searchParams.get("nativeAppAttemptId")).toBe(
-      started.oauthAttemptId,
-    );
-    expect(location.searchParams.get("nativeAppHttpsHost")).toBe("app.okou.ai");
+    expect(result.body.status).toBe("success");
     await expect(
       completedConnection(actor, fixture, started.oauthAttemptId),
     ).resolves.toBeTruthy();

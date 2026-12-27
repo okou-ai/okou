@@ -94,7 +94,7 @@ export async function connectX(
   if (!state) {
     throw new Error("Expected X OAuth state");
   }
-  await api.completeOauthCallback("x", {
+  await api.completeOauthCallbackResult("x", {
     state,
     code: "x-selection-code",
   });

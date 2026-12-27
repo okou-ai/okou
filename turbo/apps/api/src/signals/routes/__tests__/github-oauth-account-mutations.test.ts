@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync, randomInt } from "node:crypto";
 
@@ -6,7 +7,6 @@ import {
   type ConnectorAccountMutationIntent,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -18,7 +18,6 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { githubOauthRoutes } from "../github-oauth";
 import { integrationsGithubRoutes } from "../integrations-github";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -48,10 +47,7 @@ const context = testContext();
 const oauthStart = setupApp({ context, routes: builtinConnectorsRoutes })(
   builtinConnectorOauthStartContract,
 );
-const oauthCallback = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -89,10 +85,13 @@ async function connectGithub(
   mockGitHubConnectorOAuth(identity);
   signIn(actor);
   const started = await accept(
-    oauthStart.start({
-      headers: AUTH_HEADERS,
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers: AUTH_HEADERS,
+        params: { connectorSlug: "github" },
+        body: { completion, authMethod: "oauth", account },
+      });
     }),
     [200],
   );
@@ -103,15 +102,14 @@ async function connectGithub(
     throw new Error("Expected a GitHub authorization state");
   }
   const callback = await accept(
-    oauthCallback.callback({
-      headers: {},
-      params: { connectorSlug: "github" },
-      query: {
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      {
         code: `code-${identity.userId}`,
         state,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
   expect(callback.body.status).toBe("success");
@@ -293,10 +291,13 @@ async function installGithubApp(
 async function startGithubOauthState(actor: ApiTestUser): Promise<string> {
   signIn(actor);
   const started = await accept(
-    oauthStart.start({
-      headers: AUTH_HEADERS,
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers: AUTH_HEADERS,
+        params: { connectorSlug: "github" },
+        body: { completion, authMethod: "oauth", account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -342,24 +343,24 @@ async function setupTwoInstalledOrgsWithBothConnected() {
   const firstState = await startGithubOauthState(first);
   const secondState = await startGithubOauthState(second);
 
-  const [firstCallback, secondCallback] = await Promise.all([
-    accept(
-      oauthCallback.callback({
-        headers: {},
-        params: { connectorSlug: "github" },
-        query: { code: "code-901", state: firstState, responseMode: "json" },
-      }),
-      [200],
+  signIn(first);
+  const firstCallback = await accept(
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      { code: "code-901", state: firstState },
     ),
-    accept(
-      oauthCallback.callback({
-        headers: {},
-        params: { connectorSlug: "github" },
-        query: { code: "code-902", state: secondState, responseMode: "json" },
-      }),
-      [200],
+    [200],
+  );
+  signIn(second);
+  const secondCallback = await accept(
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "github" },
+      { code: "code-902", state: secondState },
     ),
-  ]);
+    [200],
+  );
   expect(firstCallback.body.status).toBe("success");
   expect(secondCallback.body.status).toBe("success");
 

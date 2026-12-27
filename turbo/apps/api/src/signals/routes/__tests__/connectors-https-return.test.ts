@@ -1,3 +1,8 @@
+import {
+  startOAuth,
+  completeOAuth,
+  completeRedirect,
+} from "./helpers/connector-oauth-client";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { randomUUID } from "node:crypto";
@@ -115,18 +120,32 @@ async function startOauth(
         : native;
   signIn(actor);
   const response = await accept(
-    setupApp({ context, routes: builtinConnectorsRoutes })(
-      builtinConnectorOauthStartContract,
-    ).start({
-      params: { connectorSlug: slug },
-      headers,
-      body: {
-        authMethod: "oauth",
-        callbackTarget: "app",
-        ...(nativeCallback ? { nativeCallback } : {}),
-        account: { intent: "add" },
+    startOAuth(
+      context,
+      ({ extraHeaders, completion }) => {
+        return setupApp({ context, routes: builtinConnectorsRoutes })(
+          builtinConnectorOauthStartContract,
+        ).start({
+          extraHeaders,
+          params: { connectorSlug: slug },
+          headers,
+          body: {
+            completion,
+            authMethod: "oauth",
+            callbackTarget: "app",
+            ...(nativeCallback ? { nativeCallback } : {}),
+            account: { intent: "add" },
+          },
+        });
       },
-    }),
+      {
+        native: !!nativeCallback,
+        login: () => {
+          signIn(actor);
+          return headers;
+        },
+      },
+    ),
     [200],
   );
   return response.body;
@@ -145,18 +164,9 @@ async function callbackResult(
   query: { readonly state: string } & Record<string, string>,
 ) {
   const response = await accept(
-    setupApp({ context, routes: builtinConnectorsSlugCallbackRoutes })(
-      builtinConnectorsSlugCallbackContract,
-    ).callback({
-      params: { connectorSlug: slug },
-      query: { ...query, responseMode: "json" },
-      headers: {},
-    }),
+    completeOAuth(context, { kind: "builtin", connectorSlug: slug }, query),
     [200],
   );
-  if (response.status !== 200) {
-    throw new Error("Expected a JSON callback result");
-  }
   return response.body;
 }
 
@@ -242,18 +252,23 @@ describe("connector HTTPS return to iOS", () => {
       state,
       error: "access_denied",
     });
-    expect(refusal).toMatchObject({
+    expect(refusal).toStrictEqual({
       status: "error",
-      nativeAppReturn: nativeReturn(started.oauthAttemptId),
+      message: "Connector authorization cancelled",
     });
     const receipt = await readReceipt(actor, started.oauthAttemptId, {
       kind: "builtin",
       connectorSlug: "github",
     });
     expect(receipt.status).toBe(404);
-    const replay = await callbackResult("github", { state, code: "replayed" });
-    expect(replay.status).toBe("error");
-    expect(replay).not.toHaveProperty("nativeAppReturn");
+    await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "github" },
+        { state, code: "replayed" },
+      ),
+      [400],
+    );
   });
 
   it("connectors-https-return-001 returns gmail to iOS only after its backend grant completes", async () => {
@@ -306,9 +321,9 @@ describe("connector HTTPS return to iOS", () => {
       state: stateOf(native.authorizationUrl),
       error: "access_denied",
     });
-    expect(nativeRefusal).toMatchObject({
+    expect(nativeRefusal).toStrictEqual({
       status: "error",
-      nativeAppReturn: nativeReturn(native.oauthAttemptId),
+      message: "Connector authorization cancelled",
     });
     const webRefusal = await callbackResult("github", {
       state: stateOf(web.authorizationUrl),
@@ -318,7 +333,7 @@ describe("connector HTTPS return to iOS", () => {
     expect(webRefusal).not.toHaveProperty("nativeAppReturn");
   });
 
-  it("connectors-https-return-015 redirects direct callbacks to the result page with native return params and ignores unclaimed native state", async () => {
+  it("connectors-https-return-015 returns a ticket only for a registered native attempt", async () => {
     useHostedApp();
     mockGitHubConnectorOAuth();
     const actor = bdd.user();
@@ -354,24 +369,19 @@ describe("connector HTTPS return to iOS", () => {
         [307],
       ),
     ]);
-    const directUrl = new URL(direct.headers.get("location") ?? "");
-    expect(`${directUrl.origin}${directUrl.pathname}`).toBe(
-      `${APP_ORIGIN}/connectors/github/callback/error`,
+    const denied = await accept(
+      completeRedirect(
+        context,
+        direct,
+        started.oauthAttemptId,
+        started.nativeCallbackUrl,
+      ),
+      [200],
     );
-    expect(directUrl.searchParams.get("nativeAppAttemptId")).toBe(
-      started.oauthAttemptId,
+    expect(denied.body.status).toBe("error");
+    expect(unclaimed.headers.get("location")).toBe(
+      `${APP_ORIGIN}/connectors/oauth/return#error=invalid_return`,
     );
-    expect(directUrl.searchParams.get("nativeAppHttpsHost")).toBe(
-      "app.okou.ai",
-    );
-    expect(directUrl.searchParams.get("message")).toBeTruthy();
-
-    const unclaimedUrl = new URL(unclaimed.headers.get("location") ?? "");
-    expect(`${unclaimedUrl.origin}${unclaimedUrl.pathname}`).toBe(
-      `${APP_ORIGIN}/connectors/github/callback/error`,
-    );
-    expect(unclaimedUrl.searchParams.has("nativeAppAttemptId")).toBeFalsy();
-    expect(unclaimedUrl.searchParams.has("nativeAppHttpsHost")).toBeFalsy();
   });
 
   it("returns Android native callback metadata, blocks replay, and redirects direct API-origin callbacks to the App Link URL", async () => {
@@ -401,12 +411,17 @@ describe("connector HTTPS return to iOS", () => {
       connectorSlug: "github",
     });
     expect(receipt.status).toBe(200);
-    const replay = await callbackResult("github", {
-      state: webOriginState,
-      code: "replayed",
-    });
-    expect(replay.status).toBe("error");
-    expect(replay).not.toHaveProperty("nativeAppReturn");
+    await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "github" },
+        {
+          state: webOriginState,
+          code: "replayed",
+        },
+      ),
+      [400],
+    );
 
     const directStarted = await startOauth(actor, "github", "android-https");
     const callback = setupApp({
@@ -440,17 +455,21 @@ describe("connector HTTPS return to iOS", () => {
         [307],
       ),
     ]);
-    expect(direct.headers.get("location")).toBe(
-      `${APP_ORIGIN}/native/connector-authorization?attemptId=${directStarted.oauthAttemptId}&platform=android`,
+    const denied = await accept(
+      completeRedirect(
+        context,
+        direct,
+        directStarted.oauthAttemptId,
+        directStarted.nativeCallbackUrl,
+      ),
+      [200],
     );
+    expect(denied.body.status).toBe("error");
     expect(direct.headers.get("cache-control")).toBe("no-store");
     expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
 
-    const unclaimedUrl = new URL(unclaimed.headers.get("location") ?? "");
-    expect(`${unclaimedUrl.origin}${unclaimedUrl.pathname}`).toBe(
-      `${APP_ORIGIN}/connectors/github/callback/error`,
+    expect(unclaimed.headers.get("location")).toBe(
+      `${APP_ORIGIN}/connectors/oauth/return#error=invalid_return`,
     );
-    expect(unclaimedUrl.searchParams.has("nativeAppAttemptId")).toBeFalsy();
-    expect(unclaimedUrl.searchParams.has("nativeAppPlatform")).toBeFalsy();
   });
 });

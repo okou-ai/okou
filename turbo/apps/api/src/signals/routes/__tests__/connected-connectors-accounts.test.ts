@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -223,15 +224,19 @@ async function startCustomAccountOAuth(
     actor.orgRole,
   );
   const started = await accept(
-    customOAuthApi.start({
-      headers: AUTH_HEADERS,
-      params: { id: connectorId },
-      body: {
-        account:
-          displayName === undefined
-            ? { intent: "add" }
-            : { intent: "add", displayName },
-      },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return customOAuthApi.start({
+        extraHeaders,
+        headers: AUTH_HEADERS,
+        params: { id: connectorId },
+        body: {
+          completion,
+          account:
+            displayName === undefined
+              ? { intent: "add" }
+              : { intent: "add", displayName },
+        },
+      });
     }),
     [200],
   );
@@ -249,14 +254,15 @@ async function startCustomAccountOAuth(
 
 async function finishCustomAccountOAuth(state: string, issuer: string) {
   const completed = await accept(
-    customOAuthApi.callback({
-      query: {
+    completeOAuth(
+      context,
+      { kind: "custom" },
+      {
         state,
         code: `code-${randomUUID()}`,
         iss: issuer,
-        responseMode: "json",
       },
-    }),
+    ),
     [200],
   );
   if (completed.body.status !== "success") {

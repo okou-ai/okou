@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { setupMembershipStore } from "./helpers/membership-store";
@@ -784,10 +785,13 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
 
   // Start initial connect through custom-connector OAuth start.
   const started = await accept(
-    customConnectorOAuth2Client().start({
-      headers: await signIn(member),
-      params: { id: connector.id },
-      body: { account: { intent: "add" } },
+    startOAuth(context, async ({ extraHeaders, completion }) => {
+      return customConnectorOAuth2Client().start({
+        extraHeaders,
+        headers: await signIn(member),
+        params: { id: connector.id },
+        body: { completion, account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -799,19 +803,22 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
   expect(authorizeUrl.searchParams.get("client_id")).toBe(bot.appId);
   expect(authorizeUrl.searchParams.get("redirect_uri")).toBe(appCallback);
 
-  const completed = await completeAuthorization({
-    code: "custom-connect-code",
-    state: authorizeUrl.searchParams.get("state") ?? "",
-    responseMode: "json",
+  const completed = await accept(
+    completeOAuth(
+      context,
+      { kind: "custom" },
+      {
+        code: "custom-connect-code",
+        state: authorizeUrl.searchParams.get("state") ?? "",
+      },
+    ),
+    [200],
+  );
+  expect(completed.body).toMatchObject({
+    status: "success",
+    customConnectorId: connector.id,
+    username: "Feishu Member",
   });
-  if (completed.status !== 200) {
-    throw new Error("Expected JSON completion redirect");
-  }
-  const successUrl = new URL(completed.body.redirectUrl);
-  expect(successUrl.origin).toBe(ORIGINS.app);
-  expect(successUrl.pathname).toBe("/connectors/custom/callback/success");
-  expect(successUrl.searchParams.get("customConnectorId")).toBe(connector.id);
-  expect(successUrl.searchParams.get("username")).toBe("Feishu Member");
   expect(exchanges.at(-1)).toStrictEqual({ redirectUri: appCallback });
 
   // OAuth completion receipt and exact read-only account lookup succeed.
@@ -897,10 +904,13 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
     { scope: "vc:note:read", token_types: ["user"] },
   ]);
   const reconnectStarted = await accept(
-    customConnectorOAuth2Client().start({
-      headers: await signIn(member),
-      params: { id: connector.id },
-      body: { account: { intent: "reconnect", connectionId } },
+    startOAuth(context, async ({ extraHeaders, completion }) => {
+      return customConnectorOAuth2Client().start({
+        extraHeaders,
+        headers: await signIn(member),
+        params: { id: connector.id },
+        body: { completion, account: { intent: "reconnect", connectionId } },
+      });
     }),
     [200],
   );
@@ -916,18 +926,21 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
       ? [...FEISHU_OAUTH_SCOPES, "vc:note:read"]
       : [...FEISHU_OAUTH_SCOPES],
   );
-  const reconnectDone = await completeAuthorization({
-    code: "custom-reconnect-code",
-    state: reconnectAuthorize.searchParams.get("state") ?? "",
-    responseMode: "json",
-  });
-  if (reconnectDone.status !== 200) {
-    throw new Error("Expected JSON completion redirect on reconnect");
-  }
-  const reconnectSuccessUrl = new URL(reconnectDone.body.redirectUrl);
-  expect(reconnectSuccessUrl.pathname).toBe(
-    "/connectors/custom/callback/success",
+  const reconnectDone = await accept(
+    completeOAuth(
+      context,
+      { kind: "custom" },
+      {
+        code: "custom-reconnect-code",
+        state: reconnectAuthorize.searchParams.get("state") ?? "",
+      },
+    ),
+    [200],
   );
+  expect(reconnectDone.body).toMatchObject({
+    status: "success",
+    customConnectorId: connector.id,
+  });
   const reconnectReceipt = await accept(
     connectorAccountsClient().oauthCompletion({
       headers: await signIn(member),
@@ -940,35 +953,42 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
 
   // Calling with intent "add" on an existing connection resolves to the same account.
   const addOnExisting = await accept(
-    customConnectorOAuth2Client().start({
-      headers: await signIn(member),
-      params: { id: connector.id },
-      body: { account: { intent: "add" } },
+    startOAuth(context, async ({ extraHeaders, completion }) => {
+      return customConnectorOAuth2Client().start({
+        extraHeaders,
+        headers: await signIn(member),
+        params: { id: connector.id },
+        body: { completion, account: { intent: "add" } },
+      });
     }),
     [200],
   );
   if (addOnExisting.body.result !== "authorization") {
     throw new Error("Expected OAuth authorization response on add retry");
   }
-  const addError = await completeAuthorization({
-    error: "access_denied",
-    state:
-      new URL(addOnExisting.body.authorizationUrl).searchParams.get("state") ??
-      "",
-    responseMode: "json",
+  const addError = await accept(
+    completeOAuth(
+      context,
+      { kind: "custom" },
+      {
+        error: "access_denied",
+        state:
+          new URL(addOnExisting.body.authorizationUrl).searchParams.get(
+            "state",
+          ) ?? "",
+      },
+    ),
+    [200],
+  );
+  expect(addError.body).toStrictEqual({
+    status: "error",
+    message: "Connector authorization cancelled",
   });
-  if (addError.status !== 200) {
-    throw new Error("Expected JSON error redirect");
-  }
-  const errorUrl = new URL(addError.body.redirectUrl);
-  expect(errorUrl.pathname).toBe("/connectors/custom/callback/error");
-  expect(errorUrl.searchParams.get("customConnectorId")).toBe(connector.id);
-  expect(errorUrl.searchParams.get("message")).toBe("access_denied");
 
   return {
     sameConnectionId: reconnectReceipt.body.connectionId === connectionId,
-    callbackPathname: successUrl.pathname,
-    errorPathname: errorUrl.pathname,
+    connected: completed.body.status,
+    denied: addError.body.status,
   };
 }
 
@@ -1217,10 +1237,13 @@ test.each(["feishu", "lark"] as const)(
       [404],
     );
     await accept(
-      customConnectorOAuth2Client().start({
-        headers: adminHeaders,
-        params,
-        body: { account: reconnect },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return customConnectorOAuth2Client().start({
+          extraHeaders,
+          headers: adminHeaders,
+          params,
+          body: { completion, account: reconnect },
+        });
       }),
       [404],
     );
@@ -1228,10 +1251,13 @@ test.each(["feishu", "lark"] as const)(
     acceptFeishuAuthorization(platform, `ou_other_${randomUUID()}`);
     for (const account of [reconnect, { intent: "add" }] as const) {
       const started = await accept(
-        customConnectorOAuth2Client().start({
-          headers,
-          params,
-          body: { account },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return customConnectorOAuth2Client().start({
+            extraHeaders,
+            headers,
+            params,
+            body: { completion, account },
+          });
         }),
         [200],
       );
@@ -1244,20 +1270,19 @@ test.each(["feishu", "lark"] as const)(
       if (!state) {
         throw new Error("Expected OAuth state");
       }
-      const completed = await completeAuthorization({
-        state,
-        code: `different-user-${account.intent}`,
-        responseMode: "json",
-      });
-      if (completed.status !== 200) {
-        throw new Error("Expected a JSON completion");
-      }
-      const redirect = new URL(completed.body.redirectUrl);
-      expect(redirect.pathname).toBe("/connectors/custom/callback/error");
-      expect(redirect.searchParams.get("customConnectorId")).toBe(connector.id);
-      expect(redirect.searchParams.get("message")).toBe(
-        `Reconnect using the original ${platform === "feishu" ? "Feishu" : "Lark"} account.`,
+      const completed = await accept(
+        completeOAuth(
+          context,
+          { kind: "custom" },
+          { state, code: `different-user-${account.intent}` },
+        ),
+        [200],
       );
+      expect(completed.body).toMatchObject({
+        status: "error",
+        customConnectorId: connector.id,
+        message: `Reconnect using the original ${platform === "feishu" ? "Feishu" : "Lark"} account.`,
+      });
       await accept(
         connectorAccountsClient().oauthCompletion({
           headers,
@@ -1498,6 +1523,16 @@ describe("feishu integration", () => {
       error: "access_denied",
       error_description: "The user declined",
     };
+    const returns = setupApp({
+      context,
+      routes: connectorOAuthCompletionRoutes,
+    })(connectorOAuthCompletionContract);
+    await accept(
+      returns.submitReturn({
+        body: { target: { kind: "custom" }, query: denial },
+      }),
+      [409],
+    );
     const browser = await completeAuthorization(denial);
     expect(browser.status).toBe(307);
     const handoff = new URL(browser.headers.get("location") ?? "");
@@ -1640,8 +1675,8 @@ describe("feishu integration", () => {
       assertCustomConnectorOAuthConnectAndReconnect("feishu"),
     ).resolves.toStrictEqual({
       sameConnectionId: true,
-      callbackPathname: "/connectors/custom/callback/success",
-      errorPathname: "/connectors/custom/callback/error",
+      connected: "success",
+      denied: "error",
     });
   });
 
@@ -1705,8 +1740,8 @@ describe("lark integration", () => {
       assertCustomConnectorOAuthConnectAndReconnect("lark"),
     ).resolves.toStrictEqual({
       sameConnectionId: true,
-      callbackPathname: "/connectors/custom/callback/success",
-      errorPathname: "/connectors/custom/callback/error",
+      connected: "success",
+      denied: "error",
     });
   });
 

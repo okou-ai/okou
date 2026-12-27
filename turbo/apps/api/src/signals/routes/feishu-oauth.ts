@@ -21,7 +21,7 @@ import {
   feishuPlatformFromTokenUrl,
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
@@ -29,6 +29,7 @@ import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
 import { env } from "../../lib/env";
+import { recordConnectorOAuthEvent } from "../../lib/connector-oauth-state";
 import { logger } from "../../lib/log";
 import { queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
@@ -44,8 +45,7 @@ import {
 } from "../services/integration-oauth-callback";
 import {
   claimCustomConnectorOAuthState$,
-  customConnectorOAuthStateByState,
-  customConnectorOAuthStatePreview,
+  readUnboundCustomOAuthState$,
   type StoredCustomConnectorOAuthState,
 } from "../services/connector-oauth-state.service";
 import {
@@ -248,7 +248,7 @@ const loadFeishuAccountMutation$ = command(
   },
 );
 
-function validCustomFeishuState(
+function dedicatedFeishuContext(
   storedState: StoredCustomConnectorOAuthState,
 ): FeishuCustomConnectorOAuthContext | null {
   const context = parseValidCustomConnectorOAuthState(storedState);
@@ -256,7 +256,8 @@ function validCustomFeishuState(
     !context ||
     !isCustomConnectorCustomOAuthStateContext(context) ||
     !context.providerContext ||
-    context.providerContext.provider !== "feishu"
+    context.providerContext.provider !== "feishu" ||
+    context.providerContext.completionTarget !== "feishu"
   ) {
     return null;
   }
@@ -1075,6 +1076,9 @@ const completeClaimedCustomFeishuOAuth$ = command(
     }
     const { connector, installation, featureContext, credentials, code } =
       prepared;
+    if (customCompletion) {
+      recordConnectorOAuthEvent({ phase: "exchange", family: "custom" });
+    }
     const exchanged = await exchangeOAuthTokenAndUserInfo(
       {
         connector,
@@ -1146,38 +1150,37 @@ export const finishBoundFeishuConnector$ = command(
   },
 );
 
-const customConnectorOAuthState$ = customConnectorOAuthStateByState(
-  computed((get) => {
-    return get(queryOf(feishuOauthContract.callback)).state;
-  }),
+export const readDedicatedFeishuState$ = command(
+  async ({ set }, state: string, signal: AbortSignal) => {
+    const stored = await set(readUnboundCustomOAuthState$, state, signal);
+    return stored && dedicatedFeishuContext(stored) ? stored : null;
+  },
 );
 
 const completeCustomFeishuOAuth$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly query: FeishuOAuthCallbackQuery & { readonly state: string };
     },
     signal: AbortSignal,
   ) => {
     const { query } = args;
-    const storedState = await get(customConnectorOAuthState$);
-    signal.throwIfAborted();
-    const preview = customConnectorOAuthStatePreview(storedState);
-    if (preview.kind !== "usable" || !validCustomFeishuState(preview.state)) {
+    const preview = await set(readDedicatedFeishuState$, query.state, signal);
+    if (!preview) {
       return jsonErrorResponse("Invalid or expired connect state");
     }
     if (
       Object.values(FEISHU_PLATFORMS).some((platform) => {
         return (
-          preview.state.redirectUri ===
+          preview.redirectUri ===
           new URL(platform.callbackPath, env("APP_URL")).toString()
         );
       }) &&
       query.responseMode !== "json"
     ) {
       return noStoreRedirect(
-        appCallbackUrl(query, callbackPlatform(preview.state.redirectUri)),
+        appCallbackUrl(query, callbackPlatform(preview.redirectUri)),
       );
     }
 
@@ -1188,7 +1191,7 @@ const completeCustomFeishuOAuth$ = command(
     );
     signal.throwIfAborted();
     const context =
-      claimed.kind === "usable" ? validCustomFeishuState(claimed.state) : null;
+      claimed.kind === "usable" ? dedicatedFeishuContext(claimed.state) : null;
     if (claimed.kind !== "usable" || !context) {
       return jsonErrorResponse("Invalid or expired connect state");
     }

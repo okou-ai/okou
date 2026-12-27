@@ -1,3 +1,8 @@
+import {
+  startOAuth,
+  completeOAuth,
+  completeRedirect,
+} from "./helpers/connector-oauth-client";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
@@ -58,18 +63,30 @@ function startRequest(
   nativeCallback?: "ios-https" | "android-https",
   proofHash?: string,
 ) {
-  return setupApp({ context, routes: builtinConnectorsRoutes })(
-    builtinConnectorOpenIdStartContract,
-  ).start({
-    params: { connectorSlug: "steam" },
-    headers: signIn(actor),
-    body: {
-      authMethod: "openid",
-      completion: proofHash ? { mode: "native", proofHash } : undefined,
-      account,
-      ...(nativeCallback ? { nativeCallback } : {}),
+  return startOAuth(
+    context,
+    ({ extraHeaders, completion }) => {
+      return setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorOpenIdStartContract,
+      ).start({
+        extraHeaders,
+        params: { connectorSlug: "steam" },
+        headers: signIn(actor),
+        body: {
+          authMethod: "openid",
+          completion: proofHash ? { mode: "native", proofHash } : completion,
+          account,
+          ...(nativeCallback ? { nativeCallback } : {}),
+        },
+      });
     },
-  });
+    {
+      native: !!nativeCallback,
+      login: () => {
+        return signIn(actor);
+      },
+    },
+  );
 }
 
 async function start(
@@ -118,12 +135,8 @@ function callbackClient() {
 
 async function browserCallback(authorizationUrl: string) {
   return await accept(
-    callbackClient().callback({
-      params: { connectorSlug: "steam" },
-      query: steamAssertion(authorizationUrl),
-      headers: {},
-    }),
-    [307],
+    completeOAuth(context, STEAM_TARGET, steamAssertion(authorizationUrl)),
+    [200],
   );
 }
 
@@ -298,17 +311,7 @@ describe("Steam OpenID connector", () => {
     const member = bdd.user();
 
     const started = await start(member, { intent: "add" }, "ios-https");
-    const callback = await accept(
-      callbackClient().callback({
-        params: { connectorSlug: "steam" },
-        query: {
-          ...steamAssertion(started.authorizationUrl),
-          responseMode: "json",
-        },
-        headers: {},
-      }),
-      [200],
-    );
+    const callback = await browserCallback(started.authorizationUrl);
 
     expect(started.nativeCallbackUrl).toBe(
       `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}`,
@@ -341,9 +344,16 @@ describe("Steam OpenID connector", () => {
       }),
       [307],
     );
-    expect(direct.headers.get("location")).toBe(
-      `https://app.okou.ai/native/connector-authorization?attemptId=${started.oauthAttemptId}&platform=android`,
+    const result = await accept(
+      completeRedirect(
+        context,
+        direct,
+        started.oauthAttemptId,
+        started.nativeCallbackUrl,
+      ),
+      [200],
     );
+    expect(result.body.status).toBe("success");
     expect(direct.headers.get("cache-control")).toBe("no-store");
     expect(direct.headers.get("referrer-policy")).toBe("no-referrer");
   });
@@ -397,7 +407,6 @@ describe("Steam OpenID connector", () => {
     ).resolves.toStrictEqual(original);
     verification.valid = false;
     const rejected = await browserCallback(pendingAdd.authorizationUrl);
-    const errorLocation = new URL(rejected.headers.get("location") ?? "");
     await expect(
       connectors.readDefaultBuiltinAccount(member, "steam"),
     ).resolves.toStrictEqual(original);
@@ -425,10 +434,10 @@ describe("Steam OpenID connector", () => {
     );
 
     expect(pendingCompletion.status).toBe(404);
-    expect(errorLocation.pathname).toBe("/connectors/steam/callback/error");
-    expect(errorLocation.searchParams.get("message")).toBe(
-      "OpenID authorization failed. Please try again.",
-    );
+    expect(rejected.body).toMatchObject({
+      status: "error",
+      message: "OpenID authorization failed. Please try again.",
+    });
     expect(pendingReconnect.body.error.message).toBe(
       "OAuth completion not found",
     );

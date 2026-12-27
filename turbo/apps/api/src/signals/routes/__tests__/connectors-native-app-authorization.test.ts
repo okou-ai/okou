@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -6,7 +7,6 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { HttpResponse, http } from "msw";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -15,7 +15,6 @@ import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -87,23 +86,36 @@ async function startConnector(
     builtinConnectorOauthStartContract,
   );
   const response = await accept(
-    client.start({
-      params: { connectorSlug },
-      headers: as(member),
-      body: {
-        authMethod: "oauth",
-        ...(options.callbackTarget
-          ? { callbackTarget: options.callbackTarget }
-          : {}),
-        ...(options.nativeCallback
-          ? { nativeCallback: options.nativeCallback }
-          : {}),
-        ...(options.nativeAppAuthorization
-          ? { nativeAppAuthorization: options.nativeAppAuthorization }
-          : {}),
-        account: options.account ?? { intent: "add" },
+    startOAuth(
+      context,
+      ({ extraHeaders, completion }) => {
+        return client.start({
+          extraHeaders,
+          params: { connectorSlug },
+          headers: as(member),
+          body: {
+            completion,
+            authMethod: "oauth",
+            ...(options.callbackTarget
+              ? { callbackTarget: options.callbackTarget }
+              : {}),
+            ...(options.nativeCallback
+              ? { nativeCallback: options.nativeCallback }
+              : {}),
+            ...(options.nativeAppAuthorization
+              ? { nativeAppAuthorization: options.nativeAppAuthorization }
+              : {}),
+            account: options.account ?? { intent: "add" },
+          },
+        });
       },
-    }),
+      {
+        native: !!options.nativeCallback,
+        login: () => {
+          return as(member);
+        },
+      },
+    ),
     [200],
   );
   return response.body;
@@ -120,6 +132,9 @@ async function startStrava(
 ) {
   return await startConnector(member, "strava", {
     callbackTarget: "app",
+    ...(options.nativeAppAuthorization
+      ? { nativeCallback: `${options.nativeAppAuthorization}-https` as const }
+      : {}),
     ...options,
   });
 }
@@ -133,16 +148,8 @@ function stateOf(authorizationUrl: string): string {
 }
 
 async function stravaCallback(query: Record<string, string>) {
-  const client = setupApp({
-    context,
-    routes: builtinConnectorsSlugCallbackRoutes,
-  })(builtinConnectorsSlugCallbackContract);
   const response = await accept(
-    client.callback({
-      params: { connectorSlug: "strava" },
-      query: { ...query, responseMode: "json" },
-      headers: {},
-    }),
+    completeOAuth(context, { kind: "builtin", connectorSlug: "strava" }, query),
     [200],
   );
   return response.body;
@@ -184,9 +191,9 @@ describe("Strava native app authorization", () => {
       error: "access_denied",
     });
 
-    expect(denied).toMatchObject({
+    expect(denied).toStrictEqual({
       status: "error",
-      nativeAppReturn: { platform: "ios", attemptId: started.oauthAttemptId },
+      message: "Connector authorization cancelled",
     });
     const receipt = await readReceipt(member, started.oauthAttemptId);
     expect(receipt.status).toBe(404);
@@ -292,9 +299,14 @@ describe("Strava native app authorization", () => {
     expect(reconnectReceipt.status).toBe(200);
     expect(reconnectReceipt.body).toStrictEqual({ connectionId });
 
-    const replayed = await stravaCallback(firstCallback);
-    expect(replayed.status).toBe("error");
-    expect("nativeAppReturn" in replayed).toBeFalsy();
+    await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "strava" },
+        firstCallback,
+      ),
+      [400],
+    );
   });
 
   it("connectors-native-app-authorization-006 supports Android Strava add and reconnect via mobile authorize and App Link return", async () => {
@@ -397,14 +409,20 @@ describe("Strava native app authorization", () => {
     expect(reconnectReceipt.status).toBe(200);
     expect(reconnectReceipt.body).toStrictEqual({ connectionId });
 
-    const replayed = await stravaCallback(firstCallback);
-    expect(replayed.status).toBe("error");
-    expect("nativeAppReturn" in replayed).toBeFalsy();
+    await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "strava" },
+        firstCallback,
+      ),
+      [400],
+    );
   });
 
   it("connectors-native-app-authorization-007 returns a denied Android Strava attempt without a completion", async () => {
     const member = newMember();
     const started = await startConnector(member, "strava", {
+      nativeCallback: "android-https",
       nativeAppAuthorization: "android",
     });
 
@@ -413,12 +431,9 @@ describe("Strava native app authorization", () => {
       error: "access_denied",
     });
 
-    expect(denied).toMatchObject({
+    expect(denied).toStrictEqual({
       status: "error",
-      nativeAppReturn: {
-        platform: "android",
-        attemptId: started.oauthAttemptId,
-      },
+      message: "Connector authorization cancelled",
     });
     const receipt = await readReceipt(member, started.oauthAttemptId);
     expect(receipt.status).toBe(404);

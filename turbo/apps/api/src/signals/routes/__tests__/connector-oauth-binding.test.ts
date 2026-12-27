@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { http, HttpResponse } from "msw";
@@ -53,9 +50,6 @@ const completion = setupApp({
 })(connectorOAuthCompletionContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
-);
-const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-  featureSwitchesContract,
 );
 const builtin = setupApp({ context, routes: builtinConnectorsRoutes, baseUrl })(
   builtinConnectorOauthStartContract,
@@ -222,23 +216,9 @@ function captureExchanges(challenges: string[] = []) {
   return codes;
 }
 
-async function enableConfirmation(actor: ApiTestUser) {
-  const headers = bdd.authenticate(actor);
-  await accept(
-    switches.update({
-      headers,
-      body: {
-        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-      },
-    }),
-    [200],
-  );
-  return headers;
-}
-
 test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   const request = {
     params: { connectorSlug: "github" as const },
     headers,
@@ -274,7 +254,7 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
 
 test("automatic confirmation only identifies an account when reconnecting", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   const fixture = automaticMcpCatalogFixture("oauth");
   const provider = mockAutomaticMcpOAuthProvider(context, {
     registration: "cimd",
@@ -351,7 +331,7 @@ test.each(["custom", "custom-automatic"] as const)(
   "%s keeps the reserved account ID through browser confirmation and completion",
   async (family) => {
     const actor = owner();
-    const headers = await enableConfirmation(actor);
+    const headers = bdd.authenticate(actor);
     const { id, issuer } = await customFixture(actor, family);
     const params = { id };
     const account = { intent: "add" } as const;
@@ -406,40 +386,45 @@ test.each(["custom", "custom-automatic"] as const)(
   },
 );
 
-test("only an unbound pre-upgrade attempt may use the original callback", async () => {
-  const actor = owner();
-  const { body } = await accept(
-    builtin.start({
-      headers: bdd.authenticate(actor),
-      params: { connectorSlug: "github" },
-      body: { authMethod: "oauth", account: { intent: "add" } },
-    }),
-    [200],
-  );
-  const legacy = await accept(
-    completion.submitReturn({
-      body: {
-        target: github,
-        query: { state: stateOf(body.authorizationUrl), code: randomUUID() },
-      },
-    }),
-    [409],
-  );
-  expect(legacy.headers.get("cache-control")).toBe("no-store");
-  await accept(
-    completion.submitReturn({
-      body: {
-        target: github,
-        query: { state: randomUUID(), code: randomUUID() },
-      },
-    }),
-    [400],
-  );
-});
+test.each<Record<string, string>>([
+  {},
+  { "x-client-type": "App", "x-client-version": "invalid" },
+  { "x-client-type": "Android", "x-client-version": "invalid" },
+])(
+  "requires a binding regardless of client version %j",
+  async (extraHeaders) => {
+    const actor = owner();
+    await accept(
+      builtin.start({
+        headers: bdd.authenticate(actor),
+        extraHeaders,
+        params: { connectorSlug: "github" },
+        body: { authMethod: "oauth", account: { intent: "add" } },
+      }),
+      [400],
+    );
+    mockGitHubConnectorOAuth();
+    const attempt = await webStart(actor);
+    const staged = await stage(github, attempt.query);
+    const body = {
+      kind: "return" as const,
+      attemptId: staged.attemptId,
+      ticket: staged.ticket,
+    };
+    expect(
+      (await finish(actor, body, { origin, ...extraHeaders })).status,
+    ).toBe(400);
+    const headers = { ...attempt.headers, ...extraHeaders };
+    expect((await finish(null, body, headers)).status).toBe(401);
+    expect((await finish(actor, body, headers)).body).toMatchObject({
+      status: "success",
+    });
+  },
+);
 
 test("pinned iOS uses browser Strava parameters for ten minutes while native clients retain the app flow", async () => {
   const actor = owner();
-  const headers = await enableConfirmation(actor);
+  const headers = bdd.authenticate(actor);
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_ID", "test-client");
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_SECRET", "test-secret");
   const params = { connectorSlug: "strava" } as const;
@@ -533,7 +518,7 @@ test.each(["success", "error"] as const)(
     const actor = owner();
     const other = bdd.user();
     const codes = captureExchanges([]);
-    const headers = await enableConfirmation(actor);
+    const headers = bdd.authenticate(actor);
     const params = { connectorSlug: "github" } as const;
     const account = { intent: "add" } as const;
     const started = await accept(

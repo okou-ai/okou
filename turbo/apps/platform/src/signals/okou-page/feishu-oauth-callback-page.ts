@@ -49,7 +49,7 @@ export const setupFeishuOAuthCallbackPage$ = command(
         Object.fromEntries(searchParams),
         signal,
       );
-      if (status !== "legacy") {
+      if (status !== "feishu-installation") {
         set(replacePathSilently$, ROUTES.connectorOAuthReturn);
         await set(setupConnectorOAuthReturnPage$, signal);
         return;

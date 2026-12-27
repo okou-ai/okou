@@ -1,9 +1,4 @@
-import {
-  CLIENT_TYPE_CLI,
-  CLIENT_TYPE_HEADER,
-  CLIENT_TYPE_IOS,
-} from "@okouai/api-contracts/contracts/client-headers";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { and, eq, exists, gt, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { enum as zEnum } from "zod";
 import type {
@@ -14,8 +9,6 @@ import {
   connectorAuthMethodIdSchema,
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorOauthStates as attempts } from "@okouai/db/schema/connector-oauth-state";
@@ -25,7 +18,7 @@ import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { request$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import { writeDb$ } from "../external/db";
 import { storedConnectorAccountMutationSelection } from "./connector-account-mutation.service";
 import {
@@ -34,34 +27,7 @@ import {
 } from "./connector-oauth-binding.service";
 import { resolveOAuthRequestedScopeSnapshot } from "./connector-oauth-scope-snapshot.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
-import { createUserFeatureSwitchContext } from "./feature-switches.service";
-
-type Source = PendingConnectorAuthorization["source"];
 type Family = ConnectorOAuthBinding["family"];
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-
-// Only gate generation of new links. Keep issued links usable for their original lifetime.
-export const delegatedConnectorSource$ = computed(
-  async (get): Promise<Source | undefined> => {
-    const client = get(request$).raw.headers.get(CLIENT_TYPE_HEADER);
-    const auth = get(organizationAuthContext$);
-    const source =
-      client === CLIENT_TYPE_IOS
-        ? "ios"
-        : client === CLIENT_TYPE_CLI
-          ? "cli"
-          : auth.tokenType !== "session"
-            ? "agent"
-            : undefined;
-    return source &&
-      isFeatureEnabled(
-        FeatureSwitchKey.ConnectorOAuthConfirmation,
-        await get(features$),
-      )
-      ? source
-      : undefined;
-  },
-);
 
 function pendingAttempt(
   auth: { readonly userId: string; readonly orgId: string },

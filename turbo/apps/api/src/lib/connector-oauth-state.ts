@@ -1,10 +1,35 @@
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
+import { logger } from "./log";
 import { nowDate } from "./time";
 
-const CONNECTOR_OAUTH_STATE_COOKIE_NAME = "connector_oauth_state";
-const CONNECTOR_OAUTH_PKCE_COOKIE_NAME = "connector_oauth_pkce";
-const CONNECTOR_OAUTH_CONTEXT_COOKIE_NAME = "connector_oauth_context";
+const connectorOAuthLog = logger("api:connector-oauth");
+
+type OAuthFamily = ConnectorOAuthBinding["family"] | "custom-automatic";
+
+// Count logical exchanges independently of staged returns and completions.
+// Keep provider data, credentials and identities out of these events.
+export function recordConnectorOAuthEvent(
+  event:
+    | { phase: "exchange"; family: OAuthFamily }
+    | {
+        phase: "staged";
+        family: ConnectorOAuthBinding["family"];
+        mode: ConnectorOAuthBinding["mode"];
+        pendingBytes: number;
+        elapsedMs: number;
+      }
+    | {
+        phase: "completion";
+        family: OAuthFamily;
+        mode: ConnectorOAuthBinding["mode"];
+        outcome: "success" | "cancelled" | "error";
+        elapsedMs: number;
+      },
+) {
+  connectorOAuthLog.info("Connector OAuth lifecycle", event);
+}
+
 const CONNECTOR_OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 
 const CONNECTOR_OAUTH_REDIRECT_STATUS = 307;
@@ -48,28 +73,9 @@ export function connectorOAuthStateExpiresAt(
   return new Date(nowDate().getTime() + ttl);
 }
 
-function buildDeleteConnectorOAuthCookieHeader(name: string): string {
-  return `${name}=; Max-Age=0; Path=/`;
-}
-
 export function connectorOAuthRedirectResponse(url: string): Response {
   return new Response(null, {
     status: CONNECTOR_OAUTH_REDIRECT_STATUS,
     headers: { location: url },
   });
-}
-
-export function clearConnectorOAuthCookies(response: Response): void {
-  response.headers.append(
-    "Set-Cookie",
-    buildDeleteConnectorOAuthCookieHeader(CONNECTOR_OAUTH_STATE_COOKIE_NAME),
-  );
-  response.headers.append(
-    "Set-Cookie",
-    buildDeleteConnectorOAuthCookieHeader(CONNECTOR_OAUTH_PKCE_COOKIE_NAME),
-  );
-  response.headers.append(
-    "Set-Cookie",
-    buildDeleteConnectorOAuthCookieHeader(CONNECTOR_OAUTH_CONTEXT_COOKIE_NAME),
-  );
 }

@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import {
   chatEventsContract,
@@ -5,7 +6,6 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersConnectorRuntimeSyncContract,
@@ -27,7 +27,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -68,7 +67,6 @@ const app = setupApp({
     ...chatThreadCreateRoutes,
     ...chatEventsRoutes,
     ...builtinConnectorsRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...connectorPermissionsRoutes,
     ...runnersRoutes,
     ...runsCancelRoutes,
@@ -79,7 +77,6 @@ const app = setupApp({
 const threadsApi = app(chatThreadsContract);
 const chatEventsApi = app(chatEventsContract);
 const oauthStartApi = app(builtinConnectorOauthStartContract);
-const oauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const permissionsApi = app(connectorPermissionsContract);
 const runnerHeartbeatApi = app(runnersHeartbeatContract);
 const runnerSyncApi = app(runnersConnectorRuntimeSyncContract);
@@ -210,10 +207,13 @@ function prepareRunEnvironment() {
       mockSlackConnectorOAuth();
     }
     const started = await accept(
-      oauthStartApi.start({
-        headers: signIn(actor),
-        params: { connectorSlug },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return oauthStartApi.start({
+          extraHeaders,
+          headers: signIn(actor),
+          params: { connectorSlug },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     );
@@ -224,15 +224,14 @@ function prepareRunEnvironment() {
       throw new Error(`Expected OAuth state for ${connectorSlug}`);
     }
     const completed = await accept(
-      oauthCallbackApi.callback({
-        headers: {},
-        params: { connectorSlug },
-        query: {
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: connectorSlug },
+        {
           code: `oauth-code-${randomUUID()}`,
           state,
-          responseMode: "json",
         },
-      }),
+      ),
       [200],
     );
     if (completed.body.status !== "success") {

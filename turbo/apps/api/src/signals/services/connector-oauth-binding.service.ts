@@ -1,4 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
+import {
+  CLIENT_TYPE_CLI,
+  CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
+} from "@okouai/api-contracts/contracts/client-headers";
 import { command } from "ccstate";
 import { parse, serialize } from "hono/utils/cookie";
 import type { ConnectorOAuthBindingRequest } from "@okouai/api-contracts/contracts/connector-oauth-completion";
@@ -59,10 +64,34 @@ export const prepareConnectorBinding$ = command(
     },
   ) => {
     const request = args.completion;
+    const auth = get(organizationAuthContext$);
     if (!request) {
-      return { ok: true, binding: undefined, cookie: undefined } as const;
+      // Delegated clients receive only a link. A signed-in browser must
+      // approve this exact attempt before it can contact the provider.
+      const client = get(request$).raw.headers.get(CLIENT_TYPE_HEADER);
+      const source =
+        client === CLIENT_TYPE_IOS
+          ? "ios"
+          : client === CLIENT_TYPE_CLI
+            ? "cli"
+            : auth.tokenType !== "session"
+              ? "agent"
+              : undefined;
+      if (!source) {
+        return {
+          ok: false,
+          response: badRequestMessage(
+            "Restart connector authorization in an updated client",
+          ),
+        } as const;
+      }
+      return {
+        ok: true,
+        binding: { family: args.family, mode: "confirmation", source },
+        cookie: undefined,
+      } as const;
     }
-    if (get(organizationAuthContext$).tokenType !== "session") {
+    if (auth.tokenType !== "session") {
       return {
         ok: false,
         response: badRequestMessage("Sign in to start connector authorization"),

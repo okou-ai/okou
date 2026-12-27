@@ -472,6 +472,18 @@ export default [
     };
   }),
   {
+    files: ["src/lib/connector-oauth-state.ts"],
+    rules: {
+      // #60266 requires production counts for staged bytes, logical exchanges
+      // and completion outcomes. Axiom drops debug and HTTP 200 also covers
+      // cancellations. Only the bounded, typed lifecycle event goes to info.
+      "api/no-logger-info": [
+        "error",
+        { allowedMessages: ["Connector OAuth lifecycle"] },
+      ],
+    },
+  },
+  {
     files: ["src/signals/services/telegram-data.service.ts"],
     rules: {
       // #39897 needs both failed and successful readiness probes to explain

@@ -29,7 +29,6 @@ export enum FeatureSwitchKey {
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
-  ConnectorOAuthConfirmation = "connectorOAuthConfirmation",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
