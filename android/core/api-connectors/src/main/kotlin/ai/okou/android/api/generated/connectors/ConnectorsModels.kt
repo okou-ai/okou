@@ -4919,3 +4919,15 @@ object ConnectorOauthCompletionQuerySerializer : KSerializer<ConnectorOauthCompl
         }
     }
 }
+
+@Serializable
+enum class ConnectorOauthCallbackQueryResponseMode {
+    @SerialName("json") JSON,
+}
+
+@Serializable
+data class ConnectorOauthCallbackQuery(
+    val `code`: String,
+    val `state`: String,
+    val `responseMode`: ConnectorOauthCallbackQueryResponseMode,
+)

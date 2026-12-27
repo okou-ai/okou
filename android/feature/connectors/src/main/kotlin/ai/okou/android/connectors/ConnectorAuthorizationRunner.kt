@@ -386,7 +386,12 @@ internal class ConnectorAuthorizationRunner(
                 error.connectionFailed() -> ConnectorProblem.Network
                 else -> ConnectorProblem.Failed
             }
-        return AuthorizationFailureOutcome(problem = problem, clearStep = false)
+        // Once the proof has been spent, a rejected grant cannot produce a receipt.
+        // Return to the start action instead of offering to verify it forever.
+        return AuthorizationFailureOutcome(
+            problem = problem,
+            clearStep = proof == null && error.isDefinitiveAuthorizationFailure(),
+        )
     }
 
     private fun classifyReceiptFailure(error: Exception): AuthorizationFailureOutcome {

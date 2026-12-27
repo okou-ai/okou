@@ -1293,6 +1293,20 @@ internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixtur
         }
 
     @Test
+    fun aDeniedBrowserReturnAllowsANewStartInsteadOfVerifyingAnImpossibleReceipt() =
+        withModel("gmail") { fixture, model ->
+            fixture.denyBrowserReturn = true
+            model.startBrowserAuth(open = true)
+            val ticket = "t".repeat(43)
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            val failed = model.awaitProblem(Problem.Failed)
+            assertNull(failed.action?.authorization)
+            assertFalse(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
+            assertEquals(0, fixture.oauthCompletionRequests.get())
+        }
+
+    @Test
     fun nativeAuthorizationReturnWakesImmediateReceiptCheckOnlyForMatchingAttempt() =
         withModel("gmail") { fixture, model ->
             model.startBrowserAuth(open = true, verifyUrl = true)

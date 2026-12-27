@@ -172,6 +172,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import {
   customConnectorAuthModeSchema,
   customConnectorByIdContract,
@@ -308,6 +309,14 @@ const historyReadBindings = [
   },
 ] satisfies readonly KotlinRouteBinding[];
 
+const connectorOauthCallbackQuerySchema = object({
+  code: builtinConnectorsSlugCallbackContract.callback.query.shape.code.unwrap(),
+  state:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.state.unwrap(),
+  responseMode:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.responseMode.unwrap(),
+});
+
 const connectorBindings = [
   {
     name: "connectorDiscovery",
@@ -417,6 +426,13 @@ const connectorBindings = [
     response: "ConnectorOauthStart",
     request: "ConnectorOauthStartRequest",
     route: builtinConnectorOauthStartContract.start,
+  },
+  {
+    name: "connectorOauthCallback",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    querySchema: connectorOauthCallbackQuerySchema,
+    route: builtinConnectorsSlugCallbackContract.callback,
   },
   {
     name: "completeConnectorOauth",

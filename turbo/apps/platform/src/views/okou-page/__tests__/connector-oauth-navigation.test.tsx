@@ -2,10 +2,15 @@ import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contract
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { screen, waitFor, within } from "@testing-library/react";
-import { test, expect } from "vitest";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { test, expect, vi } from "vitest";
 import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { acme, design } from "./switcher-directory-fixture.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { initSentry } from "../../../lib/sentry.ts";
 import {
   browserAuthMethod,
@@ -104,6 +109,101 @@ test("a wrong account can recover the browser return without disclosing the tick
   });
   await expect(findButton("Switch account")).resolves.toBeInTheDocument();
   expect(location.hash).toBe("");
+});
+
+test("switching to the original workspace reloads the same return without exposing the ticket", async () => {
+  const memberships = [acme, design].map((organization) => {
+    return { id: `membership-${organization.id}`, organization };
+  });
+  const clerk = context.mocks.clerk();
+  const reload = vi.spyOn(window.location, "reload");
+  mockedClerk.setActive.mockImplementation(({ organization }) => {
+    expect(organization).toBe(design.id);
+    clerk.organization({ activeOrg: design, memberships });
+    clerk.stateChanged();
+    return Promise.resolve();
+  });
+  const user = { id: "user_member", fullName: "Member" };
+  const requests: string[] = [];
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, request, respond }) => {
+      expect(request.credentials).toBe("include");
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      const workspace = request.headers.get("authorization") ?? "";
+      requests.push(workspace);
+      return workspace === `Bearer ${design.id}`
+        ? respond(200, { status: "success", username: "octocat" })
+        : respond(400, {
+            error: { code: "BAD_REQUEST", message: "Wrong session" },
+          });
+    },
+  );
+  const host = "app.okou.ai";
+  const path = "/connectors/oauth/return";
+  await setupPage({
+    context: createTestRuntime(context),
+    host,
+    path: `${path}#attemptId=${attemptId}&ticket=${ticket}`,
+    auth: {
+      user,
+      session: { token: acme.id },
+      organization: { activeOrg: acme, memberships },
+    },
+  });
+  click(await findButton("Switch workspace"));
+  click(within(await screen.findByRole("menu")).getByText(design.name));
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledOnce();
+  });
+  expect(location.href).toBe(`https://${host}${path}`);
+  // Simulate a fresh document with the same tab's session storage.
+  cleanup();
+  await setupPage({
+    context,
+    host,
+    path,
+    auth: {
+      user,
+      session: { token: design.id },
+      organization: { activeOrg: design, memberships },
+    },
+  });
+  await screen.findByText(/^Connected as octocat\./);
+  expect(requests).toStrictEqual([`Bearer ${acme.id}`, `Bearer ${design.id}`]);
+});
+
+test("an invalid managed Feishu callback cannot reuse another pending return in the same tab", async () => {
+  const requests: string[] = [];
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      requests.push(body.attemptId);
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Wrong session" },
+      });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ respond }) => {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Invalid state" },
+      });
+    },
+  );
+  await setupPage({
+    context: createTestRuntime(context),
+    path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}`,
+  });
+  await findButton("Switch account");
+  cleanup();
+  await setupPage({
+    context,
+    path: "/connectors/feishu/callback?code=new&state=invalid",
+  });
+  expect(requests).toStrictEqual([attemptId]);
+  await screen.findByText(/Invalid connector callback URL/u);
 });
 
 test("preview requires an explicit click and confirms only the reserved account and method", async () => {
@@ -484,7 +584,8 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   const authorizationUrl = "https://stripe.example.test/approval";
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
-    ({ body, respond }) => {
+    ({ body, request, respond }) => {
+      expect(request.credentials).toBe("include");
       expect(body.completion).toStrictEqual({ mode: "web" });
       return respond(200, { authorizationUrl, oauthAttemptId: attempt });
     },

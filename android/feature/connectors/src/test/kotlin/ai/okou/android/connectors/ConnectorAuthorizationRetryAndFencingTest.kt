@@ -146,14 +146,14 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         2,
                         3,
                         4 -> MockResponse().setResponseCode(503)
-                        else -> {
-                            fixture.authorizeGmail()
-                            null
-                        }
+                        else -> null
                     }
                 }
-                model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
-                model.checkAuthorization()
+                val browser = model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
+                // Complete the grant before testing receipt backoff. Until the ticket arrives
+                // the proof expiry timer can advance virtual time during the HTTP read.
+                val ticket = "r".repeat(43)
+                assertTrue(model.onNativeAuthorizationReturn(browser.attemptId, ticket))
                 model.uiState.first {
                     attempts.get() == 1 &&
                         it.action?.busy == false &&
@@ -176,6 +176,25 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     }
                 assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
                 assertEquals(5, attempts.get())
+                assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
+            }
+        }
+
+    @Test
+    fun anExpiredBrowserReturnCanOnlyReadTheReceipt() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel("gmail") { fixture, model ->
+                val browser = model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
+                advanceAndRun(OAUTH_AUTHORIZATION_WINDOW.inWholeMilliseconds)
+                assertTrue(model.onNativeAuthorizationReturn(browser.attemptId, "t".repeat(43)))
+                val expired =
+                    model.uiState.first {
+                        it.action?.busy == false &&
+                            it.action.problem == ConnectorProblem.AuthorizationIncomplete
+                    }
+                assertNull(expired.action?.authorization)
+                assertTrue(fixture.oauthReturnTickets.isEmpty())
+                assertTrue(fixture.oauthCompletionRequests.get() > 0)
             }
         }
 

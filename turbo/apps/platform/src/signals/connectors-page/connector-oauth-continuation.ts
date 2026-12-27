@@ -99,6 +99,9 @@ export const stageConnectorReturn$ = command(
     query: Record<string, string>,
     signal: AbortSignal,
   ) => {
+    // A new callback supersedes the previous attempt in this tab, even if
+    // it fails validation. A clean reload after sign-in never stages again.
+    set(receipt.clear$);
     const result = await accept(
       get(apiClient$)(connectorOAuthCompletionContract).submitReturn({
         body: { target, query },

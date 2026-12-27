@@ -338,7 +338,7 @@ const completeBrowserReturn$ = setupAuthPageWrapper(
     const response = await accept(
       get(apiClient$)(connectorOAuthCompletionContract).complete({
         body: { kind: "return", attemptId, ticket },
-        fetchOptions: { signal, credentials: "include" },
+        fetchOptions: { signal },
       }),
       [200, 400, 401, 403],
       signal,

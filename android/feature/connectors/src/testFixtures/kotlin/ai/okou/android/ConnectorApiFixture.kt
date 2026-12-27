@@ -311,6 +311,7 @@ class ConnectorApiFixture(
     val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
     @Volatile private var proofHash: String? = null
     val oauthReturnTickets = CopyOnWriteArrayList<String>()
+    @Volatile var denyBrowserReturn = false
     val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     @Volatile private var latestOauthAttemptId = CONNECTOR_OAUTH_ATTEMPT
     @Volatile var failOauthCompletion = false
@@ -1321,6 +1322,12 @@ class ConnectorApiFixture(
                 val slug = oauthStartNativeAuthorizations.last().first
                 if (payload.textOrNull("kind") == "return") {
                     oauthReturnTickets += payload.textOrNull("ticket") ?: return rejected(400)
+                    if (denyBrowserReturn) {
+                        return json {
+                            put("status", "error")
+                            put("message", "Connector authorization cancelled")
+                        }
+                    }
                     if (slug == "strava") authorizeStrava() else authorizeGmail()
                     return json {
                         put("status", "success")

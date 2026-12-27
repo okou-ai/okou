@@ -298,6 +298,105 @@ test("only an unbound pre-upgrade attempt may use the original callback", async 
   );
 });
 
+test("pinned iOS uses browser Strava parameters for ten minutes while native clients retain the app flow", async () => {
+  const actor = owner();
+  const headers = bdd.authenticate(actor);
+  mockOptionalEnv("STRAVA_OAUTH_CLIENT_ID", "test-client");
+  mockOptionalEnv("STRAVA_OAUTH_CLIENT_SECRET", "test-secret");
+  await accept(
+    switches.update({
+      headers,
+      body: {
+        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
+      },
+    }),
+    [200],
+  );
+  const params = { connectorSlug: "strava" } as const;
+  const account = { intent: "add" } as const;
+  const body = {
+    account,
+    authMethod: "oauth",
+    callbackTarget: "app",
+    nativeCallback: "ios-https",
+    nativeAppAuthorization: "ios",
+  } as const;
+  const extraHeaders = {
+    "x-client-type": "iOS",
+    "x-client-version": "0.105.0",
+    "x-client-distribution": "app-store",
+  };
+  const start = async () => {
+    const response = await accept(
+      builtin.start({ headers, extraHeaders, params, body }),
+      [200],
+    );
+    expect(response.body.nativeAppAuthorization).toBeUndefined();
+    const id = response.body.oauthAttemptId;
+    expect(response.body.nativeCallbackUrl).toContain(id);
+    expect(response.body.authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    return id;
+  };
+  const id = await start();
+  const unused = await start();
+  const confirmed = await accept(
+    builtin.start({
+      headers,
+      extraHeaders: { origin },
+      params,
+      body: {
+        account,
+        authMethod: "oauth",
+        completion: { mode: "web", confirmationId: id },
+      },
+    }),
+    [200],
+  );
+  const provider = new URL(confirmed.body.authorizationUrl);
+  expect(provider.pathname).toBe("/oauth/authorize");
+  expect(provider.searchParams.get("redirect_uri")).toBe(
+    `${origin}/connectors/strava/callback`,
+  );
+  expect(confirmed.body.oauthAttemptId).toBe(id);
+  const current = await accept(
+    builtin.start({
+      headers,
+      extraHeaders: { "x-client-type": "iOS" },
+      params,
+      body: { ...body, completion: freshProof().binding },
+    }),
+    [200],
+  );
+  expect(current.body.nativeAppAuthorization?.provider).toBe("strava");
+  expect(new URL(current.body.authorizationUrl).pathname).toBe(
+    "/oauth/mobile/authorize",
+  );
+  await withMockNowForTest(now() + 11 * 60 * 1000, async () => {
+    const preview = await accept(
+      accounts.inspect({
+        headers,
+        body: { selections: [], oauthAttemptId: unused },
+      }),
+      [200],
+    );
+    expect(preview.body.pendingAuthorization).toBeUndefined();
+    await accept(
+      completion.submitReturn({
+        body: {
+          target: { kind: "builtin", connectorSlug: "strava" },
+          query: {
+            state: stateOf(confirmed.body.authorizationUrl),
+            error: "access_denied",
+          },
+        },
+      }),
+      [400],
+    );
+  });
+});
+
 test("keeps the original iOS receipt and approves the browser once for the original owner", async () => {
   const actor = owner();
   const other = bdd.user();

@@ -25,7 +25,7 @@ function startConfirmed(
 ) {
   const { target, account, authMethod, family } = pending;
   const completion = { mode: "web" as const, confirmationId: attemptId };
-  const fetchOptions = { signal, credentials: "include" as const };
+  const fetchOptions = { signal };
   if (target.kind === "custom") {
     return accept(
       client(customConnectorOAuth2Contract).start({
