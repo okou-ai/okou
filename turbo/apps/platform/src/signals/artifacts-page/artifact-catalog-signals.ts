@@ -26,7 +26,7 @@ import {
   catalogCategories,
   type ArtifactLibraryCollection,
 } from "./create-artifact-catalog-signals.ts";
-import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
+import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 const internalPreviewTrigger$ = state<HTMLElement | null>(null);
 
@@ -189,6 +189,7 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(pageCatalog.cancelQuery$);
 });
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
+export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
 export const artifactLibraryResults$ = pageCatalog.list$;
 export const artifactLibraryContentRef$ = pageCatalog.contentRef$;
 export const artifactLibraryContentCommitted$ = pageCatalog.contentCommitted$;
@@ -239,7 +240,7 @@ export const closeArtifactCatalogPreview$ = command(
     set(internalPreviewTrigger$, null);
     set(updatePanelParams$, new URLSearchParams());
     if (get(pathname$) === ROUTES.artifacts) {
-      const viewport = get(artifactCatalogViewport$);
+      const viewport = artifactLibraryViewport();
       animationFrame(
         () => {
           if (get(artifactCatalogSidebar.open$)) {

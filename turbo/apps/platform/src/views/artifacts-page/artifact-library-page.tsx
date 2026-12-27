@@ -1,6 +1,9 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
+import type {
+  ArtifactCatalogCategory,
+  ArtifactSummary,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   useGet,
   useLastLoadable,
@@ -49,11 +52,12 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { now } from "../../lib/time.ts";
-import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
+import { ARTIFACT_LIBRARY_VIEWPORT_ID } from "../../signals/artifacts-page/artifact-library-viewport.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   artifactCatalogFirstPage$,
   artifactLibraryResults$,
+  mountedArtifactDetails$,
   artifactLibraryContentRef$,
   artifactLibraryContentCommitted$,
   artifactCatalogSearch$,
@@ -77,13 +81,13 @@ import {
   setArtifactLibraryView$,
   type ArtifactLibraryView as LibraryView,
 } from "../../signals/artifacts-page/artifact-library-view.ts";
-import type {
-  CatalogArtifact,
-  CatalogArtifactSignal,
-} from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
+import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
-import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
+import {
+  ArtifactDeleteDialog,
+  ArtifactMoreMenu,
+} from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import { useClosePanel } from "../okou-page/use-panel-actions.ts";
 import {
@@ -101,10 +105,7 @@ import {
   artifactKindIcon,
   useArtifactKindLabel,
 } from "./artifact-catalog-cover.tsx";
-import {
-  ArtifactCatalogRowActions,
-  ArtifactCatalogRowDeleteDialog,
-} from "./artifact-catalog-row-actions.tsx";
+import { ArtifactCatalogRowActions } from "./artifact-catalog-row-actions.tsx";
 
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import {
@@ -286,7 +287,7 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
-function useArtifactPreview(artifact: CatalogArtifact) {
+function useArtifactPreview(artifact: ArtifactSummary) {
   const { t } = useTranslation();
   const openArtifact = useSet(openArtifactFromTrigger$);
   return {
@@ -303,8 +304,8 @@ function useArtifactPreview(artifact: CatalogArtifact) {
 }
 
 interface ArtifactLibraryItemProps {
-  readonly entry: CatalogArtifactSignal;
-  readonly artifact: CatalogArtifact;
+  readonly entry: CatalogRow;
+  readonly artifact: ArtifactSummary;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
   readonly renderDetails: boolean;
@@ -335,7 +336,10 @@ function ArtifactLibraryCard({
         )}
       >
         {renderDetails ? (
-          <ArtifactCatalogCover artifact={artifact} />
+          <ArtifactCatalogCover
+            artifact={artifact}
+            covers$={entry.batch.covers$}
+          />
         ) : (
           <span
             className={cn("block aspect-[16/10] w-full", TEMPLATE_TILE_MEDIA)}
@@ -390,11 +394,7 @@ function ArtifactLibraryCard({
       )}
       <div className="col-start-2 row-start-2">
         {renderDetails && (
-          <ArtifactCatalogRowActions
-            artifact={artifact}
-            favorited$={entry.favorited$}
-            verifyOwnership={entry.favoritedAt !== undefined}
-          />
+          <ArtifactCatalogRowActions artifact={artifact} entry={entry} />
         )}
       </div>
       <div className="col-span-2 row-start-3 mx-2 mb-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -526,11 +526,7 @@ function ArtifactLibraryRow({
         }}
       >
         {renderDetails && (
-          <ArtifactCatalogRowActions
-            artifact={artifact}
-            favorited$={entry.favorited$}
-            verifyOwnership={entry.favoritedAt !== undefined}
-          />
+          <ArtifactCatalogRowActions artifact={artifact} entry={entry} />
         )}
       </TableCell>
     </TableRow>
@@ -735,9 +731,9 @@ function UnavailableFavorite({
     return $.artifacts.favorites.unavailable;
   });
   const actions = renderDetails && (
-    <ArtifactDeleteMoreMenu>
+    <ArtifactMoreMenu>
       <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
-    </ArtifactDeleteMoreMenu>
+    </ArtifactMoreMenu>
   );
   if (view === "list") {
     return (
@@ -890,11 +886,11 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
 function ArtifactLibraryItem({
   entry,
   view,
+  renderDetails,
   ...state
-}: Omit<ArtifactLibraryItemProps, "artifact" | "renderDetails"> & {
+}: Omit<ArtifactLibraryItemProps, "artifact"> & {
   readonly view: LibraryView;
 }) {
-  const renderDetails = useGet(entry.renderDetails$);
   const { artifact } = entry;
   if (!artifact) {
     return (
@@ -1075,7 +1071,7 @@ function ArtifactLibraryEmpty() {
 interface ArtifactDateGroup {
   readonly day: number;
   readonly date: Date;
-  readonly artifacts: CatalogArtifactSignal[];
+  readonly artifacts: CatalogRow[];
 }
 
 function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
@@ -1092,7 +1088,7 @@ function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
 }
 
 function groupArtifactsByDate(
-  artifacts: readonly CatalogArtifactSignal[],
+  artifacts: readonly CatalogRow[],
   formatter: Intl.DateTimeFormat,
 ): ArtifactDateGroup[] {
   const groups = new Map<number, ArtifactDateGroup>();
@@ -1164,21 +1160,17 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
   );
 }
 
-/**
- * The loaded artifacts, one card or row per artifact signal. Load more renders
- * this list again with the appended artifacts; a favorite change renders only
- * the favorite controls of the artifact it changed.
- */
 function ArtifactLibraryArtifacts({
   scrollTargetId,
   view,
   artifacts,
 }: {
-  readonly artifacts: readonly CatalogArtifactSignal[];
+  readonly artifacts: readonly CatalogRow[];
   readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
+  const mounted = useGet(mountedArtifactDetails$);
   const contentRef = useSet(artifactLibraryContentRef$);
   const onContentCommit = useSet(artifactLibraryContentCommitted$);
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
@@ -1190,19 +1182,21 @@ function ArtifactLibraryArtifacts({
     return null;
   }
   const contentRevision = JSON.stringify([
-    artifacts.at(-1)?.renderDetails$.id,
+    artifacts.length,
+    artifacts.at(-1)?.id,
     view,
     open,
     open ? previewWidth : null,
   ]);
   const selectedId =
     open && detail.state === "hasData" ? detail.data?.id : undefined;
-  const renderItem = (entry: CatalogArtifactSignal) => {
+  const renderItem = (entry: CatalogRow) => {
     return (
       <ArtifactLibraryItem
         key={entry.id}
         entry={entry}
         view={view}
+        renderDetails={mounted.has(entry.id)}
         selected={selectedId === entry.id}
         scrollIntoView={scrollTargetId === entry.id}
       />
@@ -1381,7 +1375,6 @@ function ArtifactLibraryScrollArea({
 }: {
   readonly children: ReactNode;
 }) {
-  const viewportRef = useSet(artifactCatalogViewportRef$);
   const list = useLoadable(artifactLibraryResults$);
   const [paging, loadMore] = useLoadableSet(loadMoreArtifactCatalog$);
   const signal = useGet(pageSignal$);
@@ -1393,7 +1386,7 @@ function ArtifactLibraryScrollArea({
   };
   return (
     <PageScrollArea
-      viewportRef={viewportRef}
+      viewportId={ARTIFACT_LIBRARY_VIEWPORT_ID}
       tabIndex={-1}
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
@@ -1491,7 +1484,7 @@ export function ArtifactLibraryPage({
       <ArtifactLibraryTabs view={view}>
         <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
       </ArtifactLibraryTabs>
-      <ArtifactCatalogRowDeleteDialog />
+      <ArtifactDeleteDialog origin="row" />
     </main>
   );
 }

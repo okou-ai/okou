@@ -37,7 +37,7 @@ const context = testContext();
 const ARTIFACT_ID = "e0000000-0000-4000-a000-000000000960";
 const FILE_ID = "e0000000-0000-4000-a000-000000000961";
 const UNRELATED_ID = "e0000000-0000-4000-a000-000000000963";
-const TITLE = "Release plan";
+const TITLE = "Release plan.md";
 const FILENAME = "release-plan.md";
 const RENAMED_FILENAME = "reviewed-release-plan.md";
 const UNRELATED_TITLE = "Unrelated upload.pdf";
@@ -66,10 +66,15 @@ async function setupPublication(
     url,
   });
   let selectedFile = original;
+  const reads = { detail: 0, grant: 0, body: 0 };
   let oldResolverUnavailable = initialGrant === "unavailable";
   let expiredGrant = initialGrant === "expired";
   let oldBodyUnavailable = initialGrant === "body-unavailable";
-  const summary = artifactSummary(ARTIFACT_ID, "file", TITLE);
+  const summary: ReturnType<typeof artifactSummary> = {
+    ...artifactSummary(ARTIFACT_ID, "file", TITLE),
+    sourceUrl: url,
+    visibility: "private" as const,
+  };
   const catalog = [summary];
   const artifacts = [original];
   const sent = context.mocks.deferred<CapturedChatSend>();
@@ -103,6 +108,9 @@ async function setupPublication(
     return respond(200, { artifacts: [...catalog], nextCursor: null });
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    if (params.artifactId === ARTIFACT_ID) {
+      reads.detail++;
+    }
     return params.artifactId === ARTIFACT_ID
       ? respond(
           200,
@@ -118,6 +126,9 @@ async function setupPublication(
         });
   });
   context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
+    if (query.file_id === FILE_ID) {
+      reads.grant++;
+    }
     if (query.file_id === FILE_ID && oldResolverUnavailable) {
       return respond(503, { error: { message: "Preview grant unavailable" } });
     }
@@ -147,6 +158,7 @@ async function setupPublication(
         });
   });
   context.mocks.http.get(BODY_URL, ({ request }) => {
+    reads.body++;
     // Successful reads always return the same immutable bytes.
     return oldBodyUnavailable ||
       new URL(request.url).searchParams.has("expired")
@@ -159,11 +171,11 @@ async function setupPublication(
   });
   await waitFor(() => {
     expect(context.mocks.ably.hasSubscription(TOPIC)).toBeTruthy();
-    expect(context.mocks.ably.hasSubscription("artifact:changed")).toBeTruthy();
   });
 
   return {
     sent,
+    reads,
     open: async () => {
       if (entry === "catalog") {
         await openResourceArtifact(TITLE);
@@ -185,9 +197,7 @@ async function setupPublication(
     },
     publishUnrelated: async () => {
       oldBodyUnavailable = true;
-      // The catalog case isolates detail reload -> body refetch: its resolver
-      // stays healthy and returns the identical URL throughout publication.
-      oldResolverUnavailable = entry !== "catalog";
+      oldResolverUnavailable = true;
       catalog.push(artifactSummary(UNRELATED_ID, "file", UNRELATED_TITLE));
       artifacts.push(
         artifactFile(UNRELATED_TITLE, {
@@ -198,7 +208,10 @@ async function setupPublication(
         }),
       );
       await act(() => {
-        context.mocks.ably.trigger(TOPIC, { artifactId: UNRELATED_ID });
+        context.mocks.ably.trigger("artifact:changed", {
+          artifactId: UNRELATED_ID,
+        });
+        context.mocks.ably.trigger(TOPIC, null);
       });
     },
     restoreTransport: () => {
@@ -209,7 +222,7 @@ async function setupPublication(
       selectedFile = { ...original, filename: RENAMED_FILENAME };
       await act(() => {
         context.mocks.ably.trigger("artifact:changed", {
-          artifactId: UNRELATED_ID,
+          artifactId: ARTIFACT_ID,
         });
       });
     },
@@ -399,9 +412,12 @@ test("Reopening a failed public catalog preview retries the same immutable file"
   expectQuotedFile(await publication.sent.promise, PASSAGE, FILE_ID, FILENAME);
 });
 
-test("Catalog Markdown retains its body across unrelated catalog and global notifications while metadata reloads", async () => {
+test("A new upload refreshes the chat list without rereading the open Markdown until its own change", async () => {
   const publication = await setupPublication("catalog");
   await publication.open();
+  await waitFor(() => {
+    expect(context.mocks.ably.hasSubscription("artifact:changed")).toBeTruthy();
+  });
   const resources = await openResources();
   await within(resources).findByText(TITLE);
 
@@ -412,12 +428,16 @@ test("Catalog Markdown retains its body across unrelated catalog and global noti
   ).toBeInTheDocument();
   await closeResources();
 
+  expect(publication.reads).toStrictEqual({ detail: 1, grant: 1, body: 1 });
+  publication.restoreTransport();
   await publication.renameMetadata();
   const sidebar = screen.getByTestId("artifact-sidebar");
   // The changed detail is the global notification's observable completion.
   await within(sidebar).findByText(RENAMED_FILENAME);
-  expect(within(sidebar).getByText(PASSAGE)).toBeInTheDocument();
-  publication.restoreTransport();
+  await expect(
+    within(sidebar).findByText(PASSAGE),
+  ).resolves.toBeInTheDocument();
+  expect(publication.reads.detail).toBe(2);
   await closePreview();
   await publication.open();
   await quoteAndSend(PASSAGE);

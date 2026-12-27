@@ -69,7 +69,7 @@ const readGallery$ = command(
     signal.throwIfAborted();
     const { candidates, shareAvailable } = gallery;
     const { threadId } = location;
-    const details = createMessageArtifactDetails(threadId, "snapshot");
+    const details = createMessageArtifactDetails(threadId);
 
     const entries = await Promise.allSettled(
       [...candidates].map(async ([id, item]) => {
@@ -167,11 +167,6 @@ export const selectGalleryImage$ = command(
           url: ref.url,
           shareAvailable: ref.shareAvailable,
           artifactShareIdentity$: ref.artifactShareIdentity$,
-          deletionIdentity: computed(async (get) => {
-            const artifactId = (await get(ref.artifactReads.detail$))?.owner
-              ?.artifactId;
-            return artifactId ? { artifactId } : null;
-          }),
         },
         owner,
       );

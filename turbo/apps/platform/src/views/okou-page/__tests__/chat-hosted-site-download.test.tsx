@@ -13,7 +13,11 @@ import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { click } from "../../../__tests__/page-helper.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
-import { conversation, assistantRow } from "./attachment-preview-boundaries.ts";
+import {
+  conversation,
+  assistantRow,
+  listedSite,
+} from "./attachment-preview-boundaries.ts";
 import {
   artifactFile,
   findNamedMenuItem,
@@ -26,8 +30,11 @@ import {
   catPng,
 } from "./hosted-download-boundaries.ts";
 const context = testContext();
-async function startDownload(container: HTMLElement) {
-  click(await findAction("button", "Download artifact", container));
+async function startDownload(
+  container: HTMLElement,
+  label = "Download artifact",
+) {
+  click(await findAction("button", label, container));
   click(await findNamedMenuItem("Download"));
 }
 async function downloadFromLink(
@@ -51,8 +58,8 @@ async function downloadFromLink(
     ],
   });
   click(await findAction("link", label));
-  const panel = await screen.findByTestId("artifact-sidebar");
-  await startDownload(panel);
+  const panel = await screen.findByTestId("attachment-lightbox-panel");
+  await startDownload(panel, "Download options");
   return panel;
 }
 test.each([
@@ -155,7 +162,7 @@ test("shows byte-weighted progress while a publication member is still streaming
   const panel = await downloadFromLink("/");
   try {
     const ring = await within(panel).findByRole("progressbar", {
-      name: "Download artifact",
+      name: "Download options",
     });
     const otherBytes =
       new TextEncoder().encode(stylesheet).length + catPng.length;
@@ -187,6 +194,7 @@ test.each([
   "overlapping downloads of %s keep the earlier transfer visible after the later one finishes",
   async (_case, secondUrl, sidebarPercent) => {
     const browser = context.mocks.browser.blobDownload();
+    const analytics = context.mocks.posthog();
     servePublication(context, "single");
     const html = new TextEncoder().encode(entryHtml);
     const first = context.mocks.deferred<void>();
@@ -216,6 +224,9 @@ test.each([
         assistantRow(`[Overview](${publication}) and [Notes](${secondUrl})`),
       ],
       artifacts: [...new Set([publication, secondUrl])].map((url) => {
+        if (url === publication) {
+          return listedSite(context, url, "launch-site.html");
+        }
         return artifactFile("launch-site.html", {
           id: crypto.randomUUID(),
           url,
@@ -230,6 +241,16 @@ test.each([
       name: "Download artifact",
     });
     try {
+      expect(analytics.events).toContainEqual(
+        expect.objectContaining({
+          name: "artifact_action_clicked",
+          properties: {
+            action: "download",
+            surface: "page",
+            artifact_type: "website",
+          },
+        }),
+      );
       await waitFor(() => {
         expect(ring).toHaveAttribute("aria-valuenow", "25");
       });
@@ -283,7 +304,7 @@ test.each([
         name: "artifact_action_clicked",
         properties: {
           action: "download",
-          surface: "page",
+          surface: "dialog",
           artifact_type: product,
         },
       }),
@@ -433,7 +454,7 @@ test.each([true, false])(
     const panel = await downloadFromLink("/");
     try {
       const ring = await within(panel).findByRole("progressbar", {
-        name: "Download artifact",
+        name: "Download options",
       });
       await waitFor(() => {
         expect(ring).toHaveAttribute(

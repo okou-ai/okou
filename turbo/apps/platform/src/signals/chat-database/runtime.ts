@@ -274,6 +274,15 @@ export class ChatDatabaseRuntime {
     return result.value;
   }
 
+  async readCachedChatEvent(threadId: string, eventId: string) {
+    const [row] = await this.readChatEventCache(
+      { kind: "chat-event", threadId },
+      { eventId },
+      this.rootSignal,
+    );
+    return row;
+  }
+
   async getIndexedDbDiagnostics(
     signal: AbortSignal = this.rootSignal,
   ): Promise<IndexedDbDiagnostics> {

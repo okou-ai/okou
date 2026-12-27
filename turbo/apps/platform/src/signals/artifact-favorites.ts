@@ -1,5 +1,5 @@
 import { reloadFavorites$ } from "./artifacts-page/artifact-catalog-reload.ts";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 
@@ -147,7 +147,6 @@ function createArtifactFavoriteScope() {
       async (
         { get, set },
         target: ArtifactFavoriteTarget,
-        _dismiss$: Command<void, []> | undefined,
         rootSignal: AbortSignal,
         signal: AbortSignal,
       ) => {
@@ -204,14 +203,10 @@ export const toggleFavoriteFromMenu$ = command(
   async (
     { set },
     { artifactId, favorited }: ArtifactFavoriteTarget,
-    dismiss$: Command<void, []> | undefined,
     rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (dismiss$) {
-      set(dismiss$);
-    }
     await set(
       changeArtifactFavorite$,
       artifactId,

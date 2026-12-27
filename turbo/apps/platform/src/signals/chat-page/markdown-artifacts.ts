@@ -132,7 +132,10 @@ export const embedMarkdownArtifacts$ = command(
             ...child.data,
             card: {
               kind: "artifact",
-              signals: set(registry.register$, descriptor),
+              signals: set(registry.register$, {
+                ...descriptor,
+                linkOnly: child.tagName === "a",
+              }),
               threadId,
               eventId,
             },

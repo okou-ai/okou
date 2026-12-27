@@ -1,11 +1,5 @@
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import type { ComponentProps, ReactNode } from "react";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
@@ -26,21 +20,17 @@ import { Ellipsis, Loader2, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
-  artifactPreviewDeletionScope,
-  emptyArtifactDeletionDetail$,
-  type ArtifactDeletionSession,
-  type ArtifactDeletionSourceKind,
+  deleteArtifact$,
+  requestArtifactDeletion$,
+  closeArtifactDeletion$,
+  deletionTarget$,
+  type DeletionTarget,
+  ownedSharedArtifact$,
+  type ArtifactDeletionOrigin,
 } from "../../signals/artifact-deletion.ts";
+import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-library-viewport.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import {
-  artifactDeletionSurface,
-  closeArtifactDeletion$,
-  confirmArtifactDeletion$,
-  type ArtifactDeletionOrigin,
-  type ArtifactDeletionConfirmationOrigin,
-} from "../../signals/artifact-deletion-origin.ts";
-import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactActionTooltip } from "./artifact-actions.tsx";
 import {
@@ -49,20 +39,26 @@ import {
 } from "../../signals/artifact-favorites.ts";
 import { ArtifactFavoriteMenuItem } from "./artifact-favorite-menu-item.tsx";
 
-export function ArtifactDeleteMoreMenu({
-  triggerRef,
-  onDelete,
+function actionId(origin: ArtifactDeletionOrigin, id: string) {
+  return `artifact-${origin}-actions-${id}`;
+}
+
+export function ArtifactMoreMenu({
+  target,
+  origin = "row",
   onOpenChange,
   iconSize = 16,
   children,
 }: {
-  readonly triggerRef?: Ref<HTMLButtonElement>;
-  readonly onDelete?: () => void;
+  readonly target?: ArtifactSummary;
+  readonly origin?: ArtifactDeletionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
   readonly iconSize?: number;
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const request = useSet(requestArtifactDeletion$);
+  const signal = useViewSignal();
   const label = t(($) => {
     return $.artifacts.actions.more;
   });
@@ -70,7 +66,7 @@ export function ArtifactDeleteMoreMenu({
     <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <ArtifactActionTooltip label={label}>
         <DropdownMenuTrigger
-          ref={triggerRef}
+          id={target && actionId(origin, target.id)}
           aria-label={label}
           render={
             <Button
@@ -86,8 +82,13 @@ export function ArtifactDeleteMoreMenu({
       </ArtifactActionTooltip>
       <DropdownMenuContent align="end" sideOffset={6}>
         {children}
-        {onDelete && (
-          <DropdownMenuItem className="text-destructive" onClick={onDelete}>
+        {target && (
+          <DropdownMenuItem
+            className="text-destructive"
+            onClick={() => {
+              request(target, origin, signal);
+            }}
+          >
             <Trash2 size={14} />
             {t(($) => {
               return $.artifacts.deletion.delete;
@@ -96,26 +97,6 @@ export function ArtifactDeleteMoreMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-export function ArtifactPageDeleteButton({
-  artifactId,
-  sourceKind,
-  favoriteUrl,
-}: {
-  readonly artifactId: string;
-  readonly sourceKind: ArtifactDeletionSourceKind;
-  readonly favoriteUrl?: string;
-}) {
-  return (
-    <ArtifactDeleteButton
-      artifactId={artifactId}
-      sourceKind={sourceKind}
-      favoriteUrl={favoriteUrl}
-      origin={{ kind: "artifact-page" }}
-      iconSize={18}
-    />
   );
 }
 
@@ -139,66 +120,58 @@ function usePreviewFavorite(
     : null;
 }
 
-/** Favorites share the existing more menu; deletion stays owner-authorized. */
+export function ArtifactLightboxFavoriteMenu({
+  url,
+}: {
+  readonly url: string;
+}) {
+  const favorite = usePreviewFavorite("dialog", undefined, url);
+  return favorite ? (
+    <ArtifactMoreMenu iconSize={18}>
+      <ArtifactFavoriteMenuItem {...favorite} />
+    </ArtifactMoreMenu>
+  ) : null;
+}
+
+export function ArtifactPageDeleteButton({
+  favoriteUrl,
+}: {
+  readonly favoriteUrl: string;
+}) {
+  const detail = useLastResolved(ownedSharedArtifact$);
+  return (
+    <ArtifactDeleteButton
+      origin="page"
+      favoriteUrl={favoriteUrl}
+      target={detail ?? undefined}
+    />
+  );
+}
+
 export function ArtifactDeleteButton({
   artifactId,
-  sourceKind,
   favoriteUrl,
-  origin,
-  iconSize = 16,
-  menu = false,
+  origin = "sidebar",
+  target,
 }: {
   readonly artifactId?: string;
-  readonly sourceKind?: ArtifactDeletionSourceKind;
-  readonly favoriteUrl?: string;
-  /** The surface deleting the artifact; it decides what follows. */
-  readonly origin: ArtifactDeletionOrigin;
-  readonly iconSize?: number;
-  readonly menu?: boolean;
+  readonly favoriteUrl: string;
+  readonly origin?: "sidebar" | "page";
+  readonly target?: ArtifactSummary;
 }) {
   const { t } = useTranslation();
-  const surface = artifactDeletionSurface(origin);
-  const scope = artifactPreviewDeletionScope(surface);
-  const session = useGet(scope.session$);
-  const identity = useLastResolved(scope.identity$);
-  const selected =
-    session &&
-    artifactId &&
-    identity?.artifactId === artifactId &&
-    identity.sourceKind === sourceKind
-      ? session
-      : null;
-  const detail = useLastLoadable(
-    selected?.detail$ ?? emptyArtifactDeletionDetail$,
-  );
-  const favorite = usePreviewFavorite(surface, artifactId, favoriteUrl);
-  const canDelete = selected && detail.state === "hasData" && detail.data;
-  const viewSignal = useViewSignal();
-  const triggerRef = useSet(scope.menuTriggerRef$);
-  const requestFromMenu = useSet(scope.requestFromMenu$);
-  const requestDeletion = () => {
-    detach(
-      requestFromMenu(viewSignal),
-      Reason.DomCallback,
-      "confirm artifact deletion",
-    );
-  };
-  if (!canDelete && !favorite) {
+  const favorite = usePreviewFavorite(origin, artifactId, favoriteUrl);
+  const request = useSet(requestArtifactDeletion$);
+  const signal = useViewSignal();
+  if (!target && !favorite) {
     return null;
   }
+  const iconSize = origin === "page" ? 18 : 16;
   return (
     <span className="inline-flex">
-      {menu || favorite ? (
-        <ArtifactDeleteMoreMenu
-          triggerRef={triggerRef}
-          iconSize={iconSize}
-          onDelete={canDelete ? requestDeletion : undefined}
-        >
-          {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
-        </ArtifactDeleteMoreMenu>
-      ) : (
+      {origin === "page" && target && !favorite ? (
         <Button
-          ref={triggerRef}
+          id={actionId(origin, target.id)}
           showTooltip
           type="button"
           variant="quiet"
@@ -207,74 +180,60 @@ export function ArtifactDeleteButton({
           aria-label={t(($) => {
             return $.artifacts.deletion.delete;
           })}
-          onClick={requestDeletion}
+          onClick={() => {
+            request(target, origin, signal);
+          }}
         >
           <Trash2 size={iconSize} />
         </Button>
+      ) : (
+        <ArtifactMoreMenu target={target} origin={origin} iconSize={iconSize}>
+          {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
+        </ArtifactMoreMenu>
       )}
-      {selected && <ArtifactDeleteDialog session={selected} origin={origin} />}
+      {target && (
+        <ArtifactDeleteDialog origin={origin} artifactId={target.id} />
+      )}
     </span>
   );
 }
 
 export function ArtifactDeleteDialog({
-  session,
   origin,
+  artifactId,
 }: {
-  readonly session: ArtifactDeletionSession;
-  readonly origin: ArtifactDeletionConfirmationOrigin;
+  readonly origin: ArtifactDeletionOrigin;
+  readonly artifactId?: string;
 }) {
-  const viewSignal = useViewSignal();
-  // The lightbox can stay open over a different page. Sidebar focus belongs
-  // to the page that displayed the confirmation.
-  const surfaceSignal = useGet(
-    origin.kind === "preview-dialog" ? rootSignal$ : pageSignal$,
-  );
-  const target = useGet(session.target$);
-  const close = useSet(closeArtifactDeletion$);
-  const finalFocus = useSet(session.finalFocus$);
-  const [deletion, confirm] = useLoadableSet(confirmArtifactDeletion$);
-  return (
-    <ArtifactDeleteConfirmation
-      target={target}
-      busy={deletion.state === "loading"}
-      finalFocus={finalFocus}
-      onCancel={() => {
-        close(origin, session);
-      }}
-      onConfirm={() => {
-        detach(
-          confirm(origin, session, surfaceSignal, viewSignal),
-          Reason.DomCallback,
-          "delete preview artifact",
-        );
-      }}
-    />
-  );
+  const target = useGet(deletionTarget$);
+  if (
+    target?.origin !== origin ||
+    (origin !== "row" && target.id !== artifactId)
+  ) {
+    return null;
+  }
+  return <ArtifactDeleteConfirmation target={target} key={target.id} />;
 }
 
 function ArtifactDeleteConfirmation({
   target,
-  busy,
-  finalFocus,
-  onCancel,
-  onConfirm,
 }: {
-  readonly target: ArtifactSummary | null;
-  readonly busy: boolean;
-  readonly finalFocus: () => HTMLElement | boolean | null;
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
+  readonly target: DeletionTarget;
 }) {
   const { t } = useTranslation();
+  const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
+  const close = useSet(closeArtifactDeletion$);
+  const [deletion, confirm] = useLoadableSet(deleteArtifact$);
+  const busy = deletion.state === "loading";
   return (
     <Dialog
-      open={target !== null}
+      defaultOpen
       onOpenChange={(open, details) => {
         if (busy) {
           details.cancel();
         } else if (!open) {
-          onCancel();
+          close();
         }
       }}
     >
@@ -283,7 +242,13 @@ function ArtifactDeleteConfirmation({
         closeLabel={t(($) => {
           return $.artifacts.actions.close;
         })}
-        finalFocus={finalFocus}
+        finalFocus={() => {
+          return (
+            document.getElementById(actionId(target.origin, target.id)) ??
+            artifactLibraryViewport() ??
+            false
+          );
+        }}
       >
         <DialogHeader>
           <DialogTitle>
@@ -292,17 +257,16 @@ function ArtifactDeleteConfirmation({
                 return $.artifacts.deletion.title;
               },
               {
-                title: target?.title ?? "",
+                title: target.title,
               },
             )}
           </DialogTitle>
           <DialogDescription>
-            {target?.kind === "shared-thread"
+            {target.kind === "shared-thread"
               ? t(($) => {
                   return $.artifacts.deletion.sharedDescription;
                 })
-              : target?.kind === "hosted-site" ||
-                  target?.kind === "presentation"
+              : target.kind === "hosted-site" || target.kind === "presentation"
                 ? t(($) => {
                     return $.artifacts.deletion.hostedDescription;
                   })
@@ -317,7 +281,17 @@ function ArtifactDeleteConfirmation({
               return $.artifacts.deletion.cancel;
             })}
           </DialogClose>
-          <Button variant="destructive" disabled={busy} onClick={onConfirm}>
+          <Button
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              detach(
+                confirm(target, viewSignal, pageSignal),
+                Reason.DomCallback,
+                "delete artifact",
+              );
+            }}
+          >
             {busy && <Loader2 size={14} className="animate-spin" />}
             {busy
               ? t(($) => {

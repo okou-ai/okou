@@ -301,7 +301,10 @@ function MediaPreviewLink({
         Reason.DomCallback,
       );
     } else if (item.kind === "image") {
-      openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+      detach(
+        openImage({ ...galleryImageInput(item), imagePreviewMode }, signal),
+        Reason.DomCallback,
+      );
     }
   };
   const link = (

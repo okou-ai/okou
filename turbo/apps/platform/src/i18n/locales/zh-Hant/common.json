@@ -2475,7 +2475,6 @@
       "deselectGroup": "取消選擇該組訊息",
       "done": "完成",
       "everyone": "所有人",
-      "linkCopied": "連結已複製",
       "linkCreated_other": "已為 {{count}} 則訊息建立連結",
       "messageShareFailed": "分享連結建立失敗。",
       "organizationDescription": "僅限組織內成員",

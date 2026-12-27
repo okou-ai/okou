@@ -21,7 +21,6 @@ import {
 import { browserPanel$ } from "./browser-panel.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 
-import type { ArtifactRefInput } from "./thread-panel.ts";
 import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
@@ -327,17 +326,24 @@ export const openThreadBrowserSession$ = command(
   },
 );
 
-/** An unsaved local File stays in the lightbox until it has a durable id. */
+/** Only durable identifiers belong in a panel URL. */
 export const openArtifactSidebar$ = command(
-  ({ get, set }, ref: ArtifactRefInput, threadId?: string): boolean => {
-    if ("file" in ref) {
+  (
+    { get, set },
+    ref: { url?: string; file?: File; groupId?: string; threadId?: string },
+  ): boolean => {
+    if (ref.file || !ref.url) {
       return false;
     }
-    const owner =
-      threadId ??
+    const threadId =
+      ref.threadId ??
       get(currentLeftThread$)?.threadId ??
       get(currentRightThread$)?.threadId;
-    if (!owner) {
+    if (!threadId) {
+      return false;
+    }
+    const attachmentId = attachmentPanelId(ref.url);
+    if (!ref.groupId && !attachmentId) {
       return false;
     }
     set(prepareNarrowPanelScroll$);
@@ -347,15 +353,11 @@ export const openArtifactSidebar$ = command(
         ref.groupId
           ? {
               type: "image",
-              threadId: owner,
+              threadId,
               groupId: ref.groupId,
               imageId: galleryImageId(ref.url),
             }
-          : {
-              type: "attachment",
-              threadId: owner,
-              attachmentId: attachmentPanelId(ref.url),
-            },
+          : { type: "attachment", threadId, attachmentId },
       ),
     );
     return true;

@@ -74,6 +74,7 @@ export const updateHostedSiteTitle$ = command(
         ),
       )
       .returning({
+        id: artifacts.id,
         siteId: target.siteId,
         publicSlug: target.publicSlug,
         title: artifacts.title,

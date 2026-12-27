@@ -1,7 +1,7 @@
 import { command, computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 
-import { artifactCatalogViewport$ } from "../artifact-deletion.ts";
+import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 
@@ -46,7 +46,7 @@ export const setArtifactLibraryView$ = command(
     if (get(authenticatedSessionKey$) !== owner.sessionKey) {
       throw new DOMException("Artifact Library owner changed", "AbortError");
     }
-    const viewport = get(artifactCatalogViewport$);
+    const viewport = artifactLibraryViewport();
     const scrollTop = viewport?.scrollTop ?? 0;
     set(owner.storage.set$, view);
     animationFrame(

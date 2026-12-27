@@ -2491,7 +2491,6 @@
       "deselectGroup": "Nachrichtengruppe abwählen",
       "done": "Fertig",
       "everyone": "Alle",
-      "linkCopied": "Link kopiert",
       "linkCreated_one": "Link für {{count}} Nachricht erstellt",
       "linkCreated_other": "Link für {{count}} Nachrichten erstellt",
       "messageShareFailed": "Der geteilte Link konnte nicht erstellt werden.",

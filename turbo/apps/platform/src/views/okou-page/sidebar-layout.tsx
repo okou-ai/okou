@@ -16,12 +16,7 @@ import {
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import {
-  MailPanel,
-  GitPanel,
-  ThreadPanelSlot,
-  ThreadArtifactUnavailable,
-} from "./thread-panel.tsx";
+import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
@@ -471,7 +466,7 @@ function useGalleryPanel(dialog: boolean) {
 
 function usePanelImageFilename(dialog: boolean) {
   const tools = useGet(toolPanel$);
-  const target = useGet(tools?.panel.target$ ?? emptyTarget$);
+  const attachment = useLoadable(toolAttachment$);
   const detail = useLoadable(
     dialog
       ? (tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
@@ -479,8 +474,8 @@ function usePanelImageFilename(dialog: boolean) {
       : emptyTarget$,
   );
   const ref =
-    target?.type === "artifact" && target.source.kind === "attachment"
-      ? target.source.ref
+    attachment.state === "hasData" && attachment.data
+      ? attachment.data
       : detail.state === "hasData" && detail.data
         ? artifactDetailPreview(detail.data)
         : undefined;
@@ -515,7 +510,6 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
 
 function useWorkspacePanel(): WorkspacePanel {
   const tools = useGet(toolPanel$);
-  const attachment = useLoadable(toolAttachment$);
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
   const library = useGet(artifactCatalogSidebar.open$);
@@ -528,16 +522,6 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
-  if (
-    tools &&
-    (attachment.state === "hasError" ||
-      (attachment.state === "hasData" && attachment.data === false))
-  ) {
-    return {
-      open: true,
-      content: <ThreadArtifactUnavailable thread={tools} />,
-    };
-  }
   if (library) {
     return {
       open: true,

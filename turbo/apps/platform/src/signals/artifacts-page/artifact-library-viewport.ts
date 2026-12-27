@@ -1,6 +1,12 @@
 import { onRef } from "../utils.ts";
 import { command, computed, state } from "ccstate";
 
+export const ARTIFACT_LIBRARY_VIEWPORT_ID = "artifact-library-viewport";
+
+export function artifactLibraryViewport() {
+  return document.getElementById(ARTIFACT_LIBRARY_VIEWPORT_ID);
+}
+
 function firstArtifactPast(
   items: readonly HTMLElement[],
   edge: "top" | "bottom",

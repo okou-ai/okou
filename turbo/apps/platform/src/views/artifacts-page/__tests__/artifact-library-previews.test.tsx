@@ -91,7 +91,7 @@ test("renders titles before batched covers and displays appended-page covers", a
       within(card).getByTestId("artifact-catalog-thumbnail"),
     ).toHaveAttribute("src", `https://covers.example.test/${ids[2]}.png`);
   });
-  expect(batches).toContainEqual(ids.slice(2));
+  expect(batches).toStrictEqual([ids.slice(0, 2), ids.slice(2)]);
 });
 
 test("ignores an inactive cover batch without resolving its covers individually", async () => {

@@ -7,8 +7,10 @@ import type {
 } from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
-import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
-import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
+import {
+  panelCollapsed$,
+  panelSession$,
+} from "../../signals/chat-page/panel-location.ts";
 import {
   useViewSignal,
   ViewLifetime,

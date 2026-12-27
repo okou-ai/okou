@@ -341,7 +341,7 @@ function hasExplicitUrlOrigin(url: string): boolean {
   return /^[a-z][a-z\d+\-.]*:\/\//i.test(url);
 }
 
-function isPlatformFileUrl(url: string): boolean {
+export function isPlatformFileUrl(url: string): boolean {
   const host = browserHost();
   const baseUrl = host ? `https://${host}` : "https://relative.invalid";
   const parsed = tryParseUrl(url, baseUrl);
