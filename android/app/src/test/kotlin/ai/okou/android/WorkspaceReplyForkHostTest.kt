@@ -27,7 +27,8 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
     @Test
     fun secondForkReplacesTheVisibleActionAndGetsItsOwnTimeout() = withHost { model ->
         val first = acceptFork(model, "First")
-        advanceAndSettle(2_000)
+        text("Open").assertIsDisplayed()
+        advanceAndSettle(2_500)
         text("Open").assertIsDisplayed()
         checkSecondFork(model, first)
     }
@@ -36,7 +37,7 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
     fun secondForkStillOpensAfterTheFirstActionExpires() = withHost { model ->
         val first = acceptFork(model, "First")
         text("Open").assertIsDisplayed()
-        advanceAndSettle(5_000)
+        advanceAndSettle(5_300)
         text("Open").assertDoesNotExist()
         checkSecondFork(model, first)
     }
@@ -51,10 +52,9 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
         acceptFork(model, "Fork")
         text("Could not refresh").assertIsDisplayed()
         text("Open").assertDoesNotExist()
-        advanceAndSettle(5_000)
+        advanceAndSettle(5_300)
         text("Open").assertIsDisplayed()
         onIdle { source = null }
-        advanceAndSettle(500)
         text("Open").assertDoesNotExist()
         assertTrue(opened.isEmpty())
     }
@@ -62,30 +62,29 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
     private fun checkSecondFork(model: ChatComposerModel, first: String) {
         val second = acceptFork(model, "Second")
         assertNotEquals(first, second)
+        text("Open").assertIsDisplayed()
         // Past the first action's deadline, but still within the second action's five seconds.
         advanceAndSettle(4_000)
         text("Open").assertDisplayedAndClick()
-        advanceAndSettle(500)
-        assertEquals(listOf(second), opened)
         text("Open").assertDoesNotExist()
+        assertEquals(listOf(second), opened)
     }
 
-    private fun acceptFork(model: ChatComposerModel, prompt: String): String {
-        val target = onIdle {
-            assertTrue(
-                model.startFork(ReplyForkOrigin(CHAT_PERSONAL, null, HISTORY_RUN, CHAT_EVENT)),
-            )
-            val fork = checkNotNull(model.replyFork)
-            model.edit(fork, prompt)
-            model.send(fork)
-            fork
+    private fun acceptFork(model: ChatComposerModel, prompt: String): String =
+        compose.runWithManualClockResult {
+            val target = onIdle {
+                assertTrue(
+                    model.startFork(ReplyForkOrigin(CHAT_PERSONAL, null, HISTORY_RUN, CHAT_EVENT)),
+                )
+                val fork = checkNotNull(model.replyFork)
+                model.edit(fork, prompt)
+                model.send(fork)
+                fork
+            }
+            // Freeze time only during journal IO. Let Compose settle the notice before assertions.
+            waitMainIdle { model.uiState.value.entry(target).createdThreadId != null }
+            checkNotNull(model.uiState.value.entry(target).createdThreadId)
         }
-        // Hold the frame clock until the host can consume the accepted ID and close the sheet.
-        waitMainIdle { model.uiState.value.entry(target).createdThreadId != null }
-        val id = checkNotNull(model.uiState.value.entry(target).createdThreadId)
-        advanceAndSettle(500)
-        return id
-    }
 
     private fun withHost(block: (ChatComposerModel) -> Unit) = withDraftComposer { model ->
         waitMainIdle { model.uiState.value.journal != null }
@@ -103,6 +102,6 @@ internal class WorkspaceReplyForkHostTest : ActivityFileFixture() {
                 open = { opened += it },
             )
         }
-        compose.runWithManualClock { block(model) }
+        block(model)
     }
 }
