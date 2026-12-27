@@ -6,6 +6,7 @@
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
+  WorkspaceComputers = "workspaceComputers",
   WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",

@@ -189,9 +189,13 @@ test("billing-plans-entry-010 Sidebar upgrade card renders from org tier without
   });
   await openWorkspace(context, "/");
   await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
+  expect(screen.getByText("More credits every month")).toBeInTheDocument();
   context.mocks.data.org({ tier: "pro" });
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
+  expect(
+    screen.getByText("More capacity and team controls."),
+  ).toBeInTheDocument();
 });
 test("billing-plans-entry-011 Free admin can open the $5 pay-as-you-go dialog and start checkout from the sidebar tray", async () => {
   const requests: { credits: number }[] = [];
