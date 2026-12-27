@@ -1549,7 +1549,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         }
 }
 
-internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
         check { service, _, create ->
@@ -1588,6 +1588,40 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         runStep { model.draftChanged(ChatChanges(resync = true)) }
         assertEquals(listOf(existingRemote), reads)
         assertEquals("Current draft", model.entry().text)
+    }
+
+    @Test
+    fun reconnectDuringBackoffIsCoveredByTheScheduledDraftRetry() =
+        check { service, store, create ->
+            val drafts = mapOf(existing.key to EditableComposerDraft("Prior"))
+            val journal = ComposerJournal(CURRENT_COMPOSER_JOURNAL_FORMAT, drafts = drafts)
+            store.persist(identity, journal).await()
+            var reads = 0
+            service.draftRead = {
+                if (++reads != 2) throw httpError(503)
+                plainDraftDocument("Latest")
+            }
+            val model = openModel(create)
+            advanceAndRun(1_000)
+            runStep { model.draftChanged(ChatChanges(resync = true)) }
+            assertEquals("Prior", model.entry().text)
+            assertAtBoundary(2_000, 1, 2) { reads }
+            assertEquals("Latest", model.entry().text)
+            assertEquals(ComposerSync.Saved, model.sync())
+        }
+
+    @Test
+    fun reconnectDuringBackoffKeepsTheOriginalDraftRetryLimit() = check { service, _, create ->
+        var reads = 0
+        service.draftRead = {
+            reads++
+            throw httpError(503)
+        }
+        val model = openModel(create)
+        advanceAndRun(1_000)
+        settleAfter { model.draftChanged(ChatChanges(resync = true)) }
+        assertEquals(3, reads)
+        assertEquals(ComposerSync.Failed, model.sync())
     }
 
     @Test
@@ -1666,7 +1700,9 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             runStep { model.send(existing) }
             assertEquals("Keep typing", service.requests.single().prompt)
         }
+}
 
+internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
