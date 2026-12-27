@@ -7,6 +7,7 @@ import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
@@ -14,9 +15,10 @@ import ai.okou.android.state.KeyedStateStore
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -24,7 +26,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -92,6 +93,7 @@ class ConversationHistoryModel(
     runUsageService: ConversationRunUsageService? = null,
     remoteAccessVerified: () -> Boolean = { true },
     private val allowCreditAdvice: Boolean = true,
+    private val clock: TimeSource = MemorySnapshotClock,
 ) : ViewModel() {
     private val scope = parentScope ?: viewModelScope
     private val mutable = MutableStateFlow(ConversationUiState())
@@ -298,36 +300,23 @@ class ConversationHistoryModel(
     // Preserve the foreground missing screen across navigation until the next successful read.
     private val missingThreads = mutableSetOf<String>()
 
-    private data class HistoryInvalidation(
-        val generation: Long,
-        val epoch: Long,
-        val liveVisit: ConversationReadSession?,
-    )
+    private data class HistoryRetry(val deadline: TimeMark, val nextIndex: Int, val failures: Int)
 
-    private var invalidationEpoch = 0L
-    private var pendingHistory: HistoryInvalidation? = null
-    private var pendingCatchUp: CompletableDeferred<Unit>? = null
+    private class HistoryCatchUp(val job: Job, var liveVisit: ConversationReadSession?)
+
+    private var scheduledRetry: HistoryRetry? = null
+    private var pendingCatchUp: HistoryCatchUp? = null
     private var resyncRevision = 0L
-    private val invalidations = Channel<Unit>(Channel.CONFLATED)
-    private val invalidationJob = scope.launch {
-        try {
-            for (ignored in invalidations) {
-                while (true) {
-                    val request = pendingHistory ?: break
-                    pendingHistory = null
-                    catchUp(request)
-                }
-                clearPendingCatchUp(clearRequest = false)
-            }
-        } finally {
-            clearPendingCatchUp()
-        }
+
+    private fun clearPendingCatchUp() {
+        pendingCatchUp?.job?.cancel()
+        pendingCatchUp = null
     }
 
-    private fun clearPendingCatchUp(clearRequest: Boolean = true) {
-        if (clearRequest) pendingHistory = null
-        pendingCatchUp?.complete(Unit)
-        pendingCatchUp = null
+    private fun cancelHistoryRead() {
+        scheduledRetry = null
+        clearPendingCatchUp()
+        job?.cancel()
     }
 
     private val detailRead =
@@ -382,8 +371,7 @@ class ConversationHistoryModel(
             return
         }
         generation++
-        clearPendingCatchUp()
-        job?.cancel()
+        cancelHistoryRead()
         detailRead.cancel()
         visit?.close()
         visit = null
@@ -460,7 +448,11 @@ class ConversationHistoryModel(
         if (visit === value) {
             visit = null
             output.visible(false)
-            if (mutable.value.consecutiveReadFailures > 0) job?.cancel()
+            if (mutable.value.consecutiveReadFailures > 0) {
+                // The next visit refreshes once, subject to the original retry deadline.
+                clearPendingCatchUp()
+                job?.cancel()
+            }
         }
     }
 
@@ -482,14 +474,14 @@ class ConversationHistoryModel(
 
     /** Reads now, even while a failing read waits for its next attempt. */
     fun retry() {
-        job?.cancel()
+        cancelHistoryRead()
         refresh()
     }
 
     private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
         val state = mutable.value
         val thread = state.thread ?: return
-        if (retired || !authorized()) return
+        if (retired || !authorized() || scheduledRetry != null && visit == null) return
         if (job?.isActive == true) {
             // A failed request may still be observing a warm commit. A retry takes it over.
             if (state.phase != HistoryPhase.Failed && state.readRound != null) return
@@ -503,7 +495,7 @@ class ConversationHistoryModel(
                 liveVisit != null && liveVisit === visit && state.phase == HistoryPhase.Ready
             }
         val missing = thread.id in missingThreads
-        val readRound = state.readRound ?: markContentReadStart(MemorySnapshotClock)
+        val readRound = state.readRound ?: markContentReadStart(clock)
         val startedAt = wallMillis()
         val cachedConfirmation =
             if (missing) null
@@ -527,21 +519,21 @@ class ConversationHistoryModel(
                         contentReadCacheIsStale(it.confirmedAt, startedAt)
                     } == true,
                 readRound = readRound,
-                consecutiveReadFailures = 0,
+                consecutiveReadFailures = scheduledRetry?.failures ?: 0,
                 initialReadFailed = false,
             ),
         )
         job = scope.launch {
-            val warming = cache.pendingWarmWrite(thread.id)
-            showCachedHistory(thread.id, ticket, attempt, startedAt)
-            // Neither the first frame nor the network read waits for the writer.
-            val update = warming?.let { pending ->
-                launch {
-                    if (thread.id in pending.await())
-                        showCachedHistory(thread.id, ticket, attempt, startedAt)
-                }
-            }
             try {
+                val warming = cache.pendingWarmWrite(thread.id)
+                showCachedHistory(thread.id, ticket, attempt, startedAt)
+                // Neither the first frame nor the network read waits for the writer.
+                val update = warming?.let { pending ->
+                    launch {
+                        if (thread.id in pending.await())
+                            showCachedHistory(thread.id, ticket, attempt, startedAt)
+                    }
+                }
                 val (saved, fetched) = readWithRetry(thread.id, ticket, attempt)
                 update?.cancel()
                 var next = CachedHistory(fetched.checkpoint, wallMillis())
@@ -724,28 +716,41 @@ class ConversationHistoryModel(
         ticket: Long,
         attempt: Long,
     ): Pair<CachedHistory?, HistorySyncResult> {
-        var failures = 0
-        var retryIndex = 0
         while (true) {
+            val retry = scheduledRetry
+            if (retry != null) {
+                delay(-retry.deadline.elapsedNow())
+                requireCurrentRead(ticket, attempt)
+                if (visit == null) throw CancellationException("Conversation visit ended")
+                scheduledRetry = null
+            }
+            // Every attempt covers all updates received before dispatch, including during backoff.
+            clearPendingCatchUp()
             try {
                 // A warm commit can change the displayed timeline during a request. Verify
                 // each response against the exact baseline used to fetch it.
                 val baseline = confirmed?.history
                 val result = sync.read(threadId, baseline?.checkpoint)
                 return baseline to
-                    if (failures == 0) result else result.copy(appendedInSinglePage = false)
+                    if (retry == null) result else result.copy(appendedInSinglePage = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrentRead(ticket, attempt)
-                val retryDelay = chatReadRetryDelayMillis(error, retryIndex)
-                if (visit == null || retryDelay == null) throw error
-                failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
-                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
+                val index = retry?.nextIndex ?: 0
+                val retryDelay = chatReadRetryDelayMillis(error, index) ?: throw error
+                val after = error.retryAfterSeconds()
+                // A server delay still applies when the response arrives after the visit ends.
+                if (visit == null && retryAfterDelayMillis(after) == null) throw error
+                val failures = ((retry?.failures ?: 0) + 1).coerceAtMost(continuousRetryDelays.size)
+                scheduledRetry =
+                    HistoryRetry(
+                        clock.markNow() + retryDelay.milliseconds,
+                        nextContinuousRetryIndex(index, after),
+                        failures,
+                    )
+                if (visit == null) throw error
                 publish(mutable.value.copy(consecutiveReadFailures = failures))
-                delay(retryDelay)
-                requireCurrentRead(ticket, attempt)
-                if (visit == null) throw CancellationException("Conversation visit ended")
             }
         }
     }
@@ -832,10 +837,8 @@ class ConversationHistoryModel(
     }
 
     private fun showMissing(threadId: String, error: Exception?) {
-        invalidationEpoch++
         readAttempt++
-        clearPendingCatchUp()
-        job?.cancel()
+        cancelHistoryRead()
         detailRead.cancel()
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
@@ -923,41 +926,26 @@ class ConversationHistoryModel(
         val selected = mutable.value.thread ?: return
         if (retired || !authorized() || threadId != null && threadId != selected.id) return
         if (threadId == null) resyncRevision++
-        // A pending ordinary catch-up owns the next read even if a notification arrives behind it.
-        val pendingOrdinary =
-            pendingHistory?.let {
-                it.generation == generation && it.epoch == invalidationEpoch && it.liveVisit == null
-            } == true
-        pendingHistory =
-            HistoryInvalidation(
-                generation,
-                invalidationEpoch,
-                visit.takeIf { live && !pendingOrdinary },
-            )
-        if (pendingCatchUp == null || pendingCatchUp?.isCompleted == true) {
-            pendingCatchUp = CompletableDeferred()
+        if (scheduledRetry != null) return
+        pendingCatchUp?.let {
+            // An ordinary catch-up takes precedence over live animation in either order.
+            if (!live) it.liveVisit = null
+            return
         }
-        invalidations.trySend(Unit)
+        val catchUp =
+            scope.launch(start = CoroutineStart.LAZY) {
+                job?.join()
+                val liveVisit = pendingCatchUp?.liveVisit
+                pendingCatchUp = null
+                refreshHistory(liveVisit)
+            }
+        pendingCatchUp = HistoryCatchUp(catchUp, visit.takeIf { live })
+        catchUp.start()
     }
 
     fun invalidateDetail(threadId: String? = null) {
         val selected = mutable.value.thread ?: return
         if (threadId == null || threadId == selected.id) detailRead.refresh()
-    }
-
-    private suspend fun catchUp(request: HistoryInvalidation) {
-        if (!current(request.generation) || request.epoch != invalidationEpoch) return
-        job?.join()
-        if (current(request.generation) && request.epoch == invalidationEpoch) {
-            val ordinaryQueued =
-                pendingHistory?.let {
-                    it.generation == request.generation &&
-                        it.epoch == invalidationEpoch &&
-                        it.liveVisit == null
-                } == true
-            refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
-            job?.join()
-        }
     }
 
     internal suspend fun awaitConfirmedHistory(threadId: String): HistoryConfirmation? {
@@ -966,16 +954,9 @@ class ConversationHistoryModel(
         val ticket = generation
         while (true) {
             requireCurrent(ticket)
-            val activeJob = job
-            val catchUp = pendingCatchUp
-            if (activeJob?.isActive == true) {
-                activeJob.join()
-                requireCurrent(ticket)
-                continue
-            }
-            if (catchUp != null && !catchUp.isCompleted) {
-                catchUp.await()
-                requireCurrent(ticket)
+            val active = pendingCatchUp?.job ?: job
+            if (active?.isActive == true) {
+                active.join()
                 continue
             }
             val current = mutable.value
@@ -1038,11 +1019,8 @@ class ConversationHistoryModel(
         output.close()
         runUsage?.close()
         responseFeedback?.close()
-        invalidationJob.cancel()
-        invalidations.close()
-        clearPendingCatchUp()
         generation++
-        job?.cancel()
+        cancelHistoryRead()
         detailRead.cancel()
         visit?.close()
         visit = null

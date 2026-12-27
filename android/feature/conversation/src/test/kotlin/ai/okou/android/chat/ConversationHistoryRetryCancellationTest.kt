@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -77,10 +79,10 @@ class ConversationHistoryRetryCancellationTest {
             ReadState(CHAT_DATE)
     }
 
-    private fun checkpoint() =
+    private fun checkpoint(threadId: String = CHAT_PERSONAL) =
         HistoryCheckpoint(
-            CHAT_PERSONAL,
-            listOf(testHistoryEvent(thread = CHAT_PERSONAL)),
+            threadId,
+            listOf(testHistoryEvent(thread = threadId)),
             HistoryCursor(HISTORY_LAST_EVENT, 37),
         )
 
@@ -104,6 +106,7 @@ class ConversationHistoryRetryCancellationTest {
                 onRead = {},
                 dispatcher = readerDispatcher,
                 wallMillis = wallMillis,
+                clock = testScheduler.timeSource,
             )
         try {
             block(model)
@@ -114,6 +117,183 @@ class ConversationHistoryRetryCancellationTest {
             model.close()
             ownerJob.cancel()
             runCurrent()
+        }
+    }
+
+    private suspend fun TestScope.withRateLimitedHistory(
+        firstResponse: Deferred<Unit>? = null,
+        onRetry: suspend (HistoryCursor) -> HistoryPage = { HistoryPage(emptyList(), it, false) },
+        block: suspend (ConversationHistoryModel, ConversationReadSession, List<Long>) -> Unit,
+    ) {
+        val cache = FakeConversationHistoryCache()
+        cache.saveHistory(checkpoint(), 900_000L)
+        cache.saveHistory(checkpoint(CHAT_IN_PROJECT), 900_000L)
+        val start = testScheduler.currentTime
+        val reads = mutableListOf<Long>()
+        val service =
+            Service(
+                onRows = { _, cursor ->
+                    reads += testScheduler.currentTime - start
+                    if (reads.size == 1) {
+                        firstResponse?.await()
+                        throw httpError(429, retryAfter = 8)
+                    }
+                    onRetry(cursor)
+                },
+            )
+        withModel(service, cache) { model ->
+            model.open(testConfirmedChat(CHAT_PERSONAL))
+            val visit =
+                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+            advanceTimeBy(1_000)
+            block(model, visit, reads)
+        }
+    }
+
+    @Test
+    fun queuedUpdatesWaitForTheNextVisitEvenAfterRetryAfterExpires() = runTest {
+        suspend fun checkExit(notify: (ConversationHistoryModel) -> Unit) {
+            withRateLimitedHistory { model, visit, reads ->
+                assertEquals(1, model.uiState.value.consecutiveReadFailures)
+                notify(model)
+                runCurrent()
+                advanceTimeBy(500)
+                model.endVisit(visit)
+                advanceTimeBy(6_600)
+                runCurrent()
+                assertEquals(listOf(0L), reads)
+                assertNull(model.uiState.value.readRound)
+
+                model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
+                runCurrent()
+                assertEquals(listOf(0L, 8_100L), reads)
+                assertEquals(37L, model.awaitConfirmedHistory(CHAT_PERSONAL)?.cursor?.seqId)
+            }
+        }
+
+        checkExit { it.invalidate() }
+        checkExit { it.invalidateLive(CHAT_PERSONAL) }
+        checkExit {
+            it.invalidate()
+            runCurrent()
+            it.invalidateLive(CHAT_PERSONAL)
+        }
+    }
+
+    @Test
+    fun returningEarlyKeepsTheOriginalDeadlineAndConfirmsOnce() = runTest {
+        withRateLimitedHistory { model, visit, reads ->
+            model.invalidateLive(CHAT_PERSONAL)
+            val confirmation = async { model.awaitConfirmedHistory(CHAT_PERSONAL) }
+            runCurrent()
+            model.endVisit(visit)
+            advanceTimeBy(1_000)
+            model.invalidate()
+            runCurrent()
+            model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
+            advanceTimeBy(6_000)
+            assertEquals(listOf(0L), reads)
+            assertFalse(confirmation.isCompleted)
+            runCurrent()
+            assertEquals(listOf(0L, 8_000L), reads)
+            assertTrue(confirmation.isCompleted)
+            assertEquals(37L, confirmation.await()?.cursor?.seqId)
+        }
+    }
+
+    @Test
+    fun limitReceivedAfterExitStillAppliesToQueuedUpdatesAndReentry() = runTest {
+        val release = CompletableDeferred<Unit>()
+        withRateLimitedHistory(firstResponse = release) { model, visit, reads ->
+            model.invalidateLive(CHAT_PERSONAL)
+            model.endVisit(visit)
+            release.complete(Unit)
+            runCurrent()
+            model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation)
+            advanceTimeBy(8_000)
+            assertEquals(listOf(0L), reads)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L), reads)
+            assertEquals(HistoryPhase.Ready, model.uiState.value.phase)
+        }
+    }
+
+    @Test
+    fun leavingAgainDuringTheResumedRetryCancelsTheTrailingRead() = runTest {
+        val release = CompletableDeferred<Unit>()
+        withRateLimitedHistory(
+            onRetry = { cursor ->
+                release.await()
+                HistoryPage(emptyList(), cursor, false)
+            },
+        ) { model, visit, reads ->
+            model.endVisit(visit)
+            val resumed =
+                checkNotNull(model.beginVisit(CHAT_PERSONAL, model.uiState.value.generation))
+            advanceTimeBy(7_000)
+            runCurrent()
+            model.invalidateLive(CHAT_PERSONAL)
+            model.endVisit(resumed)
+            release.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(0L, 8_000L), reads)
+            assertNull(model.uiState.value.readRound)
+        }
+    }
+
+    @Test
+    fun retryCoversEarlierSignalsAndOnlyLaterChangesNeedOneMoreRead() = runTest {
+        for (changedDuringRead in listOf(false, true)) {
+            val release = CompletableDeferred<Unit>()
+            val event = testHistoryEvent(id = "next", seq = 38)
+            withRateLimitedHistory(
+                onRetry = { cursor ->
+                    if (!release.isCompleted) {
+                        release.await()
+                        HistoryPage(emptyList(), cursor, false)
+                    } else {
+                        HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
+                    }
+                },
+            ) { model, _, reads ->
+                model.invalidate()
+                runCurrent()
+                model.invalidateLive(CHAT_PERSONAL)
+                advanceTimeBy(7_000)
+                runCurrent()
+                assertEquals(listOf(0L, 8_000L), reads)
+                if (changedDuringRead) repeat(2) { model.invalidateLive(CHAT_PERSONAL) }
+                val confirmation = async { model.awaitConfirmedHistory(CHAT_PERSONAL) }
+                advanceTimeBy(100)
+                assertFalse(confirmation.isCompleted)
+                release.complete(Unit)
+                runCurrent()
+                val expected =
+                    if (changedDuringRead) listOf(0L, 8_000L, 8_100L) else listOf(0L, 8_000L)
+                assertEquals(expected, reads)
+                assertTrue(confirmation.isCompleted)
+                assertEquals(
+                    if (changedDuringRead) 38L else 37L,
+                    confirmation.await()?.cursor?.seqId,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun changingChatsRetiresTheQueuedReadAndItsDeadline() = runTest {
+        withRateLimitedHistory { model, visit, reads ->
+            model.invalidate()
+            val previous = async { model.awaitConfirmedHistory(CHAT_PERSONAL) }
+            runCurrent()
+            model.endVisit(visit)
+            model.open(testConfirmedChat(CHAT_IN_PROJECT))
+            runCurrent()
+            assertTrue(previous.isCancelled)
+            assertEquals(37L, model.awaitConfirmedHistory(CHAT_IN_PROJECT)?.cursor?.seqId)
+            advanceTimeBy(8_000)
+            runCurrent()
+            assertEquals(listOf(0L, 1_000L), reads)
         }
     }
 
