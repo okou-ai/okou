@@ -43,8 +43,8 @@ private class ReceiptAccountReadSuperseded : CancellationException()
 private class OverviewAttempt {
     val updatedTargets = mutableSetOf<ConnectorTarget>()
 
-    // Scoped reads are serialized. A result from a read already running at dispatch is older.
-    var scopedReadStarted = false
+    // Account lists are serialized. A list already in flight when this overview began is older.
+    var accountListStarted = false
 }
 
 internal fun cancelOtherJob(job: Job?, callerJob: Job?): Job? {
@@ -509,14 +509,13 @@ class ConnectorModel(
             },
             read = {
                 val target = mutableState.value.target ?: return@CoalescedRead null
-                overviewAttempt?.scopedReadStarted = true
-                readAccounts(target)
+                readAccounts(target) { overviewAttempt?.accountListStarted = true }
             },
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
                 val overview = overviewAttempt
-                if (overview?.scopedReadStarted == true) overview.updatedTargets += target
+                if (overview?.accountListStarted == true) overview.updatedTargets += target
                 publishAccounts(target, accounts)
             },
             onFailure = { error, denied ->
@@ -918,9 +917,12 @@ class ConnectorModel(
         receiptAccountReads[target]?.cancel(ReceiptAccountReadSuperseded())
     }
 
-    private suspend fun readAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
+    private suspend fun readAccounts(
+        target: ConnectorTarget,
+        onListStart: () -> Unit = {},
+    ): List<ConnectorSavedAccount> {
         try {
-            return service.accounts(target) {
+            return service.accounts(target, onListStart = onListStart) {
                 if (authorized()) {
                     evictServicePolicies(target)
                     memberPolicies.cancelService(target)

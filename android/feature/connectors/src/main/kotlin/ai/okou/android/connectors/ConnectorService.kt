@@ -764,10 +764,12 @@ class ConnectorService(
     suspend fun accounts(
         slug: String,
         onPoliciesUnavailable: () -> Unit = {},
-    ): List<ConnectorSavedAccount> = accounts(ConnectorTarget.Builtin(slug), onPoliciesUnavailable)
+    ): List<ConnectorSavedAccount> =
+        accounts(ConnectorTarget.Builtin(slug), onPoliciesUnavailable = onPoliciesUnavailable)
 
     suspend fun accounts(
         target: ConnectorTarget,
+        onListStart: () -> Unit = {},
         onPoliciesUnavailable: () -> Unit = {},
     ): List<ConnectorSavedAccount> {
         val policies =
@@ -779,6 +781,7 @@ class ConnectorService(
                 onPoliciesUnavailable()
                 emptyMap()
             }
+        onListStart()
         return accounts(target, policies)
     }
 

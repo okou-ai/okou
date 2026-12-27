@@ -48,132 +48,6 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             model.await { state -> state.accounts.data?.any { it.policy != null } == true }
         }
 
-    private fun withCalendarOverviewInFlight(
-        exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
-    ) = withSingleThreadMainModel { fixture, model ->
-        model.setOpen(true)
-        val initial = model.await { it.connected.data != null }
-        assertEquals(2, initial.visibleConnected?.get(calendarTarget)?.accounts?.size)
-        fixture.icons = mapOf("slack" to FixtureConnectorIcon("slack-v2"))
-        val captured = CountDownLatch(1)
-        fixture.overviewReplyStarted = captured
-        withLatch({ fixture.overviewReplyGate = it }) { release ->
-            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
-            captured.awaitReady()
-            exercise(fixture, model, release)
-        }
-    }
-
-    @Test
-    fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
-        withCalendarOverviewInFlight { fixture, model, release ->
-            fixture.denyAccountReads = true
-            model.select(calendarTarget)
-            model.await {
-                it.slug == CONNECTOR_CALENDAR &&
-                    it.accounts.failure == ConnectorReadFailure.Unavailable
-            }
-            assertNull(model.uiState.value.connected.data?.get(calendarTarget))
-            release.countDown()
-            val overview = model.await { it.connected.startedAt == null }.connected.data
-            assertNull(overview?.get(calendarTarget))
-            assertNotNull(overview?.get(slackTarget))
-        }
-
-    @Test
-    fun removedAccountsStayAbsentOnReentryUntilAFreshOverviewConfirmsReconnection() =
-        withCalendarOverviewInFlight { fixture, model, release ->
-            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-            model.select(calendarTarget)
-            val empty = model.await { it.accounts.data?.isEmpty() == true }
-            assertNull(empty.visibleConnected?.get(calendarTarget))
-
-            release.countDown()
-            val overview = model.await { it.connected.startedAt == null }.visibleConnected
-            assertNull(overview?.get(calendarTarget))
-            val slack = checkNotNull(overview?.get(slackTarget))
-            assertEquals("slack-v2.svg", slack.entry.icon?.url?.pathSegments?.last())
-
-            model.select(null)
-            withLatch({ fixture.accountsReplyGate = it }) {
-                model.select(calendarTarget)
-                val reloading = model.await { it.accounts.startedAt != null }
-                assertTrue(reloading.selectedAccountContent?.isEmpty() == true)
-                assertFalse(reloading.canChangeAccounts)
-
-                fixture.connectCalendarSecondary()
-                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
-                val fresh = model.await { it.visibleConnected?.get(calendarTarget) != null }
-                assertEquals(
-                    CONNECTOR_CALENDAR_SECONDARY,
-                    fresh.selectedAccountContent?.single()?.id,
-                )
-            }
-        }
-
-    @Test
-    fun aNewerOverviewCanRemoveAccountsWhileAnOlderDetailReadFinishes() =
-        withSingleThreadMainModel { fixture, model ->
-            model.setOpen(true)
-            model.await { it.connected.data != null }
-            val accounts = LatchGate()
-            val overview = LatchGate()
-            releaseLatches(accounts.release, overview.release) {
-                fixture.onAccountListReply = accounts::hold
-                model.select(calendarTarget)
-                accounts.started.awaitReady()
-
-                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                fixture.overviewReplyStarted = overview.started
-                fixture.overviewReplyGate = overview.release
-                model.invalidateTarget(slackTarget)
-                overview.started.awaitReady()
-
-                accounts.release.countDown()
-                model.await { it.accounts.data?.size == 2 }
-                model.select(null)
-                overview.release.countDown()
-                val connected = model.await { it.connected.startedAt == null }.visibleConnected
-                assertNull(connected?.get(calendarTarget))
-                assertNotNull(connected?.get(slackTarget))
-            }
-        }
-
-    @Test
-    fun firstOverviewSuppliesArtworkAndKeepsNewerAccountsAcrossServiceSwitches() =
-        withSingleThreadMainModel { fixture, model ->
-            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
-            val captured = CountDownLatch(1)
-            fixture.overviewReplyStarted = captured
-            fixture.icons = mapOf(CONNECTOR_CALENDAR to FixtureConnectorIcon("calendar-v2"))
-            withLatch({ fixture.overviewReplyGate = it }) { release ->
-                model.setOpen(true)
-                captured.awaitReady()
-
-                fixture.addAccount("slack", CONNECTOR_SLACK_ACCOUNT)
-                model.select(slackTarget)
-                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
-
-                fixture.icons = emptyMap()
-                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-                model.select(calendarTarget)
-                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
-
-                release.countDown()
-                val overview =
-                    checkNotNull(model.await { it.connected.startedAt == null }.visibleConnected)
-                assertEquals(
-                    CONNECTOR_SLACK_ACCOUNT,
-                    overview.getValue(slackTarget).accounts.single().id,
-                )
-                val calendar = overview.getValue(calendarTarget)
-                assertEquals(CONNECTOR_CALENDAR_SECONDARY, calendar.accounts.single().id)
-                assertEquals("calendar-v2.svg", calendar.entry.icon?.url?.pathSegments?.last())
-            }
-        }
-
     @Test
     fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() {
         val clock = TestTimeSource()
@@ -822,6 +696,163 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             } finally {
                 fixture.onAccountListReply = null
                 release.countDown()
+            }
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
+    private fun withCalendarOverviewInFlight(
+        exercise: suspend (ConnectorApiFixture, ConnectorModel, CountDownLatch) -> Unit,
+    ) = withSingleThreadMainModel { fixture, model ->
+        model.setOpen(true)
+        val initial = model.await { it.connected.data != null }
+        assertEquals(2, initial.visibleConnected?.get(calendarTarget)?.accounts?.size)
+        fixture.icons = mapOf("slack" to FixtureConnectorIcon("slack-v2"))
+        val captured = CountDownLatch(1)
+        fixture.overviewReplyStarted = captured
+        withLatch({ fixture.overviewReplyGate = it }) { release ->
+            model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+            captured.awaitReady()
+            exercise(fixture, model, release)
+        }
+    }
+
+    @Test
+    fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
+        withCalendarOverviewInFlight { fixture, model, release ->
+            fixture.denyAccountReads = true
+            model.select(calendarTarget)
+            model.await {
+                it.slug == CONNECTOR_CALENDAR &&
+                    it.accounts.failure == ConnectorReadFailure.Unavailable
+            }
+            assertNull(model.uiState.value.connected.data?.get(calendarTarget))
+            release.countDown()
+            val overview = model.await { it.connected.startedAt == null }.connected.data
+            assertNull(overview?.get(calendarTarget))
+            assertNotNull(overview?.get(slackTarget))
+        }
+
+    @Test
+    fun removedAccountsStayAbsentOnReentryUntilAFreshOverviewConfirmsReconnection() =
+        withCalendarOverviewInFlight { fixture, model, release ->
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            model.select(calendarTarget)
+            val empty = model.await { it.accounts.data?.isEmpty() == true }
+            assertNull(empty.visibleConnected?.get(calendarTarget))
+
+            release.countDown()
+            val overview = model.await { it.connected.startedAt == null }.visibleConnected
+            assertNull(overview?.get(calendarTarget))
+            val slack = checkNotNull(overview?.get(slackTarget))
+            assertEquals("slack-v2.svg", slack.entry.icon?.url?.pathSegments?.last())
+
+            model.select(null)
+            withLatch({ fixture.accountsReplyGate = it }) {
+                model.select(calendarTarget)
+                val reloading = model.await { it.accounts.startedAt != null }
+                assertTrue(reloading.selectedAccountContent?.isEmpty() == true)
+                assertFalse(reloading.canChangeAccounts)
+
+                fixture.connectCalendarSecondary()
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
+                val fresh = model.await { it.visibleConnected?.get(calendarTarget) != null }
+                assertEquals(
+                    CONNECTOR_CALENDAR_SECONDARY,
+                    fresh.selectedAccountContent?.single()?.id,
+                )
+            }
+        }
+
+    @Test
+    fun anOverviewDuringPolicyLoadingCannotRestoreRemovedAccounts() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data != null }
+            val policies = CountDownLatch(1)
+            val overview = LatchGate()
+            releaseLatches(policies, overview.release) {
+                fixture.policyReadReplyGate = policies
+                model.select(calendarTarget)
+                model.await { it.accounts.startedAt != null }
+
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.invalidateTarget(slackTarget)
+                overview.started.awaitReady()
+
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                policies.countDown()
+                model.await { it.accounts.data?.isEmpty() == true }
+                overview.release.countDown()
+                val connected = model.await { it.connected.startedAt == null }.visibleConnected
+                assertNull(connected?.get(calendarTarget))
+                assertNotNull(connected?.get(slackTarget))
+            }
+        }
+
+    @Test
+    fun aNewerOverviewCanRemoveAccountsWhileAnOlderDetailReadFinishes() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data != null }
+            val accounts = LatchGate()
+            val overview = LatchGate()
+            releaseLatches(accounts.release, overview.release) {
+                fixture.onAccountListReply = accounts::hold
+                model.select(calendarTarget)
+                accounts.started.awaitReady()
+
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.invalidateTarget(slackTarget)
+                overview.started.awaitReady()
+
+                accounts.release.countDown()
+                model.await { it.accounts.data?.size == 2 }
+                model.select(null)
+                overview.release.countDown()
+                val connected = model.await { it.connected.startedAt == null }.visibleConnected
+                assertNull(connected?.get(calendarTarget))
+                assertNotNull(connected?.get(slackTarget))
+            }
+        }
+
+    @Test
+    fun firstOverviewSuppliesArtworkAndKeepsNewerAccountsAcrossServiceSwitches() =
+        withSingleThreadMainModel { fixture, model ->
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            val captured = CountDownLatch(1)
+            fixture.overviewReplyStarted = captured
+            fixture.icons = mapOf(CONNECTOR_CALENDAR to FixtureConnectorIcon("calendar-v2"))
+            withLatch({ fixture.overviewReplyGate = it }) { release ->
+                model.setOpen(true)
+                captured.awaitReady()
+
+                fixture.addAccount("slack", CONNECTOR_SLACK_ACCOUNT)
+                model.select(slackTarget)
+                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
+
+                fixture.icons = emptyMap()
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                model.select(calendarTarget)
+                model.await { it.detail.data != null && it.accounts.data?.size == 1 }
+
+                release.countDown()
+                val overview =
+                    checkNotNull(model.await { it.connected.startedAt == null }.visibleConnected)
+                assertEquals(
+                    CONNECTOR_SLACK_ACCOUNT,
+                    overview.getValue(slackTarget).accounts.single().id,
+                )
+                val calendar = overview.getValue(calendarTarget)
+                assertEquals(CONNECTOR_CALENDAR_SECONDARY, calendar.accounts.single().id)
+                assertEquals("calendar-v2.svg", calendar.entry.icon?.url?.pathSegments?.last())
             }
         }
 }
