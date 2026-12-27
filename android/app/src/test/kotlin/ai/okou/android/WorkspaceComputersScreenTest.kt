@@ -709,31 +709,41 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
     @KeyboardInput
     fun cancellingWhileUpdateIsDisabledWaitsForTheButtonUnlessFocusMoves() {
         var enabled by mutableStateOf(true)
-        mountHub(
-            computers = buildModel(screenDirectoryService(listOf(ownedDevice()))),
-            initialComputerId = "dev-owned",
-            actionsEnabled = { enabled },
-        )
+        val sharing = CompletableDeferred<Unit>()
+        val model =
+            buildModel(
+                screenDirectoryService(
+                    listOf(ownedDevice()),
+                    setSharingHandler = { _, _ -> sharing.await() },
+                ),
+            )
+        mountHub(computers = model, initialComputerId = "dev-owned", actionsEnabled = { enabled })
         val update = tag("computer-update-button")
-        fun cancelWhileDisabled() {
+        fun cancelWhileDisabled(disable: () -> Unit) {
             update.assertEnabledAndClick()
             dialogText("Update").assertIsEnabled()
-            onIdle { enabled = false }
+            onIdle(disable)
             dialogText("Update").assertIsNotEnabled()
             dialogText("Cancel").assertEnabledAndClick()
             dialogText("Cancel").assertDoesNotExist()
             update.assertIsNotEnabled().assert(!isFocused())
         }
 
-        cancelWhileDisabled()
+        cancelWhileDisabled { enabled = false }
         onIdle { enabled = true }
         update.assertIsEnabled().assertIsFocused()
 
-        cancelWhileDisabled()
-        val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
-        onIdle { enabled = true }
-        update.assertIsEnabled().assertIsNotFocused()
-        back.assertIsFocused()
+        // A sharing write disables Update but leaves Access available. Back can already have
+        // focus when the dialog closes, so move from Access to Back explicitly.
+        completeOnExit(sharing) {
+            cancelWhileDisabled {
+                model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization)
+            }
+            tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
+            val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
+            sharing.signalAndAwait { update.assertIsEnabled().assertIsNotFocused() }
+            back.assertIsFocused()
+        }
     }
 
     @Test
