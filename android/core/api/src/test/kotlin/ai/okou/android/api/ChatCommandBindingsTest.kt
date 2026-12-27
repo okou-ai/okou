@@ -18,14 +18,19 @@ class ChatCommandBindingsTest {
         get() = fixture.json
 
     @Test
-    fun threadDraftReceiptsKeepConditionalAndBooleanValuesDistinct() {
+    fun threadDraftWritesKeepConditionalAndBooleanValuesDistinct() {
         for (sent in
-            listOf(JsonPrimitive("ifUnchanged"), JsonPrimitive(true), JsonPrimitive(false))) {
+            listOf(
+                JsonPrimitive("ifUnchanged"),
+                JsonPrimitive("replaceIfUnchanged"),
+                JsonPrimitive(true),
+                JsonPrimitive(false),
+            )) {
             val body = JsonObject(mapOf("sent" to sent, "draftUserMessage" to JsonNull))
-            val receipt = json.decodeFromJsonElement<ResetThreadDraft>(body)
-            assertEquals(body, json.encodeToJsonElement(receipt))
+            val write = json.decodeFromJsonElement<ConditionalThreadDraft>(body)
+            assertEquals(body, json.encodeToJsonElement(write))
         }
-        fixture.assertDecodeFails<ResetThreadDraftSent>(JsonPrimitive("true"))
+        fixture.assertDecodeFails<ConditionalThreadDraftSent>(JsonPrimitive("true"))
     }
 
     @Test

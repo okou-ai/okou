@@ -18,7 +18,7 @@ import org.junit.Assert.*
 
 internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
-    protected val resetPath = "/api/chat-threads/$CHAT_PERSONAL/composer-draft"
+    protected val conditionalPath = "/api/chat-threads/$CHAT_PERSONAL/composer-draft"
 
     protected class Fixture(val root: File, private val dispatcher: TestDispatcher) {
         val api = ComposerApiFixture()
@@ -149,7 +149,7 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
         path: String,
         receipt: (JsonObject) -> JsonElement = { it.getValue("sync") },
     ) {
-        val paths = if (path.endsWith("/draft")) listOf(path, resetPath) else listOf(path)
+        val paths = if (path.endsWith("/draft")) listOf(path, conditionalPath) else listOf(path)
         for (put in paths) {
             api.chats.interceptCommandPath(put, "PUT") { request ->
                 api.requests += request
@@ -161,6 +161,13 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
 
 internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture() {
     protected val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+
+    protected fun Fixture.persistNextSave(saved: JsonElement) {
+        acceptSyncedDrafts(path) { body ->
+            api.drafts[path] = JsonObject(body - "sent" + ("sync" to saved))
+            saved
+        }
+    }
 
     protected suspend fun Fixture.acceptRetry(
         model: ComposerModel,
@@ -176,7 +183,7 @@ internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture()
 
     protected fun assertSignedDraftReset(f: Fixture) {
         val request = f.api.requests.single { it.method == "PUT" }
-        assertEquals(resetPath, request.requestUrl?.encodedPath)
+        assertEquals(conditionalPath, request.requestUrl?.encodedPath)
         val reset = request.jsonBody()
         assertEquals(syncSnapshot(4), reset["sync"])
         assertEquals(JsonPrimitive("ifUnchanged"), reset["sent"])
@@ -207,7 +214,7 @@ internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture()
         // The other device has committed. No change notification has reached this editor.
         val newer = syncSnapshot(5, epoch)
         api.drafts[path] = JsonObject(plainDraftDocument(text) + ("sync" to newer))
-        api.chats.interceptCommandPath(resetPath, "PUT") { request ->
+        api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
             """{"sync":$newer,"refresh":true}""".toJsonResponse()
         }

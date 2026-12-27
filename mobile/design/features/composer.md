@@ -774,9 +774,15 @@ syncs.
     message including reference identities and attachments when version info is
     absent). In an existing chat with realtime drafts, if a replacement
     arrives while typing in the empty editor after Send, show the replacement
-    first and the new input after a blank line. Save both together. If Android
-    exits before confirmation, reopen the saved draft with the new input in
-    the same order, even when the saved draft is still the original message.
+    first and the new input after a blank line. Save both together. This also
+    applies when another device saves between the read after rejection and
+    the autosave. Preserve quotes, their notes and any For You context.
+    If the original is still unchanged when the save commits, save the new
+    input alone. If the save result is unknown, keep the local input across
+    restarts, even if it duplicates text in the saved draft.
+    If Android exits before confirming the send, reopen the saved draft with
+    the new input in the same order, even when the saved draft is still the
+    original message.
     Never replay the interrupted send. Sending before the saved draft loads
     sends only the local input. A later send includes the full visible draft.
     If saving the next draft replaces a sent message's draft, keep

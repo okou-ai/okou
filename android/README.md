@@ -1851,15 +1851,25 @@ refresh. Only acceptance records the version to clear in the journal. The
 private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
 
 After rejection, Android reads the draft before saving independent input.
-If the submitted version is unchanged, the new input replaces it. A retry
-can still clear the original version until the next draft takes ownership.
-If another device saved a replacement, even with identical text, Android
-shows that draft first, appends the new input after a blank line and saves
-both against the replacement's snapshot. Edits to a loaded draft keep their
-own merge base. Sending before a replacement loads sends only the local input.
+If the submitted version is unchanged, the journal marks the new input
+for a conditional save. The private composer endpoint checks the signed
+version again at commit with `sent: "replaceIfUnchanged"`. A match saves
+the new input alone without advancing the delivery epoch.
 
-After process death, an unconfirmed send is never replayed. The first signed
-read combines independent input with the saved draft, even if the saved draft
+If another device saved a draft before the read or the commit, Android
+loads that draft, appends the new input after a blank line and saves both
+against the new version. This preserves quotes, notes and For You context.
+Retrying the rejected message cannot clear the newer draft. Edits to a
+loaded draft keep their own merge base. Sending before a replacement
+loads sends only the local input.
+
+An unconfirmed save stays pending locally. After a lost response, the
+next read may show the same input twice or restore text edited elsewhere.
+Identical text alone cannot tell Android which device saved it.
+
+After process death, an unconfirmed send is never replayed. If Android
+exited before reading the submitted version after rejection, the first
+signed read combines independent input with the saved draft, even if it
 is still the original message. A later manual send includes the visible text.
 
 Without a signed version, Android compares the message parts and uploaded files with

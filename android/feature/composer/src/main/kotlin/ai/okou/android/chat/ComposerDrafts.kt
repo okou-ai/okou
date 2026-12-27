@@ -25,6 +25,8 @@ data class EditableComposerDraft(
     val textGaps: List<ComposerTextGap> = emptyList(),
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
+    // The blank editor never displayed this version. It can only replace it unchanged.
+    val replaceIfUnchanged: Boolean = false,
 )
 
 // A user edit (including an explicit deletion) and an accepted send can both be outstanding.

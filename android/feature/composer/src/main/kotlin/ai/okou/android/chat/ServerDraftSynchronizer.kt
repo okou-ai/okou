@@ -252,13 +252,16 @@ internal class ServerDraftSynchronizer(
             } else {
                 val content =
                     if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
+                val sent =
+                    if (draft.replaceIfUnchanged) JsonPrimitive("replaceIfUnchanged")
+                    else JsonPrimitive(reset)
                 service.commitDraft(
                     target,
                     JsonObject(
                         content +
                             mapOf(
                                 "sync" to checkNotNull(draft.sync),
-                                "sent" to JsonPrimitive(reset),
+                                "sent" to sent,
                             ),
                     ),
                 )
