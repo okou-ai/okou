@@ -156,6 +156,28 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
         .open(parent)
 }
 
+fn check_active(cancelled: &CancellationToken) -> Result<()> {
+    if cancelled.is_cancelled() {
+        return Err(Error::PermissionDenied);
+    }
+    Ok(())
+}
+
+// Dropping a request detaches a blocking task, even if it is still queued.
+// Check on the worker and between steps. Once committed, always retire caches.
+async fn run_change<T: Send + 'static>(
+    change: impl FnOnce(&CancellationToken) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let cancelled = CancellationToken::new();
+    let _stop = cancelled.clone().drop_guard();
+    tokio::task::spawn_blocking(move || {
+        check_active(&cancelled)?;
+        change(&cancelled)
+    })
+    .await
+    .map_err(io::Error::from)?
+}
+
 // Walk relative to open directories. Check cancellation between deletions and
 // never descend into another volume, a link, or the node's home directory.
 fn remove_tree(
@@ -190,9 +212,7 @@ fn remove_tree(
     let name = path.file_name().ok_or(Error::PermissionDenied)?;
     let mut stack = vec![(open(parent.as_fd(), name)?, name.to_owned())];
     while let Some((dir, _)) = stack.last_mut() {
-        if cancelled.is_cancelled() {
-            return Err(Error::PermissionDenied);
-        }
+        check_active(cancelled)?;
         if let Some(item) = dir.next() {
             let item = item?;
             let name = OsStr::from_bytes(item.file_name().to_bytes());
@@ -238,10 +258,16 @@ fn remove_tree(
 
 // Try the leaf first so existing ancestors need no extra lookups. Record
 // each successful mkdir, including parents left behind on a later failure.
-fn mkdir(path: &Path, parents: bool, changed: &mut bool) -> Result<bool> {
+fn mkdir(
+    path: &Path,
+    parents: bool,
+    cancelled: &CancellationToken,
+    changed: &mut bool,
+) -> Result<bool> {
     let mut pending = Vec::new();
     let mut dir = path;
     loop {
+        check_active(cancelled)?;
         match fs::create_dir(dir) {
             Ok(()) => *changed = true,
             Err(e) if parents && e.kind() == io::ErrorKind::NotFound => {
@@ -282,7 +308,7 @@ fn apply_change(
     match change {
         Mutation::Mkdir { path, parents } => {
             let dir = target(&path)?;
-            let created = mkdir(&dir, parents, changed)?;
+            let created = mkdir(&dir, parents, cancelled, changed)?;
             let entry = metadata(path, &dir)?;
             if !matches!(entry.kind, Kind::Directory) {
                 return Err(Error::Conflict(Conflict::AlreadyExists));
@@ -292,6 +318,7 @@ fn apply_change(
         Mutation::Remove { path, recursive } => {
             let path = target(&path)?;
             let meta = fs::symlink_metadata(&path)?;
+            check_active(cancelled)?;
             if recursive && meta.is_dir() {
                 remove_tree(&path, directories.resolve_path("~"), cancelled, changed)?;
             } else if meta.is_dir() {
@@ -363,11 +390,9 @@ impl Backend for Native<'_> {
         let directories = self.ctx.directories.clone();
         let index = self.ctx.fs_index.clone();
         let pages = self.ctx.directory_pages.clone();
-        let cancelled = CancellationToken::new();
-        let _stop = cancelled.clone().drop_guard();
-        tokio::task::spawn_blocking(move || {
+        run_change(move |cancelled| {
             let mut changed = false;
-            let result = apply_change(&directories, change, &cancelled, &mut changed);
+            let result = apply_change(&directories, change, cancelled, &mut changed);
             if changed {
                 index.invalidate();
                 pages.invalidate();
@@ -375,7 +400,6 @@ impl Backend for Native<'_> {
             result.map_err(|err| err.with_partial(changed))
         })
         .await
-        .map_err(io::Error::from)?
     }
 
     async fn open_read(self, path: String) -> Result<LocalFile> {
@@ -554,11 +578,10 @@ impl Writer for Upload {
     async fn commit(mut self) -> Result<Option<String>> {
         // Tokio may defer the final write error until flush.
         self.file.flush().await?;
-        self.file.sync_all().await?;
         let file = self.file.into_std().await;
-        // Once rename succeeds, retire stale snapshots even if the peer
-        // disconnects before this task can resume.
-        tokio::task::spawn_blocking(move || {
+        run_change(move |cancelled| {
+            file.sync_all()?;
+            check_active(cancelled)?;
             let version = self.stage.publish(&file, &self.path, self.mode)?;
             self.index.invalidate();
             self.pages.invalidate();
@@ -578,7 +601,6 @@ impl Writer for Upload {
             Ok(version)
         })
         .await
-        .map_err(io::Error::from)?
     }
 }
 
@@ -653,6 +675,56 @@ mod tests {
         upload.commit().await.unwrap();
         assert!(!active_uploads().contains(&stage));
         assert_eq!(fs::read(work.join("note")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn cancelled_requests_leave_queued_file_changes_untouched() {
+        let home = tempfile::tempdir().unwrap();
+        let note = home.path().join("note");
+        let draft = home.path().join("draft");
+        let saved = home.path().join("saved");
+        fs::write(&note, "keep").unwrap();
+        fs::write(&draft, "draft").unwrap();
+        fs::write(&saved, "original").unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let ctx = context(home.path());
+            let upload = native(&ctx)
+                .open_write("~/saved".into(), WriteMode::Replace)
+                .await
+                .unwrap();
+            // Hold the only blocking worker until all request futures are dropped.
+            let (release, gate) = std::sync::mpsc::channel();
+            let worker = tokio::task::spawn_blocking(move || gate.recv());
+            assert!(futures_util::poll!(Box::pin(upload.commit())).is_pending());
+            for change in [
+                Mutation::Mkdir {
+                    path: "~/new/sub".into(),
+                    parents: true,
+                },
+                Mutation::Remove {
+                    path: "~/note".into(),
+                    recursive: false,
+                },
+                Mutation::Rename {
+                    source: "~/draft".into(),
+                    destination: "~/moved".into(),
+                    overwrite: false,
+                },
+            ] {
+                assert!(futures_util::poll!(Box::pin(native(&ctx).mutate(change))).is_pending());
+            }
+            release.send(()).unwrap();
+            worker.await.unwrap().unwrap();
+            tokio::task::spawn_blocking(|| ()).await.unwrap();
+        });
+        assert_eq!(fs::read(saved).unwrap(), b"original");
+        assert_eq!(fs::read(note).unwrap(), b"keep");
+        assert_eq!(fs::read(draft).unwrap(), b"draft");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 3);
     }
 
     #[tokio::test]
