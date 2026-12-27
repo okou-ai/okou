@@ -271,7 +271,7 @@ const CATEGORIES = [
 }[];
 
 test.each(["Grid view", "List view"])(
-  "Returning to a category keeps its loaded pages, cursor, and scroll in %s",
+  "Returning to a category starts at its fresh first page in %s",
   async (view) => {
     const first = artifact({ id: FIRST_ID, title: "Current brief.txt" });
     const second = artifact({ id: SECOND_ID, title: "Earlier brief.txt" });
@@ -317,12 +317,21 @@ test.each(["Grid view", "List view"])(
     await findArtifactAction(image.title);
     expect(getCatalogViewport().scrollTop).toBe(0);
     click(categoryTab("Documents & PDF"));
+    await findArtifactAction(first.title);
+    expect(screen.queryByText(second.title)).toBeNull();
+    expect(getCatalogViewport().scrollTop).toBe(0);
+    expect(documentCursors).toStrictEqual([undefined, "earlier", undefined]);
+    click(getButtonByName("Load more", getCatalogViewport()));
     await findArtifactAction(second.title);
-    expect(getCatalogViewport().scrollTop).toBe(480);
-    expect(documentCursors).toStrictEqual([undefined, "earlier"]);
     click(getButtonByName("Load more", getCatalogViewport()));
     await findArtifactAction(third.title);
-    expect(documentCursors).toStrictEqual([undefined, "earlier", "archive"]);
+    expect(documentCursors).toStrictEqual([
+      undefined,
+      "earlier",
+      undefined,
+      "earlier",
+      "archive",
+    ]);
   },
 );
 

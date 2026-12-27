@@ -10,7 +10,6 @@ import {
   artifactFavoritesEnabled$,
   changeArtifactFavorite$,
   toggleFavoriteFromMenu$,
-  type ArtifactFavoriteSession,
 } from "../../signals/artifact-favorites.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -74,14 +73,16 @@ export function ArtifactFavoriteMenuItem({
   artifactId,
   favorited,
   dismiss$,
+  toggle$ = toggleFavoriteFromMenu$,
 }: {
+  readonly toggle$?: typeof toggleFavoriteFromMenu$;
   readonly artifactId: string;
   readonly favorited: boolean;
   readonly dismiss$?: Command<void, []>;
 }) {
   const { t } = useTranslation();
   const enabled = useLoadable(artifactFavoritesEnabled$);
-  const [operation, change] = useLoadableSet(toggleFavoriteFromMenu$);
+  const [operation, change] = useLoadableSet(toggle$);
   const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
@@ -105,45 +106,6 @@ export function ArtifactFavoriteMenuItem({
       />
       {t(($) => {
         return favorited
-          ? $.artifacts.favorites.remove
-          : $.artifacts.favorites.add;
-      })}
-    </DropdownMenuItem>
-  );
-}
-
-export function ArtifactPreviewFavoriteMenuItem({
-  session,
-}: {
-  readonly session: ArtifactFavoriteSession;
-}) {
-  const { t } = useTranslation();
-  const resolved = useLoadable(session.target$);
-  const target = resolved.state === "hasData" ? resolved.data : null;
-  const [operation, toggle] = useLoadableSet(session.toggle$);
-  const signal = useViewSignal();
-  const rootSignal = useGet(rootSignal$);
-  if (!target) {
-    return null;
-  }
-  const Icon =
-    operation.state === "loading" ? Loader2 : target.favorited ? StarOff : Star;
-  return (
-    <DropdownMenuItem
-      disabled={operation.state === "loading"}
-      onClick={() => {
-        detach(
-          toggle(rootSignal, signal),
-          Reason.DomCallback,
-          "change preview favorite",
-        );
-      }}
-    >
-      <Icon
-        className={operation.state === "loading" ? "animate-spin" : undefined}
-      />
-      {t(($) => {
-        return target.favorited
           ? $.artifacts.favorites.remove
           : $.artifacts.favorites.add;
       })}

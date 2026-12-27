@@ -6,7 +6,7 @@ import {
   findAction,
 } from "./connector-integrations-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { waitFor, screen, within } from "@testing-library/react";
+import { fireEvent, waitFor, screen, within } from "@testing-library/react";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { expect, test } from "vitest";
 import {
@@ -93,12 +93,16 @@ test("searching after loading another account page resets the list and its curso
     displayName: "Archive",
     isDefault: false,
   });
+  const searches: string[] = [];
   mockSavedConnectorAccounts(context, () => {
     return [primary, second];
   });
   context.mocks.api(
     connectorAccountsContract.connections,
     ({ query, respond }) => {
+      if (query.search) {
+        searches.push(query.search);
+      }
       return respond(200, {
         connections: query.search
           ? []
@@ -119,8 +123,12 @@ test("searching after loading another account page resets the list and its curso
   expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
   expect(queryButton("Load more", dialog)).toBeNull();
   const search = accounts.getByLabelText("Find accounts");
-  await fill(search, "Missing");
+  for (const value of ["M", "Miss", "Missing"]) {
+    fireEvent.change(search, { target: { value } });
+    expect(search).toHaveValue(value);
+  }
   await accounts.findByText("No accounts found");
+  expect(searches).toStrictEqual(["Missing"]);
   expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
   await fill(search, "");
   await expect(

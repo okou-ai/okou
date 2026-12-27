@@ -104,8 +104,6 @@ import {
   computerCatalog$,
 } from "../../signals/remote-device-directory.ts";
 import {
-  composerRemoteDeviceClock$,
-  mountComposerRemoteDeviceExpiry$,
   closeDeviceDetails$,
   deviceAccessAllowed,
   inlineDeviceRenameDraft$,
@@ -1491,39 +1489,6 @@ function DeviceEntry({
   );
 }
 
-export function useDeviceExpiry(
-  allowed: readonly RemoteDirectoryDevice[] | undefined,
-) {
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  const clock = useGet(composerRemoteDeviceClock$);
-  const time = now();
-  const nextExpiry = allowed
-    ?.flatMap((device) => {
-      return device.services
-        ? device.services.map((service) => {
-            return service.expiresAt;
-          })
-        : [device.accessExpiresAt];
-    })
-    .reduce<string | null>((earliest, expiresAt) => {
-      return expiresAt &&
-        Date.parse(expiresAt) > time &&
-        (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
-        ? expiresAt
-        : earliest;
-    }, null);
-  return (
-    nextExpiry && (
-      <time
-        hidden
-        dateTime={nextExpiry}
-        key={`${nextExpiry}:${clock}`}
-        ref={mountExpiry}
-      />
-    )
-  );
-}
-
 function DeviceGroupList({
   items,
   received,
@@ -1789,11 +1754,6 @@ export function RemoteDeviceDirectory() {
     return matchesRemoteDevice(d, term);
   });
   const time = now();
-  const expiry = useDeviceExpiry(
-    visible?.filter((device) => {
-      return deviceAccessAllowed(device, time);
-    }),
-  );
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -1802,7 +1762,6 @@ export function RemoteDeviceDirectory() {
         return $.remoteDevices.title;
       })}
     >
-      {expiry}
       <RemoteSharingDialog />
       {loading ? (
         <Skeleton className="w-full h-40 rounded-surface" />

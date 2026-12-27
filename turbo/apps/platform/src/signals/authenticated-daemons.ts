@@ -1,4 +1,3 @@
-import { setupPresentationFormatWrites$ } from "./okou-page/settings/presentation-format-preference.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
@@ -65,7 +64,6 @@ const runAppRealtimeDaemons$ = command(
 );
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
-  set(setupPresentationFormatWrites$);
   set(invalidateUserModels$);
   set(invalidateSubscriptions$);
   set(invalidateBillingStatus$);

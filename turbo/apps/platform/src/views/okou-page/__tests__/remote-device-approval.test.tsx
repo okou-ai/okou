@@ -452,7 +452,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
 });
 
-test("a temporary grant expires while the chat device panel is open", async () => {
+test("reopening the chat device panel checks a temporary grant against the current time", async () => {
   const start = Date.parse("2026-11-27T02:00:00Z");
   const expiresAt = start + 100;
   mockNow(start, context.signal);
@@ -478,8 +478,9 @@ test("a temporary grant expires while the chat device panel is open", async () =
   click(await findFastControl("button", "Build Mac"));
   await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
 
+  click(await findFastControl("button", "Build Mac"));
   mockNow(expiresAt, context.signal);
-
+  click(await findFastControl("button", "Build Mac"));
   await expect(
     screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
   ).resolves.toBeVisible();

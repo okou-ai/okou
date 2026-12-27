@@ -1,3 +1,4 @@
+import { onRef } from "../utils.ts";
 import { command, computed, state } from "ccstate";
 
 function firstArtifactPast(
@@ -76,13 +77,21 @@ export function createArtifactLibraryViewport() {
         set(measure$);
       }
     }),
-    observe$: command(
-      (
-        { get, set },
-        content: HTMLElement,
-        viewport: HTMLElement,
-        signal: AbortSignal,
-      ) => {
+    contentRef$: onRef(
+      command(({ get, set }, content: HTMLDivElement, signal: AbortSignal) => {
+        const viewport = content.closest<HTMLElement>(
+          '[data-slot="scroll-area-viewport"]',
+        );
+        if (!viewport) {
+          return;
+        }
+        const target = content.dataset.artifactScrollTarget;
+        if (
+          !target ||
+          !content.querySelector(`[data-artifact-id="${CSS.escape(target)}"]`)
+        ) {
+          viewport.scrollTop = 0;
+        }
         const measure = () => {
           set(measure$);
         };
@@ -93,11 +102,12 @@ export function createArtifactLibraryViewport() {
           () => {
             if (get(layout$)?.content === content) {
               set(layout$, null);
+              set(mounted$, EMPTY_ITEMS);
             }
           },
           { once: true },
         );
-      },
+      }),
     ),
   };
 }

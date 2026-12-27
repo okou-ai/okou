@@ -235,6 +235,87 @@ test("skill-import-dialog-001 / skill-import-dialog-002 / skill-import-dialog-01
   ).toBe(originalPrompt);
 });
 
+test("a failed import session offers no copy action and reopening starts a fresh session", async () => {
+  const { trigger } = await openSkillImportPage();
+  let attempts = 0;
+  context.mocks.api(skillImportSessionsContract.create, ({ respond }) => {
+    attempts++;
+    if (attempts === 1) {
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Import unavailable" },
+      });
+    }
+    return respond(200, {
+      sessionId: crypto.randomUUID(),
+      token: "vm0_skillimport_claudeCode_local_" + crypto.randomUUID(),
+      uploadUrl: "https://api.okou.test/api/skill-import/skills",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      limits: SKILL_IMPORT_LIMITS,
+    });
+  });
+  const dialog = await openImportDialog(trigger);
+  await within(dialog).findByText("The import session could not be opened.");
+  expect(
+    within(dialog).queryByRole("button", { name: "Copy prompt" }),
+  ).toBeNull();
+  expect(
+    within(dialog).queryByText("Imported skills appear here as they arrive."),
+  ).toBeNull();
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  const next = await openImportDialog(trigger);
+  await expect(
+    findFastControl("button", "Show full prompt", next),
+  ).resolves.toBeEnabled();
+  expect(attempts).toBe(2);
+});
+
+test("switching tools retires the unfinished prompt and reads only the new session", async () => {
+  const { trigger } = await openSkillImportPage();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const reads: string[] = [];
+  const codexId = crypto.randomUUID();
+  context.mocks.api(
+    skillImportSessionsContract.create,
+    async ({ body, request, respond }) => {
+      if (body.provider === "claudeCode") {
+        started.resolve(request.signal);
+        await release.promise;
+      }
+      return respond(200, {
+        sessionId: body.provider === "codex" ? codexId : crypto.randomUUID(),
+        token:
+          "vm0_skillimport_" + body.provider + "_local_" + crypto.randomUUID(),
+        uploadUrl: "https://api.okou.test/api/skill-import/skills",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        limits: SKILL_IMPORT_LIMITS,
+      });
+    },
+  );
+  context.mocks.api(
+    skillImportSessionsContract.listSkills,
+    ({ params, respond }) => {
+      reads.push(params.sessionId);
+      return respond(200, []);
+    },
+  );
+  const dialog = await openImportDialog(trigger);
+  const original = await started.promise;
+  click(await findFastControl("radio", "Codex", dialog));
+  click(await findFastControl("button", "Show full prompt", dialog));
+  const prompt = await within(dialog).findByRole("region", {
+    name: "Skill import prompt",
+  });
+  release.resolve();
+  expect(original.aborted).toBeTruthy();
+  await readyFeed();
+  expect(prompt).toHaveTextContent("vm0_skillimport_codex_local");
+  expect(reads).toStrictEqual([codexId]);
+});
+
 test("switching workspaces closes skill import and resets the selected tool and prompt", async () => {
   const { trigger } = await openSkillImportPage();
   const first = await openImportDialog(trigger);

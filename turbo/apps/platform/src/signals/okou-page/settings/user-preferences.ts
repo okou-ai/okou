@@ -5,7 +5,7 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { clerk$ } from "../../auth.ts";
+import { authenticatedSessionGuard$, clerk$ } from "../../auth.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
@@ -86,15 +86,17 @@ export const userPreferences$ = computed(async (get) => {
   return preferences;
 });
 
-export const updateUserPreferenceWithOptions$ = command(
+export const updateUserPreference$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
-    options: { assertCurrent?: () => void; showErrorToast?: boolean },
     signal: AbortSignal,
   ) => {
+    const format = update.presentationFormat;
+    const assertCurrent =
+      format === undefined ? undefined : await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
-    const assertCurrent = options.assertCurrent;
+    assertCurrent?.();
     const client = get(apiClient$)(userPreferencesContract, {
       getTokenGuard:
         assertCurrent &&
@@ -107,14 +109,11 @@ export const updateUserPreferenceWithOptions$ = command(
       client.update({ body: update, fetchOptions: { signal } }),
       [200],
       signal,
-      { showErrorToast: options.showErrorToast },
+      { showErrorToast: format === undefined },
     );
     signal.throwIfAborted();
     assertCurrent?.();
-    if (
-      update.presentationFormat !== undefined &&
-      saved.body.presentationFormat !== update.presentationFormat
-    ) {
+    if (format !== undefined && saved.body.presentationFormat !== format) {
       throw new Error("Presentation format write was not confirmed");
     }
     if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
@@ -124,11 +123,5 @@ export const updateUserPreferenceWithOptions$ = command(
     set(preferenceReload$, (value) => {
       return value + 1;
     });
-  },
-);
-
-export const updateUserPreference$ = command(
-  ({ set }, update: UpdateUserPreferencesRequest, signal: AbortSignal) => {
-    return set(updateUserPreferenceWithOptions$, update, {}, signal);
   },
 );

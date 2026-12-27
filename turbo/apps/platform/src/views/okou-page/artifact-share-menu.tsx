@@ -608,7 +608,8 @@ export function ArtifactShareMenu({
   const view = useGet(scope.view$);
   return (
     <span className="inline-flex">
-      {view?.source.url === url && view.source.copyUrl === copyUrl ? (
+      {view?.session.source.url === url &&
+      view.session.source.copyUrl === copyUrl ? (
         <ViewLifetime value={view.signal} key={view.session.peopleInputId}>
           <ShareSessionMenu session={view.session} {...buttonProps} />
         </ViewLifetime>

@@ -61,7 +61,7 @@ const selectArtifactPreviewFavorite$ = command(
     const favoriteSource =
       source.favoriteTarget ??
       (source.shareAvailable !== false ? { url: source.url } : null);
-    const currentFavorite = get(favorites.session$)?.source;
+    const currentFavorite = get(favorites.source$);
     const sameFavorite =
       favoriteSource &&
       currentFavorite &&

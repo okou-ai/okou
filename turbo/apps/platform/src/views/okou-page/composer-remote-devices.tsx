@@ -24,7 +24,6 @@ import {
   OfflineNode,
   useDeviceHost,
   RemoteDevicePolicyControl,
-  useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
 export function NodeShortcut({
@@ -115,9 +114,5 @@ export function useComposerDevices() {
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
   const time = now();
-  const allowed = devices?.filter((device) => {
-    return deviceAccessAllowed(device, time);
-  });
-  const expiry = useDeviceExpiry(allowed);
-  return { load, devices, time, expiry };
+  return { load, devices, time };
 }

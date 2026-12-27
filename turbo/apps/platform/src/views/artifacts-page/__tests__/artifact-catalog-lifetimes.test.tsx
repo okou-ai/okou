@@ -27,13 +27,13 @@ function category(name: string) {
 
 /** Let the server finish a read even when its caller has already left. */
 function delayedRead() {
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const replied = context.mocks.deferred<void>();
   return {
     started: started.promise,
-    async hold(request: Request) {
-      started.resolve(request.signal);
+    async hold() {
+      started.resolve();
       await release.promise;
       replied.resolve();
     },
@@ -62,7 +62,7 @@ test.each([
 
     context.mocks.api(
       artifactCatalogContract.list,
-      async ({ request, query, respond }) => {
+      async ({ query, respond }) => {
         const switching = pending === replacement;
         const images = switching && change === "category switches";
         expect(query).toStrictEqual({
@@ -73,7 +73,7 @@ test.each([
           ...(query.cursor ? { cursor: "earlier" } : {}),
         });
         if (pending) {
-          await pending.hold(request);
+          await pending.hold();
           return respond(200, {
             artifacts: [
               images
@@ -123,15 +123,13 @@ test.each([
       }
     };
 
-    const first = await original.started;
+    await original.started;
     pending = replacement;
     changeQuery("first");
-    const second = await replacement.started;
-    expect(first.aborted).toBeTruthy();
+    await replacement.started;
     pending = undefined;
     changeQuery("second");
     await findArtifactAction(latest.title);
-    expect(second.aborted).toBeTruthy();
 
     // Both obsolete responses arrive late, with the oldest arriving last.
     await replacement.finish();
@@ -150,10 +148,8 @@ test.each([
   },
 );
 
-test("Switching pages cancels the prefetch and the pending Favorites read before reopening", async () => {
-  const preloading = delayedRead();
+test("A delayed Favorites response cannot replace the reopened list", async () => {
   const reading = delayedRead();
-  let pending = preloading;
   const plan = artifact({ title: "Work plan.txt" });
   const saved = artifact({
     id: crypto.randomUUID(),
@@ -165,43 +161,35 @@ test("Switching pages cancels the prefetch and the pending Favorites read before
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [plan], nextCursor: null });
   });
-  context.mocks.api(
-    artifactFavoritesContract.list,
-    async ({ request, respond }) => {
-      const item = current;
-      if (item === old) {
-        await pending.hold(request);
-      }
-      return respond(200, {
-        favorites: [
-          { artifactId: item.id, createdAt: item.createdAt, artifact: item },
-        ],
-        nextCursor: null,
-      });
-    },
-  );
+  context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
+    const item = current;
+    if (item === old) {
+      await reading.hold();
+    }
+    return respond(200, {
+      favorites: [
+        { artifactId: item.id, createdAt: item.createdAt, artifact: item },
+      ],
+      nextCursor: null,
+    });
+  });
 
   await setupArtifactCatalogPage(context);
   await findArtifactAction(plan.title);
-  const prefetch = await preloading.started;
-  pending = reading;
   const toggle = () => {
     click(getButtonByName("Favorites", getCatalogMain()));
   };
   toggle();
   await screen.findByRole("status", { name: "Loading artifacts" });
-  const foreground = await reading.started;
-  expect(prefetch.aborted).toBeTruthy();
-  expect(foreground.aborted).toBeFalsy();
+  await reading.started;
   current = saved;
   toggle();
   await findArtifactAction(plan.title);
-  expect(foreground.aborted).toBeTruthy();
 
   toggle();
   await findArtifactAction(saved.title);
   await reading.finish();
-  await preloading.finish();
+  expect(screen.getByText(saved.title)).toBeVisible();
   toggle();
   await findArtifactAction(plan.title);
   toggle();

@@ -183,10 +183,13 @@ function createAudienceSignals(source: ArtifactShareSource) {
     readonly initial: Awaited<ReturnType<typeof loadShareDetails>>;
     readonly details: ReturnType<typeof ownedShareDetails>;
   } | null>(null);
-  const details$ = computed(async (get) => {
+  const current$ = computed(async (get) => {
     const initial = await get(initialRead$);
     const saved = get(saved$);
-    return saved?.initial === initial ? saved.details : initial;
+    return saved?.initial === initial ? saved : { initial, details: initial };
+  });
+  const details$ = computed(async (get) => {
+    return (await get(current$)).details;
   });
   // Permission selection comes from server details, not submitted arguments.
   const persist$ = command(
@@ -197,13 +200,9 @@ function createAudienceSignals(source: ArtifactShareSource) {
     ) => {
       const audience = audienceOf(choice);
       const role = typeof choice === "string" ? undefined : choice.role;
-      const initialRead = get(initialRead$);
-      const [initial, details] = await Promise.all([
-        initialRead,
-        get(details$),
-      ]);
+      const { initial, details } = await get(current$);
       signal.throwIfAborted();
-      if (!details?.status || get(initialRead$) !== initialRead) {
+      if (!details?.status) {
         return;
       }
       if (
@@ -229,9 +228,6 @@ function createAudienceSignals(source: ArtifactShareSource) {
         signal,
       );
       signal.throwIfAborted();
-      if (get(initialRead$) !== initialRead) {
-        return;
-      }
       set(saved$, {
         initial,
         details: ownedShareDetails(
@@ -317,17 +313,11 @@ export type ArtifactShareSession = ReturnType<
 
 function createArtifactShareScope() {
   const selection$ = state<{
-    readonly source: ArtifactShareSource;
+    readonly session: ArtifactShareSession;
     readonly signal: AbortSignal;
   } | null>(null);
   const view$ = computed((get) => {
-    const selection = get(selection$);
-    return (
-      selection && {
-        ...selection,
-        session: createArtifactShareSession(selection.source),
-      }
-    );
+    return get(selection$);
   });
   const session$ = computed((get) => {
     return get(view$)?.session ?? null;
@@ -345,7 +335,7 @@ function createArtifactShareScope() {
         set(selection$, null);
         return;
       }
-      const selection = { source, signal };
+      const selection = { session: createArtifactShareSession(source), signal };
       set(selection$, selection);
 
       signal.addEventListener(

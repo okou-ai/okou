@@ -24,7 +24,7 @@ import {
   setSkillImportPromptShown$,
   skillImportDialogOpen$,
   skillImportDialogProvider$,
-  skillImportDialogSignals$,
+  skillImportDialog,
   skillImportPromptShown$,
 } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Link } from "../router/link.tsx";
@@ -54,7 +54,6 @@ function SkillImportPromptSection() {
   const providerName = useProviderName(provider);
   const promptShown = useGet(skillImportPromptShown$);
   const setPromptShown = useSet(setSkillImportPromptShown$);
-  const signals = useGet(skillImportDialogSignals$);
 
   return (
     <div className="flex flex-col gap-4">
@@ -80,7 +79,7 @@ function SkillImportPromptSection() {
         </SegmentControlItem>
       </SegmentControl>
       <SkillImportPanel
-        signals={signals}
+        signals={skillImportDialog}
         provider={provider}
         providerName={providerName}
         promptToggle={{ shown: promptShown, setShown: setPromptShown }}
@@ -92,8 +91,8 @@ function SkillImportPromptSection() {
 function SkillImportDialogContent() {
   const { t } = useTranslation();
   const close = useSet(closeSkillImportDialog$);
-  const signals = useGet(skillImportDialogSignals$);
-  const results = useLoadable(signals.imported$);
+  const session = useGet(skillImportDialog.session$);
+  const results = useLoadable(skillImportDialog.imported$);
   const count = results.state === "hasData" ? results.data.length : 0;
 
   return (
@@ -116,15 +115,15 @@ function SkillImportDialogContent() {
         <SkillImportPromptSection />
         {/* Until a skill arrives, the footer says the import is waiting;
               the list takes the room once there is one. */}
-        {results.state !== "hasData" || count > 0 ? (
+        {session && (results.state !== "hasData" || count > 0) ? (
           <div className="border-t border-border/60 pt-4">
-            <SkillImportResults signals={signals} scroll />
+            <SkillImportResults signals={skillImportDialog} scroll />
           </div>
         ) : null}
       </div>
       <DialogFooter>
         <div className="mr-auto min-w-0 self-center">
-          {results.state === "hasData" ? (
+          {session && results.state === "hasData" ? (
             <SkillImportStatus count={count} />
           ) : null}
         </div>

@@ -45,10 +45,9 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactActionTooltip } from "./artifact-actions.tsx";
 import {
   artifactFavoriteScope,
-  artifactFavoritesEnabled$,
   emptyArtifactFavoriteTarget$,
 } from "../../signals/artifact-favorites.ts";
-import { ArtifactPreviewFavoriteMenuItem } from "./artifact-favorite-menu-item.tsx";
+import { ArtifactFavoriteMenuItem } from "./artifact-favorite-menu-item.tsx";
 
 export function ArtifactDeleteMoreMenu({
   triggerRef,
@@ -125,22 +124,18 @@ function usePreviewFavorite(
   artifactId: string | undefined,
   favoriteUrl: string | undefined,
 ) {
-  const candidate = useGet(artifactFavoriteScope(surface).session$);
-  const matchesFavorite =
-    candidate &&
-    ("artifactId" in candidate.source
-      ? candidate.source.artifactId === artifactId
-      : candidate.source.url === favoriteUrl);
-  const favoritesEnabled = useLoadable(artifactFavoritesEnabled$);
-  const favorite =
-    favoritesEnabled.state === "hasData" &&
-    favoritesEnabled.data &&
-    matchesFavorite
-      ? candidate
-      : null;
-  const target = useLoadable(favorite?.target$ ?? emptyArtifactFavoriteTarget$);
-  return favorite && target.state === "hasData" && target.data
-    ? favorite
+  const scope = artifactFavoriteScope(surface);
+  const source = useGet(scope.source$);
+  const matches =
+    source &&
+    ("artifactId" in source
+      ? source.artifactId === artifactId
+      : source.url === favoriteUrl);
+  const target = useLoadable(
+    matches ? scope.target$ : emptyArtifactFavoriteTarget$,
+  );
+  return target.state === "hasData" && target.data
+    ? { ...target.data, toggle$: scope.toggle$ }
     : null;
 }
 
@@ -199,7 +194,7 @@ export function ArtifactDeleteButton({
           iconSize={iconSize}
           onDelete={canDelete ? requestDeletion : undefined}
         >
-          {favorite && <ArtifactPreviewFavoriteMenuItem session={favorite} />}
+          {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
         </ArtifactDeleteMoreMenu>
       ) : (
         <Button

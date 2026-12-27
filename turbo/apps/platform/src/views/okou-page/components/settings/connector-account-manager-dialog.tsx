@@ -587,7 +587,7 @@ function ConnectorAccountSearch({ value }: { readonly value: string }) {
         aria-label={findLabel}
         value={value}
         onChange={(event) => {
-          return setSearch(event.target.value, signal);
+          detach(setSearch(event.target.value, signal), Reason.DomCallback);
         }}
         placeholder={findLabel}
       />

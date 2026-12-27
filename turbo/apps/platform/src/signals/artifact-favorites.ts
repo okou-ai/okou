@@ -24,9 +24,8 @@ export const changeArtifactFavorite$ = command(
     signal: AbortSignal,
   ): Promise<boolean> => {
     const owner = get(authenticatedSessionKey$);
-    const enabled = await get(artifactFavoritesEnabled$);
     signal.throwIfAborted();
-    if (!enabled || !owner || owner !== get(authenticatedSessionKey$)) {
+    if (!owner) {
       return false;
     }
     const client = get(apiClient$)(artifactFavoritesContract);
@@ -97,11 +96,26 @@ export const emptyArtifactFavoriteTarget$ = computed(() => {
 export type ArtifactFavoriteSource =
   { readonly url: string } | { readonly artifactId: string };
 
-function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
+function createArtifactFavoriteScope() {
+  const selected$ = state<{
+    readonly source: ArtifactFavoriteSource;
+    readonly owner: string;
+  } | null>(null);
+  const source$ = computed((get) => {
+    const selected = get(selected$);
+    return selected && selected.owner === get(authenticatedSessionKey$)
+      ? selected.source
+      : null;
+  });
   const confirmed$ = state<ArtifactFavoriteTarget | null>(null);
-  const resolved$ = computed(async (get) => {
-    if (!(await get(artifactFavoritesEnabled$))) {
+  const target$ = computed(async (get) => {
+    const source = get(source$);
+    if (!source) {
       return null;
+    }
+    const confirmed = get(confirmed$);
+    if (confirmed) {
+      return confirmed;
     }
     const client = get(apiClient$)(artifactFavoritesContract);
     if ("artifactId" in source) {
@@ -125,56 +139,34 @@ function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
     );
     return result.status === 200 ? result.body : null;
   });
-  const target$ = computed(async (get) => {
-    const resolved = await get(resolved$);
-    const confirmed = get(confirmed$);
-    return resolved && confirmed?.artifactId === resolved.artifactId
-      ? confirmed
-      : resolved;
-  });
+  const reset$ = resetSignal();
   return {
-    source,
+    source$,
     target$,
     toggle$: command(
-      async ({ get, set }, rootSignal: AbortSignal, signal: AbortSignal) => {
-        const target = await get(target$);
-        signal.throwIfAborted();
-        if (!target) {
-          return;
-        }
-        const changed = await set(
-          changeArtifactFavorite$,
-          target.artifactId,
-          !target.favorited,
-          rootSignal,
-          signal,
-        );
-        if (changed) {
-          set(confirmed$, { ...target, favorited: !target.favorited });
+      async (
+        { get, set },
+        target: ArtifactFavoriteTarget,
+        _dismiss$: Command<void, []> | undefined,
+        rootSignal: AbortSignal,
+        signal: AbortSignal,
+      ) => {
+        const selected = get(selected$);
+        if (selected) {
+          signal.throwIfAborted();
+          const changed = await set(
+            changeArtifactFavorite$,
+            target.artifactId,
+            !target.favorited,
+            rootSignal,
+            signal,
+          );
+          if (changed && selected === get(selected$)) {
+            set(confirmed$, { ...target, favorited: !target.favorited });
+          }
         }
       },
     ),
-  };
-}
-
-export type ArtifactFavoriteSession = ReturnType<
-  typeof createArtifactFavoriteSession
->;
-
-function createArtifactFavoriteScope() {
-  const source$ = state<{
-    readonly source: ArtifactFavoriteSource;
-    readonly owner: string;
-  } | null>(null);
-  const reset$ = resetSignal();
-  const session$ = computed((get) => {
-    const selected = get(source$);
-    return selected && selected.owner === get(authenticatedSessionKey$)
-      ? createArtifactFavoriteSession(selected.source)
-      : null;
-  });
-  return {
-    session$,
     select$: command(
       (
         { get, set },
@@ -184,13 +176,12 @@ function createArtifactFavoriteScope() {
         const signal = set(reset$, parentSignal);
         const owner = get(authenticatedSessionKey$);
         const selected = source && owner ? { source, owner } : null;
-        set(source$, selected);
+        set(confirmed$, null);
+        set(selected$, selected);
         signal.addEventListener(
           "abort",
           () => {
-            if (get(source$) === selected) {
-              set(source$, null);
-            }
+            set(selected$, null);
           },
           { once: true },
         );

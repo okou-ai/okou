@@ -8,7 +8,7 @@ import {
   detachedNavigateTo$,
 } from "../route.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
-import { command, computed, state } from "ccstate";
+import { command, state } from "ccstate";
 import { animationFrame } from "signal-timers";
 import {
   pageCatalog,
@@ -65,21 +65,17 @@ export const initializeArtifactCatalogQueryFromRoute$ = command(
     signal.throwIfAborted();
     set(internalPreviewTrigger$, null);
     const category = artifactCatalogCategoryFromSearchParams(params);
-    set(
-      pageCatalog.initializeQuery$,
-      {
-        category,
-        favoritesEnabled,
-        kind: category ? null : artifactCatalogKindFromSearchParams(params),
-        search: params.get("q") ?? "",
-        direction: params.get("direction") === "asc" ? "asc" : "desc",
-        collection:
-          favoritesEnabled && params.get("collection") === "favorites"
-            ? "favorites"
-            : "all",
-      },
-      signal,
-    );
+    set(pageCatalog.initializeQuery$, {
+      category,
+      favoritesEnabled,
+      kind: category ? null : artifactCatalogKindFromSearchParams(params),
+      search: params.get("q") ?? "",
+      direction: params.get("direction") === "asc" ? "asc" : "desc",
+      collection:
+        favoritesEnabled && params.get("collection") === "favorites"
+          ? "favorites"
+          : "all",
+    });
   },
 );
 
@@ -160,12 +156,10 @@ export const clearArtifactLibraryFilters$ = command(
 );
 
 export const artifactCatalogSearch$ = pageCatalog.search$;
-export const artifactCatalogIsSearchQuery$ = pageCatalog.isSearchQuery$;
 export const artifactCatalogFirstPage$ = pageCatalog.firstPage$;
 
 export const setArtifactCatalogSearch$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
-    set(pageCatalog.setSearch$, search, signal);
     const next = new URLSearchParams(get(searchParams$));
     if (search) {
       next.set("q", search);
@@ -173,6 +167,7 @@ export const setArtifactCatalogSearch$ = command(
       next.delete("q");
     }
     set(replaceSearchParams$, next);
+    return set(pageCatalog.setSearch$, search, signal);
   },
 );
 
@@ -189,90 +184,15 @@ export const setArtifactCatalogDirection$ = command(
   },
 );
 
-export const cancelArtifactCatalogQuery$ = command(
-  ({ get, set }, changedSession: boolean) => {
-    set(internalPreviewTrigger$, null);
-    set(
-      pageCatalog.cancelQuery$,
-      !changedSession && get(pathname$) === ROUTES.artifacts,
-    );
-  },
-);
-
+export const cancelArtifactCatalogQuery$ = command(({ set }) => {
+  set(internalPreviewTrigger$, null);
+  set(pageCatalog.cancelQuery$);
+});
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
-
-// Scroll events describe the page already on screen. Only a successfully
-// loaded catalog can supply a cursor. A refetch owns a fresh snapshot, so
-// even a late completion from the old view cannot start its next page.
-const visibleCatalog$ = computed((get) => {
-  const request = get(pageCatalog.catalog$);
-  let nextCursor: string | null = null;
-  const read = async () => {
-    const page = await request;
-    nextCursor = page.nextCursor;
-    return page;
-  };
-  return {
-    page: read(),
-    hasMore() {
-      return nextCursor !== null;
-    },
-  };
-});
-
-export const artifactCatalog$ = computed((get) => {
-  return get(visibleCatalog$).page;
-});
-
-export const artifactCatalogContent$ = pageCatalog.content$;
-
-export const artifactCatalogContentIdentity$ = pageCatalog.contentIdentity$;
-export const artifactCatalogQueryIdentity$ = pageCatalog.queryIdentity$;
-
-export const artifactLibraryResults$ = pageCatalog.libraryResults$;
-
-export const emptyArtifactLibraryContentRef$ = command(
-  (_context, _element: HTMLDivElement | null) => {},
-);
-
-export const artifactCatalogPagingState$ = pageCatalog.pagingState$;
-
+export const artifactLibraryResults$ = pageCatalog.list$;
+export const artifactLibraryContentRef$ = pageCatalog.contentRef$;
+export const artifactLibraryContentCommitted$ = pageCatalog.contentCommitted$;
 export const loadMoreArtifactCatalog$ = pageCatalog.loadMore$;
-
-/** Scroll metrics of the catalog viewport, read when the scroll event fires. */
-interface ArtifactCatalogScrollPosition {
-  readonly scrollHeight: number;
-  readonly scrollTop: number;
-  readonly clientHeight: number;
-}
-
-/**
- * Load the next page when the viewport is scrolled within two viewport heights
- * of the end of the loaded results. Only a catalog that has already loaded can
- * be extended: a pending first page or refetch returns without queueing a load
- * from these scroll metrics, and a failed catalog keeps its retry in the
- * results.
- */
-export const loadMoreArtifactCatalogNearEnd$ = command(
-  async (
-    { get, set },
-    viewport: ArtifactCatalogScrollPosition,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const remaining =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    if (
-      remaining > viewport.clientHeight * 2 ||
-      get(artifactCatalogPagingState$) !== "idle" ||
-      !get(visibleCatalog$).hasMore()
-    ) {
-      return;
-    }
-    signal.throwIfAborted();
-    await set(loadMoreArtifactCatalog$, signal);
-  },
-);
-
 export const loadThroughArtifactCatalog$ = pageCatalog.loadThroughArtifact$;
 
 export const scrollArtifactCardIntoViewRef$ = onRef(

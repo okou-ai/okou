@@ -1,3 +1,4 @@
+import { now } from "../../lib/time.ts";
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -31,7 +32,6 @@ import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceHost,
   OfflineNode,
-  useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -98,10 +98,9 @@ function DeviceMenuContent({
   const mount = useSet(signals.mount$);
   const open = useSet(openThreadRemote$);
   const target = { connectionId, projectId };
-  const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
 
-  const time = useGet(signals.time$);
+  const time = now();
 
   const paired = device.connections.find((c) => {
     return c.id === connectionId;
@@ -118,7 +117,6 @@ function DeviceMenuContent({
   );
   return (
     <div ref={mount}>
-      {expiry}
       <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">

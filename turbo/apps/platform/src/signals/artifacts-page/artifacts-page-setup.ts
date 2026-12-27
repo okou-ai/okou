@@ -24,7 +24,8 @@ import {
 import { libraryArtifactId$ } from "./artifact-location.ts";
 
 const onArtifactsChanged$ = command(({ set }, signal: AbortSignal) => {
-  set(reloadArtifactCatalog$, signal);
+  signal.throwIfAborted();
+  set(reloadArtifactCatalog$);
   return Promise.resolve(false);
 });
 
@@ -35,7 +36,7 @@ export const setupArtifactsPage$ = command(
       "abort",
       () => {
         const changedSession = get(authenticatedSessionKey$) !== sessionKey;
-        set(cancelArtifactCatalogQuery$, changedSession);
+        set(cancelArtifactCatalogQuery$);
         if (changedSession) {
           set(artifactCatalogRowDeletionScope.dismiss$);
           set(closeLightboxImmediately$);
