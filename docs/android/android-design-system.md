@@ -139,8 +139,9 @@ roles and constructs the Material `ColorScheme`:
 
 - `OkouTheme(dark, palette)` supplies the same `OkouColors` to `LocalOkouColors` and its
   `scheme` to Material. Changing the selection updates page and sidebar surfaces, action
-  fills, control accents, state layers and Settings previews together. Grouped surfaces
-  and native status colors keep their platform roles.
+  fills, control accents, state layers and Settings previews together. A nested
+  `OkouTheme` that only changes appearance inherits the workspace palette. Grouped
+  surfaces and native status colors keep their platform roles.
 - Use `textAction` for text buttons. It takes Material `primary` except when the
   matching 10% ripple over `surfaceContainer` would put text below 4.5:1. In that case
   use Web `brand-text-hover` for the label throughout the interaction. Keep tonal
