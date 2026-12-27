@@ -513,6 +513,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     fun cancellingPathEntryRestoresTheFailedChildAndRetrySelectsOnlyThatFolder() {
         val editor = ProjectCreationEditor(restoreFocus = false)
         val reads = mutableListOf<String?>()
+        val children = List(30) { "/home/Archive $it" } + "/home/Atlas"
         val computer =
             ProjectComputer(
                 "host",
@@ -532,7 +533,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     firstAtlasRead -> FolderRead.Failure.Disconnected
                     path == "/other" -> FolderRead.Failure.Missing
                     path == null || path == "/home" ->
-                        FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
+                        FolderRead.Listing("/home", "/", "/home", children, false)
                     else -> FolderRead.Listing(path, "/home", "/home", emptyList(), false)
                 }
             }
@@ -542,8 +543,11 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Computer folder").performClick()
         text("Studio").performClick()
         text("Select “home”").assertIsEnabled()
+        val folders = compose.onNode(hasScrollToIndexAction())
+        folders.performScrollToNode(hasText("Atlas"))
         text("Atlas").performClick()
         text("Select “home”").assertIsNotEnabled()
+        text("Try again").assertIsDisplayed()
         desc("Folder path").performClick()
         desc("Folder path").performTextReplacement("/other")
         text("Open folder").performClick()
@@ -556,6 +560,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("No subfolders").assertIsDisplayed()
         text("Select “Atlas”").assertIsEnabled()
         text("~").performClick()
+        folders.performScrollToNode(hasText("Atlas"))
         text("Atlas").performClick()
         text("Select “Atlas”").performClick()
         onIdle { assertEquals("/home/Atlas", editor.folder?.path) }

@@ -17,14 +17,21 @@ final class ProjectFolderTests: XCTestCase {
     let initial = try XCTUnwrap(browser.request)
     browser.complete(initial, with: .success(home))
     XCTAssertEqual(browser.selection?.path, "/home")
+    let homeList = browser.listID
 
     browser.open("/home/Atlas")
     let child = try XCTUnwrap(browser.request)
     XCTAssertEqual(browser.listing?.path, "/home")
+    XCTAssertEqual(browser.listID, homeList)
     XCTAssertNil(browser.selection)
     browser.complete(child, with: .failure(FolderReadError.denied))
+    XCTAssertNotEqual(browser.listID, homeList)
+    let failedList = browser.listID
     browser.edit()
     browser.address = "/other"
+    browser.open(browser.address)
+    browser.complete(try XCTUnwrap(browser.request), with: .failure(FolderReadError.missing))
+    XCTAssertEqual(browser.listID, failedList)
     browser.cancelEdit()
     XCTAssertNil(browser.request)
     XCTAssertEqual(browser.listing?.path, "/home")

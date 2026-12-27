@@ -466,10 +466,12 @@ silent while preserving in-memory state.
     a parent row and subfolders. If the list is truncated, show an incomplete
     list notice even when there are no results. Show the empty state only for
     a complete listing. Keep the previous directory visible but unselectable
-    during a read and after a failure. Allow retrying or opening a different
-    folder. Send a typed path as entered, preserving spaces. If the computer
-    returns a different directory, treat the read as failed. Allow expansion
-    of `~` and a single trailing slash, but keep folder names byte-exact.
+    during a read and after a failure. If a child fails to open, bring the
+    error and retry action into view even from the end of a long list.
+    Allow retrying or opening a different folder. Send a typed path as
+    entered, preserving spaces. If the computer returns a different directory,
+    treat the read as failed. Allow expansion of `~` and a single trailing
+    slash, but keep folder names byte-exact.
     Only a successful read can make the returned path selectable. The absolute
     path must fit the API limit of 1,024 Unicode code points and survive
     trimming unchanged.

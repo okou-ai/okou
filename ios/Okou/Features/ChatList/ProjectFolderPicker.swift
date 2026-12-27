@@ -138,6 +138,7 @@ struct ProjectFolderBrowser {
   private let connectionID: UUID
   private var browse: Read
   private var editor: PathEdit?
+  private(set) var listID: UUID?
 
   init(target: ProjectFolderTarget) {
     connectionID = target.connectionID
@@ -228,6 +229,8 @@ struct ProjectFolderBrowser {
     case .failure(let error):
       update(.failed(path: current.path, error: error, previous: listing))
     }
+    // Reveal the new listing or its retry row, keeping the text field mounted on edit errors.
+    if !editing { listID = current.id }
   }
 }
 
@@ -332,7 +335,7 @@ struct ProjectDirectoryPicker: View {
             children(listing)
           }
         }
-        .id(browser.listing?.path)
+        .id(browser.listID)
         .font(.okou(.body))
         .safeAreaInset(edge: .bottom) { actions }
         .task(id: request) {

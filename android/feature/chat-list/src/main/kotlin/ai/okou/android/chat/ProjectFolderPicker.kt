@@ -225,7 +225,9 @@ internal fun directoryPage(
             )
         },
     ) {
-        key(listing?.path) {
+        // A failed child keeps the parent listing. Reveal its retry row without resetting edits.
+        val browseFailure = if (input == null) read as? Read.Failed else null
+        key(listing?.path, browseFailure) {
             LazyColumn {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
