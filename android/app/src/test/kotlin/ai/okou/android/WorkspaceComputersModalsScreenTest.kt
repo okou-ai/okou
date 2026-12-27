@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.*
@@ -210,12 +211,20 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun accessWritePreservesSearchFocusInTheOtherPane() {
+    fun accessReturnsUnlessFocusMovesToSearchAfterDismissal() {
         val verification = SuspendGate()
         val model = buildModel(DirectoryStub(reverifyHandler = { verification.hold() }))
         compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
         val access = tag("computer-agent-access-row")
         val search = tag("chat_search_query")
+        // Activate the row without transferring keyboard focus away from search.
+        search.focus().assertIsFocused()
+        access.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        tag("computer-access-sheet").assertIsDisplayed()
+        search.assertIsFocused()
+        pressDialogBack()
+        access.assertIsFocused()
+
         completeOnExit(verification.release) {
             access.confirmAccess(verification)
             search.assertIsNotFocused().focus().assertIsFocused()

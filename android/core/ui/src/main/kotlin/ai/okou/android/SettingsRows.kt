@@ -525,14 +525,9 @@ fun SettingsMenuTrigger(
         }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
-    // Clearing the trigger on open can leave focus in the list behind the sheet.
-    // Only yield while the user can navigate away from a still-disabled trigger.
-    val yieldToList =
-        restoreFocus &&
-            !open &&
-            !holdFocusReturn &&
-            !enabled &&
-            LocalListPaneFocus.current?.value == true
+    YieldToListFocus(restoreFocus && !open && !holdFocusReturn && !enabled) {
+        restoreFocus = false
+    }
     LaunchedWhenInteractive(
         open,
         enabled,
@@ -543,11 +538,9 @@ fun SettingsMenuTrigger(
         inputMode,
         restoreFocus,
         holdFocusReturn,
-        yieldToList,
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
-        if (yieldToList) restoreFocus = false
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false

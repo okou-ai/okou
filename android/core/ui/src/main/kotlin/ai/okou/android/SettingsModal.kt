@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
@@ -71,9 +72,23 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
 val LocalSettingsSheetExpanded = compositionLocalOf { true }
+
+/** Ignore focus already behind the modal. Only a new move to the list cancels a delayed return. */
+@Composable
+internal fun YieldToListFocus(waiting: Boolean, onMove: () -> Unit) {
+    if (!waiting) return
+    val list = LocalListPaneFocus.current ?: return
+    val move by rememberUpdatedState(onMove)
+    LaunchedWhenInteractive(list) {
+        snapshotFlow { list.value }.drop(1).first { it }
+        move()
+    }
+}
 
 /** Only the control that opened a shared modal returns focus when its host is ready again. */
 @Composable
@@ -81,13 +96,15 @@ fun rememberModalOpener(
     focus: FocusRequester,
     holdFocusReturn: Boolean,
     open: () -> Unit,
+    enabled: Boolean = true,
 ): () -> Unit {
     var pending by remember(focus) { mutableStateOf(false) }
     val input = LocalInputModeManager.current
-    val listFocus = LocalListPaneFocus.current
-    LaunchedWhenInteractive(pending, enabled = pending && !holdFocusReturn) {
+    val hostReady = pending && !holdFocusReturn
+    YieldToListFocus(hostReady && !enabled) { pending = false }
+    LaunchedWhenInteractive(pending, enabled = hostReady && enabled) {
         pending = false
-        if (listFocus?.value != true) focus.restoreFocusIfKeyboard(input)
+        focus.restoreFocusIfKeyboard(input)
     }
     return {
         pending = true
@@ -104,19 +121,20 @@ fun Modifier.restoreDetailFocusAfterModal(
     onConsumed: () -> Unit,
 ): Modifier {
     val windowFocused = pending && LocalWindowInfo.current.isWindowFocused
+    val waiting = windowFocused && target != null && !targetEnabled
+    YieldToListFocus(waiting, onConsumed)
     // Attaching an observer at dismissal can report existing focus as a new user move.
-    val onMove by rememberUpdatedState(if (windowFocused && !targetEnabled) onConsumed else null)
+    val onMove by rememberUpdatedState(if (waiting) onConsumed else null)
     val observeFocus: (FocusState) -> Unit = remember {
         { focus -> if (focus.hasFocus) onMove?.invoke() }
     }
     if (pending) {
         val input = LocalInputModeManager.current
-        val requester = if (LocalListPaneFocus.current?.value == true) null else target
         LaunchedWhenInteractive(
-            requester,
-            enabled = requester == null || targetEnabled && windowFocused,
+            target,
+            enabled = target == null || targetEnabled && windowFocused,
         ) {
-            requester?.restoreFocusIfKeyboard(input)
+            target?.restoreFocusIfKeyboard(input)
             onConsumed()
         }
     }

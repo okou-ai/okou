@@ -519,8 +519,10 @@ iOS, outdated computers surface the Help card message
 - On Android, go back from the duration review with both Back and
   `Choose a different duration`. Check the originating row with a keyboard
   and verify that touch leaves it unfocused. Neither action grants access.
-- In a two-pane layout, focus the search field while access is being saved.
-  Verify that the field keeps focus when the write finishes.
+- In a two-pane layout, open access with search still focused behind the
+  dialog. Cancel and verify that focus returns to the access row. Then move
+  focus to search while access is being saved and verify it stays there when
+  the write finishes.
 - On Android, cancel an update while the action is temporarily disabled.
   Check that focus returns when `Update` becomes available again. Repeat
   after moving focus to Back and verify that Back keeps focus.

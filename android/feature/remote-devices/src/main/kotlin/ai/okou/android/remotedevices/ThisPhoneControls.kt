@@ -364,8 +364,9 @@ internal fun PhoneConnection(
                         val open =
                             rememberModalOpener(
                                 focus,
-                                unlinkOpen || !enabled || !LocalWindowInfo.current.isWindowFocused,
+                                unlinkOpen || !LocalWindowInfo.current.isWindowFocused,
                                 onUnlink,
+                                enabled = enabled,
                             )
                         val modifier = Modifier.focusRequester(focus)
                         if (showSlot) SlotNote(enabled, open, modifier)

@@ -379,29 +379,27 @@ internal class ComputerToolsUiTest {
                 menu.performClick()
                 compose.onNodeWithText("Unlink").performClick()
             }
-            fun cancelWhileDisabled(open: () -> Unit) {
-                compose
-                    .onNodeWithContentDescription("Back")
-                    .performSemanticsAction(SemanticsActions.RequestFocus)
-                    .assertIsFocused()
+            fun cancelWhileDisabled(open: () -> Unit, behind: SemanticsNodeInteraction) {
+                behind.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 open()
                 compose.onNodeWithText("Unlink").assertIsEnabled()
                 compose.runOnIdle { enabled = false }
                 compose.onNodeWithText("Unlink").assertIsNotEnabled()
                 compose.onNodeWithText("Cancel").performClick()
                 slot.assert(!hasAnyDescendant(isFocused()))
+                behind.assertIsFocused()
             }
 
-            cancelWhileDisabled(::openLink)
+            cancelWhileDisabled(::openLink, search)
             compose.runOnIdle { enabled = true }
             slot.assert(hasAnyDescendant(isFocused()))
 
-            cancelWhileDisabled(::openMenu)
+            cancelWhileDisabled(::openMenu, search)
             compose.runOnIdle { enabled = true }
             menu.assertIsFocused()
 
             for (open in listOf(::openLink, ::openMenu)) {
-                cancelWhileDisabled(open)
+                cancelWhileDisabled(open, compose.onNodeWithContentDescription("Back"))
                 search.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
                 search.assertIsFocused()
                 compose.runOnIdle { enabled = true }
