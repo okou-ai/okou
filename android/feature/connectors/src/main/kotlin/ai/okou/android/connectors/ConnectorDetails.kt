@@ -90,6 +90,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -206,6 +207,7 @@ fun ConnectorDetails(
     var deleteSessionName by remember { mutableStateOf<String?>(null) }
     var menuDismissToken by remember { mutableIntStateOf(0) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
+    var restoreAddFocus by remember(state.target) { mutableStateOf(false) }
     var restoreMoreFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
@@ -259,8 +261,7 @@ fun ConnectorDetails(
             when {
                 previous == ConnectorPanel.Share -> restoreMoreFocus = true
                 account != null -> restoreAccountFocus = true
-                showsAddAccount && state.accounts.data != null ->
-                    addFocus.restoreFocusIfKeyboard(inputMode)
+                else -> restoreAddFocus = true
             }
         }
     }
@@ -298,8 +299,8 @@ fun ConnectorDetails(
         panel = null
         if (account != null) {
             restoreAccountFocus = true
-        } else if (showsAddAccount && state.accounts.data != null) {
-            addFocus.restoreFocusIfKeyboard(inputMode)
+        } else {
+            restoreAddFocus = true
         }
     }
     val confirmingDisconnect = disconnectImpact != null
@@ -354,14 +355,22 @@ fun ConnectorDetails(
         restoreMoreFocus = false
         if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
     }
+    LaunchedWhenInteractive(
+        restoreAddFocus,
+        panel,
+        showsAddAccount,
+        canModify,
+        enabled = restoreAddFocus && panel == null && LocalWindowInfo.current.isWindowFocused,
+    ) {
+        restoreAddFocus = false
+        if (showsAddAccount && canModify) addFocus.restoreFocusIfKeyboard(inputMode)
+    }
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
         if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
             if (!busy) model.dismissAction()
             panel = null
             accountId = null
-            if (showsAddAccount && state.accounts.data != null) {
-                addFocus.restoreFocusIfKeyboard(inputMode)
-            }
+            restoreAddFocus = true
         }
     }
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
@@ -379,7 +388,7 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
                     panel = null
                     accountId = null
-                    if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
+                    restoreAddFocus = true
                 }
                 model.clearImpact()
                 model.dismissAction()
@@ -425,7 +434,7 @@ fun ConnectorDetails(
                             panel = ConnectorPanel.NameAccount
                         } else {
                             panel = null
-                            if (showsAddAccount) addFocus.restoreFocusIfKeyboard(inputMode)
+                            restoreAddFocus = true
                         }
                     }
                 }

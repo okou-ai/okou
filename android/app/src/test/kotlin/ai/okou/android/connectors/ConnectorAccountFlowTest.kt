@@ -514,6 +514,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             waitGone(hasText("工作日历"))
             assertDisplayed("协作日历")
+            text("Add account").assertIsFocused()
             assertEquals(1, fixture.disconnectRequests.get())
         }
     }

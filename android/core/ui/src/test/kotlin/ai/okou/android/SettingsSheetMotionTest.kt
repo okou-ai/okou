@@ -455,6 +455,25 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun rootHeaderBackHonorsDiscardGuardBeforeClosing() {
+        renderPredictiveBack {
+            confirmations++
+            discardAllowed
+        }
+        val back = compose.onNodeWithContentDescription("Back")
+        back.performClick()
+        back.assertIsDisplayed()
+        assertEquals(1, confirmations)
+        assertEquals(0, dismisses)
+
+        compose.runOnIdle { discardAllowed = true }
+        back.performClick()
+        assertDismissed()
+        assertEquals(2, confirmations)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun writeLockImeAndDiscardGuardKeepTheirBackPrecedence() {
         renderPredictiveBack {

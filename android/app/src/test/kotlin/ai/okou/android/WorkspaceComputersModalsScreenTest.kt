@@ -154,6 +154,42 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
+    fun accessReviewReturnsToTheChosenDurationBeforeLeavingTheSheet() {
+        val model = buildModel(DirectoryStub())
+        compose.setContent { ComputersHub(model, selected = "dev-owned") }
+        val access = tag("computer-agent-access-row")
+        access.scrollAndClick()
+        text("Allow for 24 hours").performClick()
+        text("Block access").assertDoesNotExist()
+        node(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        text("Allow for 24 hours").assertIsFocused()
+
+        text("Allow for 1 hour").performClick()
+        text("Choose a different duration").performClick()
+        text("Allow for 1 hour").assertIsFocused()
+        pressDialogBack()
+        tag("computer-access-sheet").assertDoesNotExist()
+        access.assertIsFocused()
+    }
+
+    @Test
+    @KeyboardInput
+    fun closingSharedComputerUsageReturnsToTheMenuWithoutManagementRights() {
+        val device =
+            ownedDevice()
+                .copy(sharedWithMe = true, supportsResources = true, supportsTunnelV3 = true)
+        val model = buildModel(DirectoryStub(listOf(device)))
+        compose.setContent { ComputersHub(model, selected = device.id) }
+        val menu = tag("computer-manage")
+        menu.performClick()
+        text("System usage").performClick()
+        menu.assertIsNotFocused()
+        text("Close").performClick()
+        menu.assertIsFocused()
+    }
+
+    @Test
     fun offlineComputerCanSeedAChatButCannotStartLiveMonitoring() {
         val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
         val model = buildModel(DirectoryStub(listOf(device), HostState.Offline))

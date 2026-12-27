@@ -52,6 +52,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -70,6 +71,25 @@ import androidx.compose.ui.window.SecureFlagPolicy
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
 val LocalSettingsSheetExpanded = compositionLocalOf { true }
+
+/** Only the control that opened a shared modal returns focus when its host is ready again. */
+@Composable
+fun rememberModalOpener(
+    focus: FocusRequester,
+    holdFocusReturn: Boolean,
+    open: () -> Unit,
+): () -> Unit {
+    var pending by remember(focus) { mutableStateOf(false) }
+    val input = LocalInputModeManager.current
+    LaunchedWhenInteractive(pending, enabled = pending && !holdFocusReturn) {
+        pending = false
+        focus.restoreFocusIfKeyboard(input)
+    }
+    return {
+        pending = true
+        open()
+    }
+}
 
 /**
  * A sheet, or a centred dialog in a wide window: Material's `ModalBottomSheet` (drag, scrim, Back

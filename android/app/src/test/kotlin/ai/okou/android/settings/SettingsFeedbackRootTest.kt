@@ -186,6 +186,35 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
+    @KeyboardInput
+    fun cancellingAccountPromptsReturnsToTheInvokingMenuOrProviderRow() {
+        interceptCommands { request ->
+            if (
+                request.requestUrl?.encodedPath ==
+                    "/api/model-providers/claude-code/device-auth/sessions"
+            )
+                errorResponse("BAD_REQUEST", "Unavailable", 400)
+            else null
+        }
+        openSettings()
+        openSection("Subscriptions")
+        val more = awaitMatch(hasContentDescription("More actions for ChatGPT, work@example.com"))
+        more.scrollAndClick()
+        awaitClick("Disconnect")
+        awaitShown("Disconnect ChatGPT account?")
+        more.assertIsNotFocused()
+        text("Cancel").performClick()
+        more.assertIsFocused()
+
+        val connect = desc("Connect account · Claude")
+        connect.scrollAndClick()
+        awaitShown("Connect Claude")
+        text("Cancel").performClick()
+        connect.assertIsFocused()
+        more.assertIsNotFocused()
+    }
+
+    @Test
     fun accountRemovedWhileAwayClosesItsDisconnectConfirmationOnRefresh() {
         openSettings()
         openSection("Subscriptions")

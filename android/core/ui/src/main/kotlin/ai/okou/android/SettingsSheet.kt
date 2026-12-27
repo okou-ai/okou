@@ -353,7 +353,8 @@ fun <P : Any> SettingsSheet(
     val compactHeight = isShortWindowHeight(window.height)
     val fullScreen = alwaysFullScreen || compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
-    val headerBackAction = onBack ?: onDismiss
+    val headerBackAction: () -> Unit =
+        onBack ?: { if (confirmDismiss?.invoke() != false) onDismiss() }
     val separateBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !separateBody
     val modalFeedback = feedback?.takeIf {

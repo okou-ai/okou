@@ -94,12 +94,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -119,7 +119,6 @@ private enum class DetailFocusTarget {
     Update,
     Access,
     Sharing,
-    Manage,
 }
 
 private val sharingFooterStatusLabels =
@@ -206,7 +205,6 @@ fun ComputerDetailHost(
         val updateFocus = remember { FocusRequester() }
         val sharingFocus = remember { FocusRequester() }
         val accessFocus = remember { FocusRequester() }
-        val manageFocus = remember { FocusRequester() }
         var usageOpen by remember { mutableStateOf(false) }
         var openingChat by remember { mutableStateOf(false) }
         var chatFailed by remember { mutableStateOf(false) }
@@ -227,7 +225,8 @@ fun ComputerDetailHost(
         val accessVisible = accessOpen && device?.controlPolicy(now) != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
-        val modalVisible = updateVisible || accessVisible || editor != null || deleteVisible
+        val modalVisible =
+            updateVisible || accessVisible || editor != null || deleteVisible || usageVisible
         LaunchedEffect(
             updateDialogOpen,
             updateVisible,
@@ -248,11 +247,7 @@ fun ComputerDetailHost(
         }
         fun closeEditor(current: ComputerEditor) {
             model?.closeEditor(current)
-            restoreFocus =
-                when (current) {
-                    is ComputerEditor.Sharing -> DetailFocusTarget.Sharing
-                    is ComputerEditor.Rename -> DetailFocusTarget.Manage
-                }
+            if (current is ComputerEditor.Sharing) restoreFocus = DetailFocusTarget.Sharing
         }
         if (editor != null && editor.result == RemoteDeviceMutationResult.Succeeded) {
             LaunchedWhenInteractive(editor) { closeEditor(editor) }
@@ -266,28 +261,22 @@ fun ComputerDetailHost(
                 !updating
         val canFocusSharing = device != null && device.canShare && device.sharing != null
         val canFocusAccess = device?.controlPolicy(now) != null
-        val canFocusManage = device != null && device.canManage && canManagePhone
         LaunchedWhenInteractive(
             restoreFocus,
-            modalVisible,
             canFocusUpdate,
             canFocusSharing,
             canFocusAccess,
-            canFocusManage,
+            enabled =
+                restoreFocus != null && !modalVisible && LocalWindowInfo.current.isWindowFocused,
         ) {
             val target = restoreFocus ?: return@LaunchedWhenInteractive
-            if (modalVisible) return@LaunchedWhenInteractive
             val requester =
                 when (target) {
                     DetailFocusTarget.Update -> updateFocus.takeIf { canFocusUpdate }
                     DetailFocusTarget.Sharing -> sharingFocus.takeIf { canFocusSharing }
                     DetailFocusTarget.Access -> accessFocus.takeIf { canFocusAccess }
-                    DetailFocusTarget.Manage -> manageFocus.takeIf { canFocusManage }
                 }
-            if (requester != null) {
-                withFrameNanos {}
-                requester.restoreFocusIfKeyboard(inputMode)
-            }
+            requester?.restoreFocusIfKeyboard(inputMode)
             restoreFocus = null
         }
 
@@ -357,7 +346,7 @@ fun ComputerDetailHost(
                                     (phone != null || link.canManageRemotely(device)) &&
                                     phone?.status != AndroidNodeHostStatus.Stopping,
                             busy = openingChat,
-                            focus = manageFocus,
+                            holdFocusReturn = modalVisible,
                             onNewChat =
                                 onNewChat
                                     ?.takeIf { device.isLinkedComputer }
@@ -504,6 +493,7 @@ fun ComputerDetailHost(
                                 onRetryUnlink = {
                                     model.unlinkPhone(phone.link) { onDeleted(selectedId) }
                                 },
+                                unlinkOpen = deleteVisible,
                             )
                         }
                         val help = computerConnectionHelp(device, presence)
@@ -708,7 +698,6 @@ fun ComputerDetailHost(
                                 if (!deletePending) {
                                     deleteDialogOpen = false
                                     deleteError = null
-                                    restoreFocus = DetailFocusTarget.Manage
                                 }
                             },
                             onConfirm = {
@@ -817,7 +806,7 @@ private fun ComputerManageMenu(
     local: Boolean,
     enabled: Boolean,
     busy: Boolean,
-    focus: FocusRequester,
+    holdFocusReturn: Boolean,
     onNewChat: (() -> Unit)?,
     onUsage: (() -> Unit)?,
     onRename: () -> Unit,
@@ -830,6 +819,7 @@ private fun ComputerManageMenu(
     val delete = stringResource(if (local) R.string.phone_unlink else R.string.computers_delete)
     SettingsMenuTrigger(
         enabled = enabled && !busy,
+        holdFocusReturn = holdFocusReturn || !LocalWindowInfo.current.isWindowFocused,
         menu = { expanded, close ->
             fun item(label: String, destructive: Boolean = false, action: () -> Unit) =
                 WorkspaceMenuItem(label, destructive = destructive) {
@@ -859,7 +849,7 @@ private fun ComputerManageMenu(
         IconButton(
             onClick = open,
             enabled = enabled && !busy,
-            modifier = trigger.focusRequester(focus).testTag("computer-manage"),
+            modifier = trigger.testTag("computer-manage"),
             colors =
                 IconButtonDefaults.iconButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface,

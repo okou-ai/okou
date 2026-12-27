@@ -412,7 +412,8 @@ probes.
 - Choosing a duration first advances the sheet/panel to `Allow agent access?`:
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
-  the choices.
+  the choices. On Android, restore keyboard focus to the selected duration
+  if it is still available.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
@@ -506,6 +507,9 @@ iOS, outdated computers surface the Help card message
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, go back from the duration review with both Back and
+  `Choose a different duration`. Check the originating row with a keyboard
+  and verify that touch leaves it unfocused. Neither action grants access.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Cancel at the picker and at confirmation. Rename a
   shared folder without losing permission, return and check its name and access level.
