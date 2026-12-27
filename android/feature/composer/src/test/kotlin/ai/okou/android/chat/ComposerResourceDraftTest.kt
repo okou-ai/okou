@@ -423,7 +423,7 @@ internal class ComposerResourceDraftTest {
                 """{"type":"source","kind":"mcp","clientId":"${"x".repeat(2048)}","clientName":"${"n".repeat(120)}"}""",
             )) {
             val original = document("$source,$skill")
-            val draft = checkNotNull(Draft().prependSuggestion(original, null, null))
+            val draft = checkNotNull(Draft().combineHandoff(original, null, null))
             assertEquals(original, draft.draftDocument())
             assertSentMessage(original, draft)
         }

@@ -771,7 +771,8 @@ syncs.
     arrives while typing in the empty editor after Send, show the replacement
     first and the new input after a blank line. Save both together. This also
     applies when another device saves between the first read after rejection
-    and the autosave. If the original is still unchanged at commit, save the
+    and the autosave. Preserve quotes, their notes and any For You context
+    when combining the drafts. If the original is still unchanged at commit, save the
     new input alone. If that save succeeds but its response is lost, keep
     subsequent typing or erasure across restarts without appending a second
     copy. If the user has already sent that input successfully, keep it out

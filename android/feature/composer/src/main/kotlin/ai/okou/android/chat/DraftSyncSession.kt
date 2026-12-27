@@ -159,8 +159,9 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             }
         val updated =
             when {
-                suggestion != null ->
-                    destination.prependSuggestion(
+                // Native quote editors cannot carry hidden parts from a pending handoff.
+                suggestion != null || separateEdits && local.structuredParts != null ->
+                    destination.combineHandoff(
                         suggestion,
                         if (useRemote) document.messageParts() else null,
                         local.takeIf { separateEdits },

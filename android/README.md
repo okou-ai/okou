@@ -1870,7 +1870,9 @@ and leaves the save pending for the next read.
 
 When another device replaces the original before the read or the commit,
 Android shows the saved draft first, appends the independent input after a
-blank line and saves both against the new snapshot. Retrying the rejected
+blank line and saves both against the new snapshot. When a For You preset
+is pending, the combined message keeps its hidden context alongside the
+other device's quotes and notes. Retrying the rejected
 message keeps its original event ID and cannot clear the replacement.
 Edits to a loaded draft keep their own merge base. Sending before a
 replacement loads sends only the local input.

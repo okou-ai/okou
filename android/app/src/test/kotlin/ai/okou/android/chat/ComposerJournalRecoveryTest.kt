@@ -1232,6 +1232,52 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun aConcurrentQuoteKeepsThePendingSuggestionContextThroughReopen() = check { f ->
+        val (model, _) = rejectOriginal(f)
+        val context = parseJsonObject("""{"type":"additional_info","text":"Action context"}""")
+        val suggestion =
+            plainDraftDocument("Review", structuredParts = listOf(context, textDraftPart("Review")))
+        val quote =
+            parseJsonObject(
+                """{"type":"feedback","quote":"Point","note":[{"type":"text","text":"Check"}]}""",
+            )
+        val remote = plainDraftDocument("B", structuredParts = listOf(quote, textDraftPart("B")))
+        val winner = syncSnapshot(5)
+        val saved = syncSnapshot(6)
+        f.persistNextSave(saved)
+        f.api.chats.interceptCommandPath(conditionalPath, "PUT") {
+            f.api.drafts[path] = JsonObject(remote + ("sync" to winner))
+            """{"sync":$winner,"refresh":true}""".toJsonResponse()
+        }
+        val reading = RequestBarrier()
+        f.api.beforeDraftRead = { reading.hold() }
+        val handoff = async { model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion) }
+        reading.run {
+            reading.await()
+            model.edit(target, "C")
+        }
+        handoff.await()
+        model.uiState.first { it.draft(target)?.sync == saved }
+        val expected =
+            listOf(
+                quote,
+                textDraftPart("B"),
+                textDraftPart("\n\n"),
+                context,
+                textDraftPart("Review"),
+                textDraftPart("\n\n"),
+                textDraftPart("C"),
+            )
+        assertEquals(
+            JsonArray(expected),
+            f.api.drafts.getValue(path).getValue("draftUserMessage").jsonObject["parts"],
+        )
+        f.reopen()
+        val restored = checkNotNull(f.open().awaitSync(durable = true).draft(target))
+        assertEquals(expected, restored.sendMessageParts())
+    }
+
+    @Test
     fun aFailedConflictReadKeepsNewerTypingForReopen() = check { f ->
         val (model, _) = rejectOriginal(f, "ABC")
         val saving = RequestBarrier(timeoutSeconds = 15)
