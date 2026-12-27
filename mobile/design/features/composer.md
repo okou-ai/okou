@@ -772,9 +772,12 @@ syncs.
     first and the new input after a blank line. Save both together. This also
     applies when another device saves between the first read after rejection
     and the autosave. If the original is still unchanged at commit, save the
-    new input alone. If Android
-    exits before confirmation, reopen the saved draft with the new input in
-    the same order, even when the saved draft is still the original message.
+    new input alone. If that save succeeds but its response is lost, keep
+    subsequent typing or erasure across restarts without appending a second
+    copy. A different device's identical text remains a separate draft.
+    If Android exits before confirming the send, reopen the saved draft with
+    the new input in the same order, even when the saved draft is still the
+    original message.
     Never replay the interrupted send. Sending before the saved draft loads
     sends only the local input. A later send includes the full visible draft.
     If saving the next draft replaces a sent message's draft, keep

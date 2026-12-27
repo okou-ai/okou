@@ -1,4 +1,7 @@
-import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
+import type {
+  DraftReplacement,
+  SuggestionPreset,
+} from "@okouai/api-contracts/validators/chat-threads";
 import type { ChatThreadFollowup } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import type {
   ChatThreadWorkspace,
@@ -8,6 +11,7 @@ import type {
 
 export type ChatThreadWorkspaceColumn = ChatThreadWorkspace;
 export type ChatThreadDraftAttachments = PersistedAttachment[];
+export type ChatThreadDraftReplacement = DraftReplacement;
 
 export interface LastThreadRunFollowup {
   // Older API builds can advance last_run_id without clearing this column.

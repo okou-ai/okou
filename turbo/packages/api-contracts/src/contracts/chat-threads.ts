@@ -53,6 +53,7 @@ import { runFailureReasonTokenSchema } from "./run-failure-reasons";
 import {
   draftWriteFields,
   draftReceiptSchema,
+  draftReplacementSchema,
   CHAT_THREAD_USAGE_RUN_LIMIT,
   persistedAttachmentSchema,
   chatThreadEventIdSchema,
@@ -763,7 +764,15 @@ export const chatThreadDraftContract = c.router({
         boolean(),
         zEnum(["ifUnchanged", "replaceIfUnchanged"]),
       ]).optional(),
-    }).superRefine(requireUserMessageForDraftAttachments),
+      replacement: draftReplacementSchema.optional(),
+    })
+      .superRefine(requireUserMessageForDraftAttachments)
+      .refine((body) => {
+        return (
+          (body.sent === "replaceIfUnchanged") ===
+          (body.replacement !== undefined)
+        );
+      }, "Only a conditional replacement requires a replacement identity"),
     responses: {
       200: draftReceiptSchema,
       400: apiErrorSchema,

@@ -11,6 +11,7 @@ import {
 } from "@okouai/core/realtime-draft";
 import {
   readStoredDraftMessage,
+  type DraftReplacement,
   type DraftSnapshot,
 } from "@okouai/api-contracts/validators/chat-threads";
 import type { ThreadComposerDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
@@ -134,6 +135,9 @@ async function readSnapshot(db: ReadonlyDb, target: Target) {
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
+    ...(draft && "draftReplacement" in draft && draft.draftReplacement
+      ? { replacement: draft.draftReplacement }
+      : {}),
     draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
       target,
@@ -196,6 +200,7 @@ export const commitDraft$ = command(
         epoch: base.epoch,
         branch: sent ? emptyDraft() : editBranch(body, base),
         sent,
+        replacement: body.replacement ?? null,
         expectedSignature:
           typeof body.sent === "string" ? base.signature : undefined,
       },
@@ -234,6 +239,7 @@ type DraftEdit =
       epoch: number;
       branch: Uint8Array;
       sent: boolean;
+      replacement: DraftReplacement | null;
       expectedSignature: string | undefined;
     }
   | { kind: "ios"; readSignature: string; body: ThreadComposerDraftRequest };
@@ -315,7 +321,10 @@ const writeDraft$ = command(
             draftUserMessage: draftUserMessage ?? { version: 1, parts: [] },
             draftAttachments: draftAttachments ?? null,
             suggestionPreset,
-            snapshot: fields,
+            snapshot: {
+              ...fields,
+              draftReplacement: edit.kind === "sync" ? edit.replacement : null,
+            },
           },
           signal,
         );

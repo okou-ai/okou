@@ -1851,19 +1851,19 @@ refresh. Only acceptance records the version to clear in the journal. The
 private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
 
 After rejection, Android reads the draft before saving independent input.
-If it reads the submitted version, the journal records a conditional replacement.
-The private composer PUT checks that version again at commit time with
-`sent: "replaceIfUnchanged"`. A match saves the new input in the same epoch.
-On a conflict the server keeps the winning draft and Android rereads it with
-the latest input still pending, including after a failed read and restart.
-A recovery read can finish before a save whose response was lost. While the
-version remains unchanged, Android remembers those attempts in memory. If the
-next version matches a complete attempted draft, Android continues from that
-version with any newer typing. An unreadable success response stops automatic
-retries and leaves the save pending for the next read. A definitive rejection
-rules out that attempt even if another device saves identical input.
-After restart Android can compare only the draft restored from the journal.
-It captures that draft before applying new edits.
+If it reads the submitted version, the journal assigns the new input a
+replacement ID. The ID survives edits and restarts. Each conditional PUT
+sends that ID and the local edit revision with `sent: "replaceIfUnchanged"`.
+At commit the server checks the submitted version again. A match saves the
+draft and replacement identity together in the same epoch. Later ordinary
+writes clear the identity. A conflict leaves the winning draft untouched.
+
+After a conflict or lost response, Android checks the next saved version
+for its replacement ID. A match confirms the recorded edit revision. Later
+typing or an explicit erase continues from that version, even after a restart.
+The same text from a different writer remains independent. An unreadable
+success response stops automatic retries and leaves the save pending for
+the next read.
 
 When another device replaces the original before the read or the commit,
 Android shows the saved draft first, appends the independent input after a
@@ -1872,9 +1872,10 @@ message keeps its original event ID and cannot clear the replacement.
 Edits to a loaded draft keep their own merge base. Sending before a
 replacement loads sends only the local input.
 
-After process death, an unconfirmed send is never replayed. The first signed
-read combines independent input with the saved draft, even if the saved draft
-is still the original message. A later manual send includes the visible text.
+After process death, an unconfirmed send is never replayed. If Android exited
+before acquiring a replacement ID, the first signed read combines independent
+input with the saved draft, even if it is still the original message. A later
+manual send includes the visible text.
 
 Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels

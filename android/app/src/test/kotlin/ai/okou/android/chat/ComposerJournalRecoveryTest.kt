@@ -812,6 +812,21 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun aRejectedReplacementCannotClaimAnIdenticalRemoteDraftAfterRestart() = check { f ->
+        val (model, _) = rejectOriginal(f, "ABC")
+        f.api.chats.interceptCommandPath(conditionalPath, "PUT") {
+            MockResponse().setResponseCode(400)
+        }
+        model.edit(target, "C")
+        model.awaitSync(ComposerSync.Failed, durable = true)
+        f.reopen()
+        f.api.drafts[path] = JsonObject(plainDraftDocument("C") + ("sync" to syncSnapshot(5)))
+        f.persistNextSave(syncSnapshot(6))
+        assertEquals("C\n\nC", f.open().awaitSync(durable = true).entry(target).text)
+        assertEquals("C\n\nC", f.serverText())
+    }
+
+    @Test
     fun unreadableReplacementReceiptDoesNotDuplicateTheSavedDraftOnRefresh() = check { f ->
         val (model, _) = rejectOriginal(f, "ABC")
         val saved = syncSnapshot(5)
@@ -829,6 +844,41 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
         assertEquals("C", confirmed.entry(target).text)
         assertEquals(saved, confirmed.draft(target)?.sync)
         assertEquals(1, f.api.requests.count { it.method == "PUT" })
+    }
+
+    @Test
+    fun editsPersistedBeforeRestartContinueTheCommittedReplacement() = check { f ->
+        f.reopenAfterLostReplacement("CD")
+    }
+
+    @Test
+    fun erasingBeforeRestartDoesNotResurrectTheCommittedReplacement() = check { f ->
+        f.reopenAfterLostReplacement("")
+    }
+
+    private suspend fun Fixture.reopenAfterLostReplacement(latest: String) {
+        val (model, _) = rejectOriginal(this, "ABC")
+        val saved = syncSnapshot(5)
+        val saving = RequestBarrier(timeoutSeconds = 15)
+        api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            api.requests += request
+            api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            saving.hold()
+            """{"sync":$saved,"refresh":""".toJsonResponse()
+        }
+        saving.run {
+            model.edit(target, "C")
+            saving.await()
+            model.editDurable(latest)
+        }
+        model.awaitSync(ComposerSync.Failed, durable = true)
+        reopen()
+        persistNextSave(syncSnapshot(6))
+        val restored = open().awaitSync(durable = true)
+        assertEquals(latest, restored.entry(target).text)
+        assertEquals(latest, serverText())
+        val edit = api.requests.single { it.method == "PUT" && it.requestUrl?.encodedPath == path }
+        assertEquals(saved, edit.jsonBody()["sync"])
     }
 
     @Test
@@ -1207,16 +1257,18 @@ internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
 
     private suspend fun Fixture.loseReplacementReceipt(
         latest: String,
-        delayedWinner: String? = null,
+        delayCommit: Boolean = false,
+        remoteWinner: String? = null,
         expected: String = latest,
     ) {
         val (model, _) = rejectOriginal(this, "ABC")
         val saved = syncSnapshot(5)
+        val retry = delayCommit || remoteWinner != null
         val saving = RequestBarrier(timeoutSeconds = 15)
         persistNextSave(syncSnapshot(6))
         api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
-            if (delayedWinner == null)
+            if (!retry)
                 api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
             saving.hold()
             MockResponse().setResponseCode(502)
@@ -1225,12 +1277,15 @@ internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
             model.edit(target, "C")
             saving.await()
             if (latest != "C") model.editDurable(latest)
-            if (delayedWinner != null) {
+            if (retry) {
                 // The recovery GET still sees ABC. A commit wins before the retry arrives.
+                val winner =
+                    if (remoteWinner == null)
+                        api.requests.single { it.method == "PUT" }.jsonBody() - "sent"
+                    else plainDraftDocument(remoteWinner)
                 api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
                     api.requests += request
-                    api.drafts[path] =
-                        JsonObject(plainDraftDocument(delayedWinner) + ("sync" to saved))
+                    api.drafts[path] = JsonObject(winner + ("sync" to saved))
                     """{"sync":$saved,"refresh":true}""".toJsonResponse()
                 }
             }
@@ -1241,9 +1296,15 @@ internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
         val writes = api.requests.filter { it.method == "PUT" }
         val attempts = writes.filter { it.requestUrl?.encodedPath == conditionalPath }
         assertEquals(
-            if (delayedWinner == null) listOf("C") else listOf("C", latest),
+            if (retry) listOf("C", latest) else listOf("C"),
             attempts.map { it.jsonBody().plainText() },
         )
+        if (retry) {
+            val first = attempts.first().jsonBody().getValue("replacement").jsonObject
+            val last = attempts.last().jsonBody().getValue("replacement").jsonObject
+            assertEquals(first.getValue("id"), last.getValue("id"))
+            assertEquals(latest == "C", first.getValue("revision") == last.getValue("revision"))
+        }
         val edits = writes.filter { it.requestUrl?.encodedPath == path }
         if (expected == "C") {
             assertTrue(edits.isEmpty())
@@ -1263,17 +1324,22 @@ internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
 
     @Test
     fun replacementCanCommitAfterTheRecoveryReadButBeforeRetry() = check { f ->
-        f.loseReplacementReceipt(latest = "C", delayedWinner = "C")
+        f.loseReplacementReceipt(latest = "C", delayCommit = true)
     }
 
     @Test
     fun newerTypingContinuesTheReplacementThatBeatItsRetry() = check { f ->
-        f.loseReplacementReceipt(latest = "CD", delayedWinner = "C")
+        f.loseReplacementReceipt(latest = "CD", delayCommit = true)
     }
 
     @Test
     fun remoteEditThatBeatTheRetryStaysAheadOfNewerTyping() = check { f ->
-        f.loseReplacementReceipt(latest = "CD", delayedWinner = "B", expected = "B\n\nCD")
+        f.loseReplacementReceipt(latest = "CD", remoteWinner = "B", expected = "B\n\nCD")
+    }
+
+    @Test
+    fun identicalRemoteTextCannotConfirmAnUncertainReplacement() = check { f ->
+        f.loseReplacementReceipt(latest = "CD", remoteWinner = "C", expected = "C\n\nCD")
     }
 
     @Test

@@ -488,6 +488,7 @@ test("an independent follow-up cannot merge away a completed edit of the rejecte
     syncDraft(member, id, {
       sync: original.body.sync,
       sent: "replaceIfUnchanged",
+      replacement: { id: randomUUID(), revision: 1 },
       draftUserMessage: textDocument("C"),
     }),
     [200],
@@ -496,6 +497,7 @@ test("an independent follow-up cannot merge away a completed edit of the rejecte
   const current = (await accept(readDraft(member, id), [200])).body;
   expect(current.draftUserMessage).toStrictEqual(textDocument("B"));
   expect(current.sync).toStrictEqual(remote.body.sync);
+  expect(current.replacement).toBeUndefined();
   await expect(draftThreadIds(member)).resolves.toContain(id);
   await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
 });
@@ -515,6 +517,7 @@ test("an uncontested replacement is saved once and remains editable in the same 
   const replacement = {
     sync: original.body.sync,
     sent: "replaceIfUnchanged" as const,
+    replacement: { id: randomUUID(), revision: 7 },
     draftUserMessage: textDocument("ABC"),
   };
   const saved = await accept(syncDraft(member, id, replacement), [200]);
@@ -525,6 +528,7 @@ test("an uncontested replacement is saved once and remains editable in the same 
   const current = (await accept(readDraft(member, id), [200])).body;
   expect(current.draftUserMessage).toStrictEqual(replacement.draftUserMessage);
   expect(current.sync).toStrictEqual(saved.body.sync);
+  expect(current.replacement).toStrictEqual(replacement.replacement);
 
   // Both editors saw ABC. Their ordinary edits should keep both deletions.
   for (const text of ["AB", "BC"]) {
@@ -537,10 +541,59 @@ test("an uncontested replacement is saved once and remains editable in the same 
       [200],
     );
   }
-  expect(
-    (await accept(readDraft(member, id), [200])).body.draftUserMessage,
-  ).toStrictEqual(textDocument("B"));
+  const merged = (await accept(readDraft(member, id), [200])).body;
+  expect(merged.draftUserMessage).toStrictEqual(textDocument("B"));
+  expect(merged.replacement).toBeUndefined();
   await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
+});
+
+test("equal replacements keep the winning writer, including on an explicit erase", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = (await accept(readDraft(member, id), [200])).body;
+  const replacement = { id: randomUUID(), revision: 1 };
+  const draft = { sync, draftUserMessage: textDocument("C") };
+  const guarded = { ...draft, sent: "replaceIfUnchanged" as const };
+  await accept(syncDraft(member, id, guarded), [400]);
+  await accept(syncDraft(member, id, { ...draft, replacement }), [400]);
+  const saved = await accept(
+    syncDraft(member, id, { ...guarded, replacement }),
+    [200],
+  );
+  const stale = await accept(
+    syncDraft(member, id, {
+      ...guarded,
+      replacement: { id: randomUUID(), revision: 1 },
+    }),
+    [200],
+  );
+  expect(stale.body).toStrictEqual({ sync: saved.body.sync, refresh: true });
+  // Android reads /draft after a lost response from the private composer PUT.
+  const { body: current } = await accept(
+    threadsClient(member)(chatThreadDraftContract).get({
+      headers: sessionHeaders,
+      params: { id },
+    }),
+    [200],
+  );
+  expect(current.replacement).toStrictEqual(replacement);
+  expect(current.sync).toStrictEqual(saved.body.sync);
+
+  const erase = { id: randomUUID(), revision: 2 };
+  await accept(
+    syncDraft(member, id, {
+      sync: current.sync,
+      sent: "replaceIfUnchanged",
+      replacement: erase,
+      draftUserMessage: null,
+    }),
+    [200],
+  );
+  const cleared = (await accept(readDraft(member, id), [200])).body;
+  expect(cleared.draftUserMessage).toBeNull();
+  expect(cleared.replacement).toStrictEqual(erase);
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
 });
 
 test("a delayed delivery clears only the submitted version of a private draft", async () => {

@@ -4,6 +4,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type {
   ChatThreadDraftAttachments,
+  ChatThreadDraftReplacement,
   ChatThreadDraftUserMessage,
 } from "@okouai/db/jsonb-contracts/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
@@ -22,6 +23,7 @@ interface ChatThreadDraftWrite {
     draftYdoc: string;
     draftEpoch: number;
     draftRevision: number;
+    draftReplacement: ChatThreadDraftReplacement | null;
   };
   readonly legacyMemberDraft?: boolean;
   readonly orgId: string;
@@ -124,6 +126,12 @@ export const persistChatThreadDraft$ = command(
           ],
         }
       : document;
+    const snapshot = draft.snapshot ?? {
+      draftYdoc: null,
+      draftEpoch: 0,
+      draftRevision: 0,
+      draftReplacement: null,
+    };
     const saved = db
       .insert(chatThreadDrafts)
       .select(
@@ -141,15 +149,19 @@ export const persistChatThreadDraft$ = command(
               sql`${sql.param(draft.draftAttachments, chatThreadDrafts.draftAttachments)}::jsonb`
                 .mapWith(chatThreadDrafts.draftAttachments)
                 .as("draft_attachments"),
-            draftYdoc: sql`${draft.snapshot?.draftYdoc ?? null}::text`
+            draftYdoc: sql`${snapshot.draftYdoc}::text`
               .mapWith(chatThreadDrafts.draftYdoc)
               .as("draft_ydoc"),
-            draftEpoch: sql`${draft.snapshot?.draftEpoch ?? 0}::integer`
+            draftEpoch: sql`${snapshot.draftEpoch}::integer`
               .mapWith(chatThreadDrafts.draftEpoch)
               .as("draft_epoch"),
-            draftRevision: sql`${draft.snapshot?.draftRevision ?? 0}::integer`
+            draftRevision: sql`${snapshot.draftRevision}::integer`
               .mapWith(chatThreadDrafts.draftRevision)
               .as("draft_revision"),
+            draftReplacement:
+              sql`${sql.param(snapshot.draftReplacement, chatThreadDrafts.draftReplacement)}::jsonb`
+                .mapWith(chatThreadDrafts.draftReplacement)
+                .as("draft_replacement"),
             createdAt: sql`now()`
               .mapWith(chatThreadDrafts.createdAt)
               .as("created_at"),
@@ -162,18 +174,11 @@ export const persistChatThreadDraft$ = command(
       )
       .onConflictDoUpdate({
         target: [chatThreadDrafts.chatThreadId, chatThreadDrafts.userId],
-        ...(draft.snapshot
-          ? {
-              setWhere: eq(
-                chatThreadDrafts.draftRevision,
-                draft.snapshot.draftRevision - 1,
-              ),
-            }
-          : {}),
+        setWhere: draft.snapshot
+          ? eq(chatThreadDrafts.draftRevision, draft.snapshot.draftRevision - 1)
+          : undefined,
         set: {
-          draftYdoc: draft.snapshot?.draftYdoc ?? null,
-          draftEpoch: draft.snapshot?.draftEpoch ?? 0,
-          draftRevision: draft.snapshot?.draftRevision ?? 0,
+          ...snapshot,
           draftUserMessage,
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,

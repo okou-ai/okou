@@ -4125,6 +4125,12 @@ object ConditionalThreadDraftSentSerializer : KSerializer<ConditionalThreadDraft
 }
 
 @Serializable
+data class ConditionalThreadDraftReplacement(
+    val `id`: String,
+    val `revision`: Long,
+)
+
+@Serializable
 data class ConditionalThreadDraft(
     val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
     val `sync`: SaveThreadDraftSync? = null,
@@ -4132,6 +4138,7 @@ data class ConditionalThreadDraft(
     val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,
+    val `replacement`: ConditionalThreadDraftReplacement? = null,
 )
 
 @Serializable

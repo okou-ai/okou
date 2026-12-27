@@ -771,6 +771,14 @@ export const suggestionPresetSchema = object({
 });
 export type SuggestionPreset = zInfer<typeof suggestionPresetSchema>;
 
+// Identifies the independent editor and the local edit that won the version check.
+export const draftReplacementSchema = object({
+  id: uuid(),
+  revision: number().int().nonnegative(),
+});
+export type DraftReplacement = zInfer<typeof draftReplacementSchema>;
+
 export const chatThreadDraftSchema = composerDraftSchema.safeExtend({
   suggestionPreset: suggestionPresetSchema.optional(),
+  replacement: draftReplacementSchema.optional(),
 });

@@ -17,10 +17,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 
 /** Serializes canonical draft reads and writes by target for the shared workspace composer. */
 internal class ServerDraftSynchronizer(
@@ -77,15 +80,6 @@ internal class ServerDraftSynchronizer(
             if (key == "new:") state.value.journal?.followUp?.sync ?: DraftSyncSession()
             else DraftSyncSession(isThread = true)
         }
-
-    // After process death the journal is the only evidence of a possible write.
-    // Capture it before opening edits can change the draft being compared.
-    fun restoreReplacements(journal: ComposerJournal) {
-        for ((key, draft) in journal.drafts) {
-            if (draft.replaceIfUnchanged)
-                session(key).pendingWrite(DraftSyncSession.Write.ReplaceIfUnchanged(draft))
-        }
-    }
 
     // Resolve ownership here, while the pending event and its draft session are in sync.
     fun listDraftFlags(
@@ -236,8 +230,7 @@ internal class ServerDraftSynchronizer(
         val session = session(target.key)
         val reset = write == DraftSyncSession.Write.Reset
         val started = ChatDraftOrder.next()
-        // A replacement connection can observe a committed write before the receipt
-        // arrives. Keep the attempted document in the shared session across cancellation.
+        // A replacement connection must read before retrying an interrupted write.
         if (write is DraftSyncSession.Write.Replacement) session.pendingWrite(write)
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
@@ -261,19 +254,16 @@ internal class ServerDraftSynchronizer(
             } else {
                 val content =
                     if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
-                val sent =
-                    if (write is DraftSyncSession.Write.ReplaceIfUnchanged)
-                        JsonPrimitive("replaceIfUnchanged")
-                    else JsonPrimitive(reset)
                 service.commitDraft(
                     target,
-                    JsonObject(
-                        content +
-                            mapOf(
-                                "sync" to checkNotNull(draft.sync),
-                                "sent" to sent,
-                            ),
-                    ),
+                    buildJsonObject {
+                        for ((name, value) in content) put(name, value)
+                        put("sync", checkNotNull(draft.sync))
+                        if (write is DraftSyncSession.Write.ReplaceIfUnchanged) {
+                            put("sent", "replaceIfUnchanged")
+                            put("replacement", Json.encodeToJsonElement(write.replacement))
+                        } else put("sent", reset)
+                    },
                 )
             }
 
