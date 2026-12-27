@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.MaterialTheme
@@ -478,7 +479,7 @@ private fun MailInlineImage(
         Modifier.heightIn(max = 280.dp),
         contentScale = ContentScale.Inside,
         loading = { MailInlineImageLoading(cacheKey) },
-        error = { MailInlineImageUnavailable() },
+        error = { DisableSelection { MailInlineImageUnavailable() } },
     )
 }
 
