@@ -14,6 +14,9 @@ const fsFeatures = new Set([
   "remove",
   "rename",
   "writeNoOverwrite",
+  "mkdirParents",
+  "removeRecursive",
+  "renameOverwrite",
 ]);
 
 export interface NodeTunnelWelcome {

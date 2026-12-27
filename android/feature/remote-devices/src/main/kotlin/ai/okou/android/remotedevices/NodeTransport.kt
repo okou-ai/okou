@@ -76,7 +76,12 @@ internal object NodeTransport {
 
     private external fun initialize(context: Any)
 
-    external fun moveFile(source: ByteArray, destination: ByteArray, overwrite: Boolean): Int
+    external fun moveFile(
+        source: ByteArray,
+        destination: ByteArray,
+        overwrite: Boolean,
+        upload: Boolean,
+    ): Int
 
     external fun cancel(job: Long)
 

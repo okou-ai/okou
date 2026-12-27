@@ -17,7 +17,9 @@ use jni::{
 use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
-    files::{self, Backend, ByteRange, Entry, Error, Listing, Mutation, Reader, Writer},
+    files::{
+        self, Backend, ByteRange, DirectoryPages, Entry, Error, Mutation, Page, Reader, Writer,
+    },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
     iroh::stream::IrohBiStream,
@@ -32,6 +34,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
     if !owner.is_null() {
         handlers.files = Some(Box::new(JavaObject {
             index: Arc::new(ProviderIndex::new(2)),
+            pages: Arc::default(),
             vm: env.get_java_vm()?,
             object: env.new_global_ref(owner)?,
         }));
@@ -41,6 +44,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
 
 struct JavaObject {
     index: Arc<ProviderIndex>,
+    pages: Arc<DirectoryPages>,
     vm: JavaVM,
     object: Global<JObject<'static>>,
 }
@@ -74,6 +78,7 @@ impl Files for JavaObject {
                 .map_err(io::Error::other)?;
             let request = Arc::new(JavaObject {
                 index: self.index.clone(),
+                pages: self.pages.clone(),
                 vm: self.vm.clone(),
                 object,
             });
@@ -109,6 +114,7 @@ struct Opened {
 
 trait Operation: Send + Sync + 'static {
     fn index(&self) -> &ProviderIndex;
+    fn pages(&self) -> &DirectoryPages;
     fn begin(&self, request: Value) -> io::Result<Opened>;
     fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
@@ -117,6 +123,10 @@ trait Operation: Send + Sync + 'static {
 }
 
 impl Operation for JavaObject {
+    fn pages(&self) -> &DirectoryPages {
+        &self.pages
+    }
+
     fn index(&self) -> &ProviderIndex {
         &self.index
     }
@@ -279,21 +289,61 @@ impl<T: Operation> Backend for Saf<T> {
         .await
     }
 
-    async fn entries(self, path: String) -> files::Result<Listing> {
+    async fn entries(self, path: String, page: Page) -> files::Result<Value> {
         self.call(move |file| {
-            let opened = open(
-                file,
-                json!({"op": "entries", "path": path, "limit": files::SCAN_LIMIT}),
-            )?;
-            serde_json::from_value(opened.body.ok_or_else(unavailable)?).map_err(|_| unavailable())
+            page.read(&path, file.pages(), |cached, window| {
+                #[derive(Deserialize)]
+                struct Batch {
+                    entries: Vec<Entry>,
+                    incomplete: bool,
+                    #[serde(default)]
+                    more: bool,
+                    #[serde(default)]
+                    discard: bool,
+                    stamp: Option<String>,
+                }
+                let mut request = json!({"op":"entries","path":path,"cached":cached});
+                loop {
+                    let reply = open(file, request)?;
+                    let batch: Batch = serde_json::from_value(reply.body.ok_or_else(unavailable)?)
+                        .map_err(|_| unavailable())?;
+                    if batch.discard {
+                        *window = files::Window::default();
+                        window.incomplete = true;
+                        return Ok(None);
+                    }
+                    window.incomplete |= batch.incomplete;
+                    for row in batch.entries {
+                        window.push(&page, row);
+                    }
+                    if !batch.more {
+                        return Ok(batch.stamp);
+                    }
+                    request = json!({"op":"nextEntries"});
+                }
+            })
         })
         .await
     }
 
     async fn mutate(self, change: Mutation) -> files::Result<Option<Entry>> {
         self.call(move |file| {
-            let opened = open(file, json!(change))?;
-            file.index().invalidate();
+            let opened = open(file, json!(change));
+            // Even a rejected final step can leave earlier children changed.
+            if opened.is_ok()
+                || matches!(
+                    change,
+                    Mutation::Mkdir { parents: true, .. }
+                        | Mutation::Remove {
+                            recursive: true,
+                            ..
+                        }
+                )
+            {
+                file.index().invalidate();
+                file.pages().invalidate();
+            }
+            let opened = opened?;
             opened
                 .body
                 .map(serde_json::from_value)
@@ -337,6 +387,7 @@ impl<T: Operation> Writer for Saf<T> {
         self.call(|file| {
             check_status(file.write(None).map_err(|_| unavailable())?, 204)?;
             file.index().invalidate();
+            file.pages().invalidate();
             Ok(())
         })
         .await

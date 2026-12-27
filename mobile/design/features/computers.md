@@ -140,9 +140,10 @@ shared row never gets local controls. The active workspace is implicit.
   Selecting a folder grants no chat access by itself.
 - Offer **Read only** at confirmation and in folder details. Default to read
   and write when the system grants it and files can be replaced atomically.
-  Explain that read and write lets agents read and edit files, create, move
-  and rename files and folders within the selection, and delete files and
-  empty folders. This uses the existing choice. When storage cannot support
+  Explain that agents can read, edit and replace files, create and rename
+  files and folders, move them between writable selections on the same
+  storage, and permanently delete folders with their contents. This uses
+  the existing read and write choice. When storage cannot support
   atomic writes, show a locked read-only row with the reason. Enabling read-only
   stops pending changes and leaves reads available. Show ongoing reads and
   writes on the folder and in its sheet.

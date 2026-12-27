@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import android.database.Cursor
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -21,24 +22,24 @@ internal fun fileMetadata(
     put("readOnly", readOnly)
 }
 
-internal fun fileListing(entries: List<JsonObject>, incomplete: Boolean) = buildJsonObject {
+internal fun fileListing(
+    entries: List<JsonObject>,
+    incomplete: Boolean,
+    more: Boolean = false,
+    stamp: String? = null,
+    discard: Boolean = false,
+) = buildJsonObject {
     put("entries", JsonArray(entries))
     put("incomplete", incomplete)
+    if (more) put("more", true)
+    if (stamp != null) put("stamp", stamp)
+    if (discard) put("discard", true)
 }
 
-internal fun DocumentTree.listEntries(
-    path: String,
-    relative: List<String>,
-    limit: Int,
-    readOnly: Boolean,
-): JsonObject =
-    try {
-        val budget = if (relative.size + 1 < MaxPhonePathDepth) limit else 0
-        val children = entries(resolve(relative), budget)
-        fileListing(
-            children.entries.map { fileMetadata("$path/${it.name}", readOnly, it) },
-            children.truncated,
-        )
-    } catch (_: IncompleteDirectory) {
-        fileListing(emptyList(), true)
+// A provider cursor belongs to one cancellable transfer, never to a wire cursor.
+internal class PhoneEntryBatches(private val cursor: Cursor?, val next: () -> JsonObject) :
+    AutoCloseable {
+    override fun close() {
+        cursor?.close()
     }
+}

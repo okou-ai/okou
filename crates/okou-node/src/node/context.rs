@@ -126,6 +126,8 @@ pub struct NodeContext {
     pub directories: Arc<DirectoryBrowser>,
     #[cfg(not(target_os = "android"))]
     pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
+    #[cfg(not(target_os = "android"))]
+    pub(super) directory_pages: Arc<super::files::DirectoryPages>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
@@ -180,6 +182,8 @@ impl NodeContext {
             directories: options.directories.clone(),
             #[cfg(not(target_os = "android"))]
             fs_index: Default::default(),
+            #[cfg(not(target_os = "android"))]
+            directory_pages: Default::default(),
             terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
             native_screen: watch::channel(false).0,

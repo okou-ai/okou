@@ -271,6 +271,43 @@ describe("node tunnel session", () => {
     }
   });
 
+  it("negotiates extended file changes separately from the basic operations", async () => {
+    for (const [route, option, feature] of [
+      ["mkdir", "parents", "mkdirParents"],
+      ["remove", "recursive", "removeRecursive"],
+      ["rename", "overwrite", "renameOverwrite"],
+    ] as const) {
+      const path = `/v1/fs/${route}?${option}=true`;
+      const link = fakeNode(undefined, { ...WELCOME, fsFeatures: [route] });
+      const session = await start(link);
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", { method: "POST", path }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", {
+          method: "POST",
+          path: `${path}&${option}=false`,
+        }),
+      ).rejects.toMatchObject({ code: "bad_request" });
+      expect(link.opens).toHaveLength(0);
+      const peer = await start(
+        fakeNode(
+          async (stream) => {
+            await stream.accept();
+            stream.send(httpResponse(200, "ok"));
+            stream.end();
+          },
+          { ...WELCOME, fsFeatures: [feature] },
+        ),
+      );
+      const response = await nodeTunnelFetch(peer, "svc:fs", {
+        method: "POST",
+        path,
+      });
+      await expect(response.text()).resolves.toBe("ok");
+    }
+  });
+
   it("keeps ordinary PUT compatible and negotiates create-only separately", async () => {
     for (const createOnly of [true, false]) {
       const path =

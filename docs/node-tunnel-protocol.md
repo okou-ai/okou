@@ -279,7 +279,10 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdir",
     "remove",
     "rename",
-    "writeNoOverwrite"
+    "writeNoOverwrite",
+    "mkdirParents",
+    "removeRecursive",
+    "renameOverwrite"
   ],
   "limits": {
     "maxStreams": 128
@@ -691,7 +694,8 @@ folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
-`mkdir`, `remove`, `rename` and `writeNoOverwrite` independently for sessions
+`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `mkdirParents`,
+`removeRecursive` and `renameOverwrite` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -727,24 +731,44 @@ moves into or out of it.
   Android mounts. On native hosts each page requires both read and search
   (execute) permission on the directory so the returned paths work with `stat`.
   - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
-    `nextCursor` as `cursor` with the same path on the next request. Every
-    page scans again and checks the current result against the cursor. A
-    malformed cursor returns `400`. A changed listing or a different directory
-    returns `409`. Restart at the first page in that case.
+    `nextCursor` as `cursor` with the same path on the next request. A
+    malformed cursor returns `400`. A change to names or entry types, or
+    using another path, returns `409`. Restart at the first page in that case.
+    Changing a file's size or modification time alone does not restart paging.
+  - Every page checks live access. A host can reuse a sorted window for up
+    to 15 seconds after checking the local directory identity and change
+    times. Metadata in that window reflects the scan. Use `stat` for current
+    details. Storage without a reliable change stamp requires a fresh scan.
+    Reaching the window limit resumes after the last key in another window.
   - `nextCursor: null` ends pagination. Only `incomplete: false` on a
-    finished scan means all entries were returned. A scan can stop at 8,192
-    children or omit unrepresentable or ambiguous names. Native hosts also
-    omit paths that exceed the system length limit after expanding `~`.
-    A partial Android cursor cannot prove uniqueness, so it returns no entries and
-    `incomplete: true`. The phone also enforces its 32-component depth limit.
-- `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with stat metadata. Create
-  exactly one named directory under an existing parent.
+    finished scan means all entries were returned. A scan can omit
+    unrepresentable or ambiguous names. Native hosts also omit paths that
+    exceed the system length limit after expanding `~`. Android checks for
+    duplicates across the entire provider cursor. A partial provider result
+    cannot establish uniqueness. The phone enforces its 32-component depth
+    limit including the mount.
+- `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with directory metadata.
+  The default creates exactly one new directory under an existing parent.
+  `parents=true` requires `mkdirParents`, creates missing ancestors and
+  accepts an existing directory at the requested path.
 - `POST /v1/fs/remove?path=%2Fwork%2Fnote` → `204`. Remove one file or empty
-  directory. Native hosts unlink a final symlink itself. Never recurse.
+  directory. Only `recursive=true` with `removeRecursive` requests removal
+  of an entire directory tree. Never escalate a conflict to recursive
+  deletion. Native hosts unlink a final symlink itself and do not descend
+  through links. Android checks provider permissions for each child.
 - `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
-  → `204`. Move one entry to an unoccupied path on the same storage. Both
-  paths need access. Android requires one selected writable tree and checks
-  provider flags and local directory descriptors. Never copy and delete.
+  → `204`. Atomically move one entry on the same filesystem. Both paths
+  need write access, including moves between two selected Android folders.
+  Android verifies both grants and both local parent descriptors. Never
+  fall back to copying and deleting. An occupied destination returns `409`
+  by default. `overwrite=true` requires `renameOverwrite` and only accepts
+  regular files. Existing targets must have matching owner, group and mode
+  and no unsupported access rules. Never merge or replace directories.
+- Each POST option defaults to `false` and accepts a single `true` or
+  `false`. Check the specific extended feature before opening a stream
+  with `true`. Do not retry as the basic operation. Creating ancestors and
+  deleting trees can stop partway through on error or cancellation. Earlier
+  changes persist. Re-enumerate before deciding what remains.
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint. An omitted or empty path selects home. The picker
   omits dot directories and keeps explicitly shared mounts by ID. It sorts

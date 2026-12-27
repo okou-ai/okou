@@ -5,6 +5,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Default)]
 struct Documents {
+    pages: DirectoryPages,
+    batches: Mutex<std::collections::VecDeque<Value>>,
     index: std::sync::OnceLock<ProviderIndex>,
     request: Mutex<Option<Value>>,
     directory_reads: Mutex<usize>,
@@ -19,6 +21,10 @@ struct Documents {
 }
 
 impl Operation for Documents {
+    fn pages(&self) -> &DirectoryPages {
+        &self.pages
+    }
+
     fn index(&self) -> &ProviderIndex {
         self.index.get_or_init(|| ProviderIndex::new(2))
     }
@@ -67,6 +73,9 @@ impl Operation for Documents {
             }
         }
         let body = match req["op"].as_str() {
+            Some("entries" | "nextEntries") if !self.batches.lock().unwrap().is_empty() => {
+                self.batches.lock().unwrap().pop_front()
+            }
             Some("entries") => Some(json!({
                 "entries":[
                     {"name":"note","path":format!("{path}/note"),"kind":"file","size":0,"readOnly":true},
@@ -474,21 +483,115 @@ async fn provider_metadata_keeps_incomplete_zero_and_unknown_distinct() {
 }
 
 #[tokio::test]
+async fn cached_entries_still_require_provider_approval_for_each_page() {
+    let mut docs = Arc::new(Documents::default());
+    let root = "GET /v1/fs/entries?path=/f1&limit=1";
+    *docs.batches.lock().unwrap() = [
+        json!({"entries":[
+            {"name":"a","path":"/f1/a","kind":"file","readOnly":false},
+            {"name":"b","path":"/f1/b","kind":"file","readOnly":false}
+        ],"incomplete":false,"stamp":"v1"}),
+        json!({"entries":[],"incomplete":false,"stamp":"v1"}),
+    ]
+    .into();
+    let first = exchange(&docs, &format!("{root} HTTP/1.1\r\n\r\n"), u64::MAX).await;
+    let page: Value = serde_json::from_str(first.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let next = format!("{root}&cursor={cursor} HTTP/1.1\r\n\r\n");
+    let second = exchange(&docs, &next, u64::MAX).await;
+    assert_eq!(
+        docs.request.lock().unwrap().as_ref().unwrap()["cached"],
+        "v1"
+    );
+    assert!(second.contains("/f1/b"));
+    Arc::get_mut(&mut docs).unwrap().status = StatusCode::FORBIDDEN;
+    let denied = exchange(&docs, &next, u64::MAX).await;
+    assert!(denied.starts_with("HTTP/1.1 403"));
+    assert!(!denied.contains("/f1/b"));
+}
+
+#[tokio::test]
+async fn provider_pages_validate_all_batches_and_only_reject_structural_changes() {
+    let docs = Arc::new(Documents::default());
+    let row = |name: &str, size: u64, modified: i64| {
+        json!({"name":name, "path":format!("/f1/{name}"), "kind":"file",
+            "readOnly":false, "size":size, "modifiedAt":modified})
+    };
+    let batches = |size, time, last: &str| {
+        *docs.batches.lock().unwrap() = [
+            json!({"entries":[row("a",1,1),row("b",size,time)],"more":true,"incomplete":false}),
+            json!({"entries":[row(last,1,1),row("a",2,2)],"incomplete":false}),
+        ]
+        .into();
+    };
+    let route = "GET /v1/fs/entries?path=/f1&limit=1";
+    let body = |reply: &str| {
+        serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    *docs.batches.lock().unwrap() = [
+        json!({"entries":[row("unverified",1,1)],"more":true,"incomplete":false}),
+        json!({"entries":[],"incomplete":true,"discard":true}),
+    ]
+    .into();
+    let partial = body(&exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await);
+    assert_eq!(
+        partial,
+        json!({"entries":[],"nextCursor":null,"incomplete":true})
+    );
+    batches(0, 0, "c");
+    let first = body(&exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await);
+    assert_eq!(first["entries"][0]["name"], "b");
+    assert_eq!(first["incomplete"], true);
+    let next = format!(
+        "{route}&cursor={} HTTP/1.1\r\n\r\n",
+        first["nextCursor"].as_str().unwrap()
+    );
+    for (size, time) in [(1, 0), (0, 1)] {
+        batches(size, time, "c");
+        let second = body(&exchange(&docs, &next, u64::MAX).await);
+        assert_eq!(second["entries"][0]["name"], "c");
+        assert_eq!(second["incomplete"], true);
+        assert_eq!(second["nextCursor"], Value::Null);
+    }
+    batches(0, 0, "renamed");
+    assert!(
+        exchange(&docs, &next, u64::MAX)
+            .await
+            .starts_with("HTTP/1.1 409")
+    );
+}
+
+#[tokio::test]
 async fn mutations_forward_both_paths_and_keep_provider_status() {
     for (route, op, expected) in [
         (
             "POST /v1/fs/mkdir?path=/f1/sub",
-            json!({"op":"mkdir","path":"/f1/sub"}),
+            json!({"op":"mkdir","path":"/f1/sub","parents":false}),
             201,
         ),
         (
             "POST /v1/fs/rename?source=/f1/a&destination=/f1/sub/b",
-            json!({"op":"rename","source":"/f1/a","destination":"/f1/sub/b"}),
+            json!({"op":"rename","source":"/f1/a","destination":"/f1/sub/b","overwrite":false}),
             204,
         ),
         (
             "POST /v1/fs/remove?path=/f1/a",
-            json!({"op":"remove","path":"/f1/a"}),
+            json!({"op":"remove","path":"/f1/a","recursive":false}),
+            204,
+        ),
+        (
+            "POST /v1/fs/remove?path=/f1/a&recursive=true",
+            json!({"op":"remove","path":"/f1/a","recursive":true}),
+            204,
+        ),
+        (
+            "POST /v1/fs/mkdir?path=/f1/sub&parents=true",
+            json!({"op":"mkdir","path":"/f1/sub","parents":true}),
+            201,
+        ),
+        (
+            "POST /v1/fs/rename?source=/f1/a&destination=/f2/b&overwrite=true",
+            json!({"op":"rename","source":"/f1/a","destination":"/f2/b","overwrite":true}),
             204,
         ),
         (

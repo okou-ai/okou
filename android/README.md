@@ -443,16 +443,21 @@ and returns `409` for ambiguous names. Search uses the shared Rust matcher
 and scans up to 4,096 entries and 128 directories.
 
 Use `stat` for metadata and `entries` for a paginated directory listing,
-including hidden files and empty folders. If the provider returns a partial
-cursor or more than 8,192 children, the phone cannot verify name uniqueness
-and returns an empty list with `incomplete: true`. Reads support a single
-byte range when the opened descriptor reports a length. Otherwise a full
-read streams to EOF and a range request returns `416`.
+including hidden files and empty folders. Each request checks live access.
+The host checks names across the full provider cursor in batches. A partial
+cursor cannot establish uniqueness and yields an incomplete result. A local
+directory with an unchanged identity and change times can reuse a bounded
+sorted window for 15 seconds. Reads support a single byte range when the
+opened descriptor reports a length. Otherwise a full read streams to EOF
+and a range request returns `416`.
 
 Read and write access allows atomic uploads, creating directories, moving
-or renaming entries within one selected tree, and deleting files and empty
-directories. These operations require a writable directory descriptor from
-Android local storage and live permission. Other locations display the
+entries between writable selections on the same filesystem, renaming and
+deleting. Creation of missing parents, recursive deletion and replacement
+of regular files on rename each require an explicit request. Tree operations
+can stop after partial progress. Recheck both grants before moves, and
+check each child's permissions during removal. Changes require a writable
+directory descriptor from Android local storage. Other locations display the
 read-only reason. The host has no shell. See the
 [V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
 

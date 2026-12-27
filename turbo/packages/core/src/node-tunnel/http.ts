@@ -223,19 +223,34 @@ async function writeBody(
 function requiredFileFeature({ method, path }: NodeTunnelRequest) {
   // The node routes both origin-form and absolute-form targets by pathname.
   const { pathname, searchParams } = new URL(path, `http://${NODE_HOST}`);
-  if (method === "PUT" && pathname === "/v1/fs/write") {
-    const values = searchParams.getAll("overwrite");
+  function flag(name: string, defaultValue = false) {
+    const values = searchParams.getAll(name);
     if (
       values.length > 1 ||
       values.some((value) => {
         return value !== "true" && value !== "false";
       })
     ) {
-      throw new NodeTunnelError("bad_request", "Invalid overwrite option");
+      throw new NodeTunnelError("bad_request", `Invalid ${name} option`);
     }
-    return values[0] === "false" ? "writeNoOverwrite" : undefined;
+    return values.length === 0 ? defaultValue : values[0] === "true";
   }
-  return /^\/v1\/fs\/(stat|entries|mkdir|remove|rename)$/.exec(pathname)?.[1];
+  switch (pathname) {
+    case "/v1/fs/write":
+      return method === "PUT" && !flag("overwrite", true)
+        ? "writeNoOverwrite"
+        : undefined;
+    case "/v1/fs/mkdir":
+      return flag("parents") ? "mkdirParents" : "mkdir";
+    case "/v1/fs/remove":
+      return flag("recursive") ? "removeRecursive" : "remove";
+    case "/v1/fs/rename":
+      return flag("overwrite") ? "renameOverwrite" : "rename";
+    case "/v1/fs/stat":
+      return "stat";
+    case "/v1/fs/entries":
+      return "entries";
+  }
 }
 
 /** Sends one HTTP request to a `svc:*` target and returns the response. */

@@ -12,10 +12,11 @@ use std::{
     sync::Arc,
 };
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
 
 use super::{
-    Backend, ByteRange, Entry, Error, Kind, Listing, Mutation, Reader, ResponseBody, Result,
-    SCAN_LIMIT, Writer, local,
+    Backend, ByteRange, Entry, Error, Kind, Mutation, Page, Reader, ResponseBody, Result, Window,
+    Writer, local,
 };
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
@@ -67,22 +68,42 @@ fn metadata(path: String, local: &Path) -> Result<Entry> {
     })
 }
 
-fn scan(path: String, root: &Path) -> Result<Listing> {
+fn scan(
+    path: &str,
+    root: &Path,
+    page: &Page,
+    cached: Option<&str>,
+    listing: &mut Window,
+) -> Result<Option<String>> {
     use rustix::fs::{Access, AtFlags, CWD, accessat};
 
-    if !fs::symlink_metadata(root)?.is_dir() {
+    let meta = fs::symlink_metadata(root)?;
+    if !meta.is_dir() {
         return Err(Error::BadRequest("Expected a directory"));
     }
-    // Reading names alone doesn't imply permission to stat paths under this directory.
-    accessat(CWD, root, Access::EXEC_OK, AtFlags::EACCESS).map_err(io::Error::from)?;
-    // stat uses the expanded local path. Count its parent and separator once.
+    accessat(
+        CWD,
+        root,
+        Access::READ_OK | Access::EXEC_OK,
+        AtFlags::EACCESS,
+    )
+    .map_err(io::Error::from)?;
+    let stamp = (meta.mtime_nsec() != 0 || meta.ctime_nsec() != 0).then(|| {
+        format!(
+            "{}:{}:{}:{}:{}:{}",
+            meta.dev(),
+            meta.ino(),
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec()
+        )
+    });
+    if cached.is_some() && cached == stamp.as_deref() {
+        return Ok(stamp);
+    }
     let prefix_len = root.join("").as_os_str().len();
-    let mut listing = Listing::default();
-    for (i, item) in fs::read_dir(root)?.enumerate() {
-        if i == SCAN_LIMIT {
-            listing.incomplete = true;
-            break;
-        }
+    for item in fs::read_dir(root)? {
         let item = item?;
         let Ok(name) = item.file_name().into_string() else {
             listing.incomplete = true;
@@ -95,16 +116,19 @@ fn scan(path: String, root: &Path) -> Result<Listing> {
             listing.incomplete = true;
             continue;
         }
-        listing.entries.push(Entry {
-            path: format!("{}/{name}", path.trim_end_matches('/')),
-            name,
-            kind: kind(item.file_type()?),
-            size: None,
-            modified_at: None,
-            read_only: false,
-        });
+        listing.push(
+            page,
+            Entry {
+                path: format!("{}/{name}", path.trim_end_matches('/')),
+                name,
+                kind: kind(item.file_type()?),
+                size: None,
+                modified_at: None,
+                read_only: false,
+            },
+        );
     }
-    Ok(listing)
+    Ok(stamp)
 }
 
 fn resolve(directories: &DirectoryBrowser, address: &str) -> Result<PathBuf> {
@@ -114,6 +138,85 @@ fn resolve(directories: &DirectoryBrowser, address: &str) -> Result<PathBuf> {
     directories
         .resolve_path(address)
         .ok_or(Error::BadRequest("path must be an absolute or ~ path"))
+}
+
+// Mutations need search permission on the parent, not permission to list it.
+fn pin_parent(parent: &Path) -> io::Result<fs::File> {
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_DIRECTORY | libc::O_PATH;
+    #[cfg(target_os = "macos")]
+    let flags = libc::O_SEARCH;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(parent)
+}
+
+// Walk relative to open directories. Check cancellation between deletions and
+// never descend into another volume, a link, or the node's home directory.
+fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken) -> Result<()> {
+    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat};
+    use std::ffi::OsStr;
+    use std::os::{fd::BorrowedFd, unix::ffi::OsStrExt};
+    let parent = pin_parent(path.parent().ok_or(Error::PermissionDenied)?)?;
+    let device = parent.metadata()?.dev();
+    let protected = match home.map(fs::metadata).transpose() {
+        Ok(meta) => meta.map(|m| (m.dev(), m.ino())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let open = |fd: BorrowedFd<'_>, name: &OsStr| -> Result<Dir> {
+        let child = fs::File::from(openat(
+            fd,
+            name,
+            OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY,
+            Mode::empty(),
+        )?);
+        let meta = child.metadata()?;
+        if meta.dev() != device || Some((meta.dev(), meta.ino())) == protected {
+            return Err(Error::PermissionDenied);
+        }
+        Ok(Dir::new(child)?)
+    };
+    let name = path.file_name().ok_or(Error::PermissionDenied)?;
+    let mut stack = vec![(open(parent.as_fd(), name)?, name.to_owned())];
+    while let Some((dir, _)) = stack.last_mut() {
+        if cancelled.is_cancelled() {
+            return Err(Error::PermissionDenied);
+        }
+        if let Some(item) = dir.next() {
+            let item = item?;
+            let name = OsStr::from_bytes(item.file_name().to_bytes());
+            if name == "." || name == ".." {
+                continue;
+            }
+            if name.to_str().is_some_and(staging) {
+                return Err(Error::Conflict("Directory contains an active upload"));
+            }
+            let fd = dir.fd()?;
+            let meta = statat(fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
+            match FileType::from_raw_mode(meta.st_mode) {
+                FileType::Directory => {
+                    let next = open(fd, name)?;
+                    stack.push((next, name.to_owned()));
+                }
+                FileType::RegularFile | FileType::Symlink => unlinkat(fd, name, AtFlags::empty())?,
+                _ => return Err(Error::Unsupported),
+            }
+        } else if let Some((finished, name)) = stack.pop() {
+            let fd = match stack.last() {
+                Some((above, _)) => above.fd()?,
+                None => parent.as_fd(),
+            };
+            let pinned = fstat(finished.fd()?)?;
+            let current = statat(fd, &name, AtFlags::SYMLINK_NOFOLLOW)?;
+            if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino) {
+                return Err(Error::Conflict("Directory changed during removal"));
+            }
+            unlinkat(fd, &name, AtFlags::REMOVEDIR)?;
+        }
+    }
+    Ok(())
 }
 
 impl Backend for Native<'_> {
@@ -149,17 +252,29 @@ impl Backend for Native<'_> {
             .map_err(io::Error::from)?
     }
 
-    async fn entries(self, path: String) -> Result<Listing> {
+    async fn entries(self, path: String, page: Page) -> Result<Value> {
         let root = resolve(&self.ctx.directories, &path)?;
-        tokio::task::spawn_blocking(move || scan(path, &root))
-            .await
-            .map_err(io::Error::from)?
+        let cache = self.ctx.directory_pages.clone();
+        tokio::task::spawn_blocking(move || {
+            page.read(&path, &cache, |cached, listing| {
+                scan(&path, &root, &page, cached, listing)
+            })
+        })
+        .await
+        .map_err(io::Error::from)?
     }
 
     async fn mutate(self, change: Mutation) -> Result<Option<Entry>> {
         let directories = self.ctx.directories.clone();
         let index = self.ctx.fs_index.clone();
+        let pages = self.ctx.directory_pages.clone();
+        let cancelled = CancellationToken::new();
+        let _stop = cancelled.clone().drop_guard();
         tokio::task::spawn_blocking(move || {
+            let invalidate = || {
+                index.invalidate();
+                pages.invalidate();
+            };
             let target = |address: &str| {
                 let path = resolve(&directories, address)?;
                 if Some(&path) == directories.resolve_path("~").as_ref() {
@@ -168,16 +283,31 @@ impl Backend for Native<'_> {
                 Ok(path)
             };
             match change {
-                Mutation::Mkdir { path } => {
+                Mutation::Mkdir { path, parents } => {
                     let dir = target(&path)?;
-                    fs::create_dir(&dir)?;
-                    index.invalidate();
+                    if parents {
+                        // A failure can still leave newly created ancestors behind.
+                        let created = fs::create_dir_all(&dir);
+                        invalidate();
+                        created?;
+                        if !fs::symlink_metadata(&dir)?.is_dir() {
+                            return Err(Error::Conflict("Expected a directory"));
+                        }
+                    } else {
+                        fs::create_dir(&dir)?;
+                        invalidate();
+                    }
                     return metadata(path, &dir).map(Some);
                 }
-                Mutation::Remove { path } => {
+                Mutation::Remove { path, recursive } => {
                     let path = target(&path)?;
                     let meta = fs::symlink_metadata(&path)?;
-                    if meta.is_dir() {
+                    if recursive && meta.is_dir() {
+                        let result = remove_tree(&path, directories.resolve_path("~"), &cancelled);
+                        invalidate();
+                        result?;
+                        return Ok(None);
+                    } else if meta.is_dir() {
                         fs::remove_dir(path)?;
                     } else if meta.is_file() || meta.is_symlink() {
                         fs::remove_file(path)?;
@@ -188,17 +318,14 @@ impl Backend for Native<'_> {
                 Mutation::Rename {
                     source,
                     destination,
+                    overwrite,
                 } => {
                     let from = target(&source)?;
                     let to = target(&destination)?;
-                    let meta = fs::symlink_metadata(&from)?;
-                    if !meta.is_dir() && !meta.is_file() && !meta.is_symlink() {
-                        return Err(Error::Unsupported);
-                    }
-                    local::publish(&from, &to, false)?;
+                    local::rename(&from, &to, overwrite)?;
                 }
             }
-            index.invalidate();
+            invalidate();
             Ok(None)
         })
         .await
@@ -248,6 +375,7 @@ impl Backend for Native<'_> {
             .map_err(io::Error::from)??;
         Ok(Upload {
             index: self.ctx.fs_index.clone(),
+            pages: self.ctx.directory_pages.clone(),
             stage,
             overwrite,
             path,
@@ -293,15 +421,7 @@ struct StagedFile {
 impl StagedFile {
     fn create(parent: &Path) -> io::Result<Self> {
         use rustix::fs::{Mode, OFlags, openat};
-        // Creating a file needs directory search access, not permission to list it.
-        #[cfg(target_os = "linux")]
-        let flags = libc::O_DIRECTORY | libc::O_PATH;
-        #[cfg(target_os = "macos")]
-        let flags = libc::O_SEARCH;
-        let directory = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(flags)
-            .open(parent)?;
+        let directory = pin_parent(parent)?;
         // The destination name may already use the entire component length.
         let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
         let file = openat(
@@ -361,6 +481,7 @@ impl Drop for StagedFile {
 
 pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
+    pages: Arc<super::DirectoryPages>,
     stage: StagedFile,
     overwrite: bool,
     path: PathBuf,
@@ -383,6 +504,7 @@ impl Writer for Upload {
         tokio::task::spawn_blocking(move || {
             self.stage.publish(&self.path, self.overwrite)?;
             self.index.invalidate();
+            self.pages.invalidate();
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
@@ -442,6 +564,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recursive_changes_protect_home_and_active_uploads() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let work = home.join("work");
+        fs::create_dir_all(&work).unwrap();
+        let ctx = context(&home);
+        let mut upload = native(&ctx)
+            .open_write("~/work/note".into(), false)
+            .await
+            .unwrap();
+        upload.append(Bytes::from_static(b"new")).await.unwrap();
+        for (path, status) in [
+            (dir.path().display().to_string(), 403),
+            ("~/work".to_owned(), 409),
+        ] {
+            let error = native(&ctx)
+                .mutate(Mutation::Remove {
+                    path,
+                    recursive: true,
+                })
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(error.response().status(), status);
+        }
+        upload.commit().await.unwrap();
+        assert_eq!(fs::read(work.join("note")).unwrap(), b"new");
+    }
+
+    #[tokio::test]
     async fn entries_omit_names_that_exceed_the_path_limit_after_home_expansion() {
         use rustix::fs::{Mode, OFlags, openat};
 
@@ -460,12 +612,16 @@ mod tests {
         }
 
         let ctx = context(&home);
-        let listing = native(&ctx).entries("~".into()).await.unwrap();
-        assert!(listing.incomplete);
-        assert_eq!(listing.entries.len(), 1);
-        let entry = listing.entries.into_iter().next().unwrap();
-        assert_eq!(entry.path, "~/abcdef");
-        assert_eq!(native(&ctx).stat(entry.path).await.unwrap().name, "abcdef");
+        let page = super::Page::parse(&"/v1/fs/entries?path=~".parse().unwrap()).unwrap();
+        let listing = native(&ctx).entries("~".into(), page).await.unwrap();
+        assert_eq!(listing["incomplete"], true);
+        assert_eq!(listing["entries"].as_array().unwrap().len(), 1);
+        let path = listing["entries"][0]["path"].as_str().unwrap();
+        assert_eq!(path, "~/abcdef");
+        assert_eq!(
+            native(&ctx).stat(path.to_owned()).await.unwrap().name,
+            "abcdef"
+        );
     }
 
     #[tokio::test]
@@ -544,6 +700,7 @@ mod tests {
             .mutate(Mutation::Rename {
                 source: "~/drafts".into(),
                 destination: "~/archive".into(),
+                overwrite: false,
             })
             .await
             .unwrap();

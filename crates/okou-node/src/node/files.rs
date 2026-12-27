@@ -8,7 +8,7 @@ pub(super) use native::{Native, staging};
 
 mod entries;
 pub mod local;
-pub use entries::{Entry, Kind, Listing, SCAN_LIMIT};
+pub use entries::{DirectoryPages, Entry, Kind, Page, Window};
 
 use bytes::Bytes;
 use hyper::{
@@ -29,14 +29,27 @@ pub(super) const FEATURES: &[&str] = &[
     "remove",
     "rename",
     "writeNoOverwrite",
+    "mkdirParents",
+    "removeRecursive",
+    "renameOverwrite",
 ];
 
 #[derive(serde::Serialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Mutation {
-    Mkdir { path: String },
-    Remove { path: String },
-    Rename { source: String, destination: String },
+    Mkdir {
+        path: String,
+        parents: bool,
+    },
+    Remove {
+        path: String,
+        recursive: bool,
+    },
+    Rename {
+        source: String,
+        destination: String,
+        overwrite: bool,
+    },
 }
 
 pub trait Backend: Send + Sized {
@@ -51,7 +64,7 @@ pub trait Backend: Send + Sized {
         limit: usize,
     ) -> impl Future<Output = Result<Value>> + Send;
     fn stat(self, path: String) -> impl Future<Output = Result<Entry>> + Send;
-    fn entries(self, path: String) -> impl Future<Output = Result<Listing>> + Send;
+    fn entries(self, path: String, page: Page) -> impl Future<Output = Result<Value>> + Send;
     fn mutate(self, change: Mutation) -> impl Future<Output = Result<Option<Entry>>> + Send;
     fn open_read(self, path: String) -> impl Future<Output = Result<Self::Reader>> + Send;
     fn open_write(
@@ -157,23 +170,23 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
         (&Method::GET, "/v1/fs/entries") => {
             let path = directory_address(path_parameter(uri, "path")?)?;
             let page = entries::Page::parse(uri)?;
-            let listing = backend.entries(path.clone()).await?;
-            Ok(http::json_response(
-                StatusCode::OK,
-                &page.select(&path, listing)?,
-            ))
+            let listing = backend.entries(path, page).await?;
+            Ok(http::json_response(StatusCode::OK, &listing))
         }
         (&Method::POST, route @ ("/v1/fs/mkdir" | "/v1/fs/remove" | "/v1/fs/rename")) => {
             let change = match route {
                 "/v1/fs/mkdir" => Mutation::Mkdir {
                     path: target(uri, "path")?,
+                    parents: flag(uri, "parents", false)?,
                 },
                 "/v1/fs/remove" => Mutation::Remove {
                     path: target(uri, "path")?,
+                    recursive: flag(uri, "recursive", false)?,
                 },
                 _ => Mutation::Rename {
                     source: target(uri, "source")?,
                     destination: target(uri, "destination")?,
+                    overwrite: flag(uri, "overwrite", false)?,
                 },
             };
             match backend.mutate(change).await? {
@@ -193,7 +206,9 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             read(backend.open_read(file_path()?).await?, range).await
         }
         (&Method::PUT, "/v1/fs/write") => {
-            let mut writer = backend.open_write(file_path()?, overwrite(uri)?).await?;
+            let mut writer = backend
+                .open_write(file_path()?, flag(uri, "overwrite", true)?)
+                .await?;
             let mut body = req.into_body();
             loop {
                 match http::next_body_chunk(&mut body).await {
@@ -229,11 +244,12 @@ fn target(uri: &hyper::Uri, name: &str) -> Result<String> {
     Ok(path)
 }
 
-fn overwrite(uri: &hyper::Uri) -> Result<bool> {
-    match option(uri, "overwrite")?.as_deref() {
-        None | Some("true") => Ok(true),
+fn flag(uri: &hyper::Uri, name: &str, default: bool) -> Result<bool> {
+    match option(uri, name)?.as_deref() {
+        None => Ok(default),
+        Some("true") => Ok(true),
         Some("false") => Ok(false),
-        _ => Err(Error::BadRequest("Invalid overwrite option")),
+        _ => Err(Error::BadRequest("Expected a boolean option")),
     }
 }
 
@@ -246,14 +262,14 @@ pub(super) fn check_support(
     let Some(route) = uri.path().strip_prefix("/v1/fs/") else {
         return Ok(());
     };
+    let enabled =
+        |name, default| flag(uri, name, default).map_err(|_| format!("Invalid {name} option"));
     let feature = match route {
+        "mkdir" if enabled("parents", false)? => "mkdirParents",
+        "remove" if enabled("recursive", false)? => "removeRecursive",
+        "rename" if enabled("overwrite", false)? => "renameOverwrite",
         "stat" | "entries" | "mkdir" | "remove" | "rename" => route,
-        "write"
-            if method == Method::PUT
-                && !overwrite(uri).map_err(|_| "Invalid overwrite option")? =>
-        {
-            "writeNoOverwrite"
-        }
+        "write" if method == Method::PUT && !enabled("overwrite", true)? => "writeNoOverwrite",
         _ => return Ok(()),
     };
     if features.iter().any(|f| f == feature) {
@@ -401,6 +417,28 @@ mod tests {
         assert!(request("/v1/fs/write?path=/a", &[]).is_ok());
         assert!(request("/v1/fs/write?path=/a&overwrite=true", &[]).is_ok());
         assert!(request("/v1/fs/write?path=/a&overwrite=false&overwrite=true", &[]).is_err());
+    }
+
+    #[test]
+    fn extended_changes_require_the_specific_feature_before_sending() {
+        for (route, option, feature) in [
+            ("mkdir", "parents", "mkdirParents"),
+            ("remove", "recursive", "removeRecursive"),
+            ("rename", "overwrite", "renameOverwrite"),
+        ] {
+            let call = |value: &str, supported: &str| {
+                super::check_support(
+                    &hyper::Method::POST,
+                    &format!("/v1/fs/{route}?{option}={value}").parse().unwrap(),
+                    &[supported.to_owned()],
+                )
+            };
+            assert!(call("false", route).is_ok());
+            assert!(call("true", route).is_err());
+            assert!(call("true", feature).is_ok());
+            assert!(call("1", feature).is_err());
+            assert!(call(&format!("true&{option}=false"), feature).is_err());
+        }
     }
 
     #[test]

@@ -320,7 +320,10 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "mkdir",
                     "remove",
                     "rename",
-                    "writeNoOverwrite"
+                    "writeNoOverwrite",
+                    "mkdirParents",
+                    "removeRecursive",
+                    "renameOverwrite",
                 ]
             );
         }
@@ -1333,11 +1336,16 @@ async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filt
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
-    for (count, kind) in [(0, "file"), (101, "file"), (201, "directory")] {
+    for (count, kind) in [
+        (0, "file"),
+        (101, "file"),
+        (201, "directory"),
+        (16_401, "file"),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let root = encoded_path(dir.path());
         for i in 0..count {
-            let path = dir.path().join(format!("item-{i:03}"));
+            let path = dir.path().join(format!("item-{i:05}"));
             if kind == "file" {
                 std::fs::write(path, []).unwrap();
             } else {
@@ -1345,20 +1353,21 @@ async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filt
             }
         }
         let mut cursor = String::new();
+        let limit = if count > 1000 { 200 } else { 50 };
         let mut seen = 0;
         loop {
             let page = file_request(
                 &mut client,
                 "GET",
-                &format!("entries?path={root}&limit=50{cursor}"),
+                &format!("entries?path={root}&limit={limit}{cursor}"),
                 200,
             )
             .await;
             assert_eq!(page["incomplete"], false);
             let entries = page["entries"].as_array().unwrap();
-            assert!(entries.len() <= 50);
+            assert!(entries.len() <= limit);
             for entry in entries {
-                assert_eq!(entry["name"], format!("item-{seen:03}"));
+                assert_eq!(entry["name"], format!("item-{seen:05}"));
                 assert_eq!(entry["kind"], kind);
                 if seen == 0 {
                     let path = encoded_path(entry["path"].as_str().unwrap());
@@ -1505,6 +1514,70 @@ async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_link
         409,
     )
     .await;
+}
+
+#[tokio::test]
+async fn fs_explicit_tree_changes_and_atomic_file_replacement() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let target = dir.path().join("report");
+    std::fs::write(&target, b"old").unwrap();
+    for (route, status) in [
+        ("mkdir?path=ROOT/a/b&parents=true", 201),
+        ("mkdir?path=ROOT/a/b&parents=true", 201),
+        ("mkdir?path=ROOT/a/b&parents=false", 409),
+        ("mkdir?path=ROOT/report&parents=true", 409),
+        ("mkdir?path=ROOT/new&parents=1", 400),
+        ("remove?path=ROOT/a&recursive=false", 409),
+        ("remove?path=ROOT/a&recursive=true&recursive=false", 400),
+        ("remove?path=ROOT/a&recursive=yes", 400),
+        ("remove?path=/&recursive=true", 403),
+        (
+            "rename?source=ROOT/report&destination=ROOT/a&overwrite=true",
+            409,
+        ),
+        (
+            "rename?source=ROOT/a&destination=ROOT/report&overwrite=true",
+            400,
+        ),
+        (
+            "rename?source=ROOT/report&destination=ROOT/new&overwrite=1",
+            400,
+        ),
+    ] {
+        file_request(&mut client, "POST", &route.replace("ROOT", &root), status).await;
+    }
+    assert!(!dir.path().join("new").exists());
+    let source = dir.path().join("a/b/source");
+    std::fs::write(&source, "fresh").unwrap();
+    let route = format!("rename?source={root}/a/b/source&destination={root}/report");
+    file_request(&mut client, "POST", &route, 409).await;
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
+    let mode = std::fs::metadata(&source).unwrap().permissions().mode() & 0o777;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode ^ 0o100)).unwrap();
+    file_request(&mut client, "POST", &format!("{route}&overwrite=true"), 409).await;
+    assert_eq!(
+        std::fs::metadata(&source).unwrap().permissions().mode() & 0o777,
+        mode
+    );
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).unwrap();
+    file_request(&mut client, "POST", &format!("{route}&overwrite=true"), 204).await;
+    assert!(!source.exists());
+    symlink(dir.path(), dir.path().join("a/b/back")).unwrap();
+    std::fs::write(dir.path().join("a/.hidden"), "file").unwrap();
+    file_request(
+        &mut client,
+        "POST",
+        &format!("remove?path={root}/a&recursive=true"),
+        204,
+    )
+    .await;
+    assert!(!dir.path().join("a").exists());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "fresh");
 }
 
 #[tokio::test]

@@ -1,5 +1,12 @@
-//! A page is derived from a fresh, authorized one-level listing. No directory
-//! handles, grants or provider IDs survive between requests.
+//! A cursor identifies the directory structure and the last key consumed.
+//! Retain just one sorted window per host. Rescanning after eviction or on
+//! storage without a reliable change stamp must produce the same page.
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -7,7 +14,8 @@ use sha2::{Digest, Sha256};
 
 use super::{Error, Result, option};
 
-pub const SCAN_LIMIT: usize = 8192;
+const WINDOW_ROWS: usize = 16_384;
+const WINDOW_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,7 +28,7 @@ pub struct Entry {
     pub read_only: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     File,
@@ -29,15 +37,78 @@ pub enum Kind {
     Other,
 }
 
-#[derive(Default, Deserialize, Serialize)]
-pub struct Listing {
-    pub entries: Vec<Entry>,
+#[derive(Default)]
+pub struct Window {
+    rows: BTreeMap<String, Option<Entry>>,
+    bytes: usize,
+    structure: u128,
+    first_omitted: Option<String>,
     pub incomplete: bool,
 }
 
-pub(super) struct Page {
+impl Window {
+    pub fn push(&mut self, page: &Page, row: Entry) {
+        // Provider order is unspecified. Fold a multiset of (wire name, kind)
+        // so reordering and metadata-only changes don't disturb pagination.
+        let key = row.path.rsplit('/').next().unwrap_or_default();
+        let hash = Sha256::new()
+            .chain_update(key)
+            .chain_update([0])
+            .chain_update(&row.name)
+            .chain_update([row.kind as u8])
+            .finalize();
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(hash.split_at(16).0);
+        self.structure = self.structure.wrapping_add(u128::from_be_bytes(bytes));
+        if key <= page.after.as_str() || self.first_omitted.as_deref().is_some_and(|end| key >= end)
+        {
+            return;
+        }
+        if let Some(slot) = self.rows.get_mut(key) {
+            // A duplicate may occur in the last provider batch.
+            if let Some(duplicate) = slot.take() {
+                self.bytes -= duplicate.path.len() + duplicate.name.len();
+            }
+            self.incomplete = true;
+            return;
+        }
+        self.bytes += cost(key, Some(&row));
+        self.rows.insert(key.to_owned(), Some(row));
+        while self.rows.len() > WINDOW_ROWS || self.bytes > WINDOW_BYTES && self.rows.len() > 1 {
+            if let Some((end, evicted)) = self.rows.pop_last() {
+                self.bytes -= cost(&end, evicted.as_ref());
+                // Reclaiming a duplicate later must not let us skip this key.
+                self.first_omitted = Some(end);
+            }
+        }
+    }
+}
+
+fn cost(key: &str, row: Option<&Entry>) -> usize {
+    key.len() + std::mem::size_of::<Entry>() + row.map_or(0, |row| row.path.len() + row.name.len())
+}
+
+struct Snapshot {
+    path: String,
+    stamp: String,
+    created: Instant,
+    window: Arc<Window>,
+}
+
+#[derive(Default)]
+pub struct DirectoryPages(Mutex<Option<Snapshot>>);
+
+impl DirectoryPages {
+    pub fn invalidate(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+pub struct Page {
     limit: usize,
-    cursor: Option<Vec<u8>>,
+    after: String,
+    cursor: Option<[u8; 32]>,
+    incomplete: bool,
 }
 
 impl Page {
@@ -50,58 +121,122 @@ impl Page {
                 .filter(|n| (1..=200).contains(n))
                 .ok_or(Error::BadRequest("Expected a limit from 1 to 200"))?,
         };
-        let cursor = option(uri, "cursor")?
-            .map(|value| {
-                URL_SAFE_NO_PAD
-                    .decode(value)
-                    .ok()
-                    .filter(|bytes| bytes.len() == 36)
-                    .ok_or(Error::BadRequest("Invalid cursor"))
-            })
-            .transpose()?;
-        Ok(Self { limit, cursor })
+        let Some(encoded) = option(uri, "cursor")? else {
+            return Ok(Self {
+                limit,
+                cursor: None,
+                after: String::new(),
+                incomplete: false,
+            });
+        };
+        let invalid = || Error::BadRequest("Invalid cursor");
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
+        let (digest, suffix) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
+        let (&flag, key) = suffix.split_first().ok_or_else(invalid)?;
+        if flag > 1 || key.is_empty() {
+            return Err(invalid());
+        }
+        let after = std::str::from_utf8(key).map_err(|_| invalid())?.to_owned();
+        Ok(Self {
+            limit,
+            cursor: Some(*digest),
+            after,
+            incomplete: flag == 1,
+        })
     }
 
-    pub fn select(self, path: &str, mut listing: Listing) -> Result<Value> {
-        listing.entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
-        let total = listing.entries.len();
-        let mut digest = Sha256::new();
-        if self.cursor.is_some() || total > self.limit {
-            digest.update(path);
-            digest.update([0]);
-            digest
-                .update(serde_json::to_vec(&listing).map_err(|e| Error::Internal(e.to_string()))?);
+    // The backend must reauthorize every page before reporting a matching
+    // stamp. Neither a cursor nor a cached listing conveys access.
+    pub fn read(
+        &self,
+        path: &str,
+        cache: &DirectoryPages,
+        scan: impl FnOnce(Option<&str>, &mut Window) -> Result<Option<String>>,
+    ) -> Result<Value> {
+        let candidate = cache
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|s| {
+                self.cursor.is_some()
+                    && s.path == path
+                    && s.created.elapsed() < Duration::from_secs(15)
+                    && s.window.rows.contains_key(&self.after)
+                    && s.window
+                        .rows
+                        .last_key_value()
+                        .is_some_and(|(last, _)| last > &self.after)
+            })
+            .map(|s| (s.stamp.clone(), s.window.clone()));
+        let mut window = Window::default();
+        let stamp = scan(candidate.as_ref().map(|(key, _)| key.as_str()), &mut window)?;
+        if let Some((expected, cached)) = candidate
+            && stamp.as_ref() == Some(&expected)
+        {
+            return self.select(path, &cached);
         }
-        let token = |offset: u32| {
-            let bytes = offset.to_be_bytes();
-            let hash = digest.clone().chain_update(bytes).finalize();
-            [bytes.as_slice(), hash.as_slice()].concat()
+        let page = self.select(path, &window)?;
+        if let Some(stamp) = stamp
+            && window.rows.len() > self.limit
+        {
+            *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Snapshot {
+                path: path.to_owned(),
+                stamp,
+                created: Instant::now(),
+                window: Arc::new(window),
+            });
+        }
+        Ok(page)
+    }
+
+    fn select(&self, path: &str, window: &Window) -> Result<Value> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        let mut digest = Sha256::new();
+        digest.update(path);
+        digest.update([0]);
+        digest.update(window.structure.to_be_bytes());
+        let token = |key: &str, partial: bool| -> [u8; 32] {
+            digest
+                .clone()
+                .chain_update([u8::from(partial)])
+                .chain_update(key)
+                .finalize()
+                .into()
         };
-        let start = if let Some(cursor) = self.cursor {
-            let offset = u32::from_be_bytes(
-                *cursor
-                    .first_chunk()
-                    .ok_or(Error::BadRequest("Invalid cursor"))?,
-            );
-            if offset == 0 || offset as usize >= total || token(offset) != cursor {
-                return Err(Error::Conflict(
-                    "Cursor does not match the current directory",
-                ));
+        if let Some(expected) = self.cursor
+            && expected != token(&self.after, self.incomplete)
+        {
+            return Err(Error::Conflict(
+                "Cursor does not match the current directory",
+            ));
+        }
+        let incomplete = self.incomplete || window.incomplete;
+        let mut entries = Vec::with_capacity(self.limit);
+        let mut last = None;
+        let mut more = window.first_omitted.is_some();
+        for (key, row) in window
+            .rows
+            .range::<String, _>((Excluded(&self.after), Unbounded))
+        {
+            if entries.len() == self.limit && row.is_some() {
+                more = true;
+                break;
             }
-            offset as usize
-        } else {
-            0
-        };
-        let end = (start + self.limit).min(total);
-        let next = (end < total).then(|| URL_SAFE_NO_PAD.encode(token(end as u32)));
-        let entries = listing
-            .entries
-            .get(start..end)
-            .ok_or(Error::BadRequest("Invalid cursor"))?;
+            last = Some(key);
+            if let Some(row) = row {
+                entries.push(row);
+            }
+        }
+        let next = last.filter(|_| more).map(|name| {
+            let hash = token(name, incomplete);
+            URL_SAFE_NO_PAD
+                .encode([hash.as_slice(), &[u8::from(incomplete)], name.as_bytes()].concat())
+        });
         Ok(json!({
             "entries": entries,
             "nextCursor": next,
-            "incomplete": listing.incomplete,
+            "incomplete": incomplete,
         }))
     }
 }

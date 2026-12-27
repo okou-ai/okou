@@ -116,6 +116,7 @@ internal class PhoneFilesTest {
         siblingParent: String = "r",
         ignore: File? = null,
         localRoot: File? = null,
+        otherRoot: File? = null,
     ) {
         val providerAuthority = if (localRoot == null) authority else localAuthority
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
@@ -133,7 +134,9 @@ internal class PhoneFilesTest {
                                 documentId in listOf("sub", "file", "ignore") ||
                                 documentId in subfolders.values ||
                                 documentId.startsWith("sibling")
-                        "second" -> documentId == "other"
+                        "second" ->
+                            documentId == "other" ||
+                                otherRoot != null && documentId.startsWith("second/")
                         "sub" -> documentId == "file"
                         else -> false
                     }
@@ -189,10 +192,17 @@ internal class PhoneFilesTest {
                     sortOrder: String?,
                 ) =
                     MatrixCursor(requireNotNull(projection)).apply {
-                        if (localRoot != null && parentDocumentId == "r") {
-                            for (child in checkNotNull(localRoot.listFiles())) {
+                        val local =
+                            if (parentDocumentId.substringBefore('/') == "r") localRoot
+                            else otherRoot
+                        if (local != null) {
+                            val parent = local.resolve(parentDocumentId.substringAfter('/', ""))
+                            for (child in checkNotNull(parent.listFiles())) {
                                 newRow()
-                                    .add(Document.COLUMN_DOCUMENT_ID, "r/${child.name}")
+                                    .add(
+                                        Document.COLUMN_DOCUMENT_ID,
+                                        "$parentDocumentId/${child.name}",
+                                    )
                                     .add(Document.COLUMN_DISPLAY_NAME, child.name)
                                     .add(
                                         Document.COLUMN_MIME_TYPE,
@@ -203,6 +213,8 @@ internal class PhoneFilesTest {
                                         Document.COLUMN_FLAGS,
                                         Document.FLAG_SUPPORTS_WRITE or
                                             Document.FLAG_SUPPORTS_RENAME or
+                                            Document.FLAG_DIR_SUPPORTS_CREATE or
+                                            Document.FLAG_SUPPORTS_MOVE or
                                             Document.FLAG_SUPPORTS_DELETE,
                                     )
                             }
@@ -669,15 +681,14 @@ internal class PhoneFilesTest {
     }
 
     @Test
-    fun entriesUseOnlyTheParentCursorAndNeverPublishAmbiguousOrPartialNames() = runTest {
+    fun entriesStreamOneCompleteProviderCursorInBatchesWithoutPerFileQueries() = runTest {
         installProvider(listedSize = 0)
         val phone = PhoneFolders({ context }, "test-entries")
         val mount = phone.addReadOnly(tree)
         val path = "/$mount/Reports"
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
-        fun listing(limit: Int = 8192) =
-            session.transfer().open("entries", path) { put("limit", limit) }.body
+        fun listing() = session.transfer().open("entries", path).body
         try {
             documentQueries = 0
             val entries = listing()
@@ -697,17 +708,32 @@ internal class PhoneFilesTest {
             assertEquals(403, session.transfer().openWrite("$path/note.txt").status)
             assertEquals(403, session.transfer().rename("$path/note.txt", "$path/changed").status)
             duplicate = true
-            assertTrue(listing().names.isEmpty())
-            assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
+            // The shared Rust pager resolves duplicates across all batches.
+            extraRows = 8191
+            documentQueries = 0
+            val transfer = session.transfer()
+            var batch = transfer.open("entries", path).body
+            val names = mutableListOf<String>()
+            while (true) {
+                names += batch.names
+                if (batch["more"] == null) break
+                batch = transfer.open("nextEntries").body
+            }
+            assertEquals(1, documentQueries)
+            assertEquals(8193, names.size)
+            assertEquals(listOf("note.txt", "note.txt"), names.takeLast(2))
             assertEquals(409, session.transfer().open("stat", "$path/note.txt").status)
-            assertTrue(listing(1).getValue("incomplete").jsonPrimitive.boolean)
             duplicate = false
             loadingDirectory = "sub"
             assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
             assertTrue(listing().names.isEmpty())
+            loadingDirectory = null
+            val reading = session.transfer()
+            assertTrue(reading.open("entries", path).body.getValue("more").jsonPrimitive.boolean)
             phone.remove(mount)
+            assertEquals(403, reading.open("nextEntries").status)
             assertEquals(403, session.transfer().open("stat", "$path/note.txt").status)
-            assertEquals(403, session.transfer().open("entries", path) { put("limit", 10) }.status)
+            assertEquals(403, session.transfer().open("entries", path).status)
         } finally {
             phone.deactivate()
         }
@@ -918,6 +944,131 @@ internal class PhoneFilesTest {
     }
 
     @Test
+    fun explicitChangesCheckBothSelectionsAndNeverMergeOrCrossVolumes() = runTest {
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "source").toFile()
+        val other = Files.createTempDirectory(context.cacheDir.toPath(), "target").toFile()
+        installProvider(localRoot = root, otherRoot = other)
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "two-trees.preferences_pb")
+                },
+            )
+        var otherDevice = 2L
+        val phone =
+            PhoneFolders(
+                { context },
+                "two-trees",
+                StandardTestDispatcher(testScheduler),
+                pinDirectory = { _, document, _ ->
+                    val id = DocumentsContract.getDocumentId(document)
+                    val second = id.substringBefore('/') == "second"
+                    val dir = (if (second) other else root).resolve(id.substringAfter('/', ""))
+                    PhoneDirectory(
+                        dir,
+                        (if (second) otherDevice else 1L) to dir.path.hashCode().toLong(),
+                        AutoCloseable {},
+                        changeStamp = dir.path,
+                    ) { from, to, overwrite, upload ->
+                        assertFalse(upload)
+                        if (overwrite)
+                            Files.move(
+                                from.toPath(),
+                                to.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING,
+                            )
+                        else Files.move(from.toPath(), to.toPath())
+                    }
+                },
+            ) {
+                store
+            }
+        suspend fun select(id: String): String {
+            val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, id)
+            val selection = phone.inspectSelection(uri, flags, null)
+            phone.add(selection, false)
+            return selection.entry.folder.mount
+        }
+        val a = select("r")
+        val b = select("second")
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        val source = "/$a/folder/sub/note"
+        val destination = "/$b/note"
+        fun replace() =
+            session
+                .transfer()
+                .open("rename") {
+                    put("source", source)
+                    put("destination", destination)
+                    put("overwrite", true)
+                }
+                .status
+        fun remove(path: String) =
+            session.transfer().open("remove", path) { put("recursive", true) }.status
+        try {
+            repeat(2) {
+                assertEquals(
+                    200,
+                    session
+                        .transfer()
+                        .open("mkdir", "/$a/folder/sub") { put("parents", true) }
+                        .status,
+                )
+            }
+            val file = root.resolve("folder/sub/note").apply { writeText("new") }
+            val old = other.resolve("note").apply { writeText("old") }
+            assertEquals(501, replace())
+            otherDevice = 1L
+            assertEquals(409, session.transfer().rename(source, destination).status)
+            val listing = session.transfer().open("entries", "/$b").body
+            val stamp = listing.getValue("stamp").jsonPrimitive.content
+            fun cached() = session.transfer().open("entries", "/$b") { put("cached", stamp) }.body
+            assertEquals(listOf("note"), listing.names)
+            assertTrue(cached().names.isEmpty())
+            phone.setReadOnly(b, true)
+            val fresh = cached().getValue("entries").jsonArray.single().jsonObject
+            assertTrue(fresh.getValue("readOnly").jsonPrimitive.boolean)
+            assertEquals(403, replace())
+            assertEquals("old", old.readText())
+            assertEquals("new", file.readText())
+            phone.setReadOnly(b, false)
+            val secondUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "second")
+            // Resolving the source can block after both grants were checked.
+            onRootQuery = {
+                onRootQuery = null
+                phone.resolver.releasePersistableUriPermission(secondUri, flags)
+            }
+            assertEquals(403, replace())
+            assertEquals("old", old.readText())
+            assertEquals("new", file.readText())
+            phone.resolver.takePersistableUriPermission(secondUri, flags)
+            assertEquals(200, replace())
+            assertFalse(file.exists())
+            assertEquals("new", old.readText())
+            file.writeText("nested")
+            assertEquals(403, remove("/$a"))
+            assertEquals(409, session.transfer().open("remove", "/$a/folder").status)
+            val firstUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+            onRootQuery = {
+                if (!file.exists()) {
+                    onRootQuery = null
+                    phone.resolver.releasePersistableUriPermission(firstUri, flags)
+                }
+            }
+            assertEquals(403, remove("/$a/folder"))
+            assertFalse(file.exists())
+            assertTrue(root.resolve("folder/sub").isDirectory)
+            phone.resolver.takePersistableUriPermission(firstUri, flags)
+            assertEquals(200, remove("/$a/folder"))
+            assertFalse(root.resolve("folder").exists())
+            assertEquals("new", old.readText())
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
     fun fileChangesKeepAnOverlappingSearchAuthorizedUntilAccessChanges() = runTest {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "projects").toFile()
         installProvider(localRoot = root)
@@ -935,7 +1086,7 @@ internal class PhoneFilesTest {
                 StandardTestDispatcher(testScheduler),
                 pinDirectory = { _, document, _ ->
                     assertEquals("r", DocumentsContract.getDocumentId(document))
-                    PhoneDirectory(root, 1L to 1L, AutoCloseable {}) { from, to, overwrite ->
+                    PhoneDirectory(root, 1L to 1L, AutoCloseable {}) { from, to, overwrite, _ ->
                         if (overwrite)
                             Files.move(
                                 from.toPath(),

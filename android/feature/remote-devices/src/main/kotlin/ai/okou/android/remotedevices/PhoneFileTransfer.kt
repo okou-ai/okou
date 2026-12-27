@@ -23,6 +23,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -111,6 +112,7 @@ internal class PhoneFileTransfer(
     private val owner = session.owner
     private val signal = CancellationSignal()
     private val cancelled = AtomicBoolean()
+    @Volatile private var destinationMount: String? = null
     @Volatile private var mount: String? = null
 
     @Volatile
@@ -122,6 +124,7 @@ internal class PhoneFileTransfer(
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
     private var search: PhoneFileSearch? = null
+    private var batches: PhoneEntryBatches? = null
     private var remaining: Long? = null
     private var readBuffer: ByteArray? = null
     private var parent = emptyList<String>()
@@ -140,9 +143,10 @@ internal class PhoneFileTransfer(
                 revoke()
             return
         }
-        val id = mount ?: return
-        val item = next.entries?.find { it.folder.mount == id }
-        if (item == null || !item.visible || (writing && !item.writable)) revoke()
+        for (id in listOfNotNull(mount, destinationMount)) {
+            val item = next.entries?.find { it.folder.mount == id }
+            if (item == null || !item.visible || (writing && !item.writable)) revoke()
+        }
     }
 
     private fun checkSession() {
@@ -235,6 +239,7 @@ internal class PhoneFileTransfer(
             checkSession()
             when (op) {
                 "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
+                "nextEntries" -> nextEntries()
                 "directory" -> {
                     val page =
                         checkNotNull(search).directory(request.getValue("id").jsonPrimitive.int)
@@ -253,11 +258,40 @@ internal class PhoneFileTransfer(
 
     private fun commit(operation: () -> Unit) {
         checkGrant()
+        destinationMount?.let { owner.grantedFolder(it, writing = true) }
         owner.commit {
             checkSession()
             owner.selectedFolder(mount, writing = true)
+            destinationMount?.let { owner.selectedFolder(it, writing = true) }
             operation()
         }
+    }
+
+    private fun nextEntries(open: (() -> PhoneEntryBatches)? = null): ByteArray =
+        synchronized(this) {
+            try {
+                checkGrant()
+                val page =
+                    try {
+                        if (open != null) batches = open()
+                        checkNotNull(batches).next()
+                    } catch (_: IncompleteDirectory) {
+                        // A late provider error also invalidates earlier batches.
+                        fileListing(emptyList(), true, discard = true)
+                    }
+                checkGrant()
+                if (page["more"] == null) closeEntries()
+                reply(200, page)
+            } catch (e: Exception) {
+                closeEntries()
+                throw e
+            }
+        }
+
+    private fun closeEntries() {
+        val current = batches
+        batches = null
+        current?.close()
     }
 
     private fun open(op: String, request: JsonObject): ByteArray {
@@ -275,31 +309,39 @@ internal class PhoneFileTransfer(
         val relative = parts.drop(1)
         val path = "/" + parts.joinToString("/")
         if (immediateChange) {
-            val destination =
-                if (op == "rename") {
+            fun option(name: String) = request[name]?.jsonPrimitive?.boolean == true
+            when (op) {
+                "mkdir" -> tree.mkdir(relative, option("parents"), ::commit)
+                "remove" -> tree.remove(relative, option("recursive"), ::commit)
+                "rename" -> {
                     val target = phonePath(request.getValue("destination").jsonPrimitive.content)
-                    if (target.size < 2 || target.first() != mount) throw SecurityException()
-                    target.drop(1)
-                } else null
-            tree.change(op, relative, destination, ::commit)
+                    if (target.size < 2) throw SecurityException()
+                    val other =
+                        if (target.first() == mount) tree
+                        else {
+                            destinationMount = target.first()
+                            treeFor(owner.grantedFolder(destinationMount, writing = true).folder)
+                        }
+                    tree.rename(relative, other, target.drop(1), option("overwrite"), ::commit)
+                }
+            }
             // As with PUT, report a successful commit even if cancellation races
             // the response. Rust must retire the old search results.
             return reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
         }
 
+        if (op == "entries")
+            return nextEntries {
+                tree.entries(
+                    path,
+                    relative,
+                    !entry.writable,
+                    request["cached"]?.jsonPrimitive?.contentOrNull,
+                )
+            }
         return when (op) {
             "list" -> reply(200, tree.listFolders(path, relative))
             "stat" -> reply(200, fileMetadata(path, !entry.writable, tree.resolve(relative)))
-            "entries" ->
-                reply(
-                    200,
-                    tree.listEntries(
-                        path,
-                        relative,
-                        request.getValue("limit").jsonPrimitive.int,
-                        !entry.writable,
-                    ),
-                )
             "read" -> {
                 require(relative.isNotEmpty())
                 openRead(tree, tree.resolve(relative))
@@ -424,7 +466,11 @@ internal class PhoneFileTransfer(
         // Do not close provider objects on Main or a native QUIC worker.
         Dispatchers.IO.asExecutor().execute {
             signal.cancel()
-            val resources = synchronized(this) { input to output }
+            val resources =
+                synchronized(this) {
+                    closeEntries()
+                    input to output
+                }
             try {
                 resources.first?.close()
                 resources.second?.close()
