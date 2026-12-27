@@ -11,7 +11,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouSkeletonLine
@@ -32,6 +31,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.formatRemainingDuration
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouActionSkeleton
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -166,6 +167,18 @@ internal fun ConnectorPermissionsScreen(
                     .focusRequester(searchFocus),
         )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            val footer: (@Composable () -> Unit)? =
+                if (!showEditorActions) null
+                else
+                    ({
+                        ConnectorPermissionFooter(
+                            status = state.permissionSave,
+                            loading = !ready,
+                            canApply = canApply,
+                            cancel = ::close,
+                            apply = { model.savePermissions() },
+                        )
+                    })
             if (ready) {
                 ConnectorPermissionList(
                     catalog,
@@ -184,17 +197,7 @@ internal fun ConnectorPermissionsScreen(
                     reset = if (editable) model::resetPermissions else null,
                     resetEnabled = canReset && !saving,
                     readFeedback = { PaneReadSnackbarHost(snackbar) },
-                    footer =
-                        if (!editable) null
-                        else
-                            ({
-                                ConnectorPermissionFooter(
-                                    state.permissionSave,
-                                    canApply,
-                                    ::close,
-                                    { model.savePermissions() },
-                                )
-                            }),
+                    footer = footer,
                 )
             } else {
                 val read =
@@ -218,7 +221,7 @@ internal fun ConnectorPermissionsScreen(
                 } else if (
                     rememberContentPresentationSkeleton(read.startedAt, readScope = state.target)
                 ) {
-                    PermissionListSkeleton(showEditorActions)
+                    PermissionListSkeleton(footer)
                 }
                 PaneReadSnackbarHost(
                     snackbar,
@@ -274,14 +277,14 @@ private fun PermissionScopeRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun PermissionListSkeleton(showEditorActions: Boolean) {
+private fun PermissionListSkeleton(footer: (@Composable () -> Unit)?) {
     val label = stringResource(R.string.connector_loading_permissions)
     val type = MaterialTheme.typography
     PermissionListLayout(
         list = rememberLazyListState(),
         modifier = Modifier.semantics { contentDescription = label },
         userScrollEnabled = false,
-        footer = if (showEditorActions) ({ PermissionFooterSkeleton() }) else null,
+        footer = footer,
     ) {
         item {
             PermissionScopeRow {
@@ -290,11 +293,16 @@ private fun PermissionListSkeleton(showEditorActions: Boolean) {
                     Modifier.weight(1f),
                     Modifier.fillMaxWidth(.85f),
                 )
-                if (showEditorActions) {
-                    OkouSkeletonLine(
-                        type.labelLarge.lineHeight,
-                        Modifier.size(64.dp, OkouControl.minimumTarget),
-                    )
+                if (footer != null) {
+                    Box(Modifier.clearAndSetSemantics {}) {
+                        OkouActionButton(
+                            stringResource(R.string.connector_permissions_reset),
+                            onClick = {},
+                            modifier = Modifier.okouActionSkeleton(),
+                            enabled = false,
+                            treatment = OkouActionTreatment.Text,
+                        )
+                    }
                 }
             }
         }
@@ -309,25 +317,6 @@ private fun PermissionListSkeleton(showEditorActions: Boolean) {
             ) {
                 OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.fillMaxWidth(.5f))
             }
-        }
-    }
-}
-
-@Composable
-private fun PermissionFooterSkeleton() {
-    PermissionFooter {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap, Alignment.End),
-        ) {
-            OkouSkeletonLine(
-                MaterialTheme.typography.labelLarge.lineHeight,
-                Modifier.size(64.dp, OkouControl.minimumTarget),
-            )
-            OkouSkeletonBlock(
-                Modifier.size(96.dp, OkouControl.minimumTarget),
-                cornerRadius = OkouControl.minimumTarget / 2,
-            )
         }
     }
 }
@@ -728,19 +717,9 @@ private fun PermissionTitle(title: String) {
 }
 
 @Composable
-private fun PermissionFooter(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth()
-            .testTag("connector-permissions-footer")
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun ConnectorPermissionFooter(
     status: ConnectorPermissionSave,
+    loading: Boolean,
     canApply: Boolean,
     cancel: () -> Unit,
     apply: () -> Unit,
@@ -749,16 +728,20 @@ private fun ConnectorPermissionFooter(
     // 16dp × 8dp padding and no rule above.
     val applyLabel = stringResource(R.string.connector_permissions_apply)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val saving = status == ConnectorPermissionSave.Saving
+    val saving = !loading && status == ConnectorPermissionSave.Saving
     val error =
         when (status) {
             ConnectorPermissionSave.Failed -> R.string.connector_permissions_save_failed
             ConnectorPermissionSave.CatalogChanged -> R.string.connector_permissions_catalog_changed
             else -> null
         }
-    PermissionFooter {
+    Column(
+        Modifier.fillMaxWidth()
+            .testTag("connector-permissions-footer")
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
         Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
-            if (error != null) {
+            if (!loading && error != null) {
                 Text(
                     stringResource(error),
                     modifier =
@@ -770,13 +753,17 @@ private fun ConnectorPermissionFooter(
                 )
             }
         }
+        val actionModifier = if (loading) Modifier.okouActionSkeleton() else Modifier
         OkouFormActions(
             cancelLabel = stringResource(UiR.string.settings_cancel),
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,
-            confirmEnabled = canApply,
-            cancelEnabled = !saving,
+            confirmEnabled = !loading && canApply,
+            cancelEnabled = !loading && !saving,
+            modifier = if (loading) Modifier.clearAndSetSemantics {} else Modifier,
+            cancelModifier = actionModifier,
+            confirmModifier = actionModifier,
             confirmLayoutLabels = listOf(applyLabel, savingLabel),
             confirmPending = saving,
         )

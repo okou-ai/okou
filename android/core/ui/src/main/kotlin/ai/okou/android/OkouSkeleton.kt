@@ -12,6 +12,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -31,6 +32,15 @@ fun OkouSkeletonBlock(modifier: Modifier, cornerRadius: Dp = OkouRadius.small) {
         ),
     )
 }
+
+/** Keep the disabled action's measured size. Hide its semantics on the enclosing group. */
+@Composable
+fun Modifier.okouActionSkeleton(): Modifier =
+    okouSkeletonSurface(
+            fill = LocalOkouColors.current.tokens.skeleton,
+            cornerRadius = OkouControl.minimumTarget / 2,
+        )
+        .drawWithContent {}
 
 /** One text line's place: a 16 dp bar (the Web's `h-4`), centred in the line it stands for. */
 @Composable

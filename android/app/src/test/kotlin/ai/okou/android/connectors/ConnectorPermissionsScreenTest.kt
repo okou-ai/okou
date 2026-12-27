@@ -44,7 +44,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 val before = search.assertIsNotEnabled().bounds()
                 val footer = compose.awaitNode(hasTestTag("connector-permissions-footer"))
                 val footerBefore = footer.assertIsDisplayed().bounds()
-                assertMissing("Apply")
+                assertMissing("Reset", "Cancel", "Apply")
                 release.signalAndAwait { compose.waitText("Calendar") }
                 assertEquals(before, search.assertIsEnabled().bounds())
                 assertEquals(footerBefore, footer.bounds())
