@@ -182,4 +182,6 @@ interface ComposerVoicePlayback {
     )
 }
 
+val LocalComposerVoiceOnly = staticCompositionLocalOf { false }
+
 val LocalComposerVoicePlayback = staticCompositionLocalOf<ComposerVoicePlayback?> { null }

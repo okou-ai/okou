@@ -2951,6 +2951,8 @@
       "recordingSaved": "La registrazione è stata salvata.",
       "removeDraft": "Rimuovi bozza vocale",
       "restoreFailed": "Impossibile caricare la bozza vocale.",
+      "sendingRecording": "Invio della registrazione…",
+      "sendRecording": "Invia registrazione",
       "starting": "Avvio dell'input vocale",
       "startRecordingFailed": "Impossibile avviare la registrazione.",
       "storageFailed": "Impossibile salvare l’audio. È disponibile solo l’audio già salvato su questo dispositivo.",

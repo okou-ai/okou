@@ -20,6 +20,7 @@
     <string name="voice_release_draft">놓으면 임시 저장</string>
     <string name="voice_release_send">놓으면 음성 전송</string>
     <string name="voice_release_text">놓으면 텍스트로 변환</string>
+    <string name="voice_save_draft">임시 저장</string>
     <string name="voice_send_recording">녹음 보내기</string>
     <string name="voice_text">텍스트로</string>
     <string name="voice_time">%1$02d / %2$d초</string>

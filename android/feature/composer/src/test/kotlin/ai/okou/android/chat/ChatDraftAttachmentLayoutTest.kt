@@ -254,6 +254,64 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     }
 
     @Test
+    fun voiceOnlyKeepsPlaybackAndRemovalOnRestoredDrafts() {
+        val clip = restoredVoiceClip()
+        withDraft(Draft(dirty = true, attachments = listOf(clip))) { model ->
+            val playback = FakeComposerVoicePlayback()
+            val voiceOnly = mutableStateOf(false)
+            openField(model) { target ->
+                CompositionLocalProvider(
+                    LocalComposerVoiceOnly provides voiceOnly.value,
+                    LocalComposerVoicePlayback provides playback,
+                ) {
+                    ChatComposerField(model, target)
+                }
+            }
+            awaitDescription("To text").assertIsDisplayed()
+            onIdle { voiceOnly.value = true }
+            desc("To text").assertDoesNotExist()
+            desc("Play voice recording").assertIsDisplayed()
+            desc("Remove voice draft").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun voiceOnlyActionSavesOrSendsWithoutDisplayingText() {
+        val canSend = mutableStateOf(false)
+        var saved = false
+        var sent = false
+        compose.setOkouContent {
+            ComposerVoiceTray(
+                tray =
+                    VoiceTray(
+                        VoiceTrayPhase.Recording,
+                        canSend = canSend.value,
+                        canTranscribe = false,
+                        live = false,
+                    ),
+                onDiscard = { error("Unexpected discard") },
+                onSend = { sent = true },
+                onText = { error("Unexpected transcription") },
+                onSaveDraft = { saved = true },
+            )
+        }
+        desc("Discard recording").assertIsDisplayed()
+        desc("Transcribe recording").assertDoesNotExist()
+        desc("Send recording").assertDoesNotExist()
+        text("Save draft").assertDoesNotExist()
+        desc("Save draft").assertIsDisplayed().performClick()
+        onIdle {
+            assertTrue(saved && !sent)
+            canSend.value = true
+        }
+        desc("Transcribe recording").assertDoesNotExist()
+        desc("Save draft").assertDoesNotExist()
+        text("Send recording").assertDoesNotExist()
+        desc("Send recording").assertIsDisplayed().performClick()
+        onIdle { assertTrue(sent) }
+    }
+
+    @Test
     fun voiceDraftButtonsFollowTranscriptionEvenWhileInputIsBlocked() {
         val clip = restoredVoiceClip()
         val result = CompletableDeferred<String>()

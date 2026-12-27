@@ -73,6 +73,9 @@ internal fun rememberVoiceControls(
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
+    val voiceOnly = LocalComposerVoiceOnly.current
+    val latestVoiceOnly by rememberUpdatedState(voiceOnly)
+    if (voiceOnly && controller.target.suggestionId != null) return null
     val playback = LocalComposerVoicePlayback.current
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
@@ -87,6 +90,7 @@ internal fun rememberVoiceControls(
                 service,
                 playback,
                 activeEditor = { latestActiveEditor },
+                voiceOnly = { latestVoiceOnly },
             ) {
                 latestSend()
             }
@@ -144,6 +148,7 @@ internal fun VoiceInput.tray(): VoiceTray? {
                     capture.levels,
                     capture.lastSampleNanos,
                     canSend = capture.mode == VoiceMode.Message,
+                    canTranscribe = canTranscribe,
                 )
         converting -> VoiceTray(VoiceTrayPhase.Converting)
         sending -> VoiceTray(VoiceTrayPhase.Sending)
@@ -290,7 +295,7 @@ private fun VoiceDraft(
                 strokeWidth = OkouSpace.two,
             )
         }
-        if (input != null)
+        if (input?.canTranscribe == true)
             VoiceButton(
                 UiR.drawable.okou_ic_speech_to_text,
                 R.string.voice_text,

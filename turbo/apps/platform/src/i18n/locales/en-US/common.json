@@ -2911,6 +2911,8 @@
       "recordingSaved": "Your recording is saved.",
       "removeDraft": "Remove voice draft",
       "restoreFailed": "Couldn’t load your voice draft.",
+      "sendingRecording": "Sending recording…",
+      "sendRecording": "Send recording",
       "starting": "Starting voice input",
       "startRecordingFailed": "Could not start recording.",
       "storageFailed": "Audio could not be saved. Only audio already saved on this device is available.",

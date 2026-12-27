@@ -1,4 +1,5 @@
 import AVFoundation
+import CCState
 import CCStateSwiftUI
 import ChatData
 import ChatDataTestSupport
@@ -80,6 +81,10 @@ final class VoiceComposerState: Sendable {
 
 final class VoiceComposerFixture: Sendable {
   static let voiceClipID = "73000000-0000-4000-8000-000000000002"
+  @MainActor private static let voiceOnlySwitches = Computed { _ in
+    WorkspaceFeatureSwitches.Confirmed(
+      switches: SidebarFeatureSwitches(enabled: ["composerVoiceOnly"]), revision: 1)
+  }
   let state: VoiceComposerState
   let http: ChatHTTPFixture
   init(clipRead: XCTestExpectation? = nil) {
@@ -172,7 +177,7 @@ final class VoiceComposerFixture: Sendable {
 
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
-    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false,
+    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false, voiceOnly: Bool = false,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
   )
     -> ComposerDraftStore
@@ -188,6 +193,7 @@ final class VoiceComposerFixture: Sendable {
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
       storage: storage, allowsVoiceMessages: allowsVoiceMessages,
+      featureSwitches: voiceOnly ? Self.voiceOnlySwitches : nil,
       didFail: didFail, voiceCapture: capture)
   }
 }

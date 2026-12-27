@@ -88,6 +88,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         speech: VoiceService = Speech(),
         playback: ComposerVoicePlayback? = null,
         record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+        voiceOnly: () -> Boolean = { false },
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
@@ -96,6 +97,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
             speech,
             playback,
             record = record,
+            voiceOnly = voiceOnly,
             send = onSend,
         )
 
@@ -716,6 +718,61 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             settleAfter { model.send(home) }
             assertEquals(1, service.firstInputs.size)
         }
+
+    @Test
+    fun enablingVoiceOnlyDuringCaptureKeepsAudioAndBlocksSavedClipConversion() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val model = openModel(create)
+            var voiceOnly = false
+            var requests = 0
+            val voice =
+                voiceInput(
+                    model,
+                    speech =
+                        Speech(
+                            transcript = {
+                                requests++
+                                "Text"
+                            },
+                            clip = {
+                                requests++
+                                wave
+                            },
+                        ),
+                    record = {
+                        voiceOnly = true
+                        VoiceResult(wave, VoiceAction.Text)
+                    },
+                    voiceOnly = { voiceOnly },
+                )
+            startVoice(voice, holding = true, idle = true)
+            val clip = model.awaitUploaded().attachments(existing).single()
+            runStep { voice.convert(clip) }
+            assertEquals(0, requests)
+            assertEquals(listOf(clip), model.attachments())
+            assertFalse(voice.busy)
+        }
+
+    @Test
+    fun voiceOnlyDoesNotStartDirectionDictation() = check { _, _, create ->
+        val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
+        val model = openModel(create, target)
+        var recorded = false
+        val voice =
+            voiceInput(
+                model,
+                target,
+                record = {
+                    recorded = true
+                    null
+                },
+                voiceOnly = { true },
+            )
+        startVoice(voice, idle = true)
+        assertFalse(recorded)
+        assertFalse(voice.busy)
+    }
 
     @Test
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =

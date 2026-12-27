@@ -1,6 +1,7 @@
 import { command, computed, state, type Command } from "ccstate";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { toast } from "@okouai/ui/components/ui/sonner";
+import { composerVoiceOnly$ } from "../external/feature-switch.ts";
 import { uploadFileToStorage$ } from "./chat-draft.ts";
 import { i18n } from "../../i18n/index.ts";
 import {
@@ -161,7 +162,7 @@ function createVoiceDraftData(draftTarget: string) {
 type VoiceDraftData = ReturnType<typeof createVoiceDraftData>;
 type VoiceDraftCommand = Command<Promise<void>, [AbortSignal]>;
 type DeliverVoiceDraftCommand = Command<
-  Promise<void>,
+  Promise<string | undefined>,
   [ComposerVoiceDeliveryMode, AbortSignal]
 >;
 
@@ -192,6 +193,7 @@ function createVoiceDraftDelivery(
       }
       const key = await get(storageKey$);
       signal.throwIfAborted();
+      let clipId: string | undefined;
       if (mode === "voice") {
         await set(transcription.cancel$, signal);
         signal.throwIfAborted();
@@ -209,10 +211,17 @@ function createVoiceDraftDelivery(
         );
         signal.throwIfAborted();
         await set(deliverClip$, uploaded.id, signal);
+        clipId = uploaded.id;
       } else {
+        if (get(composerVoiceOnly$)) {
+          return;
+        }
         if (recording.asVoiceMessage) {
           const quota = await get(audioInputQuota$);
           signal.throwIfAborted();
+          if (get(composerVoiceOnly$)) {
+            return;
+          }
           if (!quota.allowed) {
             await set(openAudioInputQuotaRecovery$, signal);
             return;
@@ -220,7 +229,7 @@ function createVoiceDraftDelivery(
         }
         const result = await set(transcription.transcribe$, signal);
         signal.throwIfAborted();
-        if (result === undefined) {
+        if (result === undefined || get(composerVoiceOnly$)) {
           return;
         }
         if (result.kind === "unavailable") {
@@ -259,6 +268,7 @@ function createVoiceDraftDelivery(
           }),
         );
       }
+      return clipId;
     },
   );
   return {
@@ -350,7 +360,7 @@ function createVoiceDraftMutations(
         signal,
       );
       signal.throwIfAborted();
-      await set(deliver$, mode, signal);
+      return await set(deliver$, mode, signal);
     },
   );
   return { start$, finish$, discard$ };
@@ -399,28 +409,38 @@ function createVoiceActionBindings(
       }
       const signal = AbortSignal.any([owner.signal, parentSignal]);
       signal.throwIfAborted();
+      // A stale Transcribe click must never authorize uploading audio.
+      const voiceOnly = get(composerVoiceOnly$);
+      if (action === "finish-text" && voiceOnly) {
+        return;
+      }
+      const stopCapture = action === "toggle" && get(capture.capture$) !== null;
       const pending: ComposerVoicePendingAction =
         action === "discard"
           ? "discarding"
-          : action === "finish-voice"
+          : action === "finish-voice" || (stopCapture && voiceOnly)
             ? "uploading"
-            : action === "finish-text" || get(capture.capture$)
+            : action === "finish-text" || stopCapture
               ? "transcribing"
               : "starting";
       set(pendingAction$, pending);
-      if (action === "discard") {
+      let clipId: string | undefined;
+      if (pending === "discarding") {
         await set(discard$, signal);
-      } else if (action === "finish-voice") {
-        await set(finish$, "voice", signal);
-      } else if (action === "finish-text" || get(capture.capture$)) {
-        await set(finish$, "text", signal);
-      } else {
+      } else if (pending === "starting") {
         await set(start$, signal);
+      } else {
+        clipId = await set(
+          finish$,
+          pending === "uploading" ? "voice" : "text",
+          signal,
+        );
       }
       signal.throwIfAborted();
       if (get(pendingAction$) === pending) {
         set(pendingAction$, null);
       }
+      return clipId;
     },
   );
   const root$ = state<{ readonly element: HTMLElement } | null>(null);

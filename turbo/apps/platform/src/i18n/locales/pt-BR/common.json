@@ -2951,6 +2951,8 @@
       "recordingSaved": "Sua gravação foi salva.",
       "removeDraft": "Remover rascunho de voz",
       "restoreFailed": "Não foi possível carregar seu rascunho de voz.",
+      "sendingRecording": "Enviando gravação…",
+      "sendRecording": "Enviar gravação",
       "starting": "Iniciando entrada de voz",
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",

@@ -95,6 +95,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerVoiceOnly]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Keep recordings as audio and hide transcription in the chat composer.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",

@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   WorkspacePanelShortcut = "workspacePanelShortcut",
   KeepPanelOnNavigation = "keepPanelOnNavigation",
   SmoothMailDraftExpansion = "smoothMailDraftExpansion",
+  ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",

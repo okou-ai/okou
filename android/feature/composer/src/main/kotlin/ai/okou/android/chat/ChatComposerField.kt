@@ -1482,6 +1482,7 @@ private fun ComposerInputCard(
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
                     onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
+                    onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
             }

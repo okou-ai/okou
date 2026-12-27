@@ -254,7 +254,8 @@ final class ConversationStore {
     draftTarget = .thread(thread.id)
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
-      repository: draftRepository, storage: draftStorage, didFail: didFail,
+      repository: draftRepository, storage: draftStorage,
+      featureSwitches: modelSelection?.models.featureSwitches, didFail: didFail,
       voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync

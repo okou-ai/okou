@@ -47,14 +47,14 @@ data class VoiceTray(
     val lastSampleNanos: Long = 0L,
     /** The recording may go out as a voice message, rather than only become text. */
     val canSend: Boolean = false,
+    val canTranscribe: Boolean = true,
     val live: Boolean = true,
 )
 
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
- * where `+` was, the live waveform fills the middle, and the two ways to keep the recording close
- * the row: an amber send and a bordered check that turns it into text. While the recording is
- * transcribed or sent, a spinner and its caption stand in the same places.
+ * where `+` was and the waveform fills the middle. If neither sending nor dictation is available,
+ * the user can still keep the recording as a draft.
  */
 @Composable
 fun ComposerVoiceTray(
@@ -62,6 +62,7 @@ fun ComposerVoiceTray(
     onDiscard: () -> Unit,
     onSend: () -> Unit,
     onText: () -> Unit,
+    onSaveDraft: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -99,13 +100,13 @@ fun ComposerVoiceTray(
                 Modifier.weight(1f).height(OkouControl.waveformHeight),
                 isLive = tray.live,
             )
-            if (tray.canSend) {
+            if (tray.canSend || !tray.canTranscribe) {
                 WithButtonFocusOutline(
                     okou.onPrimaryAction,
                     rippleColor = okou.primaryActionRipple,
                 ) {
                     FilledIconButton(
-                        onClick = onSend,
+                        onClick = if (tray.canSend) onSend else onSaveDraft,
                         enabled = enabled,
                         shape = CircleShape,
                         colors =
@@ -115,20 +116,28 @@ fun ComposerVoiceTray(
                             ),
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.okou_ic_arrow_upward),
-                            stringResource(R.string.voice_send_recording),
+                            painterResource(
+                                if (tray.canSend) UiR.drawable.okou_ic_arrow_upward
+                                else UiR.drawable.okou_ic_speech_to_text,
+                            ),
+                            stringResource(
+                                if (tray.canSend) R.string.voice_send_recording
+                                else R.string.voice_save_draft,
+                            ),
                             Modifier.size(OkouIconSize.toolbar),
                         )
                     }
                 }
             }
-            ComposerBorderedButton(
-                UiR.drawable.okou_ic_check,
-                stringResource(R.string.voice_transcribe),
-                onText,
-                Modifier.testTag("finish-voice-input"),
-                enabled = enabled,
-            )
+            if (tray.canTranscribe) {
+                ComposerBorderedButton(
+                    UiR.drawable.okou_ic_check,
+                    stringResource(R.string.voice_transcribe),
+                    onText,
+                    Modifier.testTag("finish-voice-input"),
+                    enabled = enabled,
+                )
+            }
         } else {
             OkouCircularProgressIndicator(
                 Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},

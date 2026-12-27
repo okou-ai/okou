@@ -20,6 +20,7 @@
     <string name="voice_release_draft">放開儲存為語音草稿</string>
     <string name="voice_release_send">放開傳送語音</string>
     <string name="voice_release_text">放開轉文字</string>
+    <string name="voice_save_draft">存為草稿</string>
     <string name="voice_send_recording">傳送錄音</string>
     <string name="voice_text">轉文字</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>

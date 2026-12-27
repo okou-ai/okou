@@ -83,7 +83,8 @@ final class ChatForkStore: Identifiable {
     store = graph
     composer = ComposerDraftStore(
       target: .unassigned, commands: commands, graph: graph,
-      voiceStorage: .ephemeral(), didFail: didFail, voiceCapture: voiceCapture,
+      voiceStorage: .ephemeral(), featureSwitches: models.featureSwitches,
+      didFail: didFail, voiceCapture: voiceCapture,
       lifecycleTasks: lifecycleTasks, preservesFeedbackNotes: true)
     let draftValue = composer.signals.value
     let uploadsValue = composer.attachments.value
