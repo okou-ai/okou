@@ -119,6 +119,54 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun cachedDraftSurvivesMetadataRetryAndSendsOnlyOnExplicitSubmit() {
+        val verification = gate()
+        val auth = memberAuth().apply { refreshAction = { verification.await() } }
+        val submissions = mutableListOf<SendRequestVariant4>()
+        var organizations = 0
+        var preferences = 0
+        check(
+            auth,
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    organizations++
+                    testOrganization()
+                }
+                resource.loadPreferences = {
+                    if (++preferences == 1) throw httpError(400)
+                    testPreferences()
+                }
+            },
+            composerService = failingComposerService(onSend = { submissions += it }),
+        ) { model, _ ->
+            runCurrent()
+            val draft = (model.state.opening as OpeningWorkspace.Cached).draftComposer
+            val target = ComposerTarget()
+            step { draft.open(target) }
+            step { draft.edit(target, "Before verification") }
+            open(verification)
+            assertEquals(Stage.Unavailable, model.stage)
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            step { opened.composer.open(target) }
+            step {
+                model.retry()
+                model.retry()
+            }
+            val composer = model.readyWorkspace().composer
+            assertSame(opened.composer, composer)
+            assertEquals("Before verification", composer.uiState.value.entry(target).text)
+            assertEquals(1, organizations)
+            assertEquals(2, preferences)
+            assertTrue(submissions.isEmpty())
+            step { composer.send(target) }
+            assertEquals(
+                submissions.single().clientEventId,
+                composer.uiState.value.entry(target).pending?.eventId,
+            )
+        }
+    }
+
+    @Test
     fun firstSendConfirmedViaObserveInputEmitsMessageAcceptedOnlyForInteractiveSends() {
         val journalDir = temporary.newFolder()
         var currentDisposition: TextDisposition? = null
@@ -1746,6 +1794,83 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     }
 }
 
+class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
+    @Test
+    fun replacingCachedAccessCancelsWaitingCredentialsBeforeLateVerificationReturns() {
+        val delayed = gate()
+        val refreshes = mutableListOf<String?>()
+        val auth = memberAuth()
+        auth.refreshAction = { session ->
+            refreshes += session.workspaceId
+            if (session.workspaceId == "org-a") withContext(NonCancellable) { delayed.await() }
+        }
+        auth.refreshedMembership = { memberAccess(checkNotNull(it.workspaceId)) }
+        check(auth) { model, resources ->
+            try {
+                runCurrent()
+                val cached = model.state.opening as OpeningWorkspace.Cached
+                val original = resources.single()
+                val lease = checkNotNull(model.workspaceCache)
+                val token = step { async { original.tokens.token() } }
+                assertFalse(token.isCompleted)
+
+                step { auth.state.value = testAuthenticationState(workspace = "org-b") }
+                val replacement = model.readyWorkspace()
+                assertEquals("org-b", replacement.identity.workspaceId)
+                assertNotSame(cached.chats, replacement.chats)
+                assertTrue(original.closed)
+                assertTrue(lease.retired)
+                assertTrue(token.isCancelled)
+
+                open(delayed)
+                assertSame(replacement, model.state.ready)
+                assertEquals(listOf("org-a", "org-b"), refreshes)
+                assertEquals(2, resources.size)
+                assertEquals(0, original.realtime.opened.get())
+            } finally {
+                delayed.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun immediatePermissionChangeKeepsTheReplacementCancellableUntilSignOut() {
+        val auth = memberAuth(listOf("old"))
+        var refreshes = 0
+        auth.refreshAction = { refreshes++ }
+        auth.refreshedMembership = { memberAccess() }
+        val cancelled = gate()
+        check(
+            auth,
+            immediateMain = true,
+            configure = { resource ->
+                resource.loadPreferences = {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            },
+        ) { model, resources ->
+            runCurrent()
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            assertEquals(
+                scopeHash(listOf("org:member", "org:member", "known")),
+                opened.identity.authorizationScope,
+            )
+            assertEquals(1, refreshes)
+            assertEquals(2, resources.size)
+            assertTrue(resources.first().closed)
+            assertFalse(cancelled.isCompleted)
+            step { model.signOut() }
+            val _ = model.assertRetired(Stage.SignIn)
+            assertTrue(cancelled.isCompleted)
+            assertTrue(resources.last().closed)
+        }
+    }
+}
+
 class SessionModelTest : SessionModelTestFixture() {
     private inner class SessionRun(
         val scope: TestScope,
@@ -2164,6 +2289,8 @@ class SessionModelTest : SessionModelTestFixture() {
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
             assertSame(opened.history, model.readyWorkspace().history)
+            assertSame(opened.composer, model.readyWorkspace().composer)
+            assertSame(opened.entries, model.readyWorkspace().entries)
             assertSame(lease, model.workspaceCache)
             assertEachCount(2, organizations, preferences)
             assertFalse(resources.single().closed)

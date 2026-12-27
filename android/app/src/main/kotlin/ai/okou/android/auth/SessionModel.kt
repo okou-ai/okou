@@ -51,6 +51,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -826,330 +827,323 @@ class SessionModel(
         }
     }
 
+    // An immediate dispatcher can start a replacement from inside the current operation.
+    private fun launchOperation(block: suspend CoroutineScope.() -> Unit) {
+        val request = viewModelScope.launch(start = CoroutineStart.LAZY, block = block)
+        operation = request
+        request.start()
+    }
+
     private fun prepare(
         snapshot: AuthenticationState,
         checkingFrom: SessionUiState? = null,
         selection: EntrySelection? = null,
         verifiedAccess: VerifiedWorkspaceAccess? = null,
     ) {
-        val session = checkNotNull(snapshot.session)
-        val ticket = generation
-        val authorized = { current(ticket, snapshot) }
-        val onFailure: (Exception) -> Unit = { workspaceFailure(ticket, snapshot, it) }
-        entrySelection = selection
-        val initialIdentity = session.takeIf { snapshot.complete && it.active }?.workspaceIdentity()
-        val cachedMembership = initialIdentity?.let {
+        WorkspaceOpening(snapshot, checkingFrom, selection).start(verifiedAccess)
+    }
+
+    private inner class WorkspaceOpening(
+        private val snapshot: AuthenticationState,
+        private val checkingFrom: SessionUiState?,
+        private val selection: EntrySelection?,
+    ) {
+        private val ticket = generation
+        private val session = checkNotNull(snapshot.session)
+        private val identity =
+            session.takeIf { snapshot.complete && it.active }?.workspaceIdentity()
+        private val cachedMembership = identity?.let {
             authentication.cachedWorkspaceMembership(session)
         }
-        val draftComposer =
-            initialIdentity
-                ?.takeIf { checkingFrom == null && selection == null }
-                ?.let { identity ->
-                    val store = presentation ?: ViewModelStore().also { presentation = it }
-                    store.startupDraft(composerJournal, identity, authorized)
-                }
-        val namePresentation = presentation?.workspaceNamePresentation()
-        publishSessionState(
-            checkingFrom?.copy(checkingWorkspace = true)
-                ?: SessionUiState(
-                    ticket,
-                    SessionStage.LoadingWorkspace,
-                    memberships = listOfNotNull(cachedMembership),
-                    working = true,
-                    opening =
-                        initialIdentity
-                            ?.takeIf { selection == null }
-                            ?.let {
-                                OpeningWorkspace.CheckingAccess(it, draftComposer, namePresentation)
-                            },
-                ),
-        )
-        operation = viewModelScope.launch {
-            val knownAccess = initialIdentity?.let { identity ->
-                val memberships =
-                    if (verifiedAccess == null) snapshot.membershipAccess.orEmpty()
-                    else listOfNotNull(verifiedAccess.membership)
-                memberships.firstOrNull {
-                    it.workspaceId == identity.workspaceId && it.permissions != null
-                }
-            }
-            val preparedIdentity = knownAccess?.let { access ->
-                checkNotNull(initialIdentity).withAccess(access.role, access)
-            }
-            var preparation = preparedIdentity?.let { identity ->
-                async { prepareChatList(identity) }
-            }
-            fun restorePreferences(identity: WorkspaceIdentity) = launch {
-                val preferences = preferencesCache.load(identity) ?: return@launch
-                val state = mutable.value
-                if (
-                    current(ticket, snapshot) &&
-                        state.opening?.identity?.workspaceId == identity.workspaceId
-                ) {
-                    setUiState(state.copy(cachedPreferences = preferences))
-                }
-            }
-            var preferencesRead =
-                initialIdentity?.takeIf { mutable.value.opening != null }?.let(::restorePreferences)
-            fun openCache(identity: WorkspaceIdentity) =
-                chatCache.open(identity) { current(ticket, snapshot) }.also { workspaceCache = it }
+        private val authorized = { current(ticket, snapshot) }
+        private val onFailure: (Exception) -> Unit = { workspaceFailure(ticket, snapshot, it) }
+        private val responses = CompletableDeferred<ForYouResponses>()
 
-            val forYouResponses = CompletableDeferred<ForYouResponses>()
-            try {
-                val initialEntry = initialIdentity == null && checkingFrom == null
-                val cached =
-                    if (
-                        verifiedAccess == null &&
-                            preparedIdentity != null &&
-                            checkingFrom == null &&
-                            selection == null
-                    ) {
-                        val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
-                        val owner = createWorkspaceSession(preparedIdentity, ticket, snapshot, gate)
-                        val store = checkNotNull(presentation)
-                        val cache = openCache(preparedIdentity)
-                        val chatModels =
-                            store.chatModels(
-                                owner,
-                                preparedIdentity,
-                                cache,
-                                authorized,
-                                onFailure,
-                                gate,
-                            )
-                        val forYou =
-                            store.workspaceForYou(owner, forYouResponses, authorized, onFailure)
-                        val cached =
-                            OpeningWorkspace.Cached(
-                                preparedIdentity,
-                                chatModels.list,
-                                chatModels.history,
-                                store.workspaceProjectExpansion(
-                                    projectExpansionStore,
-                                    preparedIdentity,
-                                ),
-                                checkNotNull(draftComposer),
-                                forYou,
-                                store.entryModels(
-                                    owner,
-                                    preparedIdentity,
-                                    checkNotNull(knownAccess).role,
-                                    chatModels,
-                                    cache,
-                                    forYou,
-                                    authorized,
-                                    onFailure,
-                                    session,
-                                ),
-                                checkNotNull(namePresentation),
-                            )
-                        cached.chats.restoreStartupCache(checkNotNull(preparation))
-                        preparation = null
-                        setUiState(mutable.value.copy(opening = cached))
-                        try {
-                            val verified =
-                                readWorkspacePreparation(ticket, snapshot) {
-                                    VerifiedWorkspaceAccess(authentication.refresh(session))
-                                } ?: return@launch
-                            requireCurrent(ticket, snapshot)
-                            if (verified.membership != knownAccess) {
-                                instructionsDrafts.forgetConfirmed(preparedIdentity)
-                                retire()
-                                prepare(snapshot, verifiedAccess = verified)
-                                return@launch
-                            }
-                            gate.complete(Unit)
-                            cached
-                        } finally {
-                            if (!gate.isCompleted) gate.cancel()
-                        }
-                    } else null
-                val refreshedAccess =
-                    when {
-                        cached != null -> knownAccess
-                        verifiedAccess != null -> verifiedAccess.membership
-                        initialEntry -> null
-                        else -> authentication.refresh(session)
-                    }
-                requireCurrent(ticket, snapshot)
-                val fastAccess = refreshedAccess?.takeIf {
-                    it.workspaceId == initialIdentity?.workspaceId && it.permissions != null
-                }
-                val entryWorkspaces =
-                    if (initialEntry) readEntryWorkspaces(ticket, snapshot, session) else null
-                val memberships =
-                    when {
-                        entryWorkspaces != null -> entryWorkspaces.memberships
-                        fastAccess == null -> authentication.memberships(session)
-                        else -> listOfNotNull(cachedMembership)
-                    }
-                requireCurrent(ticket, snapshot)
-                if (checkingFrom != null) sessionSetup(session)?.creationDenied = false
-                membershipsComplete = fastAccess == null
-                if (membershipsComplete) pruneNonMemberWorkspaces(session.userId, memberships)
-                val membership = initialIdentity?.let { identity ->
-                    memberships.firstOrNull { it.id == identity.workspaceId }
-                }
-                val role = fastAccess?.role ?: membership?.role
-                if (initialIdentity == null || role == null) {
-                    initialIdentity?.let {
-                        evictWorkspaceMemory(it)
-                        composerJournal.discardFirstInputs(it)
-                        instructionsDrafts.forgetWorkspace(it)
-                    }
-                    entrySelection = null
-                    val invitations =
-                        when {
-                            entryWorkspaces != null -> entryWorkspaces.invitations
-                            checkingFrom != null -> authentication.pendingInvitations(session)
-                            else ->
-                                try {
-                                    authentication.pendingInvitations(session)
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    if (error is ApiFailure.Unauthenticated) throw error
-                                    emptyList()
-                                }
-                        }
-                    requireCurrent(ticket, snapshot)
-                    val canCreateWorkspace =
-                        entryWorkspaces?.canCreateWorkspace ?: canCreateWorkspace(session)
-                    if (initialEntry && invitations.isEmpty()) {
-                        if (memberships.size == 1) {
-                            autoSelectInitialWorkspace(
-                                ticket,
-                                session,
-                                memberships,
-                                canCreateWorkspace,
-                            )
-                            return@launch
-                        }
-                        if (memberships.isEmpty() && canCreateWorkspace) {
-                            autoCreateInitialWorkspace(ticket, session)
-                            return@launch
-                        }
-                    }
-                    val entryFeedback =
-                        mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
-                    publishSessionState(
-                        SessionUiState(
-                            generation,
-                            SessionStage.ChooseWorkspace,
-                            memberships = memberships,
-                            invitations = invitations,
-                            canCreateWorkspace = canCreateWorkspace,
-                            entryFailure = selection?.failure ?: entryFeedback,
-                            entryPageGeneration = checkingFrom?.entryPageGeneration ?: generation,
-                        ),
-                    )
-                    return@launch
-                }
-                val identity = initialIdentity.withAccess(role, refreshedAccess)
-                if (identity != preparedIdentity) {
-                    preparation?.cancel()
-                    preparation = async { prepareChatList(identity) }
-                }
-                val owner =
-                    if (cached != null) checkNotNull(workspace)
-                    else createWorkspaceSession(identity, ticket, snapshot)
-                // Fresh selected permissions authorize the scoped list while metadata loads.
-                val organization = if (fastAccess == null) owner.organization() else null
-                currentCoroutineContext().ensureActive()
-                requireCurrent(ticket, snapshot)
-                val store = presentation ?: ViewModelStore()
-                presentation = store
-                val projectExpansion =
-                    cached?.projectExpansion
-                        ?: store.workspaceProjectExpansion(projectExpansionStore, identity)
-                val cache =
-                    if (cached != null) checkNotNull(workspaceCache) else openCache(identity)
-                val chatModels =
-                    if (cached != null) WorkspaceChatModels(cached.chats, cached.history)
-                    else store.chatModels(owner, identity, cache, authorized, onFailure)
-                val (chats, history) = chatModels
-                val (controls, recovery) =
-                    store.workspaceRuns(
-                        owner,
-                        identity,
-                        chatModels,
-                        runControlOwners,
-                        authorized,
-                        onFailure,
-                        dispatcher,
-                        foreground,
-                    )
-                val forYou =
-                    cached?.forYou
-                        ?: store.workspaceForYou(owner, forYouResponses, authorized, onFailure)
-                val entries =
-                    cached?.entries
-                        ?: store.entryModels(
-                            owner,
-                            identity,
-                            role,
-                            chatModels,
-                            cache,
-                            forYou,
-                            authorized,
-                            onFailure,
-                            session,
+        fun start(verifiedAccess: VerifiedWorkspaceAccess?) {
+            entrySelection = selection
+            val checking =
+                identity
+                    ?.takeIf { checkingFrom == null && selection == null }
+                    ?.let {
+                        val store = presentationStore()
+                        OpeningWorkspace.CheckingAccess(
+                            it,
+                            store.startupDraft(composerJournal, it, authorized),
+                            store.workspaceNamePresentation(),
                         )
-                val (composer, actionCards) =
-                    store.workspaceConversation(
-                        owner = owner,
-                        identity = identity,
-                        chatModels = chatModels,
-                        entries = entries,
-                        projectExpansion = projectExpansion,
-                        recovery = recovery,
-                        composerJournal = composerJournal,
-                        foreground = foreground,
-                        authorized = authorized,
-                        onFailure = onFailure,
-                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
-                    )
-                val opened =
-                    OpeningWorkspace.Authorized(
-                        identity,
-                        role,
-                        organization,
-                        chats,
-                        history,
-                        projectExpansion,
-                        composer,
-                        controls,
-                        recovery,
-                        entries,
-                        store.workspaceNamePresentation(),
-                        forYou,
-                        actionCards,
-                    )
-                entrySelection = null
-                setUiState(
-                    mutable.value.copy(
-                        stage = SessionStage.LoadingWorkspace,
+                    }
+            publishSessionState(
+                checkingFrom?.copy(checkingWorkspace = true)
+                    ?: SessionUiState(
+                        ticket,
+                        SessionStage.LoadingWorkspace,
+                        memberships = listOfNotNull(cachedMembership),
                         working = true,
-                        memberships = memberships,
-                        canCreateWorkspace = canCreateWorkspace(session),
-                        opening = opened,
-                        checkingWorkspace = false,
+                        opening = checking,
                     ),
+            )
+            launchOperation {
+                val local =
+                    WorkspaceCachePreparation(
+                        this,
+                        chatCache,
+                        dispatcher,
+                        preferencesCache,
+                        ::applyCachedPreferences,
+                    )
+                try {
+                    ensureCurrent()
+                    if (checking != null) local.restorePreferences(checking.identity)
+                    // A replacement must use the refresh result, even when it removed membership.
+                    val known =
+                        if (verifiedAccess == null)
+                            snapshot.membershipAccess?.firstOrNull(::hasSelectedPermissions)
+                        else null
+                    if (identity != null && known != null) {
+                        val scoped = identity.withAccess(known.role, known)
+                        local.prepareList(scoped)
+                        val draft = checking?.draftComposer
+                        if (draft != null) {
+                            val prepared =
+                                verifyCached(scoped, known, draft, local) ?: return@launchOperation
+                            open(prepared, listOfNotNull(cachedMembership), null, local)
+                            return@launchOperation
+                        }
+                    }
+                    verifyAccess(verifiedAccess, local)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failed(error)
+                } finally {
+                    responses.cancel()
+                    local.close()
+                }
+            }
+        }
+
+        private fun applyCachedPreferences(
+            restored: WorkspaceIdentity,
+            preferences: CachedMemberPreferences,
+        ) {
+            val state = mutable.value
+            if (authorized() && state.opening?.identity?.workspaceId == restored.workspaceId) {
+                setUiState(state.copy(cachedPreferences = preferences))
+            }
+        }
+
+        private fun hasSelectedPermissions(access: MembershipAccess) =
+            access.workspaceId == identity?.workspaceId && access.permissions != null
+
+        private suspend fun verifyCached(
+            scoped: WorkspaceIdentity,
+            known: MembershipAccess,
+            draft: ChatComposerModel,
+            local: WorkspaceCachePreparation,
+        ): PreparedWorkspace? {
+            val gate = CompletableDeferred<Unit>(currentCoroutineContext()[Job])
+            try {
+                val owner = createWorkspaceSession(scoped, ticket, snapshot, gate)
+                val prepared = prepareModels(owner, scoped, known.role, local, gate)
+                setUiState(mutable.value.copy(opening = prepared.cached(draft)))
+                val verified =
+                    readWorkspacePreparation(ticket, snapshot) {
+                        VerifiedWorkspaceAccess(authentication.refresh(session))
+                    } ?: return null
+                ensureCurrent()
+                if (verified.membership != known) {
+                    instructionsDrafts.forgetConfirmed(scoped)
+                    retire()
+                    prepare(snapshot, verifiedAccess = verified)
+                    return null
+                }
+                gate.complete(Unit)
+                return prepared
+            } finally {
+                if (!gate.isCompleted) gate.cancel()
+            }
+        }
+
+        private suspend fun verifyAccess(
+            verifiedAccess: VerifiedWorkspaceAccess?,
+            local: WorkspaceCachePreparation,
+        ) {
+            val initialEntry = identity == null && checkingFrom == null
+            val refreshed =
+                when {
+                    verifiedAccess != null -> verifiedAccess.membership
+                    initialEntry -> null
+                    else -> authentication.refresh(session)
+                }
+            ensureCurrent()
+            val fastAccess = refreshed?.takeIf(::hasSelectedPermissions)
+            val entry = if (initialEntry) readEntryWorkspaces(ticket, snapshot, session) else null
+            val memberships =
+                when {
+                    entry != null -> entry.memberships
+                    fastAccess == null -> authentication.memberships(session)
+                    else -> listOfNotNull(cachedMembership)
+                }
+            ensureCurrent()
+            if (checkingFrom != null) sessionSetup(session)?.creationDenied = false
+            membershipsComplete = fastAccess == null
+            if (membershipsComplete) pruneNonMemberWorkspaces(session.userId, memberships)
+            val role =
+                fastAccess?.role ?: memberships.firstOrNull { it.id == identity?.workspaceId }?.role
+            if (identity == null || role == null) {
+                showPicker(entry, memberships)
+                return
+            }
+
+            val scoped = identity.withAccess(role, refreshed)
+            local.prepareList(scoped)
+            val owner = createWorkspaceSession(scoped, ticket, snapshot)
+            // Fresh selected permissions authorize the scoped list while metadata loads.
+            val organization = if (fastAccess == null) owner.organization() else null
+            ensureCurrent()
+            val prepared = prepareModels(owner, scoped, role, local)
+            open(prepared, memberships, organization, local)
+        }
+
+        private suspend fun showPicker(
+            entry: EntryWorkspaces?,
+            memberships: List<WorkspaceMembership>,
+        ) {
+            identity?.let {
+                evictWorkspaceMemory(it)
+                composerJournal.discardFirstInputs(it)
+                instructionsDrafts.forgetWorkspace(it)
+            }
+            entrySelection = null
+            val invitations =
+                when {
+                    entry != null -> entry.invitations
+                    checkingFrom != null -> authentication.pendingInvitations(session)
+                    else ->
+                        try {
+                            authentication.pendingInvitations(session)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (error is ApiFailure.Unauthenticated) throw error
+                            emptyList()
+                        }
+                }
+            ensureCurrent()
+            val canCreate = entry?.canCreateWorkspace ?: canCreateWorkspace(session)
+            if (entry != null && invitations.isEmpty()) {
+                if (memberships.size == 1) {
+                    autoSelectInitialWorkspace(ticket, session, memberships, canCreate)
+                    return
+                }
+                if (memberships.isEmpty() && canCreate) {
+                    autoCreateInitialWorkspace(ticket, session)
+                    return
+                }
+            }
+            val entryFeedback =
+                mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
+            publishSessionState(
+                SessionUiState(
+                    ticket,
+                    SessionStage.ChooseWorkspace,
+                    memberships = memberships,
+                    invitations = invitations,
+                    canCreateWorkspace = canCreate,
+                    entryFailure = selection?.failure ?: entryFeedback,
+                    entryPageGeneration = checkingFrom?.entryPageGeneration ?: ticket,
+                ),
+            )
+        }
+
+        private fun presentationStore() =
+            presentation ?: ViewModelStore().also { presentation = it }
+
+        private fun prepareModels(
+            owner: WorkspaceSession,
+            scoped: WorkspaceIdentity,
+            role: String,
+            local: WorkspaceCachePreparation,
+            gate: CompletableDeferred<Unit>? = null,
+        ): PreparedWorkspace {
+            val store = presentationStore()
+            val cache = chatCache.open(scoped, authorized).also { workspaceCache = it }
+            val chats = store.chatModels(owner, scoped, cache, authorized, onFailure, gate)
+            val expansion = store.workspaceProjectExpansion(projectExpansionStore, scoped)
+            val forYou = store.workspaceForYou(owner, responses, authorized, onFailure)
+            val entries =
+                store.entryModels(
+                    owner,
+                    scoped,
+                    role,
+                    chats,
+                    cache,
+                    forYou,
+                    authorized,
+                    onFailure,
+                    session,
                 )
-                forYouResponses.complete(WorkspaceForYouResponses(chats, composer))
-                preferencesRead = preferencesRead ?: restorePreferences(identity)
-                preparation?.let(chats::restoreStartupCache)
-                // The list owns restoration after handoff, including during bootstrap retries.
-                preparation = null
-                chats.refresh()
-                refreshMemberships(ticket, snapshot)
-                finishPreparation(ticket, snapshot, opened)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (!current(ticket, snapshot) || workspaceFailure(ticket, snapshot, error))
-                    return@launch
-                if (checkingFrom != null && mutable.value.checkingWorkspace) {
+            local.handOffTo(chats.list)
+            return PreparedWorkspace(
+                store,
+                owner,
+                scoped,
+                role,
+                chats,
+                expansion,
+                forYou,
+                entries,
+                authorized,
+                onFailure,
+            )
+        }
+
+        private suspend fun open(
+            prepared: PreparedWorkspace,
+            memberships: List<WorkspaceMembership>,
+            organization: Organization?,
+            local: WorkspaceCachePreparation,
+        ) {
+            ensureCurrent()
+            val opened =
+                prepared.authorize(
+                    organization,
+                    runControlOwners,
+                    dispatcher,
+                    foreground,
+                    composerJournal,
+                ) {
+                    mutableMessageAccepted.tryEmit(Unit)
+                }
+            entrySelection = null
+            setUiState(
+                mutable.value.copy(
+                    stage = SessionStage.LoadingWorkspace,
+                    working = true,
+                    memberships = memberships,
+                    canCreateWorkspace = canCreateWorkspace(session),
+                    opening = opened,
+                    checkingWorkspace = false,
+                ),
+            )
+            responses.complete(WorkspaceForYouResponses(opened.chats, opened.composer))
+            local.restorePreferences(opened.identity)
+            opened.chats.refresh()
+            refreshMemberships(ticket, snapshot)
+            finishPreparation(ticket, snapshot, opened)
+        }
+
+        private suspend fun ensureCurrent() {
+            currentCoroutineContext().ensureActive()
+            requireCurrent(ticket, snapshot)
+        }
+
+        private fun failed(error: Exception) {
+            if (!authorized() || workspaceFailure(ticket, snapshot, error)) return
+            val state = mutable.value
+            val pendingSelection = entrySelection
+            when {
+                checkingFrom != null && state.checkingWorkspace -> {
                     retire()
                     publishSessionState(
                         checkingFrom.copy(
@@ -1157,32 +1151,23 @@ class SessionModel(
                             entryFailure = SessionEntryFailure.Check,
                         ),
                     )
-                } else {
-                    val pendingSelection = entrySelection
-                    if (pendingSelection != null) {
-                        restoreEntryPicker(pendingSelection.picker, pendingSelection.failure)
-                        return@launch
-                    }
-                    val state = mutable.value
+                }
+                pendingSelection != null ->
+                    restoreEntryPicker(pendingSelection.picker, pendingSelection.failure)
+                else -> {
                     retire()
                     publishSessionState(
                         SessionUiState(
                             generation,
                             SessionStage.Unavailable,
                             cachedPreferences = state.cachedPreferences,
-                            opening = initialIdentity?.let { OpeningWorkspace.CheckingAccess(it) },
+                            opening = identity?.let { OpeningWorkspace.CheckingAccess(it) },
                             entryFailure =
-                                state.entryFailure?.takeIf {
-                                    it == SessionEntryFailure.SignOut
-                                },
-                            entryReadFailed = initialIdentity == null,
+                                state.entryFailure?.takeIf { it == SessionEntryFailure.SignOut },
+                            entryReadFailed = identity == null,
                         ),
                     )
                 }
-            } finally {
-                forYouResponses.cancel()
-                preferencesRead?.cancel()
-                preparation?.cancel()
             }
         }
     }
@@ -1491,35 +1476,9 @@ class SessionModel(
         }
     }
 
-    private suspend fun prepareChatList(identity: WorkspaceIdentity) =
-        try {
-            chatCache.prepareChatList(identity, dispatcher)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // The authorized cache read owns reporting and recovery.
-            null
-        }
-
     private fun NativeSession.workspaceIdentity() = workspaceId?.let {
         WorkspaceIdentity(apiOrigin, userId, sessionId, it)
     }
-
-    private fun WorkspaceIdentity.withAccess(role: String, access: MembershipAccess?) =
-        copy(
-            authorizationScope =
-                scopeHash(
-                    listOf(role) +
-                        access
-                            ?.let {
-                                listOf(
-                                    it.role,
-                                    if (it.permissions == null) "unknown" else "known",
-                                ) + it.permissions.orEmpty().sorted()
-                            }
-                            .orEmpty(),
-                ),
-        )
 
     private fun cancelMembershipLoad() {
         membershipLoad?.cancel()
@@ -1896,9 +1855,7 @@ class SessionModel(
         if (opened != null) {
             if (state.working) return
             setUiState(state.copy(stage = SessionStage.LoadingWorkspace, working = true))
-            operation = viewModelScope.launch {
-                finishPreparation(expectedGeneration, snapshot, opened)
-            }
+            launchOperation { finishPreparation(expectedGeneration, snapshot, opened) }
             return
         }
         authentication.initialize()
@@ -2019,7 +1976,7 @@ class SessionModel(
         retire()
         val ticket = generation
         setUiState(SessionUiState(generation, SessionStage.LoadingWorkspace, working = true))
-        operation = viewModelScope.launch {
+        launchOperation {
             var effect: WorkspaceActionEffect? = null
             try {
                 val prepared = prepareTarget()
@@ -2027,8 +1984,8 @@ class SessionModel(
                 currentCoroutineContext().ensureActive()
                 val liveSession =
                     authentication.state.value.session?.takeIf { it.sameSignIn(session) }
-                        ?: return@launch
-                if (generation != ticket) return@launch
+                        ?: return@launchOperation
+                if (generation != ticket) return@launchOperation
                 activateEntryWorkspace(
                     ticket,
                     liveSession,
@@ -2162,7 +2119,7 @@ class SessionModel(
             else null
         entrySelection = selection
         setUiState(SessionUiState(generation, SessionStage.LoadingWorkspace, working = true))
-        operation = viewModelScope.launch {
+        launchOperation {
             try {
                 if (
                     selection == null ||
