@@ -3,11 +3,12 @@ package ai.okou.android.designsystem
 import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.catalog.*
+import ai.okou.android.designsystem.foundations.OkouDarkColors
 import android.util.TypedValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -59,19 +60,22 @@ internal class DesignSystemCatalogTest :
             assertTrue(theme.resolveAttribute(android.R.attr.isLightTheme, light, true))
             assertEquals(0, light.data)
         }
-        assertReadsInTheDark("Mobile Design System")
+        assertReadsInTheDark("Mobile Design System", OkouDarkColors.groupedBackground)
         compose.onNodeWithText("Selection & input").scrollAndClick()
-        // Plain text that takes the page's content color, on the page as the shell draws it.
-        assertReadsInTheDark("Example preference")
+        assertReadsInTheDark("Example preference", OkouDarkColors.scheme.background)
     }
 
-    private fun assertReadsInTheDark(text: String) {
-        val pixels = compose.onNodeWithText(text).pixels()
-        val brightest =
-            (0 until pixels.width).maxOf { x ->
-                (0 until pixels.height).maxOf { y -> pixels[x, y].luminance() }
-            }
-        assertTrue("$text: brightest pixel $brightest", brightest > 0.7f)
+    private fun assertReadsInTheDark(text: String, background: Color) {
+        // Capture the label alone so the adjacent switch cannot supply the bright pixels.
+        val pixels = compose.onNodeWithText(text, useUnmergedTree = true).pixels()
+        assertTrue(
+            "$text needs a dark background",
+            pixels.countColor(background) > pixels.width * pixels.height / 2,
+        )
+        assertTrue(
+            "$text needs light text",
+            pixels.containsColor(OkouDarkColors.scheme.onSurface, tolerance = 0.05f),
+        )
     }
 
     @Test

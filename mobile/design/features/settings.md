@@ -330,6 +330,10 @@ ID is absent).
   Scroll to the last group and check focus on return from Member balances.
 - Check that English source descriptions use `For you` and that the Personal
   instructions title, loading label and failure messages use the same casing.
+- On Android, set `Appearance` opposite to the device and check the system bars
+  and native text selection menu in a chat and in Personal instructions.
+  Switch back to `System` and check that a device theme change keeps the open
+  editor, draft and selection.
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify

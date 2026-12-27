@@ -77,8 +77,7 @@ import androidx.compose.ui.unit.dp
 /**
  * The Android design system catalog, organised as the iOS one (ios/Okou/DesignSystem/Catalog):
  * Foundations, Components and Patterns, one page per topic. Each sample says whether it is a themed
- * Material 3 component or an Okou port of an iOS one. Debug builds open it with `adb shell am start
- * -n ai.okou.android.debug/ai.okou.android.MainActivity \ --ez okou.design_system true`.
+ * Material 3 component or an Okou port of an iOS one.
  */
 internal enum class CatalogGroup(val title: String, val subtitle: String) {
     Foundations(

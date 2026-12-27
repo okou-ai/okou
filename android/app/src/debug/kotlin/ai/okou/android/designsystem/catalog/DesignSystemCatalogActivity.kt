@@ -12,10 +12,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-/**
- * Debug-only entry to the design system catalog: `adb shell am start -n
- * ai.okou.android.debug/ai.okou.android.designsystem.catalog.DesignSystemCatalogActivity`
- */
+/** MainActivity opens this private catalog when launched with the `okou.design_system` extra. */
 class DesignSystemCatalogActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
