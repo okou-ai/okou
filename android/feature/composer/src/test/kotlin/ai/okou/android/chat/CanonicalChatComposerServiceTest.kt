@@ -143,7 +143,8 @@ class CanonicalChatComposerServiceTest {
                 """{"id":"$id","url":"$artifact"}""",
             )
             for ((name, size) in sizeFor) {
-                val staged = files.newFile(name)
+                val key = UUID.randomUUID().toString()
+                val staged = files.newFile(key)
                 RandomAccessFile(staged, "rw").use {
                     it.setLength(size)
                     it.seek(size - 1)
@@ -153,7 +154,7 @@ class CanonicalChatComposerServiceTest {
                     service.attachmentService.uploadChatAttachment(
                         staged,
                         DraftChatAttachment(
-                            UUID.randomUUID().toString(),
+                            key,
                             name,
                             "application/octet-stream",
                             size,
@@ -168,7 +169,12 @@ class CanonicalChatComposerServiceTest {
             }
             assertEquals(2, cached.size)
             val requests = List(requestCount) { requireRequest() }
-            assertNull(parseJsonObject(requests.first().body.readUtf8())["requirePrivateArtifact"])
+            val prepares =
+                requests
+                    .filter { it.path == "/api/uploads/prepare" }
+                    .map { parseJsonObject(it.body.readUtf8()) }
+            assertEquals(sizeFor.keys.toList(), prepares.map { it.stringField("filename") })
+            prepares.forEach { assertNull(it["requirePrivateArtifact"]) }
             val transfers = requests.filter { it.method == "PUT" }
             val transfersByPath = transfers.associateBy { it.requestUrl!!.encodedPath }
             assertEquals(setOf("/put/direct", "/put/part1", "/put/part2"), transfersByPath.keys)
