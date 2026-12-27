@@ -26,6 +26,7 @@ import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
+import okio.Buffer
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Rule
@@ -595,9 +596,10 @@ open class MailDraftServiceFixture(
         storeDraft(id, onDelete(checkNotNull(draftFor(id))))
     }
 
-    override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray {
+    override suspend fun part(id: String, partId: String, maxBytes: Long): Buffer {
         partReads += partId
-        return onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
+        val bytes = onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
+        return Buffer().write(bytes)
     }
 
     override suspend fun downloadPart(
