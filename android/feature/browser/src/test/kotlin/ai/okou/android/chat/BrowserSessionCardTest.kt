@@ -348,7 +348,10 @@ class BrowserSessionCardTest {
         ) { _, api, _, images ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             withBrowserCard(api, changes = changes, images = images, release = original.release) {
-                awaitLatch(original.started)
+                compose.waitUntil("Original summary and pending download", 5_000) {
+                    compose.onNodeWithText("Shot old", substring = true).isDisplayed() &&
+                        original.started.count == 0L
+                }
                 signature.set("new")
                 emitBrowserChange(changes)
                 compose.waitUntilAtLeastOneExists(hasText("Shot new", substring = true), 5_000)
