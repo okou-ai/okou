@@ -114,9 +114,14 @@ internal class GmailTriggerModelTest {
                 assertSame(refreshed.proposal.mailboxes.first(), refreshed.selected)
                 assertTrue(refreshed.needsConnection)
 
+                server.enqueue(review("$home,$work"))
+                model.onNavigation()
+                val reopened = reviews.first { it.proposal !== refreshed.proposal }
+                assertSame(reopened.proposal.mailboxes.last(), reopened.selected)
+
                 server.enqueue(review("$home,${work.replace(inbox, event)}"))
                 model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
-                assertNull(reviews.first { it.proposal !== refreshed.proposal }.selected)
+                assertNull(reviews.first { it.proposal !== reopened.proposal }.selected)
                 server.enqueue(review())
                 model.deactivate(card)
                 model.activate(card)
@@ -125,7 +130,7 @@ internal class GmailTriggerModelTest {
                 model.onChatChanges(ChatChanges(resync = true))
                 testScheduler.runCurrent()
                 assertEquals(GmailTriggerState.Closed, model.current(card))
-                assertEquals(4, server.requestCount)
+                assertEquals(5, server.requestCount)
                 assertTrue(composer.writes.isEmpty())
             }
         }
@@ -298,6 +303,11 @@ internal class GmailTriggerModelTest {
                 model.approve(card, model.load(), prompt)
                 assertEquals(Unavailable.Unconfirmed, model.awaitFailure())
                 assertTrue(composer.writes.isEmpty())
+                model.activate(card)
+                model.onNavigation()
+                testScheduler.runCurrent()
+                assertEquals(Unavailable.Unconfirmed, model.current(card))
+                assertEquals(4, server.requestCount)
                 server.enqueue(review(created = true))
                 model.check(card)
                 model.awaitCreated(FollowupState.Idle)

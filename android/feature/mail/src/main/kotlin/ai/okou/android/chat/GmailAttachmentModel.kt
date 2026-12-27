@@ -54,8 +54,9 @@ class GmailAttachmentModel(
     }
 
     fun onNavigation() {
-        clear()
-        for (card in cards.visibleKeys) check(card)
+        // Dismissing overlays in the same chat must not bypass an explicit status check.
+        reset(states.value.filterKeys { cards.isVisible(it) && !cards.hasJob(it) })
+        for (card in cards.visibleKeys) refresh(card)
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -177,10 +178,12 @@ class GmailAttachmentModel(
             null
         }
 
-    fun clear() {
+    fun clear() = reset(emptyMap())
+
+    private fun reset(retained: Map<GmailAttachmentRequest, GmailAttachmentState>) {
         reads.values.toList().forEach { it.cancel() }
         cards.clear()
-        mutable.value = emptyMap()
+        mutable.value = retained
     }
 
     private fun review(access: GmailAccess) =

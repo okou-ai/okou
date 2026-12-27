@@ -646,7 +646,8 @@ Currently implemented on Android.
   or account access changes, and workflow changes in this chat. Duplicate cards
   share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
   Keep the current review visible while checking and retain a selection that
-  still matches an eligible mailbox. A failed check can recover automatically.
+  still matches an eligible mailbox, including when a notification reopens
+  the current chat. A failed check can recover automatically.
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel**, and leaving
@@ -698,7 +699,8 @@ Shipped on both Android and iOS.
   realtime resync, and Gmail connection or account access changes. Duplicate
   cards share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
   Leaving the last card cancels the read. An unconfirmed submission still
-  requires an explicit status check or a recorded outcome.
+  requires an explicit status check or a recorded outcome, even if a
+  notification reopens the chat while the card is visible.
 
 ## Gmail attachment picker
 

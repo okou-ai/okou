@@ -124,9 +124,13 @@ internal class GmailTriggerModel(
     }
 
     fun onNavigation() {
-        clear()
-        // A notification can reopen the current chat without remounting its cards.
-        loadVisible()
+        // A notification can reopen the same chat. Keep its choices and explicit status checks.
+        reset(
+            entries.value.filterKeys {
+                jobs.isVisible(it) && !jobs.hasJob(it) && inConversation(it)
+            },
+        )
+        for (card in jobs.visibleKeys) refresh(card)
     }
 
     private fun inConversation(card: GmailTriggerRequest): Boolean {
@@ -307,10 +311,12 @@ internal class GmailTriggerModel(
         return Created(proposal, followup)
     }
 
-    fun clear() {
+    fun clear() = reset(emptyMap())
+
+    private fun reset(retained: Map<GmailTriggerRequest, GmailTriggerState>) {
         reads.values.toList().forEach { it.cancel() }
         jobs.clear()
-        entries.value = emptyMap()
+        entries.value = retained
     }
 }
 
