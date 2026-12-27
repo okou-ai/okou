@@ -749,6 +749,99 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
         }
 }
 
+internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
+    private val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+
+    @Test
+    fun accessChangeDuringReadbackKeepsOnlyTheNewAccount() =
+        verifyRemovalDuringReadback(
+            ConnectorRealtimeInvalidation(accountAccessChanged = true),
+            removeExisting = true,
+        )
+
+    @Test
+    fun targetedRemovalDuringReadbackKeepsTheNewAccountOutOfNaming() =
+        verifyRemovalDuringReadback(ConnectorRealtimeInvalidation(targets = setOf(target)))
+
+    @Test
+    fun resyncDuringReadbackKeepsTheRemovedAccountOutOfDetail() =
+        verifyRemovalDuringReadback(ConnectorRealtimeInvalidation(resync = true))
+
+    private fun verifyRemovalDuringReadback(
+        change: ConnectorRealtimeInvalidation,
+        removeExisting: Boolean = false,
+    ) {
+        val realtime = MutableSharedFlow<ConnectorRealtimeInvalidation>()
+        withCustomModel(
+            httpConnector(authMode = "none"),
+            configure = { if (removeExisting) it.addHttpAccount() },
+            realtimeInvalidations = realtime,
+        ) { fixture, model ->
+            fixture.defaultCustomAccountDisplayName = false
+            val (_, initial) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            val reply = LatchGate()
+            fixture.onAccountListReply = reply::hold
+            val (added, removed) =
+                releaseLatchesResult(reply.release) {
+                    model.openCustomAuthorization(connectionId = null)
+                    model.customAuthorization.submitValues(emptyMap())
+                    reply.started.awaitReady()
+                    fixture.onAccountListReply = null
+                    val receipt =
+                        checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
+                    val removed = if (removeExisting) CUSTOM_HTTP_ACCOUNT else receipt
+                    fixture.removeAccount(removed)
+                    realtime.emit(change)
+
+                    // The initial list is already empty when removing the new account.
+                    val refreshed = model.await {
+                        it.accounts.confirmedAt != initial.accounts.confirmedAt &&
+                            it.accounts.data != null
+                    }
+                    assertNull(refreshed.currentAccount(removed))
+                    receipt to removed
+                }
+
+            val settled = model.await {
+                it.action?.result == ConnectorResult.Authorized &&
+                    it.connected.confirmedAt != initial.connected.confirmedAt &&
+                    it.connected.startedAt == null
+            }
+            val expected = if (added == removed) null else listOf(added)
+            assertEquals(expected.orEmpty(), settled.selectedAccountContent?.map { it.id })
+            val connected = checkNotNull(settled.visibleConnected)[target]
+            assertEquals(expected, connected?.accounts?.map { it.id })
+            assertEquals(added, settled.action?.target?.connectionId)
+            assertEquals(1, fixture.customValuesWrites.size)
+            model.dismissAction()
+            model.openRename(removed, "Removed")
+            assertNull(model.renameEditor)
+            assertEquals(added != removed, model.openPostConnectNaming(added))
+        }
+    }
+
+    @Test
+    fun removalAfterReadbackClosesNamingAndLeavesTheDetailEmpty() =
+        withCustomModel(httpConnector(authMode = "none")) { fixture, model ->
+            fixture.defaultCustomAccountDisplayName = false
+            model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            model.openCustomAuthorization(connectionId = null)
+            model.customAuthorization.submitValues(emptyMap())
+            val added = checkNotNull(model.awaitAuthorized().accounts.data).single().id
+            model.dismissAction()
+            assertTrue(model.openPostConnectNaming(added))
+
+            fixture.removeAccount(added)
+            model.invalidateTarget(target)
+            val settled = model.await { it.accounts.data?.isEmpty() == true }
+            assertFalse(target in checkNotNull(settled.visibleConnected))
+            model.openRename(added, "Removed")
+            assertNull(model.renameEditor)
+            assertFalse(model.openPostConnectNaming(added))
+            assertEquals(1, fixture.customValuesWrites.size)
+        }
+}
+
 internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture() {
     private suspend fun ConnectorApiFixture.whileAwaitingCredentials(
         submit: () -> Boolean,

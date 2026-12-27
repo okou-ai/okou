@@ -8,7 +8,6 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -18,8 +17,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
-
-private class ReceiptAccountReadSuperseded : CancellationException()
 
 internal class ConnectorAuthorizationController(
     private val service: ConnectorService,
@@ -31,7 +28,7 @@ internal class ConnectorAuthorizationController(
     private val isForeground: () -> Boolean,
     private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)?,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
-    private val readAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
+    private val readReceiptAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
     private val publishAccounts: (ConnectorTarget, List<ConnectorSavedAccount>) -> Unit,
     private val invalidateConnectionReads: () -> Unit,
     private val pauseAccountReads: () -> Unit,
@@ -39,7 +36,6 @@ internal class ConnectorAuthorizationController(
     private val refreshConnections: () -> Unit,
     private val cancelPolicyAccount: (target: ConnectorTarget, connectionId: String) -> Unit,
 ) {
-    private var receiptAccountRead: Job? = null
     private var deviceJob: Job? = null
     private var pendingExternalCode: String? = null
 
@@ -725,32 +721,6 @@ internal class ConnectorAuthorizationController(
             },
             onFailure = { outcome -> applyAuthorizationFailure(target, outcome) },
         )
-    }
-
-    private suspend fun readReceiptAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
-        while (true) {
-            try {
-                return coroutineScope {
-                    val job = coroutineContext.job
-                    receiptAccountRead = job
-                    try {
-                        readAccounts(target)
-                    } finally {
-                        if (receiptAccountRead === job) receiptAccountRead = null
-                    }
-                }
-            } catch (_: ReceiptAccountReadSuperseded) {
-                // The grant already completed. Only its account read needs to run again.
-                currentCoroutineContext().ensureActive()
-            }
-        }
-    }
-
-    fun invalidateReceiptAccountRead(target: ConnectorTarget) {
-        val read = receiptAccountRead ?: return
-        if (mutableState.value.action?.target?.target == target) {
-            read.cancel(ReceiptAccountReadSuperseded())
-        }
     }
 
     fun dismissAction() {
