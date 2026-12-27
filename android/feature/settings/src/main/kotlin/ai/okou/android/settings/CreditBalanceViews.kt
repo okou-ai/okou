@@ -105,7 +105,7 @@ internal fun ColumnScope.CreditBalance(
         )
     } else {
         SettingsSection(stringResource(R.string.settings_credit_member)) {
-            CreditReadState(state.usagePack, waitingForWorkspace)
+            CreditReadState(state.usagePack, waitingForWorkspace, BalanceCardKind.Personal)
         }
     }
 
@@ -118,7 +118,11 @@ internal fun ColumnScope.CreditBalance(
             )
         } else {
             SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-                CreditReadState(state.workspaceCredits, waitingForWorkspace)
+                CreditReadState(
+                    state.workspaceCredits,
+                    waitingForWorkspace,
+                    BalanceCardKind.Workspace,
+                )
             }
         }
     }
@@ -151,7 +155,7 @@ internal fun ColumnScope.MemberCreditBalancesPage(
                     preparing = waitingForWorkspace || startedAt == null,
                     readScope = Unit,
                 )
-            repeat(2) { BalanceCardSkeleton(visible = showSkeleton, member = true) }
+            repeat(2) { BalanceCardSkeleton(showSkeleton, BalanceCardKind.Member) }
         }
         else -> {
             val entries =
@@ -720,9 +724,16 @@ private fun BalanceCardContent(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
+private enum class BalanceCardKind {
+    Personal,
+    Workspace,
+    Member,
+}
+
 @Composable
-private fun BalanceCardSkeleton(visible: Boolean, member: Boolean = false) {
+private fun BalanceCardSkeleton(visible: Boolean, kind: BalanceCardKind) {
     val type = MaterialTheme.typography
+    val member = kind == BalanceCardKind.Member
     Box(Modifier.alpha(if (visible) 1f else 0f)) {
         SettingsGroup {
             BalanceCardContent {
@@ -747,7 +758,11 @@ private fun BalanceCardSkeleton(visible: Boolean, member: Boolean = false) {
                     OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.fillMaxWidth(.75f))
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
-                        repeat(2) { CreditBreakdownRowPlaceholder() }
+                        repeat(2) {
+                            CreditBreakdownRowPlaceholder(
+                                showDescription = kind == BalanceCardKind.Workspace,
+                            )
+                        }
                     }
                 }
             }
@@ -756,7 +771,11 @@ private fun BalanceCardSkeleton(visible: Boolean, member: Boolean = false) {
 }
 
 @Composable
-private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
+private fun CreditReadState(
+    state: SettingsRead<*>,
+    waitingForWorkspace: Boolean,
+    kind: BalanceCardKind,
+) {
     if (state.initialFailure) {
         SettingsReadError()
     } else {
@@ -766,6 +785,7 @@ private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean
                     state.initialReadStartedAt,
                     preparing = waitingForWorkspace,
                 ),
+            kind = kind,
         )
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val BreakdownDotSize = 10.dp
+private val BreakdownLabelSpacing = Arrangement.spacedBy(2.dp)
 
 @Composable
 private fun BoxScope.BreakdownDot(inlineBalance: Boolean, color: Color? = null) {
@@ -67,7 +68,7 @@ internal fun CreditBreakdownRow(
         inlineSpacing = if (isHeading) 8.dp else 12.dp,
         verticalAlignment = if (isHeading) Alignment.CenterVertically else Alignment.Top,
     ) { labelModifier, valueModifier, align ->
-        Column(labelModifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(labelModifier, verticalArrangement = BreakdownLabelSpacing) {
             val textModifier = Modifier.fillMaxWidth().then(inset)
             Box {
                 BreakdownDot(inlineBalance, dotColor)
@@ -93,14 +94,23 @@ internal fun CreditBreakdownRow(
 }
 
 @Composable
-internal fun CreditBreakdownRowPlaceholder() {
+internal fun CreditBreakdownRowPlaceholder(showDescription: Boolean) {
     val stacked = settingsDetailsStacked()
     val inset = Modifier.breakdownTextInset(inlineBalance = !stacked)
     val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
     CreditLabelValue(stacked) { label, value, _ ->
-        Box(label) {
-            BreakdownDot(inlineBalance = !stacked)
-            OkouSkeletonLine(lineHeight, inset, Modifier.width(112.dp))
+        Column(label, verticalArrangement = BreakdownLabelSpacing) {
+            Box {
+                BreakdownDot(inlineBalance = !stacked)
+                OkouSkeletonLine(lineHeight, inset, Modifier.width(112.dp))
+            }
+            if (showDescription) {
+                OkouSkeletonLine(
+                    MaterialTheme.typography.bodySmall.lineHeight,
+                    inset,
+                    Modifier.width(164.dp).testTag("credit-balance-placeholder-description"),
+                )
+            }
         }
         OkouSkeletonLine(
             lineHeight,

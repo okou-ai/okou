@@ -38,7 +38,9 @@ confirmed access loss).
   after the swatch and its `8dp` gap.
   - _Personal usage pack:_ Show `Purchased credits` and `Bonus credits` with the
     earliest expiration date beneath each category when active grants exist.
-  - _Workspace balance (administrators):_ Distinguish `Team plan`, `Pro plan`,
+  - _Workspace balance (administrators):_ Reserve a line for the category
+    description in each loading row. When values stack, place the amount
+    below the description. Distinguish `Team plan`, `Pro plan`,
     `Free plan`, `Promotional`, and `Pay as you go` separately with their
     category descriptions (distinguishing current-plan vs. previous-plan
     leftover credits). When auto-recharge is enabled or paused after consecutive

@@ -191,20 +191,26 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
             )
         }
 
-        val placeholderLeft =
+        val placeholderValue =
             compose
                 .onAllNodesWithTag("credit-balance-placeholder-value", useUnmergedTree = true)
                 .onFirst()
                 .performScrollTo()
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
-                .left
+        val description =
+            compose
+                .onAllNodesWithTag("credit-balance-placeholder-description", useUnmergedTree = true)
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(description.left, placeholderValue.left)
+        assertTrue(description.bottom <= placeholderValue.top)
         compose.runOnIdle { state.value = loaded }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
             assertEquals(
-                placeholderLeft,
+                placeholderValue.left,
                 text("2,000", useUnmergedTree = true).getUnclippedBoundsInRoot().left,
             )
             assertNavigationTitleFits("Member balances")
