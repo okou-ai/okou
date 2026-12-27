@@ -503,6 +503,7 @@ class WorkflowHostUiTest {
             compose
                 .onNodeWithText("Couldn’t complete this action. Check the result before retrying.")
                 .assertIsDisplayed()
+            assertFalse(checkNotNull(model.state.value.issue).confirmedFailure)
             onlyMe.assertIsSelected()
             revokeNote.assertIsDisplayed()
             save.assertIsEnabled()

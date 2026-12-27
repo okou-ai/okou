@@ -87,9 +87,8 @@ internal fun WorkflowChangeDialog(
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodyMedium,
                     color =
-                        if (state.issue.failure == WorkflowWriteFailure.Network)
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.error,
+                        if (state.issue.confirmedFailure) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

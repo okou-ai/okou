@@ -712,7 +712,7 @@ internal fun WorkflowEditor(
             }
             if (!readOnly && activeRule == null && !state.contentEditable)
                 WorkflowNotice(R.string.workflow_edit_unavailable)
-            else WorkflowEditorWriteFeedback(editor, issue?.failure)
+            else WorkflowEditorWriteFeedback(editor, issue)
             if (readOnly) {
                 OkouActionButton(
                     stringResource(UiR.string.settings_cancel),
@@ -799,7 +799,7 @@ private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
     }
 
 @Composable
-private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowWriteFailure?) {
+private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, issue: WorkflowWriteIssue?) {
     val reservedLabel =
         when (editor) {
             is WorkflowEdit.File,
@@ -807,7 +807,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
             is WorkflowEdit.Rule -> R.string.workflow_create_uncertain.takeIf { editor.id == null }
         }
     val message =
-        when (failure) {
+        when (issue?.failure) {
             WorkflowWriteFailure.UncertainCreate -> R.string.workflow_create_uncertain
             WorkflowWriteFailure.Conflict -> R.string.workflow_write_conflict
             WorkflowWriteFailure.Network,
@@ -825,8 +825,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
                 stringResource(message),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color =
-                    if (failure == WorkflowWriteFailure.UncertainCreate) colors.onSurfaceVariant
-                    else colors.error,
+                    if (issue?.confirmedFailure == true) colors.error else colors.onSurfaceVariant,
                 style = style,
             )
         }

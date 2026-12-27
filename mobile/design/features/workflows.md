@@ -347,6 +347,9 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
   field selection and keyboard visibility. Refresh to a matching draft and
   check that Discard closes without leaving the editor. Check that a refused
   action does not signal success and a write failure appears above the actions.
+  Check the same rate limit during the file read and the update. The read
+  failure uses muted text, while a rejected update uses red. Keep an
+  unconfirmed result muted.
 - On Android: reject and confirm owner deletion from the catalog and a chat
   trigger. Check the original chat, command list, and personal rules after
   navigation.

@@ -73,6 +73,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertNull(ui.deletedId)
         assertEquals(workflowId, ui.detail?.id)
         assertEquals(WorkflowWriteFailure.Conflict, ui.issue?.failure)
+        assertTrue(checkNotNull(ui.issue).confirmedFailure)
         assertEquals(listOf(rule), rulesFor())
         assertEquals(catalogList, ui.catalog)
         assertEquals(workflowId, commands?.single()?.id)
@@ -571,6 +572,32 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         assertEquals(expected, update.files?.associate { it.path to it.content })
         assertEquals(CanonicalOptional.Absent, update.instruction)
         assertNull(ui.editor)
+    }
+
+    @Test
+    fun fileDeletionDistinguishesReadFailuresFromRejectedUpdates() = workflowTest {
+        val file = service.installFile("notes.txt", "old")
+        openWorkflow()
+        for (status in listOf(500, 429)) {
+            service.detailRead = {
+                service.detailRead = { service.detail }
+                throw httpError(status)
+            }
+            assertTrue(model.deleteFile(workflowId, file.path, file.content))
+            model.state.first { !it.writing }
+            runCurrent()
+            assertFalse(checkNotNull(ui.issue).confirmedFailure)
+            assertTrue(service.workflowUpdates.isEmpty())
+            assertEquals(file, ui.detail?.fileContents?.single())
+        }
+
+        service.updateInstructions = { _, _ -> throw httpError(429) }
+        assertTrue(model.deleteFile(workflowId, file.path, file.content))
+        model.state.first { !it.writing }
+        runCurrent()
+        assertTrue(checkNotNull(ui.issue).confirmedFailure)
+        assertEquals(1, service.workflowUpdates.size)
+        assertEquals(file, ui.detail?.fileContents?.single())
     }
 
     @Test
