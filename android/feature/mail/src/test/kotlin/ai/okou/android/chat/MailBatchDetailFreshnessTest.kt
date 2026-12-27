@@ -263,6 +263,100 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
+    fun aLateDraftHeaderCannotReplaceTheSubjectVerifiedInATerminalDetail() {
+        for (status in listOf(MailDraftStatus.SENT, MailDraftStatus.DELETED)) {
+            withDelayedSummary { release ->
+                val seen = visitDetail(mailDraft("Final subject").copy(status = status))
+                idle { release.complete(Unit) }
+                assertEquals(seen, row().summary)
+                assertFalse(row().canSend)
+                assertEquals(listOf(firstMailId), fixture.reads)
+            }
+        }
+    }
+
+    @Test
+    fun anOlderHeaderCannotReopenASendAfterTheBatchReportsProgress() {
+        for (status in
+            listOf(MailDraftStatus.QUEUED, MailDraftStatus.SENDING, MailDraftStatus.SENT)) {
+            val tail = SuspendGate()
+            withDelayedSummary(tail = { tail.hold() }) { release ->
+                val edited = mailDraft("Verified").copy(to = listOf("updated@example.com"))
+                visitDetail(edited)
+                fixture.reviewStreamHandler = null
+                fixture[firstMailId] = edited.copy(status = status)
+                completeOnExit(tail.release) {
+                    step { fixture.emitDraftChange(firstMailId) }
+                    assertEquals(status, batchDrafts().first().status)
+                    step { release.complete(Unit) }
+                    tail.started.await()
+
+                    model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                    assertTrue(status.name, review().selectedIds.isEmpty())
+                    assertEquals(status, batchDrafts().first().status)
+                    assertEquals(edited.subject, row().summary?.subject)
+                    assertEquals(listOf(firstMailId), fixture.reads)
+                    idle { tail.release.complete(Unit) }
+                }
+                if (status.isInFlight) {
+                    // The provider can roll a failed send back to an editable draft.
+                    val restored = mailDraft("Restored")
+                    fixture[firstMailId] = restored
+                    idle { fixture.emitDraftChange(firstMailId) }
+                    assertNextConfirmation(restored, SummaryArrival.AfterBack)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aRecheckSharedWithASingleCardCannotReopenAQueuedSend() {
+        verifySharedRecheck(fromStream = false)
+        verifySharedRecheck(fromStream = true)
+    }
+
+    private fun verifySharedRecheck(fromStream: Boolean) {
+        val queued = mailDraft("Queued elsewhere").copy(status = MailDraftStatus.QUEUED)
+        val tail = SuspendGate()
+        withDelayedSummary(
+            tail = {
+                tail.hold()
+                if (fromStream) emit(MailReviewItem(firstMailId, queued.toReviewDraft()))
+            },
+        ) { release ->
+            val edited = mailDraft("Verified")
+            fixture[firstMailId] = edited
+            activate(firstMailId)
+            visitDetail(edited)
+            fixture.reviewStreamHandler = null
+            val old = SuspendGate()
+            val fresh = SuspendGate()
+            completeOnExit(tail.release, old.release, fresh.release) {
+                fixture.beforeRead = { old.hold() }
+                step { release.complete(Unit) }
+                old.started.await()
+                fixture.beforeRead = { fresh.hold() }
+                fixture[firstMailId] = queued
+                step {
+                    if (fromStream) tail.release.complete(Unit)
+                    else fixture.emitDraftChange(firstMailId)
+                }
+                assertEquals(MailDraftStatus.QUEUED, batchDrafts().first().status)
+                step { old.release.complete(Unit) }
+                fresh.started.await()
+
+                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                assertTrue(review().selectedIds.isEmpty())
+                assertEquals(MailDraftStatus.QUEUED, batchDrafts().first().status)
+                step { fresh.release.complete(Unit) }
+                idle { tail.release.complete(Unit) }
+                assertEquals(queued, entryOf(firstMailId).draft)
+                assertFalse(row().canSend)
+            }
+        }
+    }
+
+    @Test
     fun missingOrSentRowSupersedesAnOutstandingBatchRecheck() {
         for (replacement in listOf(null, mailDraft().copy(status = MailDraftStatus.SENT))) {
             val changed = CompletableDeferred<Unit>()

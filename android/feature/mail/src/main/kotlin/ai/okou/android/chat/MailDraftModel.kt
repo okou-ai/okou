@@ -1448,6 +1448,8 @@ class MailDraftModel(
             val draft = mutable.value[member.mailDraftId]?.draft
             val status = member.status
             if (status != null && status != MailDraftStatus.DRAFT) {
+                // An older stream must not undo a send observed by a refreshed batch.
+                batchReviewStreams[id]?.writesAcknowledgedDuringStream?.add(member.mailDraftId)
                 reconcileBatchWrite(id, member.mailDraftId, status)
             }
             // Compare against the loaded detail before publishing the card's status.
@@ -1644,7 +1646,12 @@ class MailDraftModel(
             refresh(id)
             return true
         }
-        if (!resolved && (!retired || hasDispatchedWrite(id))) return false
+        // A batch refresh or a streamed row can report a send from another device.
+        // Retire the older detail read even if a single card still observes it.
+        val supersedesDraft =
+            status != MailDraftStatus.DRAFT &&
+                batchRowReview(batchId, id)?.summary?.status == MailDraftStatus.DRAFT
+        if (!resolved && (hasDispatchedWrite(id) || !retired && !supersedesDraft)) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
         else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
         return true
@@ -2100,7 +2107,7 @@ class MailDraftModel(
     ) {
         val survivingDraft =
             resolvedWrite && summary.status == MailDraftStatus.DRAFT && id !in unconfirmedWrites
-        if (summary.status.isInFlight || survivingDraft) markWriteForActiveStreams(id)
+        if (summary.status != MailDraftStatus.DRAFT || survivingDraft) markWriteForActiveStreams(id)
         val existing = mutable.value[id]
         val error =
             if (survivingDraft && !summary.needsReconnect) Error.WriteRejected
@@ -2250,7 +2257,7 @@ class MailDraftModel(
     }
 
     private fun publishBatchMemberStatus(id: String, status: MailDraftStatus, error: Error?) {
-        if (status.isInFlight) markWriteForActiveStreams(id)
+        markWriteForActiveStreams(id)
         updateAllBatchMemberReviews(id) { existing ->
             existing.copy(
                 summary = existing.summary?.withStatus(status),
