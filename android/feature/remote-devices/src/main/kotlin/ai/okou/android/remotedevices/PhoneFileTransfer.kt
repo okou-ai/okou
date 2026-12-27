@@ -4,7 +4,9 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.ErrnoException
+import android.system.Os
 import android.system.OsConstants
+import android.system.StructStat
 import androidx.annotation.Keep
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -63,8 +65,10 @@ private fun reply(
     status: Int,
     body: JsonObject? = null,
     length: Long? = null,
+    reason: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
+    if (reason != null) put("reason", reason)
     if (body != null) put("body", body)
     if (length != null) put("length", length)
 }
@@ -78,9 +82,6 @@ private fun status(error: Exception) =
         is AccessDeniedException -> 403
         is FileNotFoundException,
         is NoSuchFileException -> 404
-        is AmbiguousDocument,
-        is DirectoryNotEmptyException,
-        is FileAlreadyExistsException -> 409
         is UnsupportedOperationException -> 501
         is ErrnoException ->
             when (error.errno) {
@@ -93,6 +94,20 @@ private fun status(error: Exception) =
         is IllegalArgumentException -> 400
         else -> 500
     }
+
+// These fields stay on the JNI boundary. Only the opaque ETag leaves the node.
+internal fun fileVersion(stat: StructStat): JsonObject? {
+    if (!OsConstants.S_ISREG(stat.st_mode)) return null
+    return buildJsonObject {
+        put("dev", stat.st_dev)
+        put("ino", stat.st_ino)
+        put("size", stat.st_size)
+        put("mtime", stat.st_mtim.tv_sec)
+        put("mtime_ns", stat.st_mtim.tv_nsec)
+        put("ctime", stat.st_ctim.tv_sec)
+        put("ctime_ns", stat.st_ctim.tv_nsec)
+    }
+}
 
 internal fun phonePath(path: String): List<String> {
     if (path == "/" || path == "~" || path == "~/") return emptyList()
@@ -238,6 +253,7 @@ internal class PhoneFileTransfer(
             val op = request.getValue("op").jsonPrimitive.content
             checkSession()
             when (op) {
+                "commit" -> commitUpload()
                 "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
                 "nextEntries" -> nextEntries()
                 "directory" -> {
@@ -253,7 +269,13 @@ internal class PhoneFileTransfer(
                 else -> open(op, request)
             }
         } catch (error: Exception) {
-            reply(status(error))
+            when (error) {
+                is AmbiguousDocument -> reply(409, reason = "ambiguous_name")
+                is DirectoryNotEmptyException -> reply(409, reason = "directory_not_empty")
+                is FileAlreadyExistsException -> reply(409, reason = "already_exists")
+                is FileOperationFailure -> reply(error.status, reason = error.reason)
+                else -> reply(status(error))
+            }
         }
 
     private fun commit(operation: () -> Unit) {
@@ -354,7 +376,10 @@ internal class PhoneFileTransfer(
                     tree.upload(
                         destination,
                         relative.last(),
-                        request.getValue("overwrite").jsonPrimitive.boolean,
+                        PhoneMove.Upload(
+                            request.getValue("overwrite").jsonPrimitive.boolean,
+                            request["ifMatch"]?.jsonPrimitive?.content,
+                        ),
                     )
                 synchronized(this) {
                     if (cancelled.get()) {
@@ -377,7 +402,6 @@ internal class PhoneFileTransfer(
         val descriptor = tree.open(file)
         // The listing may describe a different revision. Read unknown-length pipes to EOF
         // so the provider can also report an error when it closes a reliable pipe.
-        val size = descriptor.statSize.takeIf { it >= 0 }
         val stream = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
         synchronized(this) {
             if (cancelled.get()) {
@@ -386,8 +410,11 @@ internal class PhoneFileTransfer(
             }
             input = stream
         }
+        val stat = if (tree.local) Os.fstat(descriptor.fileDescriptor) else null
+        val version = stat?.let(::fileVersion)
+        val size = if (version != null) stat.st_size else descriptor.statSize.takeIf { it >= 0 }
         remaining = size
-        return reply(200, length = size)
+        return reply(200, body = version, length = size)
     }
 
     // Rust has resolved the range against this descriptor's size. Position the same
@@ -436,23 +463,25 @@ internal class PhoneFileTransfer(
     }
 
     @Synchronized
-    fun write(chunk: ByteArray?): Int =
+    fun write(chunk: ByteArray): Int =
         try {
-            val folder = checkGrant().folder
-            val upload = checkNotNull(output)
-            if (chunk != null) {
-                upload.write.append(chunk)
-                200
-            } else {
-                upload.write.finish()
-                val tree = treeFor(folder)
-                tree.verifyParent(tree.resolve(parent), upload)
-                commit(upload::commit)
-                204
-            }
+            checkGrant()
+            checkNotNull(output).write.append(chunk)
+            200
         } catch (error: Exception) {
             status(error)
         }
+
+    @Synchronized
+    private fun commitUpload(): ByteArray {
+        val folder = checkGrant().folder
+        val upload = checkNotNull(output)
+        upload.write.finish()
+        val tree = treeFor(folder)
+        tree.verifyParent(tree.resolve(parent), upload)
+        commit(upload::commit)
+        return reply(200)
+    }
 
     fun revoke() = close(revoked = true)
 

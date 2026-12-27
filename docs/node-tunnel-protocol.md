@@ -280,6 +280,7 @@ opening target streams. On failure the node sends `error` and closes the link.
     "remove",
     "rename",
     "writeNoOverwrite",
+    "writeConditional",
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite"
@@ -657,7 +658,8 @@ request arrives. A request header cannot grant a different operation.
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
 `unauthorized`, `policy_denied`, `not_found`, `permission_denied`, `conflict`,
-`internal`.
+`precondition_failed`, `unsupported` and `internal`. The file service can also
+include a machine-readable `error.reason`.
 
 ### `svc:meta`
 
@@ -694,7 +696,7 @@ folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
-`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `mkdirParents`,
+`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `mkdirParents`,
 `removeRecursive` and `renameOverwrite` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
@@ -715,6 +717,13 @@ nonempty directory removal `409 conflict`. Unknown routes or methods return
 provide returns `501 unsupported`. The Android virtual root and mount roots
 cannot be changed. A read-only selection rejects all mutations, including
 moves into or out of it.
+
+For `409 conflict`, inspect `error.reason` when present. An occupied name
+returns `already_exists`, a nonempty directory returns `directory_not_empty`
+and duplicate document names return `ambiguous_name`. Restart enumeration
+on `stale_cursor`. Recheck the directory on `directory_changed` or
+`active_upload`. A rename that cannot replace the target safely can return
+`invalid_replacement`. Clients must tolerate older peers omitting the reason.
 
 - `GET /v1/fs/stat?path=%2Fwork%2Fnote` → `200` with
   `{"path":"/work/note","name":"note","kind":"file","size":0,"modifiedAt":1767225600000,"readOnly":false}`.
@@ -823,13 +832,31 @@ moves into or out of it.
   and `Content-Range`. Duplicate, multiple or unsatisfiable ranges return
   `416`. If the opened file has no known length, a full read streams to EOF
   without `Accept-Ranges` and a range request returns `416` without
-  `Content-Range`.
+  `Content-Range`. Full and partial reads of a local regular file return
+  the same quoted `ETag` for that revision. The tag comes from the opened
+  file's identity, size, modification and change times. A provider stream
+  without a local file version omits the tag.
 - `PUT /v1/fs/write?path=&overwrite=false` requires `writeNoOverwrite`
   **before opening the upload**. It commits only if the destination is still
   absent. An occupied name returns `409`, even if it appeared mid-transfer.
-  Never probe by writing or retry as ordinary PUT. An omitted `overwrite` or
-  `overwrite=true` retains create-or-replace behavior. Any other value or
-  repeated option returns `400`.
+  Never probe by writing or retry as ordinary PUT. Without a conditional
+  header, an omitted `overwrite` or `overwrite=true` retains create-or-replace
+  behavior. Any other value or repeated option returns `400`.
+- Conditional PUT requires `writeConditional` **before opening the upload**.
+  Older peers may ignore the header even if they advertise `writeNoOverwrite`.
+  Choose one condition and omit the `overwrite` option.
+  - `If-None-Match: *` uses atomic create-only publication. An occupied name
+    returns `412 precondition_failed` with `error.reason` set to `already_exists`.
+  - `If-Match: "<tag>"` uses the exact quoted tag from a read. The host
+    rechecks the version immediately before replacement. A changed or
+    missing file returns `412 precondition_failed` with reason
+    `version_mismatch`. Read the current file before editing again.
+  - Unsupported or repeated conditions, weak tags, tag lists, combining
+    a condition with `overwrite` and conditional POSTs return `400`.
+  - A host serializes the final version check with competing PUT replacements.
+    This is optimistic concurrency control. Coarse timestamps can hide an
+    in-place edit of the same size. An external writer can still change the
+    file between the check and the atomic rename.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
   committed by atomic rename (`204`). Read-only folders reject writes.

@@ -14,6 +14,7 @@ const fsFeatures = new Set([
   "remove",
   "rename",
   "writeNoOverwrite",
+  "writeConditional",
   "mkdirParents",
   "removeRecursive",
   "renameOverwrite",

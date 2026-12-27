@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Error, Result, option};
+use super::{Conflict, Error, Result, option};
 
 const WINDOW_ROWS: usize = 16_384;
 const WINDOW_BYTES: usize = 8 * 1024 * 1024;
@@ -207,9 +207,7 @@ impl Page {
         if let Some(expected) = self.cursor
             && expected != token(&self.after, self.incomplete)
         {
-            return Err(Error::Conflict(
-                "Cursor does not match the current directory",
-            ));
+            return Err(Error::Conflict(Conflict::StaleCursor));
         }
         let incomplete = self.incomplete || window.incomplete;
         let mut entries = Vec::with_capacity(self.limit);

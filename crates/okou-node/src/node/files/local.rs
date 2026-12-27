@@ -1,6 +1,7 @@
 //! Local changes shared by native hosts and Android's pinned local directories.
-use super::{Error, Result};
+use super::{Conflict, Error, Result, WriteMode};
 use rustix::fs::{CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with};
+use sha2::{Digest, Sha256};
 use std::{
     fs, io,
     os::{
@@ -8,7 +9,53 @@ use std::{
         unix::fs::MetadataExt,
     },
     path::Path,
+    sync::Mutex,
 };
+
+// Serialize the last version check and publication across competing PUTs.
+// Uploading, syncing, and copying access rules stay outside the critical section.
+static PUBLICATION: Mutex<()> = Mutex::new(());
+
+/// Android supplies the same fields from Os.fstat on its open read descriptor.
+#[derive(serde::Deserialize)]
+pub struct FileVersion {
+    dev: i64,
+    ino: i64,
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime: i64,
+    ctime_ns: i64,
+}
+
+impl From<&fs::Metadata> for FileVersion {
+    fn from(meta: &fs::Metadata) -> Self {
+        Self {
+            dev: meta.dev() as i64,
+            ino: meta.ino() as i64,
+            size: meta.len(),
+            mtime: meta.mtime(),
+            mtime_ns: meta.mtime_nsec(),
+            ctime: meta.ctime(),
+            ctime_ns: meta.ctime_nsec(),
+        }
+    }
+}
+
+impl FileVersion {
+    pub fn etag(&self) -> String {
+        let digest = Sha256::new()
+            .chain_update(self.dev.to_le_bytes())
+            .chain_update(self.ino.to_le_bytes())
+            .chain_update(self.size.to_le_bytes())
+            .chain_update(self.mtime.to_le_bytes())
+            .chain_update(self.mtime_ns.to_le_bytes())
+            .chain_update(self.ctime.to_le_bytes())
+            .chain_update(self.ctime_ns.to_le_bytes())
+            .finalize();
+        format!("\"{}\"", hex::encode(digest))
+    }
+}
 
 impl From<io::Error> for Error {
     fn from(err: io::Error) -> Self {
@@ -17,9 +64,8 @@ impl From<io::Error> for Error {
             io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
                 Self::PermissionDenied
             }
-            io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
-                Self::Conflict("Destination exists or directory is not empty")
-            }
+            io::ErrorKind::AlreadyExists => Self::Conflict(Conflict::AlreadyExists),
+            io::ErrorKind::DirectoryNotEmpty => Self::Conflict(Conflict::DirectoryNotEmpty),
             io::ErrorKind::CrossesDevices | io::ErrorKind::Unsupported => Self::Unsupported,
             io::ErrorKind::InvalidFilename | io::ErrorKind::InvalidInput => {
                 Self::BadRequest("Invalid file name or move")
@@ -69,7 +115,7 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
         Err(e) => return Err(e.into()),
     };
     if !to.is_file() || (from.dev(), from.ino()) == (to.dev(), to.ino()) {
-        return Err(Error::Conflict("Expected a distinct regular file"));
+        return Err(Error::Conflict(Conflict::InvalidReplacement));
     }
     if from.dev() != to.dev() {
         return Err(Error::Unsupported);
@@ -78,7 +124,7 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
         return Err(Error::PermissionDenied);
     }
     if from.mode() != to.mode() {
-        return Err(Error::Conflict("Replacement would change permissions"));
+        return Err(Error::Conflict(Conflict::InvalidReplacement));
     }
     for path in [source, destination] {
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -105,6 +151,7 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
             }
         }
     }
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
     fs::rename(source, destination)?;
     Ok(())
 }
@@ -172,8 +219,8 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> 
 }
 
 /// Both paths must already be resolved under the backend's live grant.
-pub fn publish(source: &Path, target: &Path, overwrite: bool) -> Result<()> {
-    publish_in(None, source, target, overwrite)
+pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<()> {
+    publish_in(None, source, target, mode)
 }
 
 pub(super) struct PinnedStage<'a> {
@@ -187,7 +234,7 @@ pub(super) fn publish_in(
     pinned: Option<PinnedStage<'_>>,
     source: &Path,
     target: &Path,
-    overwrite: bool,
+    mode: WriteMode,
 ) -> Result<()> {
     use rustix::fs::{OFlags, openat};
     let (dir, destination) = match &pinned {
@@ -199,7 +246,7 @@ pub(super) fn publish_in(
         }
         None => (CWD, target),
     };
-    if !overwrite {
+    if matches!(mode, WriteMode::Create) {
         return rename_exclusive(dir, source, destination);
     }
     match fs::symlink_metadata(target) {
@@ -216,8 +263,22 @@ pub(super) fn publish_in(
                 }
             };
             preserve_access(target, file, &meta)?;
+            let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+            if let WriteMode::IfMatch(expected) = mode {
+                match fs::symlink_metadata(target) {
+                    Ok(current)
+                        if current.is_file() && FileVersion::from(&current).etag() == expected => {}
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+                }
+            }
             renameat(dir, source, dir, destination).map_err(io::Error::from)?;
             Ok(())
+        }
+        Err(err)
+            if err.kind() == io::ErrorKind::NotFound && matches!(mode, WriteMode::IfMatch(_)) =>
+        {
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             rename_exclusive(dir, source, destination)

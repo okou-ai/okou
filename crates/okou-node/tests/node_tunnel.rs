@@ -321,6 +321,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "remove",
                     "rename",
                     "writeNoOverwrite",
+                    "writeConditional",
                     "mkdirParents",
                     "removeRecursive",
                     "renameOverwrite",
@@ -1507,13 +1508,14 @@ async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_link
     )
     .await;
     assert_eq!(std::fs::read_to_string(file).unwrap(), "private");
-    file_request(
+    let stale = file_request(
         &mut client,
         "GET",
         &format!("entries?path={root}&cursor={cursor}"),
         409,
     )
     .await;
+    assert_eq!(stale["error"]["reason"], "stale_cursor");
 }
 
 #[tokio::test]
@@ -1549,7 +1551,16 @@ async fn fs_explicit_tree_changes_and_atomic_file_replacement() {
             400,
         ),
     ] {
-        file_request(&mut client, "POST", &route.replace("ROOT", &root), status).await;
+        let body = file_request(&mut client, "POST", &route.replace("ROOT", &root), status).await;
+        if status == 409 {
+            assert_eq!(body["error"]["code"], "conflict");
+            let reason = match route.split_once('?').unwrap().0 {
+                "mkdir" => "already_exists",
+                "remove" => "directory_not_empty",
+                _ => "invalid_replacement",
+            };
+            assert_eq!(body["error"]["reason"], reason);
+        }
     }
     assert!(!dir.path().join("new").exists());
     let source = dir.path().join("a/b/source");
@@ -1664,6 +1675,82 @@ async fn fs_create_only_and_replacement_preserve_competing_files_and_modes() {
         assert_eq!(note.metadata().unwrap().permissions().mode() & 0o7777, mode);
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn fs_conditional_writes_protect_the_read_version() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("note");
+    let path = encoded_path(&note);
+    let put = |headers: &str, body: &str| {
+        format!(
+            "PUT /v1/fs/write?path={path} HTTP/1.1\r\n{headers}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let create = "If-None-Match: *";
+    let response = client.http("svc:fs", put(create, "first")).await;
+    assert!(response.starts_with("HTTP/1.1 204 "), "{response}");
+    for malformed in [
+        "If-Match: W/\"old\"",
+        "If-Match: *",
+        "If-Match: \"one\", \"two\"",
+        "If-None-Match: \"one\"",
+        "If-Match: \"one\"\r\nIf-None-Match: *",
+        "If-None-Match: *\r\nIf-None-Match: *",
+        "If-Unmodified-Since: Mon, 01 Jun 2026 12:00:00 GMT",
+    ] {
+        let result = client.http("svc:fs", put(malformed, "lost")).await;
+        assert!(result.starts_with("HTTP/1.1 400 "), "{result}");
+    }
+    for (header, reason) in [
+        (create, "already_exists"),
+        ("If-Match: \"old\"", "version_mismatch"),
+    ] {
+        let response = client.http("svc:fs", put(header, "lost")).await;
+        assert!(response.starts_with("HTTP/1.1 412 "), "{response}");
+        let body: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["error"]["reason"], reason);
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "first");
+    }
+
+    let mut tag = String::new();
+    for optional in ["", "Range: bytes=1-3\r\n"] {
+        let response = client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/read?path={path} HTTP/1.1\r\n{optional}\r\n"),
+            )
+            .await;
+        let version = response
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(": ")?;
+                name.eq_ignore_ascii_case("etag").then_some(value)
+            })
+            .unwrap();
+        assert!(version.starts_with('"') && version.ends_with('"'));
+        if !tag.is_empty() {
+            assert_eq!(tag, version);
+        }
+        tag = version.to_owned();
+    }
+    let condition = format!("If-Match: {tag}");
+    for (body, status) in [("saved", 204), ("stale", 412)] {
+        let response = client.http("svc:fs", put(&condition, body)).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{response}"
+        );
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "saved");
+    }
+    std::fs::remove_file(&note).unwrap();
+    let response = client.http("svc:fs", put(&condition, "stale")).await;
+    assert!(response.starts_with("HTTP/1.1 412 "), "{response}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
 #[tokio::test]

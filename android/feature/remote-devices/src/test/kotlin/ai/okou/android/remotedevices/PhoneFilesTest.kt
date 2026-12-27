@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
+import android.system.Os
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -270,6 +271,7 @@ internal class PhoneFilesTest {
                     val file =
                         when (documentId) {
                             "file" -> note
+                            "r/note.txt" -> checkNotNull(localRoot).resolve("note.txt")
                             "ignore" -> checkNotNull(ignore)
                             else -> throw FileNotFoundException()
                         }
@@ -724,7 +726,9 @@ internal class PhoneFilesTest {
             assertEquals(1, documentQueries)
             assertEquals(8193, names.size)
             assertEquals(listOf("note.txt", "note.txt"), names.takeLast(2))
-            assertEquals(409, session.transfer().open("stat", "$path/note.txt").status)
+            val ambiguous = session.transfer().open("stat", "$path/note.txt")
+            assertEquals(409, ambiguous.status)
+            assertEquals("ambiguous_name", ambiguous.getValue("reason").jsonPrimitive.content)
             duplicate = false
             loadingDirectory = "sub"
             assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
@@ -971,9 +975,9 @@ internal class PhoneFilesTest {
                         (if (second) otherDevice else 1L) to dir.path.hashCode().toLong(),
                         AutoCloseable {},
                         changeStamp = dir.path,
-                    ) { from, to, overwrite, upload ->
-                        assertFalse(upload)
-                        if (overwrite)
+                    ) { from, to, mode ->
+                        assertTrue(mode is PhoneMove.Rename)
+                        if (mode.overwrite)
                             Files.move(
                                 from.toPath(),
                                 to.toPath(),
@@ -1023,7 +1027,9 @@ internal class PhoneFilesTest {
                         .status,
                 )
             }
-            assertEquals(409, session.transfer().open("mkdir", "/$a/folder").status)
+            val exists = session.transfer().open("mkdir", "/$a/folder")
+            assertEquals(409, exists.status)
+            assertEquals("already_exists", exists.getValue("reason").jsonPrimitive.content)
             afterLocalListing = {
                 afterLocalListing = null
                 root.resolve("busy").writeText("existing")
@@ -1065,7 +1071,9 @@ internal class PhoneFilesTest {
             assertEquals("new", old.readText())
             file.writeText("nested")
             assertEquals(403, remove("/$a"))
-            assertEquals(409, session.transfer().open("remove", "/$a/folder").status)
+            val nonempty = session.transfer().open("remove", "/$a/folder")
+            assertEquals(409, nonempty.status)
+            assertEquals("directory_not_empty", nonempty.getValue("reason").jsonPrimitive.content)
             val firstUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
             onRootQuery = {
                 if (!file.exists()) {
@@ -1085,8 +1093,9 @@ internal class PhoneFilesTest {
         }
     }
 
-    @Test
-    fun fileChangesKeepAnOverlappingSearchAuthorizedUntilAccessChanges() = runTest {
+    private fun withWritableFolder(
+        test: suspend (File, PhoneFileSession, String) -> Unit,
+    ) = runTest {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "projects").toFile()
         installProvider(localRoot = root)
         val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
@@ -1103,8 +1112,13 @@ internal class PhoneFilesTest {
                 StandardTestDispatcher(testScheduler),
                 pinDirectory = { _, document, _ ->
                     assertEquals("r", DocumentsContract.getDocumentId(document))
-                    PhoneDirectory(root, 1L to 1L, AutoCloseable {}) { from, to, overwrite, _ ->
-                        if (overwrite)
+                    PhoneDirectory(root, 1L to 1L, AutoCloseable {}) { from, to, mode ->
+                        if (mode is PhoneMove.Upload && mode.ifMatch != null) {
+                            assertTrue(mode.overwrite)
+                            assertEquals("\"stale\"", mode.ifMatch)
+                            throw FileOperationFailure(412)
+                        }
+                        if (mode.overwrite)
                             Files.move(
                                 from.toPath(),
                                 to.toPath(),
@@ -1122,6 +1136,50 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         try {
+            test(root, session, mount)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun uploadKeepsConcurrentEditsAndReportsTheCommitFailure() =
+        withWritableFolder { root, session, mount ->
+            val create = session.transfer()
+            assertEquals(200, create.openWrite("/$mount/note.txt", false).status)
+            root.resolve("note.txt").writeText("first")
+            val occupied = create.open("commit")
+            assertEquals(409, occupied.status)
+            assertEquals("already_exists", occupied.getValue("reason").jsonPrimitive.content)
+            create.cancel()
+
+            val reading = session.transfer()
+            val read = reading.open("read", "/$mount/note.txt")
+            assertEquals(200, read.status)
+            assertEquals(5L, read.getValue("length").jsonPrimitive.long)
+            // Robolectric's fstat supplies no file type. Use its path stat for the regular-file
+            // case.
+            val version = checkNotNull(fileVersion(Os.stat(root.resolve("note.txt").path)))
+            assertEquals(5L, version.getValue("size").jsonPrimitive.long)
+            assertNull(fileVersion(Os.stat(root.path)))
+            reading.cancel()
+            val stale = session.transfer()
+            val opened =
+                stale.open("write", "/$mount/note.txt") {
+                    put("overwrite", true)
+                    put("ifMatch", "\"stale\"")
+                }
+            assertEquals(200, opened.status)
+            assertEquals(200, stale.write("lost".encodeToByteArray()))
+            assertEquals(412, stale.open("commit").status)
+            stale.cancel()
+            assertEquals("first", root.resolve("note.txt").readText())
+        }
+
+    @Test
+    fun fileChangesKeepAnOverlappingSearchAuthorizedUntilAccessChanges() =
+        withWritableFolder { root, session, mount ->
+            val phone = session.owner
             val running = session.search("/")
             assertTrue(running.page().body.names.isEmpty())
             fun verify(vararg expected: String) {
@@ -1140,7 +1198,7 @@ internal class PhoneFilesTest {
                     upload.openWrite("/$mount/note.txt", overwrite).status,
                 )
                 assertEquals(200, upload.write(text.encodeToByteArray()))
-                assertEquals(204, upload.write(null))
+                assertEquals(200, upload.open("commit").status)
                 upload.cancel()
                 assertEquals(text, root.resolve("note.txt").readText())
                 verify("note.txt")
@@ -1162,10 +1220,7 @@ internal class PhoneFilesTest {
             val mounted = session.search("/$mount")
             phone.remove(mount)
             assertEquals(403, mounted.open("checkSearch").status)
-        } finally {
-            phone.deactivate()
         }
-    }
 
     @Test
     fun homeSearchUsesRelativeMountPathsAndOnlyCurrentlyGrantedTrees() = runTest {

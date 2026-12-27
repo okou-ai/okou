@@ -81,6 +81,7 @@ internal object NodeTransport {
         destination: ByteArray,
         overwrite: Boolean,
         upload: Boolean,
+        ifMatch: ByteArray?,
     ): Int
 
     external fun cancel(job: Long)

@@ -18,7 +18,8 @@ use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
     files::{
-        self, Backend, ByteRange, DirectoryPages, Entry, Error, Mutation, Page, Reader, Writer,
+        self, Backend, ByteRange, Conflict, DirectoryPages, Entry, Error, Mutation, Page, Reader,
+        WriteMode, Writer, local::FileVersion,
     },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
@@ -108,6 +109,7 @@ impl Drop for CancelOnDrop {
 #[derive(Deserialize)]
 struct Opened {
     status: u16,
+    reason: Option<Conflict>,
     body: Option<Value>,
     length: Option<u64>,
 }
@@ -118,8 +120,7 @@ trait Operation: Send + Sync + 'static {
     fn begin(&self, request: Value) -> io::Result<Opened>;
     fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
-    // None is sent only after a correctly framed, complete request body.
-    fn write(&self, data: Option<&[u8]>) -> io::Result<i32>;
+    fn write(&self, data: &[u8]) -> io::Result<i32>;
 }
 
 impl Operation for JavaObject {
@@ -182,13 +183,10 @@ impl Operation for JavaObject {
             .map_err(io::Error::other)
     }
 
-    fn write(&self, data: Option<&[u8]>) -> io::Result<i32> {
+    fn write(&self, data: &[u8]) -> io::Result<i32> {
         self.vm
             .attach_current_thread_for_scope(|env| -> JniResult<_> {
-                let bytes = match data {
-                    Some(data) => JObject::from(env.byte_array_from_slice(data)?),
-                    None => JObject::null(),
-                };
+                let bytes = env.byte_array_from_slice(data)?;
                 env.call_method(
                     &self.object,
                     jni_str!("write"),
@@ -220,7 +218,7 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
         400 => Err(Error::BadRequest("Invalid file request")),
         403 => Err(Error::PermissionDenied),
         404 => Err(Error::NotFound("File does not exist")),
-        409 => Err(Error::Conflict("Ambiguous name or conflicting entry")),
+        412 => Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
         501 => Err(Error::Unsupported),
         _ => Err(unavailable()),
     }
@@ -228,6 +226,9 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
 
 fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
     let opened = file.begin(request).map_err(|_| unavailable())?;
+    if opened.status == 409 {
+        return Err(Error::Conflict(opened.reason.ok_or_else(unavailable)?));
+    }
     check_status(i32::from(opened.status), 200)?;
     Ok(opened)
 }
@@ -360,15 +361,25 @@ impl<T: Operation> Backend for Saf<T> {
         Ok(Document {
             operation: self,
             length: opened.length,
+            version: opened
+                .body
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| unavailable())?,
         })
     }
 
-    async fn open_write(self, path: String, overwrite: bool) -> files::Result<Self> {
+    async fn open_write(self, path: String, mode: WriteMode) -> files::Result<Self> {
         self.call(move |file| {
-            open(
-                file,
-                json!({"op": "write", "path": path, "overwrite": overwrite}),
-            )
+            let request = match mode {
+                WriteMode::IfMatch(tag) => {
+                    json!({"op":"write","path":path,"overwrite":true,"ifMatch":tag})
+                }
+                _ => {
+                    json!({"op":"write","path":path,"overwrite":matches!(mode, WriteMode::Replace)})
+                }
+            };
+            open(file, request)
         })
         .await?;
         Ok(self)
@@ -377,15 +388,14 @@ impl<T: Operation> Backend for Saf<T> {
 
 impl<T: Operation> Writer for Saf<T> {
     async fn append(&mut self, chunk: Bytes) -> files::Result<()> {
-        self.call(move |file| {
-            check_status(file.write(Some(&chunk)).map_err(|_| unavailable())?, 200)
-        })
-        .await
+        self.call(move |file| check_status(file.write(&chunk).map_err(|_| unavailable())?, 200))
+            .await
     }
 
     async fn commit(self) -> files::Result<()> {
         self.call(|file| {
-            check_status(file.write(None).map_err(|_| unavailable())?, 204)?;
+            // A final grant or destination check can return a structured conflict.
+            open(file, json!({"op": "commit"}))?;
             file.index().invalidate();
             file.pages().invalidate();
             Ok(())
@@ -397,11 +407,16 @@ impl<T: Operation> Writer for Saf<T> {
 struct Document<T> {
     operation: Saf<T>,
     length: Option<u64>,
+    version: Option<FileVersion>,
 }
 
 impl<T: Operation> Reader for Document<T> {
     fn size(&self) -> Option<u64> {
         self.length
+    }
+
+    fn etag(&self) -> Option<String> {
+        self.version.as_ref().map(FileVersion::etag)
     }
 
     async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {

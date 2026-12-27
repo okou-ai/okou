@@ -15,8 +15,8 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Backend, ByteRange, Entry, Error, Kind, Mutation, Page, Reader, ResponseBody, Result, Window,
-    Writer, local,
+    Backend, ByteRange, Conflict, Entry, Error, Kind, Mutation, Page, Reader, ResponseBody, Result,
+    Window, WriteMode, Writer, local,
 };
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
@@ -191,7 +191,7 @@ fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken
                 continue;
             }
             if name.to_str().is_some_and(staging) {
-                return Err(Error::Conflict("Directory contains an active upload"));
+                return Err(Error::Conflict(Conflict::ActiveUpload));
             }
             let fd = dir.fd()?;
             let meta = statat(fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -211,7 +211,7 @@ fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken
             let pinned = fstat(finished.fd()?)?;
             let current = statat(fd, &name, AtFlags::SYMLINK_NOFOLLOW)?;
             if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino) {
-                return Err(Error::Conflict("Directory changed during removal"));
+                return Err(Error::Conflict(Conflict::DirectoryChanged));
             }
             unlinkat(fd, &name, AtFlags::REMOVEDIR)?;
         }
@@ -291,7 +291,7 @@ impl Backend for Native<'_> {
                         invalidate();
                         created?;
                         if !fs::symlink_metadata(&dir)?.is_dir() {
-                            return Err(Error::Conflict("Expected a directory"));
+                            return Err(Error::Conflict(Conflict::AlreadyExists));
                         }
                     } else {
                         fs::create_dir(&dir)?;
@@ -353,13 +353,10 @@ impl Backend for Native<'_> {
         if !meta.is_file() {
             return Err(Error::BadRequest("Path is not a file"));
         }
-        Ok(LocalFile {
-            file,
-            size: meta.len(),
-        })
+        Ok(LocalFile { file, meta })
     }
 
-    async fn open_write(self, path: String, overwrite: bool) -> Result<Upload> {
+    async fn open_write(self, path: String, mode: WriteMode) -> Result<Upload> {
         let path = resolve(&self.ctx.directories, &path)?;
         // A relative rename must not create a path that stat and read cannot use.
         if path.as_os_str().len() >= libc::PATH_MAX as usize {
@@ -377,7 +374,7 @@ impl Backend for Native<'_> {
             index: self.ctx.fs_index.clone(),
             pages: self.ctx.directory_pages.clone(),
             stage,
-            overwrite,
+            mode,
             path,
             started_at,
             labels: self.labels,
@@ -388,12 +385,16 @@ impl Backend for Native<'_> {
 
 pub(crate) struct LocalFile {
     file: tokio::fs::File,
-    size: u64,
+    meta: fs::Metadata,
 }
 
 impl Reader for LocalFile {
     fn size(&self) -> Option<u64> {
-        Some(self.size)
+        Some(self.meta.len())
+    }
+
+    fn etag(&self) -> Option<String> {
+        Some(local::FileVersion::from(&self.meta).etag())
     }
 
     async fn into_body(mut self, range: Option<ByteRange>) -> Result<ResponseBody> {
@@ -403,7 +404,7 @@ impl Reader for LocalFile {
             }
             range.length
         } else {
-            self.size
+            self.meta.len()
         };
         Ok(ResponseBody::file(self.file, length))
     }
@@ -445,7 +446,7 @@ impl StagedFile {
         self.file.sync_all().await
     }
 
-    fn publish(mut self, target: &Path, overwrite: bool) -> Result<()> {
+    fn publish(mut self, target: &Path, mode: WriteMode) -> Result<()> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
         let parent = target
@@ -454,7 +455,7 @@ impl StagedFile {
         let current = fs::metadata(parent)?;
         let pinned = self.directory.metadata()?;
         if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-            return Err(Error::Conflict("Upload directory changed"));
+            return Err(Error::Conflict(Conflict::DirectoryChanged));
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         local::publish_in(
@@ -464,7 +465,7 @@ impl StagedFile {
             }),
             Path::new(&self.name),
             target,
-            overwrite,
+            mode,
         )?;
         self.published = true;
         Ok(())
@@ -483,7 +484,7 @@ pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
     stage: StagedFile,
-    overwrite: bool,
+    mode: WriteMode,
     path: PathBuf,
     started_at: String,
     labels: ActivityLabels,
@@ -502,7 +503,7 @@ impl Writer for Upload {
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
-            self.stage.publish(&self.path, self.overwrite)?;
+            self.stage.publish(&self.path, self.mode)?;
             self.index.invalidate();
             self.pages.invalidate();
             append_activity_record(&PipeActivityRecord {
@@ -571,7 +572,7 @@ mod tests {
         fs::create_dir_all(&work).unwrap();
         let ctx = context(&home);
         let mut upload = native(&ctx)
-            .open_write("~/work/note".into(), false)
+            .open_write("~/work/note".into(), WriteMode::Create)
             .await
             .unwrap();
         upload.append(Bytes::from_static(b"new")).await.unwrap();
@@ -630,24 +631,24 @@ mod tests {
         let home = deep_home(tmp.path());
         let ctx = context(&home);
         let path = home.join("abcdef");
-        let write = async |name: &str, overwrite, data| {
-            let mut upload = native(&ctx).open_write(name.into(), overwrite).await?;
+        let write = async |name: &str, mode, data| {
+            let mut upload = native(&ctx).open_write(name.into(), mode).await?;
             upload.append(Bytes::from_static(data)).await?;
             upload.commit().await
         };
 
-        write("~/abcdef", false, b"old").await.unwrap();
+        write("~/abcdef", WriteMode::Create, b"old").await.unwrap();
         assert!(matches!(
-            write("~/abcdef", false, b"other").await,
+            write("~/abcdef", WriteMode::Create, b"other").await,
             Err(Error::Conflict(_))
         ));
         assert_eq!(fs::read(&path).unwrap(), b"old");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
-        write("~/abcdef", true, b"new").await.unwrap();
+        write("~/abcdef", WriteMode::Replace, b"new").await.unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
         assert!(matches!(
-            write("~/abcdefg", false, b"too long").await,
+            write("~/abcdefg", WriteMode::Create, b"too long").await,
             Err(Error::BadRequest(_))
         ));
         assert_eq!(fs::read_dir(home).unwrap().count(), 1);
@@ -661,7 +662,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
         let ctx = context(dir.path());
         let mut upload = native(&ctx)
-            .open_write("~/note".into(), true)
+            .open_write("~/note".into(), WriteMode::Replace)
             .await
             .unwrap();
         // Model a 0222 umask without changing the mask of concurrent tests.
@@ -688,12 +689,12 @@ mod tests {
         fs::create_dir(&parent).unwrap();
         fs::write(parent.join("note"), b"original").unwrap();
         let mut upload = native(&ctx)
-            .open_write("~/drafts/note".into(), true)
+            .open_write("~/drafts/note".into(), WriteMode::Replace)
             .await
             .unwrap();
         upload.append(Bytes::from_static(b"new")).await.unwrap();
         let cancelled = native(&ctx)
-            .open_write("~/drafts/other".into(), false)
+            .open_write("~/drafts/other".into(), WriteMode::Create)
             .await
             .unwrap();
         native(&ctx)
@@ -720,12 +721,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_one_upload_can_replace_the_same_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        fs::write(&path, b"first").unwrap();
+        let ctx = context(dir.path());
+        let open = async || native(&ctx).open_read("~/note".into()).await.unwrap();
+        let original = open().await.etag().unwrap();
+        let stage = async |tag: String, data| {
+            let mut upload = native(&ctx)
+                .open_write("~/note".into(), WriteMode::IfMatch(tag))
+                .await
+                .unwrap();
+            upload.append(Bytes::from_static(data)).await.unwrap();
+            upload
+        };
+        let a = stage(original.clone(), b"left!").await;
+        let b = stage(original, b"right").await;
+        let (left, right) = tokio::join!(a.commit(), b.commit());
+        let expected = match (left, right) {
+            (Ok(()), Err(Error::PreconditionFailed(Conflict::VersionMismatch))) => b"left!",
+            (Err(Error::PreconditionFailed(Conflict::VersionMismatch)), Ok(())) => b"right",
+            result => panic!("Unexpected conditional commits: {result:?}"),
+        };
+        assert_eq!(fs::read(&path).unwrap(), expected);
+
+        let saved = open().await;
+        let upload = stage(saved.etag().unwrap(), b"stale").await;
+        fs::write(&path, b"changed locally").unwrap();
+        assert_ne!(saved.etag(), open().await.etag());
+        assert!(matches!(
+            upload.commit().await,
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"changed locally");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
     async fn a_competing_create_wins_even_after_the_upload_has_started() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         let ctx = context(dir.path());
         let mut upload = native(&ctx)
-            .open_write("~/note".into(), false)
+            .open_write("~/note".into(), WriteMode::Create)
             .await
             .unwrap();
         upload.append(Bytes::from_static(b"upload")).await.unwrap();
@@ -743,7 +782,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
         let ctx = context(dir.path());
         let mut upload = native(&ctx)
-            .open_write("~/note".into(), true)
+            .open_write("~/note".into(), WriteMode::Replace)
             .await
             .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.

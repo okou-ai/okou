@@ -17,6 +17,8 @@ struct Documents {
     content: Mutex<Option<Vec<u8>>>,
     status: StatusCode,
     length: Option<u64>,
+    version: Option<Value>,
+    commit_error: Option<(u16, Conflict)>,
     selected: Mutex<Option<(u64, u64)>>,
 }
 
@@ -39,6 +41,7 @@ impl Operation for Documents {
             match req["op"].as_str() {
                 Some("stat") => {
                     return Ok(Opened {
+                        reason: None,
                         status: 200,
                         body: Some(
                             json!({"name":"junction","path":path,"kind":"symlink","readOnly":false}),
@@ -64,6 +67,7 @@ impl Operation for Documents {
                         200
                     };
                     return Ok(Opened {
+                        reason: (status == 409).then_some(Conflict::AlreadyExists),
                         status,
                         body: None,
                         length: None,
@@ -73,6 +77,7 @@ impl Operation for Documents {
             }
         }
         let body = match req["op"].as_str() {
+            Some("read") => self.version.clone(),
             Some("entries" | "nextEntries") if !self.batches.lock().unwrap().is_empty() => {
                 self.batches.lock().unwrap().pop_front()
             }
@@ -91,6 +96,18 @@ impl Operation for Documents {
             }
             Some("remove") if path == "/f1/added.txt" => {
                 *self.committed.lock().unwrap() = false;
+                None
+            }
+            Some("commit") => {
+                if let Some((status, reason)) = self.commit_error {
+                    return Ok(Opened {
+                        status,
+                        reason: Some(reason),
+                        body: None,
+                        length: None,
+                    });
+                }
+                *self.committed.lock().unwrap() = true;
                 None
             }
             Some("list") => {
@@ -118,6 +135,7 @@ impl Operation for Documents {
             }
             Some("checkSearch") if *self.deny_search.lock().unwrap() => {
                 return Ok(Opened {
+                    reason: None,
                     status: 403,
                     body: None,
                     length: None,
@@ -125,10 +143,14 @@ impl Operation for Documents {
             }
             _ => None,
         };
-        if !matches!(req["op"].as_str(), Some("checkSearch" | "directory")) {
+        if !matches!(
+            req["op"].as_str(),
+            Some("checkSearch" | "directory" | "commit")
+        ) {
             *self.request.lock().unwrap() = Some(req);
         }
         Ok(Opened {
+            reason: (self.status == StatusCode::CONFLICT).then_some(Conflict::AlreadyExists),
             status: self.status.as_u16(),
             body,
             length: self.length,
@@ -149,15 +171,10 @@ impl Operation for Documents {
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
         Ok(self.content.lock().unwrap().take())
     }
-    fn write(&self, data: Option<&[u8]>) -> io::Result<i32> {
-        if let Some(data) = data {
-            self.written.lock().unwrap().extend_from_slice(data);
-            self.received.notify_one();
-            Ok(200)
-        } else {
-            *self.committed.lock().unwrap() = true;
-            Ok(204)
-        }
+    fn write(&self, data: &[u8]) -> io::Result<i32> {
+        self.written.lock().unwrap().extend_from_slice(data);
+        self.received.notify_one();
+        Ok(200)
     }
 }
 
@@ -347,6 +364,72 @@ async fn known_length_reads_advertise_ranges_and_stream_the_selected_bytes() {
         Some(json!({"op":"read","path":"/f1/note"}))
     );
     assert_eq!(*docs.selected.lock().unwrap(), Some((1, 3)));
+}
+
+#[tokio::test]
+async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
+    let docs = Arc::new(Documents {
+        version: Some(
+            json!({"dev":1,"ino":2,"size":3,"mtime":4,"mtime_ns":5,"ctime":6,"ctime_ns":7}),
+        ),
+        length: Some(3),
+        content: Mutex::new(Some(b"abc".to_vec())),
+        ..Default::default()
+    });
+    let read = exchange(
+        &docs,
+        "GET /v1/fs/read?path=/f1/a HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    let tag = read
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(": ")?;
+            name.eq_ignore_ascii_case("etag").then_some(value)
+        })
+        .unwrap();
+    assert!(tag.starts_with('"') && tag.ends_with('"'));
+    for (condition, status, reason, expected, wire) in [
+        (
+            format!("If-Match: {tag}"),
+            412,
+            Conflict::VersionMismatch,
+            412,
+            json!({"op":"write","path":"/f1/a","overwrite":true,"ifMatch":tag}),
+        ),
+        (
+            "If-None-Match: *".into(),
+            409,
+            Conflict::AlreadyExists,
+            412,
+            json!({"op":"write","path":"/f1/a","overwrite":false}),
+        ),
+        (
+            "If-None-Match: *".into(),
+            409,
+            Conflict::AmbiguousName,
+            409,
+            json!({"op":"write","path":"/f1/a","overwrite":false}),
+        ),
+    ] {
+        let docs = Arc::new(Documents {
+            commit_error: Some((status, reason)),
+            ..Default::default()
+        });
+        let req = format!(
+            "PUT /v1/fs/write?path=/f1/a HTTP/1.1\r\n{condition}\r\nContent-Length: 3\r\n\r\nnew"
+        );
+        let reply = exchange(&docs, &req, u64::MAX).await;
+        assert!(
+            reply.starts_with(&format!("HTTP/1.1 {expected} ")),
+            "{reply}"
+        );
+        let body: Value = serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["error"]["reason"], json!(reason));
+        assert_eq!(docs.request.lock().unwrap().as_ref(), Some(&wire));
+        assert!(!*docs.committed.lock().unwrap());
+    }
 }
 
 #[tokio::test]

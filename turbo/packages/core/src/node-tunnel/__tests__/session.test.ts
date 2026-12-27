@@ -308,8 +308,43 @@ describe("node tunnel session", () => {
     }
   });
 
-  it("keeps ordinary PUT compatible and negotiates create-only separately", async () => {
-    for (const createOnly of [true, false]) {
+  it("requires conditional write support before opening a stream", async () => {
+    const link = fakeNode(undefined, {
+      ...WELCOME,
+      fsFeatures: ["writeNoOverwrite", "remove"],
+    });
+    const session = await start(link);
+    const path = "/v1/fs/write?path=/note";
+    for (const name of ["If-Match", "if-NoNe-Match", "If-Unmodified-Since"]) {
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", {
+          method: "PUT",
+          path,
+          headers: { [name]: name === "If-Match" ? '"v1"' : "*" },
+        }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+    }
+    const headers = { "If-Match": '"v1"' };
+    await expect(
+      nodeTunnelFetch(session, "svc:fs", {
+        method: "POST",
+        path: "/v1/fs/remove?path=/note",
+        headers,
+      }),
+    ).rejects.toMatchObject({ code: "bad_request" });
+    await expect(
+      nodeTunnelFetch(session, "svc:fs", {
+        method: "PUT",
+        path: path + "&overwrite=true",
+        headers,
+      }),
+    ).rejects.toMatchObject({ code: "bad_request" });
+    expect(link.opens).toHaveLength(0);
+  });
+
+  it("keeps ordinary PUT compatible and negotiates each write mode", async () => {
+    for (const feature of ["writeNoOverwrite", "writeConditional", ""]) {
+      const createOnly = feature === "writeNoOverwrite";
       const path =
         "/v1/fs/write?path=/note" + (createOnly ? "&overwrite=false" : "");
       let request = "";
@@ -322,16 +357,20 @@ describe("node tunnel session", () => {
           stream.send(httpResponse(200, "ok"));
           stream.end();
         },
-        { ...WELCOME, fsFeatures: createOnly ? ["writeNoOverwrite"] : [] },
+        { ...WELCOME, fsFeatures: feature ? [feature] : [] },
       );
       const session = await start(link);
       const response = await nodeTunnelFetch(session, "svc:fs", {
         method: "PUT",
         path,
+        headers: feature === "writeConditional" ? { "If-Match": '"v1"' } : {},
         body: encoder.encode("test"),
       });
       await expect(response.text()).resolves.toBe("ok");
       expect(request).toContain(`PUT ${path} HTTP/1.1`);
+      if (feature === "writeConditional") {
+        expect(request).toContain('If-Match: "v1"\r\n');
+      }
       expect(request.endsWith("test")).toBe(true);
     }
   });

@@ -449,7 +449,9 @@ cursor cannot establish uniqueness and yields an incomplete result. A local
 directory with an unchanged identity and change times can reuse a bounded
 sorted window for 15 seconds. Reads support a single byte range when the
 opened descriptor reports a length. Otherwise a full read streams to EOF
-and a range request returns `416`.
+and a range request returns `416`. Local regular files expose an opaque
+`ETag` based on the open descriptor. Provider streams without a local
+version omit it.
 
 Read and write access allows atomic uploads, creating directories, moving
 entries between writable selections on the same filesystem, renaming and
@@ -464,7 +466,10 @@ read-only reason. The host has no shell. See the
 On hardware, verify the picker, persisted grants, removal from another
 workspace and renewal after revocation. On a writable local volume, check
 that cancelling a PUT preserves the previous file, and that a completed
-PUT creates or replaces it atomically. Change a file during a search.
+PUT creates or replaces it atomically. Save with the `ETag` from a read,
+then reuse the same `If-Match` value. The second PUT should return `412`
+and preserve the first save. Also check that `If-None-Match: *` never
+replaces an existing file. Change a file during a search.
 The search should finish without a permission error. A new search from
 both home and the mount should reflect the change. Exercise a read-only
 provider and removable storage, including unmounting during a transfer.

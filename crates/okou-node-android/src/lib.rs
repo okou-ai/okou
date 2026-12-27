@@ -19,7 +19,7 @@ use jni::{
 use transport::{Resource, Viewer};
 
 macro_rules! export {
-    ($class:literal, $name:ident($($arg:ident: $ty:ty),*) -> $ret:ident) => {
+    ($class:literal, $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ident) => {
         const _: NativeMethod = native_method! {
             java_type = $class,
             extern fn $name($($arg: $ty),*) -> $ret,
@@ -48,7 +48,13 @@ fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
 // Only Kotlin-resolved names under pinned local directories cross this boundary.
 export!(
     "ai.okou.android.remotedevices.NodeTransport",
-    move_file(source: [jbyte], destination: [jbyte], overwrite: jboolean, upload: jboolean) -> jint
+    move_file(
+        source: [jbyte],
+        destination: [jbyte],
+        overwrite: jboolean,
+        upload: jboolean,
+        if_match: [jbyte],
+    ) -> jint
 );
 fn move_file(
     env: &mut Env,
@@ -57,15 +63,26 @@ fn move_file(
     destination: JByteArray,
     overwrite: jboolean,
     upload: jboolean,
+    if_match: JByteArray,
 ) -> Result<jint> {
-    use okou_node::node::files::{Error, local};
+    use okou_node::node::files::{Error, WriteMode, local};
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
     let from = env.convert_byte_array(source)?;
     let to = env.convert_byte_array(destination)?;
     let from = Path::new(OsStr::from_bytes(&from));
     let to = Path::new(OsStr::from_bytes(&to));
     let result = if upload {
-        local::publish(from, to, overwrite)
+        let mode = if !if_match.is_null() {
+            let Ok(tag) = String::from_utf8(env.convert_byte_array(if_match)?) else {
+                return Ok(400);
+            };
+            WriteMode::IfMatch(tag)
+        } else if overwrite {
+            WriteMode::Replace
+        } else {
+            WriteMode::Create
+        };
+        local::publish(from, to, mode)
     } else {
         local::rename(from, to, overwrite)
     };
@@ -75,6 +92,7 @@ fn move_file(
         Err(Error::PermissionDenied) => 403,
         Err(Error::NotFound(_)) => 404,
         Err(Error::Conflict(_)) => 409,
+        Err(Error::PreconditionFailed(_)) => 412,
         Err(Error::Unsupported) => 501,
         Err(_) => 500,
     })

@@ -220,7 +220,7 @@ async function writeBody(
   await writer.write(encoder.encode("0\r\n\r\n"));
 }
 
-function requiredFileFeature({ method, path }: NodeTunnelRequest) {
+function requiredFileFeature({ method, path, headers }: NodeTunnelRequest) {
   // The node routes both origin-form and absolute-form targets by pathname.
   const { pathname, searchParams } = new URL(path, `http://${NODE_HOST}`);
   function flag(name: string, defaultValue = false) {
@@ -235,8 +235,28 @@ function requiredFileFeature({ method, path }: NodeTunnelRequest) {
     }
     return values.length === 0 ? defaultValue : values[0] === "true";
   }
+  // All conditional PUTs need a peer that understands or explicitly rejects
+  // the condition. Older peers silently ignore these headers.
+  const conditional = Object.keys(headers ?? {}).some((name) => {
+    return name.toLowerCase().startsWith("if-");
+  });
+  if (conditional && method === "POST") {
+    throw new NodeTunnelError(
+      "bad_request",
+      "Conditions are only supported on PUT",
+    );
+  }
   switch (pathname) {
     case "/v1/fs/write":
+      if (conditional && method === "PUT") {
+        if (searchParams.has("overwrite")) {
+          throw new NodeTunnelError(
+            "bad_request",
+            "Supply only one write condition",
+          );
+        }
+        return "writeConditional";
+      }
       return method === "PUT" && !flag("overwrite", true)
         ? "writeNoOverwrite"
         : undefined;
@@ -261,8 +281,10 @@ export async function nodeTunnelFetch(
   target: "svc:meta" | "svc:fs" | "svc:resources",
   request: NodeTunnelRequest,
 ): Promise<NodeTunnelResponse> {
+  const { method, path } = request;
+  const extra: Record<string, string> = { ...request.headers };
   if (target === "svc:fs") {
-    const feature = requiredFileFeature(request);
+    const feature = requiredFileFeature({ method, path, headers: extra });
     if (feature && !session.welcome.fsFeatures?.includes(feature)) {
       throw new NodeTunnelError(
         "unsupported",
@@ -281,18 +303,13 @@ export async function nodeTunnelFetch(
   try {
     const writer = stream.writable.getWriter();
     const body = request.body;
-    const extra: Record<string, string> = { ...request.headers };
     if (body instanceof Uint8Array) {
       extra["Content-Length"] = String(body.byteLength);
     } else if (body) {
       extra["Transfer-Encoding"] = "chunked";
     }
     await writer.write(
-      encodeRequestHead(
-        request.method,
-        request.path,
-        requestHeaders(request, extra),
-      ),
+      encodeRequestHead(method, path, requestHeaders(request, extra)),
     );
     if (body instanceof Uint8Array) {
       if (body.byteLength > 0) await writer.write(body);

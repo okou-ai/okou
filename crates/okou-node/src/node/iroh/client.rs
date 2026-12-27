@@ -250,6 +250,7 @@ impl IrohSession {
             crate::node::files::check_support(
                 request.method(),
                 request.uri(),
+                request.headers(),
                 &self.welcome.fs_features,
             )?;
         }
