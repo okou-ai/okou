@@ -250,6 +250,8 @@ function requiredFileFeature({ method, path }: NodeTunnelRequest) {
       return "stat";
     case "/v1/fs/entries":
       return "entries";
+    default:
+      return undefined;
   }
 }
 
