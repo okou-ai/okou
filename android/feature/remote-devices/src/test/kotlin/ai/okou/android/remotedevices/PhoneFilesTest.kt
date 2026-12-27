@@ -108,6 +108,7 @@ internal class PhoneFilesTest {
     private var duplicate = false
     private var secondName = "Projects"
     private var onRootQuery: (() -> Unit)? = null
+    private var afterLocalListing: (() -> Unit)? = null
 
     private fun installProvider(
         listedSize: Long? = null,
@@ -218,6 +219,7 @@ internal class PhoneFilesTest {
                                             Document.FLAG_SUPPORTS_DELETE,
                                     )
                             }
+                            afterLocalListing?.invoke()
                             return@apply
                         }
                         if (parentDocumentId == loadingDirectory)
@@ -1007,6 +1009,11 @@ internal class PhoneFilesTest {
         fun remove(path: String) =
             session.transfer().open("remove", path) { put("recursive", true) }.status
         try {
+            // A second writer creates the parent after the provider took its snapshot.
+            afterLocalListing = {
+                afterLocalListing = null
+                Files.createDirectory(root.resolve("folder").toPath())
+            }
             repeat(2) {
                 assertEquals(
                     200,
@@ -1016,6 +1023,16 @@ internal class PhoneFilesTest {
                         .status,
                 )
             }
+            assertEquals(409, session.transfer().open("mkdir", "/$a/folder").status)
+            afterLocalListing = {
+                afterLocalListing = null
+                root.resolve("busy").writeText("existing")
+            }
+            assertEquals(
+                409,
+                session.transfer().open("mkdir", "/$a/busy/sub") { put("parents", true) }.status,
+            )
+            assertEquals("existing", root.resolve("busy").readText())
             val file = root.resolve("folder/sub/note").apply { writeText("new") }
             val old = other.resolve("note").apply { writeText("old") }
             assertEquals(501, replace())
@@ -1167,7 +1184,7 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         val transfer = session.transfer()
-        val mounted = session.transfer().open("entries", "~") { put("limit", 8192) }.body
+        val mounted = session.transfer().open("entries", "~").body
         assertEquals(listOf("Projects", "Projects"), mounted.names)
         assertEquals(
             listOf("/$firstMount", "/$secondMount"),

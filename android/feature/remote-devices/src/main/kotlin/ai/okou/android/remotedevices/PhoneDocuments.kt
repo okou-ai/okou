@@ -16,6 +16,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
@@ -332,14 +333,20 @@ internal class DocumentTree(
         for (depth in first..parts.size) {
             withParent(parts.take(depth)) { parent, dir, verify ->
                 val target = File(dir.path, parts[depth - 1])
-                if (parents && child(parent, target.name)?.directory == true) {
-                    if (!OsConstants.S_ISDIR(Os.lstat(target.path).st_mode))
-                        throw SecurityException()
-                    return@withParent
+                var entry = child(parent, target.name)
+                if (entry == null) {
+                    verify()
+                    try {
+                        commit { Files.createDirectory(target.toPath()) }
+                        return@withParent
+                    } catch (e: FileAlreadyExistsException) {
+                        // A concurrent creator may have supplied this exact parent.
+                        if (!parents) throw e
+                        entry = child(parent, target.name) ?: throw e
+                    }
                 }
-                checkDestination(parent, target, false)
-                verify()
-                commit { Files.createDirectory(target.toPath()) }
+                if (!parents || !entry.directory) throw FileOperationFailure(409)
+                checkType(entry, target)
             }
         }
     }
