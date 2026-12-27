@@ -359,7 +359,10 @@ internal class DocumentTree(
                 if (entry == null) {
                     verifyDirectory(parent, dir)
                     try {
-                        commit { Files.createDirectory(target.toPath()) }
+                        commit {
+                            dir.verifyLocation()
+                            Files.createDirectory(target.toPath())
+                        }
                         if (index == parts.lastIndex) return true
                         entry = child(parent, target.name) ?: throw FileNotFoundException()
                     } catch (e: FileAlreadyExistsException) {
@@ -416,6 +419,7 @@ internal class DocumentTree(
             }
             verify()
             commit {
+                from.verifyLocation()
                 source.verifySource(key)
                 Files.delete(source.toPath())
             }
@@ -508,10 +512,12 @@ internal class DocumentTree(
                 if (from.identity.first != to.identity.first) throw FileOperationFailure(501)
                 val mode = PhoneMove.Rename(overwrite)
                 targetTree.checkDestination(other, target, mode)
-                // Resolving either path may block while the other parent moves.
                 verifyTarget()
                 verifySource()
                 commit {
+                    // Either parent can move during the other lookup or the final grant checks.
+                    from.verifyLocation()
+                    to.verifyLocation()
                     source.verifySource(key)
                     val _ = to.move(source, target, mode)
                 }
@@ -544,9 +550,18 @@ internal class PhoneDirectory(
     val path: File,
     val identity: Pair<Long, Long>,
     handle: AutoCloseable,
+    private val readLocation: () -> String,
     val changeStamp: String? = null,
     val move: (File, File, PhoneMove) -> String?,
-) : AutoCloseable by handle
+) : AutoCloseable by handle {
+    private val openedAt = readLocation()
+
+    // A descriptor keeps referring to the same directory after it or an ancestor moves.
+    // Only compare the kernel's names. All operations still use the pinned descriptor.
+    fun verifyLocation() {
+        if (readLocation() != openedAt) throw FileOperationFailure(409, "directory_changed")
+    }
+}
 
 internal fun pinPhoneDirectory(
     resolver: ContentResolver,
@@ -574,6 +589,7 @@ internal fun pinPhoneDirectory(
                 File(path),
                 stat.st_dev to stat.st_ino,
                 descriptor,
+                { Os.readlink(path) },
                 // A coarse timestamp cannot distinguish successive changes.
                 if (stat.st_mtim.tv_nsec == 0L && stat.st_ctim.tv_nsec == 0L) null
                 else
@@ -610,7 +626,10 @@ internal class PhoneUpload(
     val write: AtomicPhoneWrite,
     val mode: PhoneMove.Upload,
 ) : AutoCloseable {
-    fun commit() = write.commit { source, target -> directory.move(source, target, mode) }
+    fun commit(): String? {
+        directory.verifyLocation()
+        return write.commit { source, target -> directory.move(source, target, mode) }
+    }
 
     override fun close() {
         directory.use { write.close() }

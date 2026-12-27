@@ -50,6 +50,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                         dir,
                         (if (second) otherDevice else 1L) to dir.path.hashCode().toLong(),
                         AutoCloseable { onDirectoryClosed?.invoke() },
+                        { dir.path },
                         changeStamp = dir.path,
                     ) { from, to, mode ->
                         assertTrue(mode is PhoneMove.Rename)
@@ -192,10 +193,12 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     val id = DocumentsContract.getDocumentId(document)
                     assertEquals("r", id.substringBefore('/'))
                     val dir = root.resolve(id.substringAfter('/', ""))
-                    PhoneDirectory(dir, 1L to dir.path.hashCode().toLong(), AutoCloseable {}) {
-                        from,
-                        to,
-                        mode ->
+                    PhoneDirectory(
+                        dir,
+                        1L to dir.path.hashCode().toLong(),
+                        AutoCloseable {},
+                        { dir.path },
+                    ) { from, to, mode ->
                         if (mode is PhoneMove.Upload && mode.expectedVersion != null) {
                             assertTrue(mode.overwrite)
                             assertEquals("stale", mode.expectedVersion)
@@ -274,8 +277,12 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                         }
                         else -> error("Unexpected document")
                     }
-                PhoneDirectory(dir, 1L to dir.path.hashCode().toLong(), AutoCloseable {}) { _, _, _
-                    ->
+                PhoneDirectory(
+                    dir,
+                    1L to dir.path.hashCode().toLong(),
+                    AutoCloseable {},
+                    { dir.path },
+                ) { _, _, _ ->
                     error("Unexpected rename")
                 }
             }
@@ -334,6 +341,72 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertTrue(checkNotNull(moved.list()).isEmpty())
             assertEquals("keep", dir.readText())
         }
+
+    @Test
+    fun renameStopsIfEitherParentMovesWhileWaitingToCommit() {
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "parents").toFile()
+        installProvider(localRoot = root)
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        val handles = Files.createTempDirectory(context.cacheDir.toPath(), "pins")
+        val tree =
+            DocumentTree(context.contentResolver, uri, CancellationSignal()) { _, document, _ ->
+                val id = DocumentsContract.getDocumentId(document)
+                val handle = handles.resolve(id.substringAfter('/'))
+                PhoneDirectory(
+                    handle.toFile(),
+                    1L to handle.hashCode().toLong(),
+                    AutoCloseable {},
+                    { Files.readSymbolicLink(handle).toString() },
+                ) { from, to, _ ->
+                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    null
+                }
+            }
+        fun folder(name: String, contents: String): File {
+            val dir = root.resolve(name).apply { mkdir() }
+            dir.resolve("note").writeText(contents)
+            Files.createSymbolicLink(handles.resolve(name), dir.toPath())
+            return dir
+        }
+        for (side in listOf("source", "target")) {
+            val source = folder("from-$side", "original")
+            val target = folder("to-$side", "existing")
+            val parent = if (side == "source") source else target
+            val moved = root.resolve("moved-$side")
+            val failure =
+                assertThrows(FileOperationFailure::class.java) {
+                    tree.rename(
+                        listOf(source.name, "note"),
+                        tree,
+                        listOf(target.name, "note"),
+                        true,
+                    ) { commit ->
+                        Files.move(parent.toPath(), moved.toPath())
+                        // Like an open descriptor, the handle follows the original directory.
+                        val link = Files.createSymbolicLink(handles.resolve("next"), moved.toPath())
+                        Files.move(
+                            link,
+                            handles.resolve(parent.name),
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                        assertTrue(parent.mkdir())
+                        parent.resolve("note").writeText("replacement")
+                        commit()
+                    }
+                }
+            assertEquals(409, failure.status)
+            assertEquals("directory_changed", failure.reason)
+            assertEquals("replacement", parent.resolve("note").readText())
+            assertEquals(
+                "original",
+                handles.resolve(source.name).resolve("note").toFile().readText(),
+            )
+            assertEquals(
+                "existing",
+                handles.resolve(target.name).resolve("note").toFile().readText(),
+            )
+        }
+    }
 
     @Test
     fun renamePreservesASourceReplacedDuringDestinationLookup() =
