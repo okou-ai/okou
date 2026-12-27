@@ -29,134 +29,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.*
 
+private fun buildModel(service: RemoteDeviceDirectoryService) =
+    RemoteDeviceDirectoryModel(
+        service = service,
+        authorized = {
+            true
+        }, // Compose drives the feedback delay. Host execution time must not consume it.
+        snapshotClock = TestTimeSource(),
+        onSessionFailure = {},
+    )
+
+@Composable
+private fun ComputersHub(
+    model: RemoteDeviceDirectoryModel,
+    selected: String? = null,
+    dark: Boolean = false,
+    limit: Int? = null,
+    listWidth: Int? = null,
+    newChat: (suspend (String, String) -> Boolean)? = null,
+) =
+    OkouTheme(dark) {
+        WorkspaceHubStandalone(
+            initialType = WorkspaceSearchType.Computers,
+            listWidth = listWidth,
+            computers = model,
+            initialComputerId = selected,
+            computerLimit = limit,
+            onNewComputerChat = newChat,
+            currentUserId = "user-1",
+        )
+    }
+
 @Config(qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
-    private fun buildModel(service: RemoteDeviceDirectoryService) =
-        RemoteDeviceDirectoryModel(
-            service = service,
-            authorized = {
-                true
-            }, // Compose drives the feedback delay. Host execution time must not consume it.
-            snapshotClock = TestTimeSource(),
-            onSessionFailure = {},
-        )
-
-    @Composable
-    private fun ComputersHub(
-        model: RemoteDeviceDirectoryModel,
-        selected: String? = null,
-        dark: Boolean = false,
-        limit: Int? = null,
-        listWidth: Int? = null,
-        newChat: (suspend (String, String) -> Boolean)? = null,
-    ) =
-        OkouTheme(dark) {
-            WorkspaceHubStandalone(
-                initialType = WorkspaceSearchType.Computers,
-                listWidth = listWidth,
-                computers = model,
-                initialComputerId = selected,
-                computerLimit = limit,
-                onNewComputerChat = newChat,
-                currentUserId = "user-1",
-            )
-        }
-
-    private fun openSetup(service: DirectoryStub, action: String, largeText: Boolean = false) {
-        val model = buildModel(service)
-        compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides if (largeText) Density(density.density, 2f) else density,
-            ) {
-                ComputersHub(model, dark = largeText, limit = 1)
-            }
-        }
-        tag("computers-directory").performScrollToNode(hasText(action))
-        text(action).performClick()
-    }
-
-    @Test
-    fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
-        var devices = emptyList<RemoteDeviceItem>()
-        val model = buildModel(DirectoryStub(listHandler = { devices }))
-        fun attach() =
-            compose.activityRule.scenario.onActivity { activity ->
-                activity.setContent { ComputersHub(model) }
-            }
-        attach()
-        tag("computers-directory").performScrollToNode(hasText("Connect a computer"))
-        clickThrough("Connect a computer", "Linux")
-        onIdle { devices = listOf(ownedDevice()) }
-        compose.activityRule.scenario.recreate()
-        attach()
-        text("Linux").assertIsSelected()
-        text("Check connection").performClick()
-        tag("computer-setup-result-dev-owned").assertExists()
-    }
-
-    @Test
-    fun toolbarBackKeepsOnlineComputerActionsBrightButInertDuringTheSlide() {
-        val device =
-            ownedDevice().let {
-                it.copy(
-                    connections = listOf(it.connections.single().copy(supportsTerminal = true)),
-                    supportsResources = true,
-                    supportsTunnelV3 = true,
-                    serviceSessions = true,
-                )
-            }
-        val state =
-            RemoteDeviceDirectoryUiState(
-                devices = listOf(device),
-                presenceByHostId =
-                    mapOf(
-                        device.connections.single().id to
-                            RemoteDeviceHostPresence(HostState.Online, "2026-12-18T12:00:00Z"),
-                    ),
-            )
-        val model = buildModel(DirectoryStub(listOf(device)))
-        val showDetail = mutableStateOf(true)
-        compose.setOkouContent(dark = true) {
-            OkouNavDisplay(
-                backStack = if (showDetail.value) listOf(false, true) else listOf(false),
-                onBack = { showDetail.value = false },
-                pauseOnDrag = true,
-            ) { detail ->
-                if (detail) {
-                    ComputerDetailHost(
-                        model = model,
-                        state = state,
-                        selectedId = device.id,
-                        currentUserId = "user-1",
-                        wide = false,
-                        detailAnnouncements = remember { PaneReadAnnouncements() },
-                        onBack = { showDetail.value = false },
-                        onDeleted = {},
-                        onNewChat = { _, _ -> false },
-                    )
-                } else Text("Computers")
-            }
-        }
-        val colors =
-            listOf("Computer access", "Sharing").associateWith { label ->
-                text(label).assertIsEnabled()
-                unmergedText(label).textLayoutResult().layoutInput.style.color
-            }
-        compose.runWithManualClock {
-            clickBack()
-            advanceAndExpect(64) { text("Computers").assertExists() }
-            for ((label, color) in colors) {
-                text(label).assertDoesNotExist()
-                unmergedText(label).assertTextColor(color)
-            }
-            unmergedText("Sharing").performTouchInput { click() }
-            advance(300)
-        }
-        assertMissing(unmergedText("Sharing"), tag("computer-sharing-sheet"))
-    }
-
+internal class WorkspaceComputerAccessFocusTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun accessReviewReturnsToTheChosenDurationBeforeLeavingTheSheet() {
@@ -267,6 +173,104 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             verification.release.signalAndAwait { access.assertIsEnabled() }
             destination.assertIsFocused()
         }
+    }
+}
+
+@Config(qualifiers = "en-rUS-w412dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
+    private fun openSetup(service: DirectoryStub, action: String, largeText: Boolean = false) {
+        val model = buildModel(service)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides if (largeText) Density(density.density, 2f) else density,
+            ) {
+                ComputersHub(model, dark = largeText, limit = 1)
+            }
+        }
+        tag("computers-directory").performScrollToNode(hasText(action))
+        text(action).performClick()
+    }
+
+    @Test
+    fun recreatingTheActivityKeepsTheLinuxSelectionAndTheOriginalConnectionBaseline() {
+        var devices = emptyList<RemoteDeviceItem>()
+        val model = buildModel(DirectoryStub(listHandler = { devices }))
+        fun attach() =
+            compose.activityRule.scenario.onActivity { activity ->
+                activity.setContent { ComputersHub(model) }
+            }
+        attach()
+        tag("computers-directory").performScrollToNode(hasText("Connect a computer"))
+        clickThrough("Connect a computer", "Linux")
+        onIdle { devices = listOf(ownedDevice()) }
+        compose.activityRule.scenario.recreate()
+        attach()
+        text("Linux").assertIsSelected()
+        text("Check connection").performClick()
+        tag("computer-setup-result-dev-owned").assertExists()
+    }
+
+    @Test
+    fun toolbarBackKeepsOnlineComputerActionsBrightButInertDuringTheSlide() {
+        val device =
+            ownedDevice().let {
+                it.copy(
+                    connections = listOf(it.connections.single().copy(supportsTerminal = true)),
+                    supportsResources = true,
+                    supportsTunnelV3 = true,
+                    serviceSessions = true,
+                )
+            }
+        val state =
+            RemoteDeviceDirectoryUiState(
+                devices = listOf(device),
+                presenceByHostId =
+                    mapOf(
+                        device.connections.single().id to
+                            RemoteDeviceHostPresence(HostState.Online, "2026-12-18T12:00:00Z"),
+                    ),
+            )
+        val model = buildModel(DirectoryStub(listOf(device)))
+        val showDetail = mutableStateOf(true)
+        compose.setOkouContent(dark = true) {
+            OkouNavDisplay(
+                backStack = if (showDetail.value) listOf(false, true) else listOf(false),
+                onBack = { showDetail.value = false },
+                pauseOnDrag = true,
+            ) { detail ->
+                if (detail) {
+                    ComputerDetailHost(
+                        model = model,
+                        state = state,
+                        selectedId = device.id,
+                        currentUserId = "user-1",
+                        wide = false,
+                        detailAnnouncements = remember { PaneReadAnnouncements() },
+                        onBack = { showDetail.value = false },
+                        onDeleted = {},
+                        onNewChat = { _, _ -> false },
+                    )
+                } else Text("Computers")
+            }
+        }
+        val colors =
+            listOf("Computer access", "Sharing").associateWith { label ->
+                text(label).assertIsEnabled()
+                unmergedText(label).textLayoutResult().layoutInput.style.color
+            }
+        compose.runWithManualClock {
+            clickBack()
+            advanceAndExpect(64) { text("Computers").assertExists() }
+            for ((label, color) in colors) {
+                text(label).assertDoesNotExist()
+                unmergedText(label).assertTextColor(color)
+            }
+            unmergedText("Sharing").performTouchInput { click() }
+            advance(300)
+        }
+        assertMissing(unmergedText("Sharing"), tag("computer-sharing-sheet"))
     }
 
     @Test
