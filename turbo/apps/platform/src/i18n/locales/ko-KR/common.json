@@ -666,7 +666,7 @@
       "timeRangeLabel": "기간",
       "typeAriaLabel": "유형"
     },
-    "loadMore": "더 불러오기",
+    "nextPage": "다음 페이지",
     "outcomes": {
       "denied": "거부됨",
       "failure": "실패",
@@ -677,6 +677,7 @@
       "default": "기본값",
       "deny": "거부"
     },
+    "previousPage": "이전 페이지",
     "states": {
       "clearFilters": "필터 지우기",
       "emptyDescription": "계정이나 기기를 연결하거나 권한을 허용하면 여기에 표시됩니다.",

@@ -666,7 +666,7 @@
       "timeRangeLabel": "時間範圍",
       "typeAriaLabel": "類型"
     },
-    "loadMore": "載入更多",
+    "nextPage": "下一頁",
     "outcomes": {
       "denied": "已拒絕",
       "failure": "失敗",
@@ -677,6 +677,7 @@
       "default": "預設",
       "deny": "拒絕"
     },
+    "previousPage": "上一頁",
     "states": {
       "clearFilters": "清除篩選",
       "emptyDescription": "連接帳號或裝置、允許權限後，紀錄會顯示在這裡。",

@@ -1,4 +1,3 @@
-import type { Command, Computed } from "ccstate";
 import type { FirewallPolicies } from "@okouai/connectors/firewall-contracts";
 import type {
   PlatformConnectorPermissionMetadata,
@@ -17,16 +16,5 @@ export interface PermissionDrawerChanges {
 /** The catalog and grants from one read of the open drawer. */
 export interface PermissionDrawerSnapshot {
   readonly metadata: PlatformConnectorPermissionMetadata;
-  /** A read-only drawer has no editable grants. */
-  readonly grants: readonly PlatformUserPermissionGrant[] | null;
-}
-
-export interface PermissionDrawerSession {
-  readonly snapshot$: Computed<Promise<PermissionDrawerSnapshot | null>>;
-  /** `false` keeps the drawer open, as when verification is dismissed. */
-  readonly save$: Command<
-    Promise<boolean>,
-    [PermissionDrawerChanges, AbortSignal]
-  >;
-  readonly close$: Command<void, []>;
+  readonly grants: readonly PlatformUserPermissionGrant[];
 }

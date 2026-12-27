@@ -16,19 +16,19 @@ import {
   auditPermissionQuery$,
   reloadAuditPermissions$,
   setAuditPermissionQuery$,
-  type AuditPermissionConnector,
+  readPermissionDetails$,
 } from "../../signals/audit-page/audit-permissions.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import {
   deviceAccessAllowed,
   remoteDeviceDirectory$,
-  composerRemoteDeviceClock$,
-  mountComposerRemoteDeviceExpiry$,
 } from "../../signals/remote-devices.ts";
 import { isActiveUserPermissionGrant } from "../../signals/user-permission-grants.ts";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
-import { useDeviceExpiry } from "../okou-page/remote-device-directory.tsx";
+import { useLoadableSet } from "ccstate-react/experimental";
+import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import {
   emptySearchImg,
@@ -45,14 +45,14 @@ import {
   AUDIT_PERMISSION_SEARCH_ID,
   AUDIT_ROW_CLASS,
   AUDIT_ROW_TRIGGER_CLASS,
+  runAuditCommand,
   AuditRowsSkeleton,
   AuditStateSurface,
   ViewConnectorsLink,
 } from "./audit-shared.tsx";
 
-function PermissionError() {
+function PermissionError({ retry }: { readonly retry: () => void }) {
   const { t } = useTranslation();
-  const retry = useSet(reloadAuditPermissions$);
   return (
     <div
       role="alert"
@@ -81,15 +81,24 @@ function PermissionRow({
   icon,
   name,
   summary,
+  onOpen,
   children,
 }: {
   readonly icon: ReactNode;
   readonly name: string;
   readonly summary: string;
+  readonly onOpen?: () => void;
   readonly children: ReactNode;
 }) {
   return (
-    <Collapsible.Root className={AUDIT_ROW_CLASS}>
+    <Collapsible.Root
+      className={AUDIT_ROW_CLASS}
+      onOpenChange={(open) => {
+        if (open) {
+          onOpen?.();
+        }
+      }}
+    >
       <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
         <span
           aria-hidden="true"
@@ -176,36 +185,68 @@ function AccessList({
   );
 }
 
+function ConnectorPermissionRow({
+  entry,
+  formatters,
+  summary,
+}: {
+  readonly entry: MemberConnectorOverviewEntry;
+  readonly formatters: AuditFormatters;
+  readonly summary: string;
+}) {
+  const { target } = entry;
+  const signal = useGet(pageSignal$);
+  const [details, read] = useLoadableSet(readPermissionDetails$);
+  const load = () => {
+    runAuditCommand(read(entry, signal));
+  };
+  return (
+    <PermissionRow
+      onOpen={load}
+      name={entry.label}
+      icon={
+        target.kind === "custom" ? (
+          <CustomConnectorIcon
+            id={target.customConnectorId}
+            displayName={entry.label}
+            size={20}
+          />
+        ) : (
+          <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
+        )
+      }
+      summary={summary}
+    >
+      {details.state === "hasError" ? (
+        <PermissionError retry={load} />
+      ) : details.state === "hasData" ? (
+        <ConnectorDetails
+          entry={entry}
+          formatters={formatters}
+          details={details.data}
+        />
+      ) : (
+        <div className={DETAIL_GRID_CLASS}>
+          <Skeleton className="h-3 w-14" />
+          <Skeleton className="h-3 w-1/3" />
+        </div>
+      )}
+    </PermissionRow>
+  );
+}
+
 function ConnectorDetails({
   entry,
   formatters,
+  details,
 }: {
-  readonly entry: AuditPermissionConnector;
+  readonly entry: MemberConnectorOverviewEntry;
   readonly formatters: AuditFormatters;
+  readonly details: Awaited<ReturnType<typeof readPermissionDetails$.write>>;
 }) {
   const { t } = useTranslation();
-  const details = useLoadable(entry.details$);
-  const clock = useGet(composerRemoteDeviceClock$);
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  if (details.state === "hasError") {
-    return <PermissionError />;
-  }
-  if (details.state === "loading") {
-    // The account row it stands for, so the panel does not grow when the
-    // row arrives.
-    return (
-      <div className={DETAIL_GRID_CLASS}>
-        <div className="flex h-5 items-center">
-          <Skeleton className="h-3 w-14" />
-        </div>
-        <div className="flex h-5 items-center">
-          <Skeleton className="h-3.5 w-1/3" />
-        </div>
-      </div>
-    );
-  }
   const time = now();
-  const { accounts, rules } = details.data;
+  const { accounts, rules } = details;
   const active = accounts.filter((account) => {
     return account.enabled && isActiveUserPermissionGrant(account, time);
   });
@@ -234,75 +275,59 @@ function ConnectorDetails({
       return [{ name, label, expiresAt: override?.expiresAt ?? null }];
     },
   );
-  const nextExpiry = [...active, ...(allowed ?? [])]
-    .flatMap(({ expiresAt }) => {
-      return expiresAt ? [expiresAt] : [];
-    })
-    .sort()[0];
   return (
-    <>
-      {nextExpiry && (
-        <time
-          hidden
-          key={`${nextExpiry}:${clock}`}
-          dateTime={nextExpiry}
-          ref={mountExpiry}
+    <dl className={DETAIL_GRID_CLASS}>
+      <DetailRow
+        label={t(($) => {
+          return $.auditHistory.detail.account;
+        })}
+      >
+        <AccessList
+          items={entry.accounts.flatMap((account) => {
+            const policy = active.find((item) => {
+              return item.connectionId === account.connectionId;
+            });
+            return policy
+              ? [
+                  {
+                    key: account.connectionId,
+                    label: connectorAccountEffectiveLabel(
+                      account,
+                      t(($) => {
+                        return $.connectors.accounts.fallbackUnnamed;
+                      }),
+                    ),
+                    expiresAt: policy.expiresAt,
+                  },
+                ]
+              : [];
+          })}
+          formatters={formatters}
         />
-      )}
-      {/* The activity panel's grid: labels in one column, values in the next. */}
-      <dl className={DETAIL_GRID_CLASS}>
+      </DetailRow>
+      {allowed && (
         <DetailRow
           label={t(($) => {
-            return $.auditHistory.detail.account;
+            return $.auditHistory.detail.permissions;
           })}
         >
-          <AccessList
-            items={entry.accounts.flatMap((account) => {
-              const policy = active.find((item) => {
-                return item.connectionId === account.connectionId;
-              });
-              return policy
-                ? [
-                    {
-                      key: account.connectionId,
-                      label: connectorAccountEffectiveLabel(
-                        account,
-                        t(($) => {
-                          return $.connectors.accounts.fallbackUnnamed;
-                        }),
-                      ),
-                      expiresAt: policy.expiresAt,
-                    },
-                  ]
-                : [];
-            })}
-            formatters={formatters}
-          />
+          {allowed.length ? (
+            <AccessList
+              items={allowed.map(({ name, label, expiresAt }) => {
+                return { key: name, label, expiresAt };
+              })}
+              formatters={formatters}
+            />
+          ) : (
+            <span className="text-muted-foreground">
+              {t(($) => {
+                return $.auditHistory.current.noActions;
+              })}
+            </span>
+          )}
         </DetailRow>
-        {allowed && (
-          <DetailRow
-            label={t(($) => {
-              return $.auditHistory.detail.permissions;
-            })}
-          >
-            {allowed.length ? (
-              <AccessList
-                items={allowed.map(({ name, label, expiresAt }) => {
-                  return { key: name, label, expiresAt };
-                })}
-                formatters={formatters}
-              />
-            ) : (
-              <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.auditHistory.current.noActions;
-                })}
-              </span>
-            )}
-          </DetailRow>
-        )}
-      </dl>
-    </>
+      )}
+    </dl>
   );
 }
 
@@ -336,7 +361,6 @@ function useDeviceRows(formatters: AuditFormatters, query: string) {
   const { t } = useTranslation();
   const devices = useLoadable(remoteDeviceDirectory$);
   const directory = devices.state === "hasData" ? devices.data : undefined;
-  const expiry = useDeviceExpiry(directory);
   const time = now();
   const permitted =
     directory?.flatMap((device) => {
@@ -411,14 +435,13 @@ function useDeviceRows(formatters: AuditFormatters, query: string) {
   return {
     devices,
     directory,
-    expiry,
     deviceRows,
     hasDevices: permitted.length > 0,
   };
 }
 
 function useConnectorRows(
-  entries: readonly AuditPermissionConnector[] | null,
+  entries: readonly MemberConnectorOverviewEntry[] | null,
   formatters: AuditFormatters,
   query: string,
 ) {
@@ -441,24 +464,12 @@ function useConnectorRows(
         return [];
       }
       return [
-        <PermissionRow
+        <ConnectorPermissionRow
           key={connectorAccountTargetKey(target)}
-          name={entry.label}
-          icon={
-            target.kind === "custom" ? (
-              <CustomConnectorIcon
-                id={target.customConnectorId}
-                displayName={entry.label}
-                size={20}
-              />
-            ) : (
-              <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
-            )
-          }
+          entry={entry}
+          formatters={formatters}
           summary={accounts.join(" · ")}
-        >
-          <ConnectorDetails entry={entry} formatters={formatters} />
-        </PermissionRow>,
+        />,
       ];
     }) ?? []
   );
@@ -475,7 +486,7 @@ export function AuditPermissions({
   const query = useGet(auditPermissionQuery$);
   const setQuery = useSet(setAuditPermissionQuery$);
   const retry = useSet(reloadAuditPermissions$);
-  const { devices, directory, expiry, deviceRows, hasDevices } = useDeviceRows(
+  const { devices, directory, deviceRows, hasDevices } = useDeviceRows(
     formatters,
     query,
   );
@@ -489,7 +500,6 @@ export function AuditPermissions({
     loaded && !empty && !connectorRows.length && !deviceRows.length;
   return (
     <div className="flex flex-col gap-6" aria-busy={loading}>
-      {expiry}
       {/* The activity tabs' states, so switching tabs never changes how
         loading, failure or an empty list looks. */}
       {error && (

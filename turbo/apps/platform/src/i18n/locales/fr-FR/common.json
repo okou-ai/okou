@@ -669,7 +669,7 @@
       "timeRangeLabel": "Période",
       "typeAriaLabel": "Type"
     },
-    "loadMore": "Charger plus",
+    "nextPage": "Page suivante",
     "outcomes": {
       "denied": "Refusé",
       "failure": "Échec",
@@ -680,6 +680,7 @@
       "default": "par défaut",
       "deny": "refuser"
     },
+    "previousPage": "Page précédente",
     "states": {
       "clearFilters": "Effacer les filtres",
       "emptyDescription": "Lorsque vous connectez un compte ou un appareil, ou accordez une autorisation, cela apparaît ici.",

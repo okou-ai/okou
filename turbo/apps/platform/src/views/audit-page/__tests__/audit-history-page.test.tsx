@@ -601,10 +601,10 @@ test("keeps the latest saved device name as older events load and filters change
     details: { displayName: "Production server" },
   };
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    if (query.before === access.id || query.action === added.action) {
+    if (query.page === 3 || query.action === added.action) {
       return respond(200, { events: [added], nextCursor: null });
     }
-    if (query.before === removed.id) {
+    if (query.page === 2) {
       return respond(200, { events: [access], nextCursor: access.id });
     }
     return respond(200, { events: [removed], nextCursor: removed.id });
@@ -629,10 +629,10 @@ test("keeps the latest saved device name as older events load and filters change
   expect(filter).toHaveTextContent("Production server");
   await user.click(action);
   await user.click(await screen.findByRole("option", { name: "All events" }));
-  click(await findControl("button", "Load more", dialog));
+  click(await findControl("button", "Next page", dialog));
   await findControl("button", /Terminal · Standalone node/u, dialog);
   expect(filter).toHaveTextContent("Production server");
-  click(getControl("button", "Load more", dialog));
+  click(getControl("button", "Next page", dialog));
   await findControl("button", /^Test server.*Computer added/u, dialog);
   expect(filter).toHaveTextContent("Production server");
 });
@@ -873,7 +873,7 @@ test.each(["limited-free-1", "pro"] as const)(
     });
     const dialog = await openAccessHistory();
     const upgrade = await findControl("button", "Upgrade to Team", dialog);
-    expect(hasControl("button", "Load more")).toBeFalsy();
+    expect(hasControl("button", "Next page")).toBeFalsy();
     click(upgrade);
     await expect(
       screen.findByRole("dialog", { name: "Choose a plan" }),
@@ -895,13 +895,15 @@ test("directs members to an admin for the full audit logs", async () => {
   expect(hasControl("button", "Upgrade to Team")).toBeFalsy();
 });
 
-test("appends later pages below the first and retries a failed page in place", async () => {
+test("page navigation replaces rows, retries the same URL and returns to the first page", async () => {
   context.mocks.data.org({ tier: "team" });
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
   const cursor = "0196d2e4-89b2-7000-8123-4a5a0a90d334";
+  const cutoffs: (string | undefined)[] = [];
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    if (query.before === cursor) {
+    cutoffs.push(query.until);
+    if (query.page === 2) {
       return respond(200, { events: [SAMPLE_EVENTS[4]], nextCursor: null });
     }
     return respond(200, {
@@ -912,9 +914,8 @@ test("appends later pages below the first and retries a failed page in place", a
   // The first request for each page fails once.
   const failing = new Set(["first", "later"]);
   context.mocks.http.get("*/api/audit-events", ({ request }) => {
-    const page = new URL(request.url).searchParams.has("before")
-      ? "later"
-      : "first";
+    const page =
+      new URL(request.url).searchParams.get("page") === "2" ? "later" : "first";
     if (!failing.delete(page)) {
       return undefined;
     }
@@ -929,12 +930,51 @@ test("appends later pages below the first and retries a failed page in place", a
   click(getControl("button", "Try again", dialog));
   const firstRow = await findControl("button", /^Yuma Mac/u, dialog);
 
-  click(await findControl("button", "Load more", dialog));
+  mockNow(new Date("2026-12-09T11:05:00.000Z"), context.signal);
+  click(await findControl("button", "Next page", dialog));
   click(await findControl("button", "Try again", dialog));
   await findControl("button", /^Build server/u, dialog);
 
-  expect(firstRow).toBeInTheDocument();
-  expect(hasControl("button", "Load more")).toBeFalsy();
+  expect(firstRow).not.toBeInTheDocument();
+  expect(cutoffs).toStrictEqual([
+    "2026-12-09T11:00:00.000Z",
+    "2026-12-09T11:00:00.000Z",
+  ]);
+  expect(new URLSearchParams(window.location.search).get("auditPage")).toBe(
+    "2",
+  );
+  expect(getControl("button", "Next page", dialog)).toBeDisabled();
+  click(getControl("button", "Previous page", dialog));
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(
+    new URLSearchParams(window.location.search).has("auditPage"),
+  ).toBeFalsy();
+});
+
+test("a link to page two restores the audit filters and a new filter starts at page one", async () => {
+  context.mocks.data.org({ tier: "team" });
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    const second = query.page === 2 && query.type === "remote_device";
+    return respond(200, {
+      events: [second ? SAMPLE_EVENTS[4] : SAMPLE_EVENTS[0]],
+      nextCursor: null,
+    });
+  });
+  const dialog = await openAccessHistory(
+    "/?settings=access-history&auditPage=2&auditType=remote_device&keep=1",
+  );
+  await findControl("button", /^Build server/u, dialog);
+  expect(getControl("radio", "Remote devices", dialog)).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  click(getControl("radio", "Connectors", dialog));
+  await findControl("button", /^Yuma Mac/u, dialog);
+  const params = new URLSearchParams(window.location.search);
+  expect(params.get("auditType")).toBe("connector");
+  expect(params.has("auditPage")).toBeFalsy();
+  expect(params.get("keep")).toBe("1");
 });
 
 test("keeps all three activity filters available when the permissions tab is disabled", async () => {
@@ -1273,7 +1313,14 @@ test("shows custom connector defaults and drops temporary grants when the panel 
       ]);
     },
   );
+  let detailReads = 0;
   context.mocks.api(customConnectorByIdContract.permissions, ({ respond }) => {
+    detailReads++;
+    if (detailReads === 1) {
+      return respond(500, {
+        error: { code: "INTERNAL_ERROR", message: "Unavailable" },
+      });
+    }
     return respond(200, {
       ref: "builtin:feishu@1",
       permissions: [
@@ -1295,11 +1342,15 @@ test("shows custom connector defaults and drops temporary grants when the panel 
       ],
     });
   });
-  const dialog = await openAccessHistory();
-  click(getControl("radio", "Current permissions", dialog));
+  const dialog = await openAccessHistory(
+    "/?settings=access-history&auditPermissions=1",
+  );
   const documents = await findControl("button", /Workspace documents/u, dialog);
   expect(documents).toHaveTextContent("work@example.test");
+  expect(detailReads).toBe(0);
   click(documents);
+  await within(dialog).findByText("Couldn’t load permissions");
+  click(getControl("button", "Try again", dialog));
   await within(dialog).findByText("Update documents");
   click(documents);
   await waitFor(() => {

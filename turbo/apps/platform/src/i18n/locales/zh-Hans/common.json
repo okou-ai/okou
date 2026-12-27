@@ -666,7 +666,7 @@
       "timeRangeLabel": "时间范围",
       "typeAriaLabel": "类型"
     },
-    "loadMore": "加载更多",
+    "nextPage": "下一页",
     "outcomes": {
       "denied": "已拒绝",
       "failure": "失败",
@@ -677,6 +677,7 @@
       "default": "默认",
       "deny": "拒绝"
     },
+    "previousPage": "上一页",
     "states": {
       "clearFilters": "清除筛选",
       "emptyDescription": "连接账号或设备、允许权限后，记录会显示在这里。",

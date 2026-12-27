@@ -1,7 +1,6 @@
-import type { AuditFilters } from "../../audit-page/audit-page-model.ts";
 import { watchMyInstructions$ } from "../../my-okou.ts";
 import {
-  prepareAuditHistory$,
+  clearAuditParams,
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
 import { workspaceComputers$ } from "../../external/feature-switch.ts";
@@ -173,6 +172,9 @@ function setSettingsSectionParam(
   if (section !== "my-okou" && params.get("focus") === "instructions") {
     params.delete("focus");
   }
+  if (section !== "access-history") {
+    clearAuditParams(params);
+  }
   params.set("settings", section);
 }
 
@@ -293,6 +295,7 @@ export const closeSettingsModal$ = command(({ get, set }) => {
 
   const params = new URLSearchParams(get(searchParams$));
   if (params.has("settings") || params.has("billingView")) {
+    clearAuditParams(params);
     params.delete("settings");
     params.delete("billingView");
     const focus = params.get("focus");
@@ -485,8 +488,14 @@ export const checkUnifiedSettingsParam$ = command(
 
 /** Open Settings on the history, filtered to what the caller points at. */
 export const openAuditHistory$ = command(
-  ({ set }, filters: Partial<AuditFilters>, signal: AbortSignal) => {
-    set(prepareAuditHistory$, filters);
+  ({ get, set }, deviceId: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const params = new URLSearchParams(get(searchParams$));
+    clearAuditParams(params);
+    setSettingsSectionParam(params, "access-history");
+    params.set("auditType", "remote_device");
+    params.set("auditResource", "remote_device:" + deviceId);
+    set(updateSearchParams$, params);
     return set(openSettingsDialogAt$, "access-history", signal);
   },
 );

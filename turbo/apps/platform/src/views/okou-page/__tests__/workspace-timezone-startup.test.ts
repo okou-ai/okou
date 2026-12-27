@@ -36,6 +36,7 @@ function preferences(timezone: string | null) {
   });
   context.mocks.api(userPreferencesContract.initialize, ({ body, respond }) => {
     calls.push("initialize");
+    current.memoryInitialized = true;
     current.timezone ??= body.timezone ?? null;
     current.locale = body.locale;
     return respond(200, current);
@@ -111,4 +112,16 @@ test("A prefetched preferences conflict initializes the workspace without anothe
   } finally {
     script.remove();
   }
+});
+
+test("bootstrap provisions missing member memory even when the timezone already exists", async () => {
+  const saved = preferences("America/Los_Angeles");
+  saved.current.memoryInitialized = false;
+  await setupPage({ context, path: "/?settings=preference" });
+  const settings = within(await screen.findByRole("dialog"));
+  await expect(
+    settings.findByRole("combobox", { name: /time zone/i }),
+  ).resolves.toHaveTextContent("Pacific Time (PT)");
+  expect(saved.current.memoryInitialized).toBeTruthy();
+  expect(saved.calls).toStrictEqual(["read", "initialize"]);
 });

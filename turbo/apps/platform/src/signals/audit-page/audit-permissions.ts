@@ -8,7 +8,7 @@ import {
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-contracts";
 import { expandFirewallMetadataDefaultPolicy } from "@okouai/connectors/firewall-metadata/policy";
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -17,13 +17,16 @@ import { invalidateRemoteDeviceDirectory$ } from "../remote-devices.ts";
 async function permissionDefaults(
   client: ApiClientFactory,
   { target, hasPermissions }: MemberConnectorOverviewEntry,
+  signal: AbortSignal,
 ) {
   if (target.kind === "custom") {
     const result = await accept(
       client(customConnectorByIdContract).permissions({
+        fetchOptions: { signal },
         params: { id: target.customConnectorId },
       }),
       [200, 404],
+      signal,
     );
     return result.status === 200 ? result.body : null;
   }
@@ -34,9 +37,11 @@ async function permissionDefaults(
     body: { permissions: metadata },
   } = await accept(
     client(connectorCatalogContract).permissions({
+      fetchOptions: { signal },
       params: { connectorSlug: target.connectorSlug },
     }),
     [200],
+    signal,
   );
   const defaults = expandFirewallMetadataDefaultPolicy(metadata);
   return {
@@ -54,16 +59,19 @@ async function permissionDefaults(
 async function readRules(
   client: ApiClientFactory,
   entry: MemberConnectorOverviewEntry,
+  signal: AbortSignal,
 ) {
-  const defaults = await permissionDefaults(client, entry);
+  const defaults = await permissionDefaults(client, entry, signal);
   if (!defaults) {
     return null;
   }
   const { body } = await accept(
     client(connectorPermissionsContract).get({
+      fetchOptions: { signal },
       query: entry.target,
     }),
     [200],
+    signal,
   );
   const grants = new Map(
     body.grants.map((grant) => {
@@ -82,21 +90,24 @@ async function readRules(
   });
 }
 
-async function readDetails(
-  client: ApiClientFactory,
-  entry: MemberConnectorOverviewEntry,
-) {
-  const [policies, rules] = await Promise.all([
-    accept(
-      client(chatConnectorAccessContract).accountPolicies({
-        query: entry.target,
-      }),
-      [200],
-    ),
-    readRules(client, entry),
-  ]);
-  return { accounts: policies.body, rules };
-}
+export const readPermissionDetails$ = command(
+  async ({ get }, entry: MemberConnectorOverviewEntry, signal: AbortSignal) => {
+    const client = get(apiClient$);
+    const [policies, rules] = await Promise.all([
+      accept(
+        client(chatConnectorAccessContract).accountPolicies({
+          fetchOptions: { signal },
+          query: entry.target,
+        }),
+        [200],
+        signal,
+      ),
+      readRules(client, entry, signal),
+    ]);
+    signal.throwIfAborted();
+    return { accounts: policies.body, rules };
+  },
+);
 
 const reload$ = state(0);
 export const reloadAuditPermissions$ = command(({ set }) => {
@@ -124,19 +135,7 @@ export const auditPermissionConnectors$ = computed(async (get) => {
     const accounts = entry.accounts.filter((account) => {
       return account.enabled;
     });
-    if (!accounts.length) {
-      return [];
-    }
-    const details = () => {
-      return readDetails(client, entry);
-    };
-    return [
-      {
-        ...entry,
-        accounts,
-        details$: computed(details),
-      },
-    ];
+    return accounts.length ? [{ ...entry, accounts }] : [];
   });
 });
 const query$ = state("");
@@ -146,7 +145,3 @@ export const auditPermissionQuery$ = computed((get) => {
 export const setAuditPermissionQuery$ = command(({ set }, query: string) => {
   set(query$, query);
 });
-
-export interface AuditPermissionConnector extends MemberConnectorOverviewEntry {
-  readonly details$: Computed<ReturnType<typeof readDetails>>;
-}

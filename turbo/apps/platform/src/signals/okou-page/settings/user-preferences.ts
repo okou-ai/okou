@@ -5,6 +5,7 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
+import { clerk$ } from "../../auth.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
@@ -34,34 +35,55 @@ function workspacePreferences(preferences: UserPreferences) {
   if (timezone === null || !isValidTimeZone(timezone) || locale === null) {
     throw new Error("Preferences returned an uninitialized state");
   }
-  return {
-    timezone,
-    locale,
-    supportedLocales: preferences.supportedLocales,
-    sendMode: preferences.sendMode,
-    cloudBrowserEnabledByDefault: preferences.cloudBrowserEnabledByDefault,
-    theme: preferences.theme,
-    colorTheme: preferences.colorTheme,
-    presentationFormat: preferences.presentationFormat,
-    forYouCoverId: preferences.forYouCoverId,
-    debugRunUntil: preferences.debugRunUntil,
-  };
+  return { ...preferences, timezone, locale };
 }
 
-export const userPreferences$ = computed(async (get) => {
+const readPreferences$ = computed(async (get) => {
   get(preferenceReload$);
   const client = get(apiClient$)(userPreferencesContract);
   const result = await accept(client.get(), [200, 409]);
-  if (result.status === 200 && result.body.memoryInitialized) {
-    return workspacePreferences(result.body);
+  return result.status === 200 && result.body.memoryInitialized
+    ? workspacePreferences(result.body)
+    : null;
+});
+
+// A first visit can use the initialization response without another GET.
+const initialized$ = state<ReturnType<typeof workspacePreferences> | null>(
+  null,
+);
+
+export const initializeUserPreferences$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const clerk = await get(clerk$);
+    signal.throwIfAborted();
+    if (!clerk.user || !clerk.organization) {
+      return;
+    }
+    const preferences = await get(readPreferences$);
+    signal.throwIfAborted();
+    if (preferences) {
+      return;
+    }
+    const client = get(apiClient$)(userPreferencesContract);
+    const initialized = await accept(
+      client.initialize({
+        body: { timezone: initialTimezone(), locale: initialLocale() },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(initialized$, workspacePreferences(initialized.body));
+  },
+);
+
+export const userPreferences$ = computed(async (get) => {
+  const preferences = get(initialized$) ?? (await get(readPreferences$));
+  if (!preferences) {
+    throw new Error("Workspace preferences have not been initialized");
   }
-  const initialized = await accept(
-    client.initialize({
-      body: { timezone: initialTimezone(), locale: initialLocale() },
-    }),
-    [200],
-  );
-  return workspacePreferences(initialized.body);
+  return preferences;
 });
 
 export const updateUserPreferenceWithOptions$ = command(
@@ -98,6 +120,7 @@ export const updateUserPreferenceWithOptions$ = command(
     if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
       throw new Error("Debug logging deadline was not confirmed");
     }
+    set(initialized$, null);
     set(preferenceReload$, (value) => {
       return value + 1;
     });

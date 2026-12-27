@@ -1,6 +1,6 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import { useTranslation } from "react-i18next";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Dialog,
@@ -60,10 +60,8 @@ import {
   togglePermissionDrawerGroup$,
   editPermissionDrawerDraft$,
 } from "../../../../signals/okou-page/settings/permissions-dialog.ts";
-import type {
-  PermissionDrawerSession,
-  PermissionDrawerSnapshot,
-} from "../../../../signals/okou-page/settings/permission-drawer-session.ts";
+import type { PermissionDrawerSnapshot } from "../../../../signals/okou-page/settings/permission-drawer-session.ts";
+import { connectorPermissions$ } from "../../../../signals/okou-page/settings/connector-permissions.ts";
 import { activeUserPermissionGrantSnapshot } from "../../../../signals/user-permission-grants.ts";
 import type { PermissionPolicy } from "../../../../signals/okou-page/settings/permissions.ts";
 import { ChevronRight, Clock, ChevronDown, Search, X } from "lucide-react";
@@ -82,13 +80,9 @@ interface ConnectorPermission {
 }
 
 interface PermissionsDrawerProps {
-  initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
-  dialogRef?: React.Ref<HTMLDivElement>;
   scopeKey: string;
   connectorSlug: ConnectorSlug;
   connectorLabel: string;
-  /** Owns the grants the drawer edits, their save, and the drawer's close. */
-  session: PermissionDrawerSession;
 }
 
 const PERMISSION_PAGE_SIZE = 100;
@@ -283,9 +277,7 @@ function PermissionGrantPolicyControl({
   allowAlwaysActive,
   allowDurationMixed = false,
   expirationStatusExpiresAt,
-  readOnly,
   saving,
-  showCurrentExpirationStatus = true,
   onAllowDurationChange,
   onPolicyChange,
 }: {
@@ -296,9 +288,7 @@ function PermissionGrantPolicyControl({
   allowAlwaysActive: boolean;
   allowDurationMixed?: boolean;
   expirationStatusExpiresAt?: string | null;
-  readOnly?: boolean;
   saving: boolean;
-  showCurrentExpirationStatus?: boolean;
   onAllowDurationChange: (expiresIn: UserPermissionGrantExpiresIn) => void;
   onPolicyChange: (policy: PermissionPolicy) => void;
 }) {
@@ -313,11 +303,7 @@ function PermissionGrantPolicyControl({
   return (
     <div className="flex shrink-0 items-center gap-2">
       {policy === "allow" &&
-        (readOnly ? (
-          showCurrentExpirationStatus && (
-            <PermissionAllowDurationStatic label={durationLabel} />
-          )
-        ) : allowDurationMixed ? (
+        (allowDurationMixed ? (
           <PermissionAllowDurationStatic label={durationLabel} />
         ) : (
           <PermissionAllowDurationDropdown
@@ -329,10 +315,10 @@ function PermissionGrantPolicyControl({
             onSelect={onAllowDurationChange}
           />
         ))}
-      {!readOnly && policy === "mixed" && <PermissionPolicyMixedBadge />}
+      {policy === "mixed" && <PermissionPolicyMixedBadge />}
       <PermissionPolicyToggle
         policy={policy}
-        disabled={readOnly || saving}
+        disabled={saving}
         onAllow={() => {
           onPolicyChange("allow");
         }}
@@ -352,7 +338,6 @@ function PermissionGroupHeader({
   permissions,
   explicitGrants,
   expanded,
-  readOnly,
   saving,
 }: {
   stateKey: PermissionDrawerSnapshot;
@@ -362,7 +347,6 @@ function PermissionGroupHeader({
   permissions: ConnectorPermission[];
   explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>;
   expanded: boolean;
-  readOnly?: boolean;
   saving: boolean;
 }) {
   const editDraft = useSet(editPermissionDrawerDraft$);
@@ -391,43 +375,38 @@ function PermissionGroupHeader({
         />
         {category} ({permissions.length})
       </button>
-      {!readOnly && (
-        <div className="ml-auto">
-          <PermissionGrantPolicyControl
-            permission={category}
-            policy={configuration.policy}
-            grant={undefined}
-            selected={
-              expiration?.kind === "selected" ? expiration.expiresIn : undefined
-            }
-            allowAlwaysActive={expiration?.kind === "always"}
-            allowDurationMixed={expiration?.kind === "mixed"}
-            expirationStatusExpiresAt={
-              expiration?.kind === "persisted"
-                ? expiration.expiresAt
-                : undefined
-            }
-            showCurrentExpirationStatus={false}
-            saving={saving}
-            onAllowDurationChange={(expiresIn) => {
-              editDraft(stateKey, {
-                kind: "group-allow-expiration",
-                category,
-                permissions,
-                expiresIn,
-              });
-            }}
-            onPolicyChange={(policy) => {
-              editDraft(stateKey, {
-                kind: "group-policy",
-                category,
-                permissions,
-                policy,
-              });
-            }}
-          />
-        </div>
-      )}
+      <div className="ml-auto">
+        <PermissionGrantPolicyControl
+          permission={category}
+          policy={configuration.policy}
+          grant={undefined}
+          selected={
+            expiration?.kind === "selected" ? expiration.expiresIn : undefined
+          }
+          allowAlwaysActive={expiration?.kind === "always"}
+          allowDurationMixed={expiration?.kind === "mixed"}
+          expirationStatusExpiresAt={
+            expiration?.kind === "persisted" ? expiration.expiresAt : undefined
+          }
+          saving={saving}
+          onAllowDurationChange={(expiresIn) => {
+            editDraft(stateKey, {
+              kind: "group-allow-expiration",
+              category,
+              permissions,
+              expiresIn,
+            });
+          }}
+          onPolicyChange={(policy) => {
+            editDraft(stateKey, {
+              kind: "group-policy",
+              category,
+              permissions,
+              policy,
+            });
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -440,7 +419,6 @@ function PermissionRow({
   showSeparator,
   indent,
   explicitGrants,
-  readOnly,
   saving,
 }: {
   stateKey: PermissionDrawerSnapshot;
@@ -450,7 +428,6 @@ function PermissionRow({
   showSeparator: boolean;
   indent?: boolean;
   explicitGrants: Map<string, PlatformUserPermissionGrant>;
-  readOnly?: boolean;
   saving: boolean;
 }) {
   const editDraft = useSet(editPermissionDrawerDraft$);
@@ -489,7 +466,6 @@ function PermissionRow({
           grant={grant}
           selected={selected}
           allowAlwaysActive={hasAllowAlwaysPolicy(grant, policy)}
-          readOnly={readOnly}
           saving={saving}
           onAllowDurationChange={(expiresIn) => {
             editDraft(stateKey, {
@@ -519,7 +495,6 @@ function PermissionRowSlice({
   permissions,
   visibleCounts,
   explicitGrants,
-  readOnly,
   saving,
   indent,
 }: {
@@ -530,7 +505,6 @@ function PermissionRowSlice({
   permissions: ConnectorPermission[];
   visibleCounts: Readonly<Record<string, number>>;
   explicitGrants: Map<string, PlatformUserPermissionGrant>;
-  readOnly?: boolean;
   saving: boolean;
   indent?: boolean;
 }) {
@@ -554,7 +528,6 @@ function PermissionRowSlice({
             showSeparator={idx > 0}
             indent={indent}
             explicitGrants={explicitGrants}
-            readOnly={readOnly}
             saving={saving}
           />
         );
@@ -616,7 +589,6 @@ function PermissionsSearchBar({
   search,
   scrolled,
   showSelectAll,
-  readOnly,
   saving,
   context,
   draft,
@@ -626,7 +598,6 @@ function PermissionsSearchBar({
   search: string;
   scrolled: boolean;
   showSelectAll: boolean;
-  readOnly: boolean;
   saving: boolean;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
@@ -682,31 +653,25 @@ function PermissionsSearchBar({
       {showSelectAll && (
         <div className="flex items-center justify-between gap-2 overflow-y-auto [scrollbar-gutter:stable]">
           <span className="text-xs font-medium text-foreground">
-            {readOnly
-              ? t(($) => {
-                  return $.connectors.permissions.permissions;
-                })
-              : t(($) => {
-                  return $.connectors.permissions.selectAll;
-                })}{" "}
+            {t(($) => {
+              return $.connectors.permissions.selectAll;
+            })}{" "}
             ({permissions.length})
           </span>
-          {!readOnly && (
-            <PermissionPolicyToggle
-              policy={resolvePermissionDraftListPolicy({
-                context,
-                draft,
-                permissions,
-              })}
-              disabled={saving}
-              onAllow={() => {
-                setAll("allow");
-              }}
-              onDeny={() => {
-                setAll("deny");
-              }}
-            />
-          )}
+          <PermissionPolicyToggle
+            policy={resolvePermissionDraftListPolicy({
+              context,
+              draft,
+              permissions,
+            })}
+            disabled={saving}
+            onAllow={() => {
+              setAll("allow");
+            }}
+            onDeny={() => {
+              setAll("deny");
+            }}
+          />
         </div>
       )}
     </div>
@@ -718,14 +683,12 @@ function UnknownEndpointsToggle({
   context,
   draft,
   explicitGrants,
-  readOnly,
   saving,
 }: {
   stateKey: PermissionDrawerSnapshot;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
   explicitGrants: Map<string, PlatformUserPermissionGrant>;
-  readOnly: boolean;
   saving: boolean;
 }) {
   const { t } = useTranslation();
@@ -757,7 +720,6 @@ function UnknownEndpointsToggle({
               unknownGrant,
               unknownPolicy,
             )}
-            readOnly={readOnly}
             saving={saving}
             onAllowDurationChange={(expiresIn) => {
               editDraft(stateKey, {
@@ -776,7 +738,6 @@ function UnknownEndpointsToggle({
 }
 
 function PermissionsDrawerFooter({
-  readOnly,
   resetAvailable,
   saving,
   canApply,
@@ -784,7 +745,6 @@ function PermissionsDrawerFooter({
   onClose,
   onApply,
 }: {
-  readonly readOnly?: boolean;
   readonly resetAvailable: boolean;
   readonly saving: boolean;
   readonly canApply: boolean;
@@ -793,17 +753,6 @@ function PermissionsDrawerFooter({
   readonly onApply: () => void;
 }) {
   const { t } = useTranslation();
-  if (readOnly) {
-    return (
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {t(($) => {
-            return $.connectors.actions.close;
-          })}
-        </Button>
-      </DialogFooter>
-    );
-  }
   return (
     <DialogFooter className="gap-2 sm:justify-between sm:space-x-0">
       <div>
@@ -846,7 +795,6 @@ function PermissionsScrollList({
   expandedGroups,
   visibleCounts,
   explicitGrants,
-  readOnly,
   saving,
   search,
 }: {
@@ -859,7 +807,6 @@ function PermissionsScrollList({
   expandedGroups: ReadonlySet<string>;
   visibleCounts: Readonly<Record<string, number>>;
   explicitGrants: Map<string, PlatformUserPermissionGrant>;
-  readOnly: boolean;
   saving: boolean;
   search: string;
 }) {
@@ -898,7 +845,6 @@ function PermissionsScrollList({
                 permissions={group.permissions}
                 explicitGrants={explicitGrants}
                 expanded={expanded}
-                readOnly={readOnly}
                 saving={saving}
               />
               {expanded && (
@@ -910,7 +856,6 @@ function PermissionsScrollList({
                   permissions={group.permissions}
                   visibleCounts={visibleCounts}
                   explicitGrants={explicitGrants}
-                  readOnly={readOnly}
                   saving={saving}
                   indent
                 />
@@ -927,7 +872,6 @@ function PermissionsScrollList({
           permissions={displayedPermissions}
           visibleCounts={visibleCounts}
           explicitGrants={explicitGrants}
-          readOnly={readOnly}
           saving={saving}
         />
       )}
@@ -936,22 +880,18 @@ function PermissionsScrollList({
 }
 
 function LoadedPermissionsDrawerContent({
-  session,
   stateKey,
 }: {
-  readonly session: PermissionDrawerSession;
   readonly stateKey: PermissionDrawerSnapshot;
 }) {
   const { metadata, grants } = stateKey;
-  const savedGrants = grants ?? [];
-  const snapshot = activeUserPermissionGrantSnapshot(savedGrants);
+  const snapshot = activeUserPermissionGrantSnapshot(grants);
   const initialPolicies = snapshot.policies ?? {};
   const explicitGrants = new Map(
     snapshot.grants.map((grant) => {
       return [grant.permission, grant];
     }),
   );
-  const readOnly = grants === null;
   const uiState = permissionDrawerUiStateForKey(
     useGet(permissionDrawerUiState$),
     stateKey,
@@ -978,9 +918,9 @@ function LoadedPermissionsDrawerContent({
   const draftPristine = isPermissionDraftPristine(draft);
   const comparison = { context, draft, permissions, explicitGrants };
   const hasPermissionChanges =
-    hasPermissionDraftResetPersistedEffect(comparison, savedGrants) ||
+    hasPermissionDraftResetPersistedEffect(comparison, grants) ||
     (!draftPristine && hasAnyPermissionDraftChange(comparison));
-  const resetAvailable = savedGrants.length > 0 || hasPermissionChanges;
+  const resetAvailable = grants.length > 0 || hasPermissionChanges;
 
   return (
     <>
@@ -990,7 +930,6 @@ function LoadedPermissionsDrawerContent({
           search={search}
           scrolled={scrolled}
           showSelectAll={!groups && !searchActive}
-          readOnly={readOnly}
           saving={saving}
           context={context}
           draft={draft}
@@ -1005,7 +944,6 @@ function LoadedPermissionsDrawerContent({
           expandedGroups={expandedGroups}
           visibleCounts={visibleCounts}
           explicitGrants={effectiveExplicitGrants}
-          readOnly={readOnly}
           saving={saving}
           search={search}
         />
@@ -1015,14 +953,12 @@ function LoadedPermissionsDrawerContent({
             context={context}
             draft={draft}
             explicitGrants={effectiveExplicitGrants}
-            readOnly={readOnly}
             saving={saving}
           />
         )}
       </div>
 
       <PermissionsDrawerFooter
-        readOnly={readOnly}
         resetAvailable={resetAvailable}
         saving={saving}
         canApply={
@@ -1032,14 +968,11 @@ function LoadedPermissionsDrawerContent({
           editDraft(stateKey, { kind: "restore-connector" });
         }}
         onClose={() => {
-          dismissDrawer(session);
+          dismissDrawer();
         }}
         onApply={() => {
           if (!saving) {
-            detach(
-              applyDrawer(session, stateKey, pageSignal),
-              Reason.DomCallback,
-            );
+            detach(applyDrawer(stateKey, pageSignal), Reason.DomCallback);
           }
         }}
       />
@@ -1055,7 +988,7 @@ function PermissionsContent({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const catalog = useLastLoadable(props.session.snapshot$);
+  const catalog = useLoadable(connectorPermissions$);
   const snapshot = catalog.state === "hasData" ? catalog.data : null;
   const loading = catalog.state === "loading";
   const message =
@@ -1078,10 +1011,7 @@ function PermissionsContent({
       />
 
       {snapshot ? (
-        <LoadedPermissionsDrawerContent
-          session={props.session}
-          stateKey={snapshot}
-        />
+        <LoadedPermissionsDrawerContent stateKey={snapshot} />
       ) : (
         <>
           <div className="flex flex-1 items-center justify-center">
@@ -1113,7 +1043,7 @@ function PermissionsContent({
 export function PermissionsDialog(props: PermissionsDrawerProps) {
   const dismissDrawer = useSet(dismissPermissionDrawer$);
   const handleClose = () => {
-    dismissDrawer(props.session);
+    dismissDrawer();
   };
 
   return (
@@ -1124,8 +1054,13 @@ export function PermissionsDialog(props: PermissionsDrawerProps) {
       }}
     >
       <DialogContent
-        ref={props.dialogRef}
-        initialFocus={props.initialFocus}
+        data-connector-permissions-dialog
+        initialFocus={() => {
+          // The loading footer is replaced when the rules arrive.
+          return document.querySelector<HTMLElement>(
+            "[data-connector-permissions-dialog]",
+          );
+        }}
         maxWidth={760}
         height={720}
         contentClassName="flex flex-col overflow-hidden"

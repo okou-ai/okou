@@ -666,7 +666,7 @@
       "timeRangeLabel": "Rentang waktu",
       "typeAriaLabel": "Jenis"
     },
-    "loadMore": "Muat lebih banyak",
+    "nextPage": "Halaman berikutnya",
     "outcomes": {
       "denied": "Ditolak",
       "failure": "Gagal",
@@ -677,6 +677,7 @@
       "default": "default",
       "deny": "tolak"
     },
+    "previousPage": "Halaman sebelumnya",
     "states": {
       "clearFilters": "Hapus filter",
       "emptyDescription": "Saat kamu menghubungkan akun atau perangkat atau memberikan izin, catatannya akan muncul di sini.",

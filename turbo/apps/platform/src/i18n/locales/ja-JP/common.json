@@ -666,7 +666,7 @@
       "timeRangeLabel": "期間",
       "typeAriaLabel": "種類"
     },
-    "loadMore": "さらに読み込む",
+    "nextPage": "次のページ",
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
@@ -677,6 +677,7 @@
       "default": "デフォルト",
       "deny": "拒否"
     },
+    "previousPage": "前のページ",
     "states": {
       "clearFilters": "フィルターをクリア",
       "emptyDescription": "アカウントやデバイスを接続したり権限を許可したりすると、ここに表示されます。",

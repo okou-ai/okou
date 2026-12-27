@@ -2,11 +2,10 @@ import {
   connectorPermissionsContract,
   type ApplyConnectorPermissions,
 } from "@okouai/api-contracts/contracts/connector-permissions";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click, fill } from "../../../__tests__/page-helper.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { permissionMetadataFixture } from "./team-page-test-helpers.ts";
@@ -277,64 +276,46 @@ test("tool grants use the HTTP editor duration for groups and individual tools",
   ]);
 });
 
-test("a rejected save drops a removed personal tool without losing other edits", async () => {
-  const metadata = {
-    ...permissionMetadataFixture("gmail", "Gmail", [
-      "trash_message",
-      "create_filter",
-    ]),
-    supportsUnknownEndpoints: false,
-  };
+test("a rejected edit stays in the drawer until the member closes it and reopens the current rules", async () => {
+  const metadata = permissionMetadataFixture("gmail", "Gmail", [
+    "trash_message",
+    "create_filter",
+  ]);
   const data = memberPolicies(context, metadata, [
     { permission: "create_filter", action: "allow", expiresAt: null },
   ]);
   const dialog = await openConnectorPermissions(context, "Gmail");
+  expect(
+    new URLSearchParams(window.location.search).get("connectorPermissions"),
+  ).toBe("gmail");
   click(policyButton(permissionRow(dialog, "create_filter"), "Deny"));
   click(policyButton(permissionRow(dialog, "trash_message"), "Allow"));
 
   data.saved.delete("create_filter");
   metadata.permissions = metadata.permissions.slice(0, 1);
   metadata.permissionCount = 1;
-  const rejected: ApplyConnectorPermissions[] = [];
-  context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
-    if (
-      body.grants.some((grant) => {
-        return grant.permission === "create_filter";
-      })
-    ) {
-      rejected.push(body);
-      return respond(400, {
-        error: {
-          code: "BAD_REQUEST",
-          message: "Unknown connector permission",
-        },
-      });
-    }
-    data.changes.push(body);
-    return respond(200, { target: body.target, grants: [] });
+  context.mocks.api(connectorPermissionsContract.apply, ({ respond }) => {
+    return respond(400, {
+      error: { code: "BAD_REQUEST", message: "Unknown connector permission" },
+    });
   });
   click(dialogAction(dialog, "Apply"));
+  await screen.findByText("Unknown connector permission");
+  expect(dialogAction(dialog, "Apply")).toBeEnabled();
+  expect(
+    policyButton(permissionRow(dialog, "create_filter"), "Deny"),
+  ).toHaveAttribute("aria-pressed", "true");
+  click(dialogAction(dialog, "Cancel"));
   await waitFor(() => {
-    expect(within(dialog).queryByText("create_filter")).toBeNull();
-    expect(
-      policyButton(permissionRow(dialog, "trash_message"), "Allow"),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(dialog).not.toBeInTheDocument();
   });
-  expect(rejected).toHaveLength(1);
-  expect(data.changes).toHaveLength(0);
-  click(dialogAction(dialog, "Apply"));
-  await waitFor(() => {
-    expect(data.changes).toStrictEqual([
-      {
-        target: { kind: "builtin", connectorSlug: "gmail" },
-        mode: "patch",
-        grants: [{ permission: "trash_message", action: "allow" }],
-      },
-    ]);
-  });
+  expect(window.location.search).toBe("?scope=connected");
+  const reopened = await showPermissionsDialog("Gmail");
+  expect(within(reopened).queryByText("create_filter")).toBeNull();
+  expect(dialogAction(reopened, "Apply")).toBeDisabled();
 });
 
-test("a rejected bulk edit stays scoped to the tools originally shown", async () => {
+test("a direct permission link opens the saved rules and a failed bulk edit cannot add newly published tools", async () => {
   const metadata = {
     ...permissionMetadataFixture("gmail", "Gmail", [
       "trash_message",
@@ -342,70 +323,54 @@ test("a rejected bulk edit stays scoped to the tools originally shown", async ()
     ]),
     supportsUnknownEndpoints: false,
   };
-  const data = memberPolicies(context, metadata, []);
-  const dialog = await openConnectorPermissions(context, "Gmail");
+  memberPolicies(context, metadata, []);
+  await setupPage({
+    context,
+    path: "/connectors?scope=connected&connectorPermissions=gmail",
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  await within(dialog).findByRole("textbox", { name: "Find permissions" });
+  expect(dialog).toContainElement(document.activeElement);
   click(policyButton(dialog, "Allow"));
   await chooseAllowDuration(
     permissionRow(dialog, "trash_message"),
     "trash_message",
     "Allow for 1 hour",
   );
-  const refresh = context.mocks.deferred<void>();
-  context.mocks.api(
-    connectorCatalogContract.permissions,
-    async ({ respond }) => {
-      await refresh.promise;
-      return respond(200, {
-        permissions: {
-          ...permissionMetadataFixture("gmail", "Gmail", [
-            "trash_message",
-            "create_filter",
-            "delete_filter",
-          ]),
-          supportsUnknownEndpoints: false,
-        },
-      });
-    },
+  const attempts: ApplyConnectorPermissions[] = [];
+  Object.assign(
+    metadata,
+    permissionMetadataFixture("gmail", "Gmail", [
+      "trash_message",
+      "create_filter",
+      "delete_filter",
+    ]),
   );
-  data.saved.set("delete_filter", {
-    permission: "delete_filter",
-    action: "deny",
-    expiresAt: null,
-  });
   context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
-    if (!refresh.settled()) {
-      return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Permission catalog changed" },
-      });
-    }
-    data.changes.push(body);
-    return respond(200, { target: body.target, grants: [] });
+    attempts.push(body);
+    return attempts.length === 1
+      ? respond(400, {
+          error: { code: "BAD_REQUEST", message: "Permission catalog changed" },
+        })
+      : respond(200, { target: body.target, grants: [] });
   });
-  const apply = dialogAction(dialog, "Apply");
-  click(apply);
+  click(dialogAction(dialog, "Apply"));
   await screen.findByText("Permission catalog changed");
-  expect(apply).toBeDisabled();
   expect(
     allowDuration(permissionRow(dialog, "trash_message"), "trash_message"),
   ).toHaveTextContent("1h");
-  refresh.resolve();
-  await within(dialog).findByText("delete_filter");
-  expect(
-    policyButton(permissionRow(dialog, "delete_filter"), "Deny"),
-  ).toHaveAttribute("aria-pressed", "true");
   click(dialogAction(dialog, "Apply"));
   await waitFor(() => {
-    expect(data.changes).toStrictEqual([
-      {
-        target: { kind: "builtin", connectorSlug: "gmail" },
-        mode: "patch",
-        grants: [
-          { permission: "trash_message", action: "allow", expiresIn: "1h" },
-          { permission: "create_filter", action: "allow" },
-        ],
-      },
-    ]);
+    expect(dialog).not.toBeInTheDocument();
   });
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toStrictEqual(attempts[0]);
+  expect(attempts[1]?.grants).toStrictEqual([
+    { permission: "trash_message", action: "allow", expiresIn: "1h" },
+    { permission: "create_filter", action: "allow" },
+  ]);
 });
 
 test("Restore removes a personal tool that expires while the drawer is open", async () => {

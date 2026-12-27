@@ -669,7 +669,7 @@
       "timeRangeLabel": "Periodo",
       "typeAriaLabel": "Tipo"
     },
-    "loadMore": "Cargar más",
+    "nextPage": "Página siguiente",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
@@ -680,6 +680,7 @@
       "default": "predeterminado",
       "deny": "denegar"
     },
+    "previousPage": "Página anterior",
     "states": {
       "clearFilters": "Limpiar filtros",
       "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",

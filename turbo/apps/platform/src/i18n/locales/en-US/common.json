@@ -666,7 +666,7 @@
       "timeRangeLabel": "Time range",
       "typeAriaLabel": "Type"
     },
-    "loadMore": "Load more",
+    "nextPage": "Next page",
     "outcomes": {
       "denied": "Denied",
       "failure": "Failed",
@@ -677,6 +677,7 @@
       "default": "default",
       "deny": "deny"
     },
+    "previousPage": "Previous page",
     "states": {
       "clearFilters": "Clear filters",
       "emptyDescription": "When you connect an account or device or allow a permission, it will appear here.",

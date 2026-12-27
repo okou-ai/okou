@@ -1,39 +1,28 @@
-import { useLoadableSet } from "ccstate-react/experimental";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { Button, surfaceVariants } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
-import { Loader2 } from "lucide-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   browserAuditFormatters$,
   displayAuditFormatters$,
   type AuditFormatters,
 } from "../../signals/locale-formatters.ts";
-import {
-  combineResourceOptions,
-  hasActiveAuditFilters,
-} from "../../signals/audit-page/audit-page-model.ts";
+import { hasActiveAuditFilters } from "../../signals/audit-page/audit-page-model.ts";
 import {
   auditFilters$,
-  auditLoadedPages$,
+  auditPageNumber$,
   auditPage$,
   changeAuditFilters$,
-  loadMoreAuditEvents$,
+  changeAuditPage$,
   refreshAuditHistory$,
   showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { org$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
   emptySearchImg,
   noConnectorImg,
@@ -129,42 +118,43 @@ function AuditStateMessage({
   );
 }
 
-// The artifact library's paging control: one neutral button under the list
-// that turns into a retry when a later page fails.
-function AuditLoadMore({ hasMore }: { readonly hasMore: boolean }) {
+function AuditPagination({ hasNext }: { readonly hasNext: boolean }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const [request, loadMore] = useLoadableSet(loadMoreAuditEvents$);
-  const state =
-    request.state === "loading"
-      ? "loading"
-      : request.state === "hasError"
-        ? "error"
-        : "idle";
-
-  if (!hasMore) {
+  const page = useGet(auditPageNumber$);
+  const change = useSet(changeAuditPage$);
+  if (page === 1 && !hasNext) {
     return null;
   }
   return (
-    <div className="flex justify-center pt-6">
+    <div className="flex items-center justify-center gap-3 pt-6">
       <Button
         type="button"
         variant="neutral"
-        disabled={state === "loading"}
+        size="sm"
+        disabled={page === 1}
         onClick={() => {
-          runAuditCommand(loadMore(pageSignal));
+          change(page - 1);
         }}
       >
-        {state === "loading" && (
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        )}
-        {state === "error"
-          ? t(($) => {
-              return $.auditHistory.states.tryAgain;
-            })
-          : t(($) => {
-              return $.auditHistory.loadMore;
-            })}
+        {t(($) => {
+          return $.auditHistory.previousPage;
+        })}
+      </Button>
+      <span aria-current="page" className="text-sm tabular-nums">
+        {page}
+      </span>
+      <Button
+        type="button"
+        variant="neutral"
+        size="sm"
+        disabled={!hasNext}
+        onClick={() => {
+          change(page + 1);
+        }}
+      >
+        {t(($) => {
+          return $.auditHistory.nextPage;
+        })}
       </Button>
     </div>
   );
@@ -283,7 +273,6 @@ function AuditHistoryBody({
         formatters={formatters}
         onFilterByRun={onFilterByRun}
       />
-      <AuditLoadMore hasMore={pageData.nextCursor !== null} />
       {preview && <AuditUpgradeCard isAdmin={preview.isAdmin} />}
     </>
   );
@@ -293,18 +282,35 @@ function AuditHistoryBody({
  * Settings > Audit Logs: identity checks and access changes, newest first.
  */
 export function AuditHistorySection() {
-  const { t } = useTranslation();
-
+  const session = useGet(authenticatedSessionKey$);
   const permissionsEnabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
     true;
   const showPermissions = useGet(showAuditPermissions$);
   const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
-  const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
+  const change = useSet(changeAuditFilters$);
+  return (
+    <div key={session} className="flex flex-col gap-6">
+      <AuditToolbar
+        onChange={change}
+        permissionsEnabled={permissionsEnabled}
+        filters={filters}
+      />
+      {permissions ? (
+        <AuditPermissions formatters={formatters} />
+      ) : (
+        <Activity formatters={formatters} />
+      )}
+    </div>
+  );
+}
+
+function Activity({ formatters }: { readonly formatters: AuditFormatters }) {
+  const filters = useGet(auditFilters$);
   const currentLoadable = useLoadable(auditPage$);
   const org = useLastResolved(org$);
   const preview: AuditPreview | null =
@@ -315,49 +321,33 @@ export function AuditHistorySection() {
   const retry = useSet(refreshAuditHistory$);
   const change = useSet(changeAuditFilters$);
   const pageData =
-    useGet(auditLoadedPages$) ??
-    (currentLoadable.state === "hasData" ? currentLoadable.data : null);
-  const resourceOptions = combineResourceOptions(
-    pageData?.events ?? [],
-    devicesLoadable.state === "hasData" ? devicesLoadable.data : [],
-    filters,
-    t(($) => {
-      return $.auditHistory.fallbacks.connector;
-    }),
-  );
+    currentLoadable.state === "hasData" ? currentLoadable.data : null;
   const isLoading = currentLoadable.state === "loading";
   const isError = currentLoadable.state === "hasError";
 
   return (
-    <div className="flex flex-col gap-6">
-      <AuditToolbar
-        onChange={change}
-        permissionsEnabled={permissionsEnabled}
-        filters={filters}
-        resourceOptions={resourceOptions}
-      />
-      {permissions ? (
-        <AuditPermissions formatters={formatters} />
-      ) : (
-        <div aria-busy={isLoading}>
-          <AuditHistoryBody
-            pageData={pageData}
-            preview={preview}
-            isError={isError}
-            filtered={hasActiveAuditFilters(filters)}
-            formatters={formatters}
-            onFilterByRun={(runId) => {
-              change({ runId });
-            }}
-            onRetry={() => {
-              retry();
-            }}
-            onClearFilters={() => {
-              change("clear");
-            }}
-          />
-        </div>
+    <>
+      <div aria-busy={isLoading}>
+        <AuditHistoryBody
+          pageData={pageData}
+          preview={preview}
+          isError={isError}
+          filtered={hasActiveAuditFilters(filters)}
+          formatters={formatters}
+          onFilterByRun={(runId) => {
+            change({ runId });
+          }}
+          onRetry={() => {
+            retry();
+          }}
+          onClearFilters={() => {
+            change("clear");
+          }}
+        />
+      </div>
+      {!preview && !isLoading && (
+        <AuditPagination hasNext={Boolean(pageData?.nextCursor)} />
       )}
-    </div>
+    </>
   );
 }

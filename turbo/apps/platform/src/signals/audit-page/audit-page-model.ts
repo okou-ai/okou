@@ -39,12 +39,10 @@ export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
   readonly timeRange: AuditTimeRange;
-  readonly resource: AuditResourceOption | null;
-  readonly choices: readonly AuditResourceOption[];
+  readonly resource: Pick<AuditResourceOption, "kind" | "key" | "id"> | null;
   readonly runId: string | null;
 }
 
-/** Rows fetched per request; "Load more" appends the next page. */
 export const AUDIT_PAGE_LIMIT = 25;
 
 export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
@@ -79,15 +77,6 @@ export function parseAuditActionFilter(
   return "all";
 }
 
-export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
-  type: "all",
-  action: "all",
-  timeRange: "any",
-  resource: null,
-  choices: [],
-  runId: null,
-});
-
 export function actionsForAuditType(
   type: AuditTypeFilter,
 ): readonly AuditAction[] {
@@ -118,7 +107,7 @@ export function isActionCompatibleWithType(
 }
 
 export function isResourceCompatibleWithType(
-  resource: AuditResourceOption | null,
+  resource: AuditFilters["resource"],
   type: AuditTypeFilter,
 ): boolean {
   if (!resource || type === "all") {
@@ -222,7 +211,7 @@ function observeDevice(
   return { kind: "remote_device", key, id, currentName, snapshot };
 }
 
-export function auditDeviceOption(device: RemoteDirectoryDevice): DeviceOption {
+function auditDeviceOption(device: RemoteDirectoryDevice): DeviceOption {
   return {
     kind: "remote_device",
     key: `remote_device:${device.id}`,
@@ -244,11 +233,7 @@ export function combineResourceOptions(
   filters: AuditFilters,
   fallbackConnector: string,
 ): readonly AuditResourceOption[] {
-  // A selected resource narrows the results, but the menu still offers its siblings.
   const options = new Map<string, AuditResourceOption>();
-  for (const option of filters.choices) {
-    options.set(option.key, option);
-  }
   for (const event of events) {
     if (event.type === "remote_device" && event.deviceId) {
       const key = `remote_device:${event.deviceId}`;

@@ -666,7 +666,7 @@
       "timeRangeLabel": "Zeitraum",
       "typeAriaLabel": "Typ"
     },
-    "loadMore": "Mehr laden",
+    "nextPage": "Nächste Seite",
     "outcomes": {
       "denied": "Abgelehnt",
       "failure": "Fehlgeschlagen",
@@ -677,6 +677,7 @@
       "default": "Standard",
       "deny": "ablehnen"
     },
+    "previousPage": "Vorherige Seite",
     "states": {
       "clearFilters": "Filter zurücksetzen",
       "emptyDescription": "Sobald du ein Konto oder Gerät verbindest oder eine Berechtigung erlaubst, erscheint es hier.",

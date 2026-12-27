@@ -21,7 +21,7 @@ import {
   parseAuditActionFilter,
   type AuditActionFilter,
   type AuditFilters,
-  type AuditResourceOption,
+  combineResourceOptions,
   type AuditTimeRange,
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
@@ -32,7 +32,9 @@ import {
 import {
   type AuditFilterChange,
   showAuditPermissions$,
+  auditResourceEvents$,
 } from "../../signals/audit-page/audit-page-signals.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
 import {
@@ -150,14 +152,23 @@ function ActionFilterSelect({
 
 function ResourceFilterSelect({
   onChange,
-  value,
-  options,
+  filters,
 }: {
   readonly onChange: ChangeFilter;
-  readonly value: AuditResourceOption | null;
-  readonly options: readonly AuditResourceOption[];
+  readonly filters: AuditFilters;
 }) {
   const { t } = useTranslation();
+  const value = filters.resource;
+  const events = useLastResolved(auditResourceEvents$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const options = combineResourceOptions(
+    events ?? [],
+    devices ?? [],
+    filters,
+    t(($) => {
+      return $.auditHistory.fallbacks.connector;
+    }),
+  );
   const allLabel = t(($) => {
     return $.auditHistory.filters.allResources;
   });
@@ -173,7 +184,7 @@ function ResourceFilterSelect({
             options.find((option) => {
               return option.key === key;
             }) ?? null;
-          onChange({ resource, choices: resource ? options : [] });
+          onChange({ resource });
         }
       }}
     >
@@ -185,7 +196,11 @@ function ResourceFilterSelect({
         className={FILTER_TRIGGER_CLASS}
       >
         <SelectValue className="min-w-0 truncate">
-          {selected ? auditFilterResourceLabel(selected) : allLabel}
+          {selected
+            ? auditFilterResourceLabel(selected)
+            : value
+              ? formatShortId(value.id)
+              : allLabel}
         </SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
@@ -275,12 +290,10 @@ export function AuditToolbar({
   onChange,
   permissionsEnabled,
   filters,
-  resourceOptions,
 }: {
   readonly onChange: ChangeFilter;
   readonly permissionsEnabled: boolean;
   readonly filters: AuditFilters;
-  readonly resourceOptions: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
   const permissions = useGet(showAuditPermissions$) && permissionsEnabled;
@@ -348,11 +361,7 @@ export function AuditToolbar({
               value={filters.action}
               availableActions={actionsForAuditType(filters.type)}
             />
-            <ResourceFilterSelect
-              onChange={onChange}
-              value={filters.resource}
-              options={resourceOptions}
-            />
+            <ResourceFilterSelect onChange={onChange} filters={filters} />
           </div>
         )}
       </div>

@@ -666,7 +666,7 @@
       "timeRangeLabel": "समय सीमा",
       "typeAriaLabel": "प्रकार"
     },
-    "loadMore": "और लोड करें",
+    "nextPage": "अगला पृष्ठ",
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
@@ -677,6 +677,7 @@
       "default": "डिफ़ॉल्ट",
       "deny": "अस्वीकार करें"
     },
+    "previousPage": "पिछला पृष्ठ",
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
       "emptyDescription": "जब आप कोई खाता या डिवाइस कनेक्ट करेंगे या कोई अनुमति देंगे, तो वह यहाँ दिखाई देगा।",

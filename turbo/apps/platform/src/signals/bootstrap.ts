@@ -18,6 +18,7 @@ import {
   setupAuthenticatedBootstrapData$,
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
+import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
@@ -731,7 +732,10 @@ const completeBootstrap$ = command(
     // switches fails. Leave the rejection intact for the entrance handler.
     let view: BootstrapView = "error";
     const prepareApp = async () => {
-      await set(loadFeatureSwitches$, signal);
+      await Promise.all([
+        set(loadFeatureSwitches$, signal),
+        set(initializeUserPreferences$, signal),
+      ]);
       signal.throwIfAborted();
       set(setupAuthenticatedRealtime$, signal);
       view = "app";

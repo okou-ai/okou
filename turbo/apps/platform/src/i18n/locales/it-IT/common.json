@@ -669,7 +669,7 @@
       "timeRangeLabel": "Periodo",
       "typeAriaLabel": "Tipo"
     },
-    "loadMore": "Carica di più",
+    "nextPage": "Pagina successiva",
     "outcomes": {
       "denied": "Negato",
       "failure": "Non riuscito",
@@ -680,6 +680,7 @@
       "default": "predefinito",
       "deny": "nega"
     },
+    "previousPage": "Pagina precedente",
     "states": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "Quando colleghi un account o un dispositivo o concedi un’autorizzazione, comparirà qui.",

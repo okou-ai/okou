@@ -4,7 +4,6 @@ import {
   computerRowRadius,
   computerSectionClassName,
 } from "./computer-section.tsx";
-import { auditDeviceOption } from "../../signals/audit-page/audit-page-model.ts";
 import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
@@ -610,16 +609,8 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   return (
     <DropdownMenuItem
       onClick={() => {
-        const resource = auditDeviceOption(device);
         detach(
-          openHistory(
-            {
-              type: "remote_device",
-              resource,
-              choices: [resource],
-            },
-            viewSignal,
-          ),
+          openHistory(device.id, viewSignal),
           Reason.DomCallback,
           "open device audit logs",
         );

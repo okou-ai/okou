@@ -147,6 +147,7 @@ export const auditEventsContract = c.router({
       since: iso.datetime().optional(),
       until: iso.datetime().optional(),
       before: uuid().optional(),
+      page: coerce.number().int().positive().optional(),
       limit: coerce.number().int().min(1).max(100).default(50),
     }),
     responses: {

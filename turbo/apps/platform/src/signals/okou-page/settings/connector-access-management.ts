@@ -1,25 +1,30 @@
-import { command, computed, state } from "ccstate";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
+import { command, computed } from "ccstate";
+import {
+  connectorSlugSchema,
+  type ConnectorSlug,
+} from "@okouai/api-contracts/contracts/connector-identity";
+import { pathname$, replaceSearchParams$, searchParams$ } from "../../route.ts";
+import { ROUTES } from "../../route-paths.ts";
 
-const target$ = state<{ kind: "builtin"; connectorSlug: ConnectorSlug } | null>(
-  null,
-);
-
-export const managedConnectorAccessTarget$ = computed((get) => {
-  return get(target$);
-});
+const PARAM = "connectorPermissions";
 
 export const managedConnectorAccessSlug$ = computed((get) => {
-  return get(target$)?.connectorSlug ?? null;
+  if (get(pathname$) !== ROUTES.connectors) {
+    return null;
+  }
+  return (
+    connectorSlugSchema.safeParse(get(searchParams$).get(PARAM)).data ?? null
+  );
 });
 
-export const openConnectorAccessManagement$ = command(
-  ({ set }, connectorSlug: ConnectorSlug, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(target$, { kind: "builtin", connectorSlug });
+export const setConnectorAccessManagement$ = command(
+  ({ get, set }, slug: ConnectorSlug | null) => {
+    const params = new URLSearchParams(get(searchParams$));
+    if (slug) {
+      params.set(PARAM, slug);
+    } else {
+      params.delete(PARAM);
+    }
+    set(replaceSearchParams$, params);
   },
 );
-
-export const closeConnectorAccessManagement$ = command(({ set }) => {
-  set(target$, null);
-});

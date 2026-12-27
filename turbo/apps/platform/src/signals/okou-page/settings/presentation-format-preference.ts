@@ -1,5 +1,5 @@
-import pLimit from "p-limit";
-import { command, computed } from "ccstate";
+import pLimit, { type LimitFunction } from "p-limit";
+import { command, state } from "ccstate";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import {
   authenticatedSessionKey$,
@@ -8,9 +8,12 @@ import {
 import { updateUserPreferenceWithOptions$ } from "./user-preferences.ts";
 
 // Serialize writes per signed-in session. Each caller owns its own rejection.
-const writes$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  return pLimit(1);
+const writes$ = state<LimitFunction | null>(null);
+export const setupPresentationFormatWrites$ = command(({ get, set }) => {
+  const limit = get(authenticatedSessionKey$) ? pLimit(1) : null;
+  set(writes$, () => {
+    return limit;
+  });
 });
 
 export const updatePresentationFormat$ = command(
@@ -19,12 +22,12 @@ export const updatePresentationFormat$ = command(
     format: PresentationOutputFormat,
     signal: AbortSignal,
   ) => {
-    const sessionKey = get(authenticatedSessionKey$);
-    if (!sessionKey) {
+    const enqueue = get(writes$);
+    if (!enqueue) {
       return;
     }
     const guard = get(authenticatedSessionGuard$);
-    await get(writes$)(async () => {
+    await enqueue(async () => {
       const assertCurrent = await guard;
       signal.throwIfAborted();
       assertCurrent();
