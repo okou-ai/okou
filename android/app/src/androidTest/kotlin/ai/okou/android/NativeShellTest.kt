@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.graphics.*
 import android.os.Build
 import android.util.Log
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
@@ -49,25 +50,23 @@ class NativeShellTest {
     @Test
     fun manualAppearanceRestoresWithANewActivityOwnerAndNativeBars() =
         onIsolatedDevice("appearance") {
+            val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
             launch()
-            var systemDark = false
-            requireNotNull(scenario).onActivity { systemDark = isNight(it) }
-            val manual =
-                if (systemDark) SettingsR.string.appearance_light
-                else SettingsR.string.appearance_dark
+            awaitWindowAppearance(light = false)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelectable(SettingsR.string.appearance_system)
-            selectAppearance(manual)
-            awaitBars(light = systemDark)
+            selectAppearance(SettingsR.string.appearance_light)
+            awaitWindowAppearance(light = true)
             closeActivity()
             launch()
-            awaitBars(light = systemDark)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
-            awaitSelected(manual)
+            awaitSelected(SettingsR.string.appearance_light)
             selectAppearance(SettingsR.string.appearance_system)
-            awaitBars(light = !systemDark)
+            awaitWindowAppearance(light = false)
         }
 
     @Test
@@ -82,7 +81,7 @@ class NativeShellTest {
                 !isNight(it)
             }
             val expectedActivity = checkNotNull(initialActivity)
-            awaitBars(light = true)
+            awaitWindowAppearance(light = true)
             device.openChatListSettings(app)
             openAppearance()
             awaitSelected(SettingsR.string.appearance_system)
@@ -96,13 +95,13 @@ class NativeShellTest {
                 it === expectedActivity && isNight(it)
             }
             revealSystemAppearance()
-            awaitBars(light = false)
+            awaitWindowAppearance(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             awaitActivity("Android light configuration applies in place") {
                 it === expectedActivity && !isNight(it)
             }
             revealSystemAppearance()
-            awaitBars(light = true)
+            awaitWindowAppearance(light = true)
             device.pressBackKey()
             device.awaitChatList(app)
         }
@@ -343,11 +342,14 @@ class NativeShellTest {
             device.hasObject(appearanceOption(id).checked(true).enabled(true))
         }
 
-    private fun awaitBars(light: Boolean) =
-        awaitActivity("Native system bars follow the resolved app appearance") { activity ->
-            val controller =
-                WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-            controller.isAppearanceLightStatusBars == light &&
+    private fun awaitWindowAppearance(light: Boolean) =
+        awaitActivity("Selection toolbar theme and system bars follow app appearance") { activity ->
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val isLight = TypedValue()
+            window.context.theme.resolveAttribute(android.R.attr.isLightTheme, isLight, true) &&
+                (isLight.data != 0) == light &&
+                controller.isAppearanceLightStatusBars == light &&
                 controller.isAppearanceLightNavigationBars == light
         }
 

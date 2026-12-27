@@ -269,7 +269,9 @@ Android also uses the workspace accent for interactive states and text buttons.
   - All eight workspace palettes follow Web in light and dark mode. Switching
     palettes updates the page, sidebar, neutral ramp, selection layers,
     interactive accents and filled actions together. Keep grouped grounds and
-    native status colors. Apply the display mode to the app and system bars.
+    native status colors.
+    Apply the workspace display mode to the app, system bars, and native text
+    selection menus. Only `System` follows the device's light or dark setting.
   - Use Web `brand-text` as `Primary` for focused field labels and borders,
     checked form boxes, selected radios, search carets and linear progress.
     Use `OnPrimary` (page color) for the check. Text buttons use this accent

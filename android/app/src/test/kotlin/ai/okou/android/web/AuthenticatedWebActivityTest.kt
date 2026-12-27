@@ -330,14 +330,21 @@ class AuthenticatedWebActivityTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-notnight")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun darkThemeActivityMountsMatchParentWebViewAndVisibleCloseButton() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
         auth.state.value = testAuthenticationState("user-a", "sess-a")
         val beforeCount = app.createdWebViews.size
-        withLaunchedActivity(app, themeMode = OkouThemeMode.DARK) {
+        withLaunchedActivity(app, themeMode = OkouThemeMode.DARK) { activity ->
             compose.waitUntil(5_000) { app.createdWebViews.size > beforeCount }
+            compose.runOnIdle {
+                assertEquals(
+                    Configuration.UI_MODE_NIGHT_YES,
+                    activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK,
+                )
+            }
             val layoutParams = checkNotNull(app.createdWebViews.last().layoutParams)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
