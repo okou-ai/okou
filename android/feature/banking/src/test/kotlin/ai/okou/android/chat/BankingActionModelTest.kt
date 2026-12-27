@@ -726,7 +726,9 @@ class BankingActionModelTest {
                 clearOwner()
             }
         }
+}
 
+class BankingActionServiceTest {
     @Test
     fun serviceStatusAndConnectDecodePayloadsAndVerifyHeaders() = runTest {
         val snapshot = bankingStatusFixture(granted = true, repair = true, pending = true)
