@@ -8,10 +8,6 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { searchParams$, updateSearchParams$ } from "../route.ts";
 import {
-  reloadAuditPermissions$,
-  setAuditPermissionQuery$,
-} from "./audit-permissions.ts";
-import {
   AUDIT_PAGE_LIMIT,
   AUDIT_TIME_RANGES,
   computeSinceIso,
@@ -22,7 +18,7 @@ import {
   type AuditFilters,
 } from "./audit-page-model.ts";
 
-export type AuditFilterChange = Partial<AuditFilters> | "permissions" | "clear";
+export type AuditFilterChange = Partial<AuditFilters> | "clear";
 
 export function clearAuditParams(params: URLSearchParams) {
   for (const key of [
@@ -31,7 +27,6 @@ export function clearAuditParams(params: URLSearchParams) {
     "auditRange",
     "auditResource",
     "auditRun",
-    "auditPermissions",
     "auditPage",
     "auditUntil",
   ]) {
@@ -75,23 +70,16 @@ export const auditFilters$ = computed((get): AuditFilters => {
   };
 });
 
-export const showAuditPermissions$ = computed((get) => {
-  return get(searchParams$).has("auditPermissions");
-});
 export const auditPageNumber$ = computed((get) => {
   const page = Number(get(searchParams$).get("auditPage"));
   return Number.isSafeInteger(page) && page > 0 ? page : 1;
 });
 
 const reload$ = state(0);
-export const refreshAuditHistory$ = command(({ get, set }) => {
+export const refreshAuditHistory$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });
-  if (get(showAuditPermissions$)) {
-    set(setAuditPermissionQuery$, "");
-    set(reloadAuditPermissions$);
-  }
 });
 
 // Keep one time window across numbered pages, even when newer events arrive.
@@ -166,13 +154,6 @@ export const changeAuditPage$ = command(({ get, set }, page: number) => {
 export const changeAuditFilters$ = command(
   ({ get, set }, change: AuditFilterChange) => {
     const params = new URLSearchParams(get(searchParams$));
-    if (change === "permissions") {
-      params.set("auditPermissions", "1");
-      set(setAuditPermissionQuery$, "");
-      set(reloadAuditPermissions$);
-      set(updateSearchParams$, params);
-      return;
-    }
     clearAuditParams(params);
     if (change !== "clear") {
       const { type, action, resource, timeRange, runId } = {

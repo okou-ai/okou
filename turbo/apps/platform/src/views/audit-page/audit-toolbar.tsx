@@ -10,8 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -26,23 +25,15 @@ import {
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  auditPermissionQuery$,
-  setAuditPermissionQuery$,
-} from "../../signals/audit-page/audit-permissions.ts";
-import {
   type AuditFilterChange,
-  showAuditPermissions$,
   auditResourceEvents$,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { SearchField } from "../okou-page/search-field.tsx";
 import {
   auditFilterActionLabel,
   auditFilterResourceLabel,
   auditTimeRangeText,
 } from "./audit-labels.ts";
-import { AUDIT_PERMISSION_SEARCH_ID } from "./audit-shared.tsx";
 
 // Every filter shows its value, so the row says what is filtered without a
 // count or a second row to open.
@@ -242,39 +233,12 @@ function ScopedFilterChip({
   );
 }
 
-// Current permissions has no activity filters, so its search takes their place
-// at the end of the row, and a line of its own once the row runs short. It
-// rolls out behind its own switch; without the field the query stays empty.
-function PermissionSearch() {
-  const { t } = useTranslation();
-  const enabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.AuditPermissionSearch
-    ] === true;
-  const query = useGet(auditPermissionQuery$);
-  const setQuery = useSet(setAuditPermissionQuery$);
-  if (!enabled) {
-    return null;
-  }
-  return (
-    <SearchField
-      id={AUDIT_PERMISSION_SEARCH_ID}
-      label={t(($) => {
-        return $.auditHistory.current.search;
-      })}
-      value={query}
-      onChange={setQuery}
-      className="w-full @3xl:ml-auto @3xl:w-56"
-    />
-  );
-}
-
 function AuditSegment({
   value,
   label,
   compact,
 }: {
-  readonly value: AuditTypeFilter | "permissions";
+  readonly value: AuditTypeFilter;
   readonly label: string;
   readonly compact: string;
 }) {
@@ -288,15 +252,12 @@ function AuditSegment({
 
 export function AuditToolbar({
   onChange,
-  permissionsEnabled,
   filters,
 }: {
   readonly onChange: ChangeFilter;
-  readonly permissionsEnabled: boolean;
   readonly filters: AuditFilters;
 }) {
   const { t } = useTranslation();
-  const permissions = useGet(showAuditPermissions$) && permissionsEnabled;
 
   return (
     <div className="@container flex flex-col gap-3">
@@ -304,10 +265,10 @@ export function AuditToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 overflow-x-auto [scrollbar-width:none] @max-xl:w-full">
           <SegmentControl
-            value={permissions ? "permissions" : filters.type}
+            value={filters.type}
             onValueChange={(value) => {
-              if (value === "permissions" || isAuditTypeFilter(value)) {
-                onChange(value === "permissions" ? value : { type: value });
+              if (isAuditTypeFilter(value)) {
+                onChange({ type: value });
               }
             }}
             aria-label={t(($) => {
@@ -338,34 +299,19 @@ export function AuditToolbar({
                 return $.auditHistory.compactTabs.devices;
               })}
             />
-            {permissionsEnabled && (
-              <AuditSegment
-                value="permissions"
-                label={t(($) => {
-                  return $.auditHistory.tabs.permissions;
-                })}
-                compact={t(($) => {
-                  return $.auditHistory.detail.permissions;
-                })}
-              />
-            )}
           </SegmentControl>
         </div>
-        {permissions ? (
-          <PermissionSearch />
-        ) : (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
-            <TimeRangeSelect onChange={onChange} value={filters.timeRange} />
-            <ActionFilterSelect
-              onChange={onChange}
-              value={filters.action}
-              availableActions={actionsForAuditType(filters.type)}
-            />
-            <ResourceFilterSelect onChange={onChange} filters={filters} />
-          </div>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
+          <TimeRangeSelect onChange={onChange} value={filters.timeRange} />
+          <ActionFilterSelect
+            onChange={onChange}
+            value={filters.action}
+            availableActions={actionsForAuditType(filters.type)}
+          />
+          <ResourceFilterSelect onChange={onChange} filters={filters} />
+        </div>
       </div>
-      {!permissions && filters.runId !== null && (
+      {filters.runId !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <ScopedFilterChip
             label={t(

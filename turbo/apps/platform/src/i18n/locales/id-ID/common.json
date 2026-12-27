@@ -590,13 +590,6 @@
       "standalone": "Node mandiri",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Tidak ada izin aktif",
-      "error": "Gagal memuat izin",
-      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan",
-      "noResults": "Tidak ada konektor atau perangkat yang cocok",
-      "search": "Cari"
-    },
     "dates": {
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
@@ -693,7 +686,6 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
-      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {

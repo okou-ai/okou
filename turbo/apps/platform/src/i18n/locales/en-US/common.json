@@ -590,13 +590,6 @@
       "standalone": "Standalone node",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "No active permissions",
-      "error": "Couldn’t load permissions",
-      "noActions": "No actions allowed without approval",
-      "noResults": "No matching connectors or devices",
-      "search": "Search"
-    },
     "dates": {
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
@@ -693,7 +686,6 @@
     "tabs": {
       "all": "All activity",
       "connectors": "Connectors",
-      "permissions": "Current permissions",
       "remoteDevices": "Remote devices"
     },
     "timeRanges": {

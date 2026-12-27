@@ -590,13 +590,6 @@
       "standalone": "獨立節點",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "目前沒有生效的權限",
-      "error": "無法載入權限",
-      "noActions": "所有操作都需要核准或已被禁止",
-      "noResults": "沒有符合的連接器或裝置",
-      "search": "搜尋"
-    },
     "dates": {
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
@@ -693,7 +686,6 @@
     "tabs": {
       "all": "全部活動",
       "connectors": "連接器",
-      "permissions": "目前權限",
       "remoteDevices": "遠端裝置"
     },
     "timeRanges": {

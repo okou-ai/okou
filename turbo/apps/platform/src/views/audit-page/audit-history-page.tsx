@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { Button, surfaceVariants } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -16,12 +14,12 @@ import {
   changeAuditFilters$,
   changeAuditPage$,
   refreshAuditHistory$,
-  showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import { org$ } from "../../signals/org.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   emptySearchImg,
@@ -31,14 +29,11 @@ import {
 import {
   AuditRowsSkeleton,
   AuditStateSurface,
-  runAuditCommand,
   ViewConnectorsLink,
 } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
-import { AuditPermissions } from "./audit-permissions.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
-// The activity tab's copy for the shared state surface.
 function AuditStateMessage({
   kind,
   onRetry,
@@ -200,7 +195,10 @@ function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
           <Button
             type="button"
             onClick={() => {
-              runAuditCommand(openPlans("audit_upgrade", pageSignal));
+              detach(
+                openPlans("audit_upgrade", pageSignal),
+                Reason.DomCallback,
+              );
             }}
           >
             {t(($) => {
@@ -283,34 +281,10 @@ function AuditHistoryBody({
  */
 export function AuditHistorySection() {
   const session = useGet(authenticatedSessionKey$);
-  const permissionsEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
-    true;
-  const showPermissions = useGet(showAuditPermissions$);
-  const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
-  const change = useSet(changeAuditFilters$);
-  return (
-    <div key={session} className="flex flex-col gap-6">
-      <AuditToolbar
-        onChange={change}
-        permissionsEnabled={permissionsEnabled}
-        filters={filters}
-      />
-      {permissions ? (
-        <AuditPermissions formatters={formatters} />
-      ) : (
-        <Activity formatters={formatters} />
-      )}
-    </div>
-  );
-}
-
-function Activity({ formatters }: { readonly formatters: AuditFormatters }) {
-  const filters = useGet(auditFilters$);
   const currentLoadable = useLoadable(auditPage$);
   const org = useLastResolved(org$);
   const preview: AuditPreview | null =
@@ -326,7 +300,8 @@ function Activity({ formatters }: { readonly formatters: AuditFormatters }) {
   const isError = currentLoadable.state === "hasError";
 
   return (
-    <>
+    <div key={session} className="flex flex-col gap-6">
+      <AuditToolbar onChange={change} filters={filters} />
       <div aria-busy={isLoading}>
         <AuditHistoryBody
           pageData={pageData}
@@ -348,6 +323,6 @@ function Activity({ formatters }: { readonly formatters: AuditFormatters }) {
       {!preview && !isLoading && (
         <AuditPagination hasNext={Boolean(pageData?.nextCursor)} />
       )}
-    </>
+    </div>
   );
 }

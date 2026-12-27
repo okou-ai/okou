@@ -593,13 +593,6 @@
       "standalone": "Nœud autonome",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Aucune autorisation active",
-      "error": "Impossible de charger les autorisations",
-      "noActions": "Aucune action autorisée sans approbation",
-      "noResults": "Aucun connecteur ni appareil correspondant",
-      "search": "Rechercher"
-    },
     "dates": {
       "today": "Aujourd’hui, {{date}}",
       "yesterday": "Hier, {{date}}"
@@ -696,7 +689,6 @@
     "tabs": {
       "all": "Toute l’activité",
       "connectors": "Connecteurs",
-      "permissions": "Autorisations actuelles",
       "remoteDevices": "Appareils distants"
     },
     "timeRanges": {

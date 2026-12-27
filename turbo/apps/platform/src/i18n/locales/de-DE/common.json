@@ -590,13 +590,6 @@
       "standalone": "Eigenständiger Node",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Keine aktiven Berechtigungen",
-      "error": "Berechtigungen konnten nicht geladen werden",
-      "noActions": "Keine Aktionen ohne Genehmigung erlaubt",
-      "noResults": "Keine passenden Konnektoren oder Geräte",
-      "search": "Suchen"
-    },
     "dates": {
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
@@ -693,7 +686,6 @@
     "tabs": {
       "all": "Alle Aktivitäten",
       "connectors": "Konnektoren",
-      "permissions": "Aktuelle Berechtigungen",
       "remoteDevices": "Remote-Geräte"
     },
     "timeRanges": {
