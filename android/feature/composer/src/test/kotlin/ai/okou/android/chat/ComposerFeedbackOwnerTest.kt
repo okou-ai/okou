@@ -79,6 +79,42 @@ internal class ComposerOpeningFeedbackTest : ComposerFeedbackTestFixture() {
     }
 
     @Test
+    fun clearingOpeningTextLetsSavedQuotesRefreshAndKeepsNewQuotes() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, _, create ->
+            val other = ComposerTarget(CHAT_IN_PROJECT)
+            val initial = openIdle(create)
+            initial.addFeedbackId(quoteSel)
+            assertTrue(initial.addFeedback(other, quoteSel))
+            val tail = initial.draft(other).textGaps.last().id
+            settleAfter { initial.edit(other, InlineContent("Saved tail"), tail) }
+            val newer = plainDraftDocument("Newer remote draft")
+            service.drafts[serverTarget] = newer
+
+            val model = create(true, identity)
+            model.open(existing)
+            gate.holdingNextRead(start = { runCurrent() }) {
+                model.edit(existing, "Temporary")
+                model.edit(other, "Temporary")
+                assertTrue(model.addFeedback(other, ComposerFeedbackSelection("New quote")))
+                model.edit(existing, "")
+                model.edit(other, "")
+                assertNull(model.uiState.value.journal)
+                assertEquals("", model.entry(existing).text)
+                assertEquals("", model.entry(other).text)
+            }
+            advanceUntilIdle()
+
+            assertEquals("Newer remote draft", model.entry(existing).text)
+            assertEquals(newer, service.drafts[serverTarget])
+            val draft = model.draft(other)
+            assertEquals(listOf(quoteSel.quote, "New quote"), draft.feedbackBlocks.map { it.quote })
+            assertEquals(listOf("", "Saved tail", ""), draft.textGaps.map { it.text })
+            assertEquals(draft.draftDocument(), service.drafts[ServerDraftTarget(other.threadId)])
+        }
+    }
+
+    @Test
     fun typingBeforeAndAfterQueuedQuotesRestoresOnlyTheLatestInput() {
         val gate = StorageGate()
         check(storageDispatcher = gate::wrap) { service, _, create ->

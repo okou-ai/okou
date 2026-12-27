@@ -345,6 +345,9 @@ internal fun EditableComposerDraft.withOpeningEdit(
     content: ComposerInlineContent,
 ): EditableComposerDraft {
     if (!hasFeedback) return editedText(content)
+    // Clearing the opening text undoes the edit unless a new quote still needs saving.
+    if (saved != null && content.text.isEmpty() && feedbackBlocks == saved.feedbackBlocks)
+        return saved
     // The plain editor stays active throughout loading. Its full snapshots belong after
     // saved quotes and before queued ones, always extending the same saved text.
     val savedGap = saved?.normalizedTextGaps()?.lastOrNull()
