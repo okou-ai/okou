@@ -103,8 +103,9 @@ discard on Back and hub navigation; saving locks exit.
   definition or revokes access, dismiss any open confirmation and cancel
   any update still waiting for credentials, including a rename. A connector
   missing from a successful refresh of the full directory is unavailable.
-  Clear its current and cached details. Keep the draft read-only until a
-  detail read restores access. Ask again if saving would still disconnect
+  Cancel any earlier detail read and clear the current and cached details.
+  Keep the draft read-only until a new detail read restores access.
+  Ask again if saving would still disconnect
   accounts. An identical refresh leaves the save in progress.
   Once the update has been sent, wait for its response even if a refresh
   already shows the new values. A

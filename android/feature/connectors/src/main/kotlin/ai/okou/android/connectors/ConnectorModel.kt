@@ -1506,6 +1506,12 @@ class ConnectorModel(
             )
         }
 
+        val selected = mutableState.value.target as? ConnectorTarget.Custom
+        if (selected != null && definition(selected.id) == null) {
+            // An older detail could restore stale access or drop the next refresh on a late 404.
+            detailRead.cancel()
+            invalidateRename(selected)
+        }
         recentServices.updateValues { target, cached ->
             val detail = cached.detail.refreshed(target)
             if (detail === cached.detail) cached else cached.copy(detail = detail)

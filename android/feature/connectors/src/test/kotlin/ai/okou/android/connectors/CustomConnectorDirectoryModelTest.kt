@@ -559,6 +559,35 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
     }
 
     @Test
+    fun directoryRemovalRetiresAnOlderDetailBeforeAccessReturns() {
+        for (oldDetailVisible in listOf(true, false)) {
+            withCustomModel(httpConnector()) { fixture, model ->
+                val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)
+                val reply = LatchGate()
+                val directory = CountDownLatch(1)
+                releaseLatches(reply.release, directory) {
+                    if (!oldDetailVisible) fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+                    fixture.customConnectorsReplyGate = directory
+                    fixture.onCustomDetailReply = { reply.hold(10) }
+                    model.invalidateTarget(target)
+                    reply.started.awaitReady()
+                    fixture.onCustomDetailReply = null
+                    if (oldDetailVisible) fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+                    directory.countDown()
+                    model.await { it.userCustomByTarget?.containsKey(target) == false }
+                    assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
+
+                    // The new grant must be usable while the old 200 or 404 is still held.
+                    fixture.addCustomConnector(httpConnector())
+                    model.invalidateTarget(target)
+                    model.awaitOwner(target, owner = true)
+                    assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
+                }
+            }
+        }
+    }
+
+    @Test
     fun deleteHandles403ByPreservingAnd404ByConvergingToDeleted() =
         withCustomModel(httpConnector(accessMode = "viewer")) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
