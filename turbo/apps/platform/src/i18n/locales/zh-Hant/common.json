@@ -5862,7 +5862,6 @@
         "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
-        "managePlans": "管理方案",
         "noAccounts": "尚未連結任何帳號。",
         "ownPlan": "使用你自己的方案",
         "reconnectAccount": "重新連線",

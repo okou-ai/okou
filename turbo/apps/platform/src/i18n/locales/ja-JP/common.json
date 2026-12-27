@@ -5862,7 +5862,6 @@
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "loadError": "アカウントを読み込めませんでした。",
         "loadingAccounts": "アカウントを読み込み中…",
-        "managePlans": "プランを管理",
         "noAccounts": "接続済みのアカウントはありません。",
         "ownPlan": "自分のプランで実行",
         "reconnectAccount": "再接続",

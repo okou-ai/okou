@@ -5862,7 +5862,6 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",
-        "managePlans": "요금제 관리",
         "noAccounts": "연결된 계정이 없습니다.",
         "ownPlan": "내 요금제로 실행",
         "reconnectAccount": "다시 연결",

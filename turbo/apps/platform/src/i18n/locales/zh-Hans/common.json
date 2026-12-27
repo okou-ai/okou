@@ -5862,7 +5862,6 @@
         "disconnectTitle": "要断开与 {{account}} 的连接吗？",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",
-        "managePlans": "管理套餐",
         "noAccounts": "还没有连接任何账号。",
         "ownPlan": "使用你自己的套餐",
         "reconnectAccount": "重新连接",

@@ -5890,7 +5890,6 @@
         "disconnectTitle": "{{account}} को डिस्कनेक्ट करें?",
         "loadError": "आपके खाते लोड नहीं हो सके।",
         "loadingAccounts": "खाते लोड हो रहे हैं…",
-        "managePlans": "प्लान मैनेज करें",
         "noAccounts": "कोई खाता कनेक्ट नहीं है।",
         "ownPlan": "अपने प्लान से चलाएं",
         "reconnectAccount": "फिर से कनेक्ट करें",
