@@ -248,24 +248,17 @@ export function manualRecurrenceCondition(
 /** Recheck ownership after the Runner handoff, including an edit during dispatch. */
 export function onceScheduleInputCondition(inputId: string) {
   const requested = sql`${chatAutomationContext.eventPayload} -> 'schedule'`;
-  // Keep the request-time check for old API inputs until those queues drain
-  // and the older writers are no longer serving or eligible for rollback.
   const manual = and(
     eq(chatAutomationContext.eventType, "manual"),
-    or(
-      isNull(requested),
-      and(
-        sql`(${requested} ->> 'atTime')::timestamp = ${workflowAutomations.atTime}`,
-        sql`${requested} ->> 'timezone' = ${workflowAutomations.timezone}`,
-      ),
-    ),
+    sql`(${requested} ->> 'atTime')::timestamp = ${workflowAutomations.atTime}`,
+    sql`${requested} ->> 'timezone' = ${workflowAutomations.timezone}`,
   );
   return and(
     eq(workflowAutomations.scheduleType, "once"),
     or(
       eq(workflowAutomations.pendingScheduleEventId, inputId),
-      // Run now and pre-upgrade ticks have no marker. They may consume the
-      // original schedule only while no newer edit or input owns it.
+      // Run now has no marker. Pausing can also clear a queued tick's marker.
+      // Neither can consume a newer schedule.
       and(
         isNull(workflowAutomations.pendingScheduleEventId),
         exists(
