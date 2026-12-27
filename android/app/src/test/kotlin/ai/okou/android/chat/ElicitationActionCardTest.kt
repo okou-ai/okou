@@ -77,30 +77,21 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    @KeyboardInput
-    fun submitFocusesFirstInvalidFieldInSheet() {
-        val extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}"""
-        val form = nameForm(extraFields = extraFields, extraRequired = """"confirm"""")
-        render { ElicitationActionCard(form) }
-        openSheet()
-        val nameField = node(hasSetTextAction())
-        text("Submit").clickAndExpect { await("This field is required.") }
-        nameField.assertIsFocused()
-    }
-
-    @Test
-    fun keyboardSheetFocusesTheFirstInvalidChoiceOverATouchCard() {
+    fun keyboardSheetMovesFromTheInvalidEditorToTheFirstInvalidChoice() {
         val form =
             nameForm(
-                required = false,
                 extraFields = """"mode":{"type":"string","title":"Mode","enum":["Fast","Safe"]}""",
                 extraRequired = """"mode"""",
             )
         render { ElicitationActionCard(form) }
         await(openableCard)
+        // Keep the mounted card in Touch while the sheet opens in Keyboard.
         withTouchMode(false) {
             openSheet()
-            text("Submit").focus().assertIsFocused().press(Key.Enter)
+            val submit = text("Submit")
+            submit.focus().assertIsFocused().press(Key.Enter)
+            node(hasSetTextAction()).assertIsFocused().performTextInput("Ada")
+            submit.focus().assertIsFocused().press(Key.Enter)
             text("This field is required.").assertIsDisplayed()
             text("Fast").assertIsFocused()
             assertTrue(api.writes.isEmpty())

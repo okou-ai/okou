@@ -122,42 +122,44 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() =
-        compose.withKeyboardInput {
-            withApi { api ->
-                api.response =
-                    browserInputResponse(
-                        browserInputField(
-                            "notes",
-                            FieldKind.TEXT,
-                            InputType.TEXTAREA,
-                            label = "Notes",
-                        ),
-                        checkboxField("agree", "Confirm notes"),
-                        selectField(
-                            "tags",
-                            "Tags",
-                            listOf(
-                                selectOption(0L, "", empty = true),
-                                selectOption(1L, "Priority"),
-                            ),
-                            multiple = true,
-                            fingerprint = "b".repeat(64),
-                        ),
-                    )
-                renderCard(api)
-                openSheet("Notes (required)")
-                val notes = compose.onNode(hasSetTextAction())
-                assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
-                click("Fill & return")
-                notes.assertIsFocused()
-                notes.performTextInput("Ready")
-                click("Fill & return")
-                text("Confirm notes (required)").assertIsFocused().performClick()
-                click("Fill & return")
-                text("Priority").assertIsFocused()
-            }
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() = withApi { api ->
+        api.response =
+            browserInputResponse(
+                browserInputField(
+                    "notes",
+                    FieldKind.TEXT,
+                    InputType.TEXTAREA,
+                    label = "Notes",
+                ),
+                checkboxField("agree", "Confirm notes"),
+                selectField(
+                    "tags",
+                    "Tags",
+                    listOf(
+                        selectOption(0L, "", empty = true),
+                        selectOption(1L, "Priority"),
+                    ),
+                    multiple = true,
+                    fingerprint = "b".repeat(64),
+                ),
+            )
+        renderCard(api)
+        waitCardText("Waiting for your confirmation")
+        // Only the new sheet window should start in keyboard mode.
+        withTouchMode(false) {
+            openSheet("Notes (required)")
+            val notes = compose.onNode(hasSetTextAction())
+            assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
+            click("Fill & return")
+            notes.assertIsFocused()
+            notes.performTextInput("Ready")
+            text("Fill & return").requestFocusAndAssert().performKeyInput { pressKey(Key.Enter) }
+            text("Confirm notes (required)").assertIsFocused().performClick()
+            click("Fill & return")
+            text("Priority").assertIsFocused()
+            api.assertNoApply()
         }
+    }
 
     @Test
     fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() =
@@ -927,20 +929,6 @@ class BrowserUserActionCardTest {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
         return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
             .toJsonResponse()
-    }
-
-    @Test
-    fun keyboardSheetFocusesTheInvalidCheckboxOverATouchCard() = withApi { api ->
-        api.response = browserInputResponse(checkboxField("agreement", "I agree"))
-        renderCard(api)
-        waitCardText("Waiting for your confirmation")
-        withTouchMode(false) {
-            openSheet("I agree (required)")
-            text("Fill & return").requestFocusAndAssert().performKeyInput { pressKey(Key.Enter) }
-            text(validationError).assertIsDisplayed()
-            text("I agree (required)").assertIsFocused()
-            api.assertNoApply()
-        }
     }
 
     @Test
