@@ -1552,9 +1552,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         val read = previewReads.getOrPut(id, ::PreviewRead)
         read.job?.cancel()
-        // Image and PDF viewers pin their own source. A directory needs the store's pin
-        // until the displayed file is replaced or withdrawn, even if this check fails.
-        if (before.content !is ArtifactContent.ReadyFile) read.releaseFile()
+        // A queued check can start before the image or PDF viewer can pin the new file.
+        // Archive and database listings rely on the store's pin throughout every check.
+        if (!read.pending && before.content !is ArtifactContent.ReadyFile) read.releaseFile()
         // A queued refresh can take over a failed first load without ever showing an error.
         val stillLoading = read.pending && before.content == null && before.problem == null
         val startedAt =

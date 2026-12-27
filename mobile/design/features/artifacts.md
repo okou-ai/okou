@@ -138,10 +138,11 @@ failures.
     including images opened inside a document, recheck on artifact changes.
     A scheduled retry covers changes received during its wait without
     restarting the delay or the skeleton timer. If a queued refresh takes over
-    a failed first load, keep the skeleton on its original schedule. Keep a
-    readable archive or SQLite listing available during the check and after
-    a temporary failure.
-    Clear it when access is revoked or the underlying file changes.
+    a failed first load, keep the skeleton on its original schedule. If an
+    image or PDF finishes loading just before a queued check, keep it readable
+    during the check and after a temporary failure. Do the same for archive
+    and SQLite listings on every check. Clear the preview when access is
+    revoked or the underlying file changes.
   - **Hosted websites and presentations:** Render both hosted websites and
     hosted HTML presentations live inside the same isolated full-viewport web
     viewer (see [Presentation viewer](media-viewers.md#presentation-viewer)),

@@ -13,9 +13,11 @@ import ai.okou.android.testImageContext
 import android.net.Uri
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
@@ -796,6 +798,78 @@ class ArtifactPdfDetectionTest {
             model.resume()
             val revoked = model.awaitProblem(pdfId, ArtifactProblem.Denied)
             assertAllNull(revoked?.content, revoked?.access)
+        }
+    }
+
+    @Test
+    fun queuedRefreshKeepsTheNewPdfAvailableToTheViewer() =
+        checkQueuedRefresh("queued.pdf", "application/pdf", "%PDF-1.7 queued") {
+            (it as Content.Pdf).source
+        }
+
+    @Test
+    fun queuedRefreshKeepsTheNewImageAvailableToTheViewer() =
+        checkQueuedRefresh("queued.png", "image/png", "PNG") {
+            (it as Content.OriginalImage).source
+        }
+
+    private fun checkQueuedRefresh(
+        filename: String,
+        contentType: String,
+        body: String,
+        sourceOf: (Content) -> PinnedDiskFile,
+    ) {
+        val id = "10000000-1000-4000-8000-000000000110"
+        val attempts = AtomicInteger()
+        val started = Channel<Int>(Channel.UNLIMITED)
+        val first = CountDownLatch(1)
+        val followUp = CountDownLatch(1)
+        withPdfCatalog(
+            routes = { path ->
+                when (path) {
+                    "/api/artifacts/catalog/$id" -> {
+                        val attempt = attempts.incrementAndGet()
+                        check(started.trySend(attempt).isSuccess)
+                        when (attempt) {
+                            1 -> {
+                                check(first.await(8, TimeUnit.SECONDS))
+                                catalogPdf(id, filename, filename, contentType = contentType)
+                            }
+                            in 2..4 -> {
+                                check(followUp.await(8, TimeUnit.SECONDS))
+                                MockResponse().setResponseCode(503)
+                            }
+                            else -> MockResponse().setResponseCode(403)
+                        }
+                    }
+                    "/artifact-bytes/$filename" -> MockResponse().setBody(body)
+                    else -> null
+                }
+            },
+        ) { _, _, model ->
+            releaseLatches(first, followUp) {
+                model.select(id)
+                assertEquals(1, started.receive())
+                model.previewStore.refreshActivePreviews()
+                first.countDown()
+                assertEquals(2, started.receive())
+
+                // The viewer has not mounted yet. Its first pin must still succeed.
+                val content = checkNotNull(model.observePreview(id).value?.content)
+                val source = sourceOf(content)
+                checkNotNull(source.pin()).use { assertEquals(body, source.file.readText()) }
+                followUp.countDown()
+                assertSame(content, model.awaitProblem(id, ArtifactProblem.Temporary)?.content)
+                assertEquals(4, attempts.get())
+                checkNotNull(source.pin()).close()
+
+                model.previewStore.refreshActivePreviews()
+                val denied = checkNotNull(model.awaitProblem(id, ArtifactProblem.Denied))
+                assertAllNull(denied.content, denied.access)
+                runCurrent()
+                assertNull(source.pin())
+                assertEquals(5, attempts.get())
+            }
         }
     }
 
