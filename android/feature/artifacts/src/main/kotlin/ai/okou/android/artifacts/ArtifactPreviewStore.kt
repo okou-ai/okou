@@ -243,26 +243,23 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     fun refreshActivePreviews(changedThreads: Set<String>? = null) {
+        // Document galleries use a cache scope in place of a chat ID. Their source is unknown.
+        fun matches(threadId: String?) =
+            changedThreads == null ||
+                threadId == null ||
+                threadId in changedThreads ||
+                threadId.startsWith(DocumentImageScopePrefix)
+
         if (!catalog.workspaceCatalogDenied) {
             for (slot in slots) {
                 val id = slot.selectedId ?: continue
-                val thread = slotChatId(slot)
-                if (
-                    id !in activePreviews &&
-                        (changedThreads == null || thread == null || thread in changedThreads)
-                )
-                    ensureSlotPreview(slot, id)
+                if (id !in activePreviews && matches(slotChatId(slot))) ensureSlotPreview(slot, id)
             }
         }
         val unavailable = catalog.historyUnavailableThreads
         for (id in activePreviews.keys.toList()) {
             val chatId = activePreviews[id]?.effectiveChatId ?: contextChatIdFor(id)
-            // Workspace previews can be invalidated before their source chat is known.
-            if (
-                chatId != null &&
-                    (chatId in unavailable || changedThreads != null && chatId !in changedThreads)
-            )
-                continue
+            if ((chatId != null && chatId in unavailable) || !matches(chatId)) continue
             val read = previewReads[id]
             if (read != null && read.job.isActive && !read.holdingFile) read.pending = true
             else readPreview(id, refresh = true)

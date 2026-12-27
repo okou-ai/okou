@@ -353,4 +353,6 @@ interface ArtifactChatReturnChannel {
     )
 }
 
-fun artifactDocumentImageScope(id: String): String = "document:$id"
+internal const val DocumentImageScopePrefix = "document:"
+
+fun artifactDocumentImageScope(id: String): String = "$DocumentImageScopePrefix$id"
