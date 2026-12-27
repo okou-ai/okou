@@ -40,7 +40,7 @@ internal abstract class PhoneFileFixture {
     protected var duplicate = false
     protected var secondName = "Projects"
     protected var onRootQuery: (() -> Unit)? = null
-    protected var afterLocalListing: (() -> Unit)? = null
+    protected var afterLocalListing: ((File) -> Unit)? = null
 
     protected fun installProvider(
         listedSize: Long? = null,
@@ -152,7 +152,7 @@ internal abstract class PhoneFileFixture {
                                             Document.FLAG_SUPPORTS_DELETE,
                                     )
                             }
-                            afterLocalListing?.invoke()
+                            afterLocalListing?.invoke(parent)
                             return@apply
                         }
                         if (parentDocumentId == loadingDirectory)

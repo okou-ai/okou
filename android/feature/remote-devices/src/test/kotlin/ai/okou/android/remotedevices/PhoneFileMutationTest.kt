@@ -287,6 +287,77 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     }
 
     @Test
+    fun recursiveRemovePreservesReplacementsAfterListingAnEmptyDirectory() =
+        withWritableFolder { root, session, mount ->
+            for (path in listOf("empty", "outer/sub")) {
+                val folder = root.resolve(path).apply { mkdirs() }
+                val moved = root.resolve("moved-${folder.name}")
+                afterLocalListing = { listed ->
+                    if (listed == folder) {
+                        afterLocalListing = null
+                        Files.move(folder.toPath(), moved.toPath())
+                        if (path == "empty") folder.writeText("keep")
+                        else assertTrue(folder.mkdir())
+                    }
+                }
+                val result =
+                    session.transfer().open("remove", "/$mount/${path.substringBefore('/')}") {
+                        put("recursive", true)
+                    }
+                assertEquals(409, result.status)
+                assertEquals("directory_changed", result.getValue("reason").jsonPrimitive.content)
+                assertFalse("changed" in result)
+                assertTrue(moved.isDirectory)
+                if (path == "empty") assertEquals("keep", folder.readText())
+                else assertTrue(folder.isDirectory)
+            }
+        }
+
+    @Test
+    fun recursiveRemoveReportsProgressWhenTheLastDirectoryIsReplaced() =
+        withWritableFolder { root, session, mount ->
+            val dir = root.resolve("folder").apply { mkdir() }
+            val child = dir.resolve("note").apply { writeText("old") }
+            val moved = root.resolve("moved")
+            onRootQuery = {
+                if (!child.exists()) {
+                    onRootQuery = null
+                    Files.move(dir.toPath(), moved.toPath())
+                    dir.writeText("keep")
+                }
+            }
+            val result =
+                session.transfer().open("remove", "/$mount/folder") { put("recursive", true) }
+            assertEquals(409, result.status)
+            assertEquals("directory_changed", result.getValue("reason").jsonPrimitive.content)
+            assertTrue(result.getValue("changed").jsonPrimitive.boolean)
+            assertTrue(checkNotNull(moved.list()).isEmpty())
+            assertEquals("keep", dir.readText())
+        }
+
+    @Test
+    fun renamePreservesASourceReplacedDuringDestinationLookup() =
+        withWritableFolder { root, session, mount ->
+            val source = root.resolve("note").apply { writeText("original") }
+            val moved = root.resolve("moved")
+            val target = root.resolve("dest").apply { mkdir() }
+            afterLocalListing = { listed ->
+                if (listed == target) {
+                    afterLocalListing = null
+                    Files.move(source.toPath(), moved.toPath())
+                    source.writeText("keep")
+                }
+            }
+            val result = session.transfer().rename("/$mount/note", "/$mount/dest/note")
+            assertEquals(409, result.status)
+            assertEquals("directory_changed", result.getValue("reason").jsonPrimitive.content)
+            assertFalse("changed" in result)
+            assertEquals("original", moved.readText())
+            assertEquals("keep", source.readText())
+            assertFalse(target.resolve("note").exists())
+        }
+
+    @Test
     fun recursiveRemoveDistinguishesAnActiveUploadFromAnUnknownStage() =
         withWritableFolder { root, session, mount ->
             val dir = root.resolve("folder").apply { mkdir() }

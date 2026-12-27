@@ -20,6 +20,7 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
@@ -376,22 +377,30 @@ internal class DocumentTree(
         return false
     }
 
-    private fun checkedSource(parent: PhoneDocument, source: File): PhoneDocument {
+    private fun checkedSource(parent: PhoneDocument, source: File): Pair<PhoneDocument, Any> {
         val entry = child(parent, source.name) ?: throw FileNotFoundException()
-        checkType(entry, source)
-        return entry
+        return entry to checkType(entry, source)
     }
 
-    private fun checkType(entry: PhoneDocument, source: File) {
-        val mode = Os.lstat(source.path).st_mode
-        val valid = if (entry.directory) OsConstants.S_ISDIR(mode) else OsConstants.S_ISREG(mode)
+    private fun File.attributes() =
+        Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+
+    private fun checkType(entry: PhoneDocument, source: File): Any {
+        val attributes = source.attributes()
+        val valid = if (entry.directory) attributes.isDirectory else attributes.isRegularFile
         if (!valid) throw SecurityException()
+        return attributes.fileKey() ?: throw FileOperationFailure(501)
+    }
+
+    // Provider lookups and recursive traversal can outlive the original name.
+    private fun File.verifySource(key: Any) {
+        if (attributes().fileKey() != key) throw FileOperationFailure(409, "directory_changed")
     }
 
     fun remove(parts: List<String>, recursive: Boolean, commit: (() -> Unit) -> Unit) {
         withParent(parts) { parent, from, verify ->
             val source = File(from.path, parts.last())
-            val entry = checkedSource(parent, source)
+            val (entry, key) = checkedSource(parent, source)
             if (entry.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
             if (recursive && entry.directory) {
                 val mount = localDirectory(directory()) ?: throw SecurityException()
@@ -399,13 +408,17 @@ internal class DocumentTree(
                     removeContents(
                         parts.size,
                         entry,
+                        key,
                         File(mount.path, parts.joinToString("/")),
                         commit,
                     )
                 }
             }
             verify()
-            commit { Files.delete(source.toPath()) }
+            commit {
+                source.verifySource(key)
+                Files.delete(source.toPath())
+            }
         }
     }
 
@@ -426,6 +439,7 @@ internal class DocumentTree(
     private fun removeContents(
         depth: Int,
         parent: PhoneDocument,
+        directoryKey: Any,
         location: File,
         commit: (() -> Unit) -> Unit,
     ) {
@@ -434,6 +448,11 @@ internal class DocumentTree(
             while (true) {
                 val batch = deletionBatch(parent)
                 if (batch.isEmpty()) return
+                // Follow the pinned descriptor itself, never a child link.
+                val pinned =
+                    Files.readAttributes(directory.path.toPath(), BasicFileAttributes::class.java)
+                if (pinned.fileKey() != directoryKey)
+                    throw FileOperationFailure(409, "directory_changed")
                 if (depth + 1 >= MaxPhonePathDepth) throw FileOperationFailure(501)
                 for (entry in batch) {
                     if (isUploadName(entry.name)) {
@@ -450,15 +469,17 @@ internal class DocumentTree(
                     )
                         throw SecurityException()
                     val file = File(directory.path, entry.name)
-                    checkType(entry, file)
+                    val key = checkType(entry, file)
                     if (entry.directory) {
-                        removeContents(depth + 1, entry, File(location, entry.name), commit)
+                        removeContents(depth + 1, entry, key, File(location, entry.name), commit)
                     }
-                    // Compare the name under the pinned mount with the open directory.
-                    // Only the descriptor-relative path is used for the actual change.
-                    if (!Files.isSameFile(location.toPath(), directory.path.toPath()))
-                        throw SecurityException()
-                    commit { Files.delete(file.toPath()) }
+                    commit {
+                        // Recheck both names locally without querying the provider again.
+                        if (location.attributes().fileKey() != directoryKey)
+                            throw SecurityException()
+                        file.verifySource(key)
+                        Files.delete(file.toPath())
+                    }
                 }
                 if (batch.size < 1024) return
             }
@@ -474,7 +495,7 @@ internal class DocumentTree(
     ) {
         withParent(parts) { parent, from, verifySource ->
             val source = File(from.path, parts.last())
-            val entry = checkedSource(parent, source)
+            val (entry, key) = checkedSource(parent, source)
             if (overwrite && entry.directory) throw FileOperationFailure(400, "is_directory")
             targetTree.withParent(destination) { other, to, verifyTarget ->
                 val target = File(to.path, destination.last())
@@ -491,6 +512,7 @@ internal class DocumentTree(
                 verifyTarget()
                 verifySource()
                 commit {
+                    source.verifySource(key)
                     val _ = to.move(source, target, mode)
                 }
             }
