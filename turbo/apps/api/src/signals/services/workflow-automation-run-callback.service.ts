@@ -150,10 +150,6 @@ export const advanceRecurringWorkflowSchedule$ = command(
       {
         values: {
           ...inFlightScheduleAdvanceValues(advance),
-          // Keep inputs queued by an older API until all pre-upgrade slots settle.
-          ...(scheduleType === "loop" && automation.pendingScheduleEventId
-            ? { lastLoopInputId: automation.pendingScheduleEventId }
-            : {}),
           pendingScheduleEventId: null,
         },
         where: and(
