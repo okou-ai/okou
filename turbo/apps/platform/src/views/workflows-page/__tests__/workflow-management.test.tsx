@@ -26,7 +26,10 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { findFastControl } from "../../okou-page/__tests__/chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "../../okou-page/__tests__/chat-message-experience-test-helpers.ts";
 import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 
@@ -255,9 +258,7 @@ test("a failed import session offers no copy action and reopening starts a fresh
   });
   const dialog = await openImportDialog(trigger);
   await within(dialog).findByText("The import session could not be opened.");
-  expect(
-    within(dialog).queryByRole("button", { name: "Copy prompt" }),
-  ).toBeNull();
+  expect(queryFastControl("button", "Copy prompt", dialog)).toBeNull();
   expect(
     within(dialog).queryByText("Imported skills appear here as they arrive."),
   ).toBeNull();
