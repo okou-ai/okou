@@ -863,5 +863,6 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.Unavailable -> UiR.string.okou_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
         ConversationShareProblem.AccessCheckFailed,
-        ConversationShareProblem.AccessFailed -> UiR.string.okou_link_save_failed
+        ConversationShareProblem.AccessRejected,
+        ConversationShareProblem.AccessUnconfirmed -> UiR.string.okou_link_save_failed
     }

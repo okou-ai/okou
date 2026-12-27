@@ -138,6 +138,9 @@ reply actions disabled so every tap toggles selection.
     `Share link` (when others can view). A new link is copied once as it opens.
     `Who can view` opens `Manage access` (a child panel level with
     [compact horizontal transition](../shared/motion.md#adaptive-panel-transitions)).
+    If a retry confirms the original audience and the change is then rejected,
+    keep the selected audience for editing. Back shows the confirmed audience
+    and its link actions. A failed check alone leaves link availability unchanged.
     Completed links also appear in Conversation Resources. Closing the panel
     returns to the chat.
 - **iOS:**
@@ -225,7 +228,9 @@ revoked access.
   - Verify Conversation Share selection crossfade, `Select all` /
     `Deselect all`, `Only me` default, `People in this workspace` option,
     snapshot scope, the `Link created` panel after creation, and child
-    `Manage access` Back.
+    `Manage access` Back. After an uncertain save, verify that a failed check
+    keeps `Copy link` hidden and a successful check followed by a rejected
+    change restores it for the confirmed audience.
   - Open `Share reply` (the `Preview` panel) and in-place `Share chat`
     selection mode with an assistant visual between two paragraphs. Verify its
     position, scroll past it, and check that disabling HTML previews shows the

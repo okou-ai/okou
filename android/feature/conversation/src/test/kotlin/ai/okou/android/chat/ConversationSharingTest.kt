@@ -28,14 +28,14 @@ class ConversationSharingTest {
                 Problem.AccessChanged,
                 Problem.Unavailable,
                 Problem.Unconfirmed,
+                Problem.AccessCheckFailed,
+                Problem.AccessUnconfirmed,
             )) {
             assertFalse(ready.copy(problem = problem).statusIsError(actionFailed = true))
         }
         assertTrue(ready.copy(problem = Problem.TooLarge).statusIsError())
         assertTrue(ready.copy(problem = Problem.CreateFailed).statusIsError())
-        val failed = ready.copy(problem = Problem.AccessFailed)
-        assertTrue(failed.statusIsError())
-        assertFalse(failed.copy(link = link.copy(accessConfirmed = false)).statusIsError())
+        assertTrue(ready.copy(problem = Problem.AccessRejected).statusIsError())
     }
 
     @Test
@@ -317,7 +317,7 @@ class ConversationSharingTest {
         visit.selectAudience(ShareAudience.PUBLIC)
         visit.saveAccess()
         val failed = visit.settled()
-        assertEquals(Problem.AccessFailed, failed.problem)
+        assertEquals(Problem.AccessUnconfirmed, failed.problem)
         assertEquals(ShareAudience.PRIVATE, failed.link?.audience)
         assertFalse(checkNotNull(failed.link).accessConfirmed)
         assertEquals(ShareAudience.PUBLIC, failed.audience)
@@ -329,6 +329,14 @@ class ConversationSharingTest {
         assertFalse(checkNotNull(visit.state.value.link).accessConfirmed)
         visit.manageAccess()
         assertEquals(ShareAudience.PUBLIC, visit.state.value.audience)
+        service.readError = 500
+        visit.saveAccess()
+        val unchecked = visit.settled()
+        assertEquals(Problem.AccessCheckFailed, unchecked.problem)
+        assertEquals(failed.link, unchecked.link)
+        assertEquals(ShareAudience.PUBLIC, unchecked.audience)
+        assertTrue(unchecked.canSaveAccess)
+        service.readError = null
         visit.saveAccess()
         val confirmed = checkNotNull(visit.settled().link)
         assertEquals(id, confirmed.id)
@@ -373,24 +381,26 @@ class ConversationSharingTest {
     }
 
     @Test
-    fun rateLimitedAccessCheckKeepsTheDraftAndReportsANeutralNotice() = runTest {
+    fun failedAccessChecksKeepTheConfirmedLinkAndDraftWithoutWriting() = runTest {
         val service = ShareService()
         val (visit, initial) = createSharedLink(service)
         visit.manageAccess()
         visit.selectAudience(ShareAudience.ORGANIZATION)
-        service.readError = 429
-        visit.saveAccess()
-        val failed = visit.settled()
-        assertEquals(Problem.AccessCheckFailed, failed.problem)
-        assertFalse(failed.statusIsError(actionFailed = true))
-        assertEquals(initial, failed.link)
-        assertEquals(ShareAudience.ORGANIZATION, failed.audience)
-        assertTrue(failed.canSaveAccess)
-        assertTrue(service.updates.isEmpty())
+        for (status in listOf(429, 500)) {
+            service.readError = status
+            visit.saveAccess()
+            val failed = visit.settled()
+            assertEquals(Problem.AccessCheckFailed, failed.problem)
+            assertFalse(failed.statusIsError(actionFailed = true))
+            assertEquals(initial, failed.link)
+            assertEquals(ShareAudience.ORGANIZATION, failed.audience)
+            assertTrue(failed.canSaveAccess)
+            assertTrue(service.updates.isEmpty())
+        }
     }
 
     @Test
-    fun rejectedAndRateLimitedAccessSavesKeepTheOriginalAudienceAndTheDraft() = runTest {
+    fun rejectedAccessSaveKeepsTheLinkButAConflictRequiresRecheckingIt() = runTest {
         val service = ShareService().apply { accessError = 400 }
         val (visit, initial) = createSharedLink(service)
         visit.manageAccess()
@@ -398,27 +408,44 @@ class ConversationSharingTest {
         visit.saveAccess()
         val settled = visit.settled()
         assertEquals(initial, settled.link)
-        assertEquals(Problem.AccessFailed, settled.problem)
+        assertEquals(Problem.AccessRejected, settled.problem)
         assertEquals(ShareAudience.ORGANIZATION, settled.audience)
         assertEquals(1, service.updates.size)
         service.accessError = 409
         visit.saveAccess()
         val conflict = visit.settled()
         assertEquals(initial.copy(accessConfirmed = false), conflict.link)
-        assertEquals(Problem.AccessFailed, conflict.problem)
+        assertEquals(Problem.AccessUnconfirmed, conflict.problem)
         assertEquals(ShareAudience.ORGANIZATION, conflict.audience)
-        val limitedService = ShareService().apply { accessError = 429 }
-        val (limitedVisit, limitedInitial) = createSharedLink(limitedService)
-        limitedVisit.manageAccess()
-        limitedVisit.selectAudience(ShareAudience.ORGANIZATION)
-        limitedVisit.saveAccess()
-        val limited = limitedVisit.settled()
-        assertEquals(3, limitedService.updates.size)
-        assertEquals(limitedInitial, limited.link)
-        assertTrue(checkNotNull(limited.link).accessConfirmed)
-        assertEquals(Problem.AccessFailed, limited.problem)
-        assertTrue(limited.statusIsError())
-        assertEquals(ShareAudience.ORGANIZATION, limited.audience)
+    }
+
+    @Test
+    fun rejectedRetryRestoresTheRecheckedAudienceAndKeepsTheDraft() = runTest {
+        for (status in listOf(400, 429)) {
+            val service = ShareService().apply { accessError = 500 }
+            val (visit, initial) = createSharedLink(service)
+            visit.manageAccess()
+            visit.selectAudience(ShareAudience.ORGANIZATION)
+            visit.saveAccess()
+            val uncertain = visit.settled()
+            assertEquals(Problem.AccessUnconfirmed, uncertain.problem)
+            assertFalse(uncertain.statusIsError())
+            assertEquals(initial.copy(accessConfirmed = false), uncertain.link)
+
+            service.accessError = status
+            visit.saveAccess()
+            val rejected = visit.settled()
+            assertEquals(Problem.AccessRejected, rejected.problem)
+            assertTrue(rejected.statusIsError())
+            assertEquals(initial, rejected.link)
+            assertEquals(ShareAudience.ORGANIZATION, rejected.audience)
+            assertTrue(rejected.canSaveAccess)
+            assertEquals(listOf(initial.id, initial.id), service.reads)
+            assertEquals(if (status == 429) 4 else 2, service.updates.size)
+            visit.backFromPanel()
+            assertEquals(ConversationSharePanel.Link, visit.state.value.panel)
+            assertEquals(initial, visit.state.value.link)
+        }
     }
 
     private fun TestScope.createVisit(

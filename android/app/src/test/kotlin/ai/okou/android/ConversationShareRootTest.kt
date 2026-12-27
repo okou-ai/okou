@@ -487,6 +487,25 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun rejectedRetryRestoresCopyForTheOriginalPrivateLink() {
+        val sharing = openReplyLink()
+        val id = checkNotNull(sharing.creates.single().id)
+        val responses = ConcurrentLinkedQueue(listOf(500, 400))
+        interceptSharedThreadPut { _, _ -> httpStatusResponse(responses.remove()) }
+        openAccess()
+        scrollClick("Anyone with the link")
+        panelAction("Save").clickAndExpect { awaitText("Last confirmed access · Only me") }
+        panelAction("Save").clickAndExpect { awaitText("Current access · Only me") }
+        text("Anyone with the link").assertIsSelected()
+        panelAction("Save").assertIsEnabled()
+        panelBack().clickAndExpect { awaitText("Link created") }
+        linkAccess("Only me").assertIsDisplayed()
+        assertShown(conversationShareUrl(id).toString(), "Copy link")
+        assertMissing("Share link")
+        assertEquals(listOf(id, id), sharing.visibilityReads.toList())
+    }
+
+    @Test
     fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
         val sharing = startSelection(selectAll = true)
         tag("conversation_share_create").clickAndExpect { awaitText("Link created") }
