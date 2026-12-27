@@ -99,6 +99,59 @@ class MailBatchDetailFreshnessTest {
         }
 
     @Test
+    fun aConflictRetiresTheDetailDiscardEvenIfTheRecheckMatches() = withDelayedSummary { release ->
+        val shown = mailDraft("Changed")
+        fixture[firstMailId] = shown
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        activateReviewing(firstMailId)
+        model.openDeleteConfirmation(firstMailId, shown)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+
+        withHeldRead({ release.complete(Unit) }) {
+            assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+            model.openDeleteConfirmation(firstMailId, shown)
+            assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        }
+
+        idle { model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }
+        assertTrue(fixture.deletes.isEmpty())
+        model.openDeleteConfirmation(firstMailId, shown)
+        assertNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+    }
+
+    @Test
+    fun delayedDetailActionsCannotInterruptTheBatchRecheck() {
+        val approval =
+            mailDraft("Approval")
+                .copy(
+                    gmailMessageId = "rev-a",
+                    gmailReview = GmailReviewState.APPROVAL,
+                    detailAvailable = false,
+                )
+        for (shown in listOf(mailDraft("Changed"), approval)) {
+            withDelayedSummary { release ->
+                fixture[firstMailId] = shown
+                model.selectBatchDraft(mailBatchId, firstMailId)
+                activateReviewing(firstMailId)
+                val latest = mailDraft("Latest")
+                fixture[firstMailId] = latest
+                withHeldRead({ release.complete(Unit) }) {
+                    step {
+                        if (shown == approval) model.requestRead(firstMailId, shown)
+                        else model.send(firstMailId, shown)
+                    }
+                    assertFalse(entryOf(firstMailId).busy)
+                    assertTrue(fixture.reviewActions.isEmpty())
+                }
+                assertEquals(latest, entryOf(firstMailId).draft)
+                assertEquals(latest.toReviewDraft(), row().summary)
+                assertTrue(row().canSend)
+                assertTrue(fixture.sends.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun returningWhileTheCheckIsRunningKeepsOnlyTheBatchObserver() = withDelayedSummary { release ->
         model.selectBatchDraft(mailBatchId, firstMailId)
         fixture[firstMailId] = mailDraft("Changed")

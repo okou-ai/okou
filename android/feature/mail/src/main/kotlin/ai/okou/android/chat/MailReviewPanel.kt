@@ -703,6 +703,7 @@ fun MailReviewPanel(
     val draft = entry?.draft
     val effectiveStatus = member.effectiveStatus(draft)
     val draftStatusAllowsWrite = effectiveStatus == MailDraftStatus.DRAFT
+    val rechecking = id != null && batchMemberReviews[id]?.rechecking == true
     val allDraftReviews = model.draftReviews.collectAsStateWithLifecycle()
     val draftReview by
         remember(allDraftReviews, id) {
@@ -782,6 +783,7 @@ fun MailReviewPanel(
                     OkouActionButton(
                         label = stringResource(MailR.string.mail_review_gmail_read),
                         onClick = { model.requestRead(id, draft) },
+                        enabled = !rechecking,
                     )
                 }
             }
@@ -826,7 +828,7 @@ fun MailReviewPanel(
                                     if (trash) model.delete(id, draft)
                                     else model.openDeleteConfirmation(id, draft)
                                 },
-                                enabled = entry.canDelete,
+                                enabled = entry.canDelete && !rechecking,
                                 treatment = OkouActionTreatment.Outline,
                                 destructive = true,
                                 layoutLabels = listOf(deleteLabel, deletingLabel),
@@ -835,7 +837,7 @@ fun MailReviewPanel(
                             OkouActionButton(
                                 label = if (sending) sendingLabel else sendLabel,
                                 onClick = { model.send(id, draft) },
-                                enabled = entry.canSend,
+                                enabled = entry.canSend && !rechecking,
                                 layoutLabels = listOf(sendLabel, sendingLabel),
                                 pending = sending,
                             )

@@ -238,10 +238,12 @@ that stops being ready.
     If a streamed summary conflicts with details just loaded during the same
     review, keep the verified subject in the row, even after Back. Show
     `Loading email draft…` and clear that row's selection and any affected
-    confirmation while rechecking it. Other rows remain usable. A new
-    confirmation uses the refreshed recipients and subject. If the check
-    fails, keep the row unselectable until a successful refresh. A missing
-    draft or loss of access clears its content.
+    confirmation while rechecking it. If its detail is still open, keep the
+    content visible and disable Send, Discard, Move to Trash and Review access
+    until the check finishes. Other rows remain usable. A new confirmation
+    uses the refreshed recipients and subject. If the check fails, keep the row
+    unselectable until a successful refresh. A missing draft or loss of access
+    clears its content.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /

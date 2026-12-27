@@ -924,8 +924,13 @@ class MailDraftModel(
         releaseInactiveBatch(batchId)
     }
 
+    // Starting a write or Gmail approval takes over the detail reader. Let the batch check
+    // settle first, even if the user tapped before the controls were disabled.
+    private fun detailForAction(id: String) =
+        mutable.value[id]?.takeUnless { needsBatchRecheck(id) }
+
     internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
-        val entry = mutable.value[id] ?: return
+        val entry = detailForAction(id) ?: return
         if (!entry.canDelete || entry.draft != draft) return
         updateDraftReview(id) { it.copy(deleteConfirmation = DeleteConfirmation(draft)) }
     }
@@ -1704,6 +1709,7 @@ class MailDraftModel(
                 currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT &&
                 (existing.rechecking || existing.summary != incoming)
         ) {
+            retireApproval(memberId, incoming)
             putBatchMemberReview(
                 batchId,
                 memberId,
@@ -2420,7 +2426,7 @@ class MailDraftModel(
     internal fun requestRead(id: String, draft: MailDraft) {
         if (
             draft.gmailReview != GmailReviewState.APPROVAL ||
-                mutable.value[id]?.draft != draft ||
+                detailForAction(id)?.draft != draft ||
                 id in activeWrites ||
                 id in unconfirmedWrites ||
                 id in openReviews ||
@@ -3205,7 +3211,7 @@ class MailDraftModel(
     }
 
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
-        val current = mutable.value[id] ?: return
+        val current = detailForAction(id) ?: return
         val allowed = if (sending) current.canSend else current.canDelete
         if (
             current.draft != reviewed ||
