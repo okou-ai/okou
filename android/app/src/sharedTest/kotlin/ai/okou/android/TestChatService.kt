@@ -45,11 +45,8 @@ open class TestChatService : TestChatBackend {
     override suspend fun deleteThread(threadId: String, eventId: String): Unit =
         error("Unexpected deletion")
 
-    override suspend fun createProject(
-        projectId: String,
-        name: String,
-        fromThreadId: String?,
-    ): ConfirmedProject = error("Unexpected Project creation")
+    override suspend fun createProject(request: CreateProjectRequest): ConfirmedProject =
+        error("Unexpected Project creation")
 
     override suspend fun projectDetail(projectId: String): ConfirmedProject =
         error("Unexpected Project lookup")

@@ -298,18 +298,8 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         writeNoContent { deleteThread(it, threadId, eventId) }
     }
 
-    suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        write(201) {
-            createProject(
-                it,
-                CreateProjectRequest(
-                    id = projectId,
-                    eventId = projectId,
-                    name = name,
-                    fromThreadId = fromThreadId,
-                ),
-            )
-        }
+    suspend fun createProject(request: CreateProjectRequest) =
+        write(201) { createProject(it, request) }
 
     suspend fun projectDetail(projectId: String) = read { projectDetail(it, projectId) }
 

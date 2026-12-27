@@ -312,27 +312,39 @@ function projectMutationStatement(
       SELECT EXISTS(SELECT 1 FROM published) AS written, EXISTS(SELECT 1 FROM reserved) AS reserved`;
 }
 
-function projectMutationGates(
-  owner: ProjectOwner,
-  input: ProjectMutation,
-  shared: boolean,
-): ProjectMutationGates {
-  return {
-    threadGate:
-      input.fromThreadId === undefined
-        ? sql`true`
-        : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`,
-    connectionGate:
-      input.kind === "created" && input.connectionId !== undefined
-        ? sql`EXISTS (SELECT 1 FROM ${computerUseHosts}
-            WHERE ${computerUseHosts.id}=${input.connectionId}::uuid
-            AND ${computerUseHosts.orgId}=${owner.orgId}
-            AND ${computerUseHosts.revokedAt} IS NULL
-            AND ${ne(computerUseHosts.hostKind, "android")}
-            AND ${shared ? sharedConnection(owner) : eq(computerUseHosts.userId, owner.userId)})`
-        : sql`true`,
-  };
-}
+/** Confirm shared membership, then recheck the host and grant in the publishing statement. */
+export const projectConnectionGate$ = command(
+  async (
+    { get, set },
+    owner: ProjectOwner,
+    connectionId: string,
+    browserSession: boolean,
+    signal: AbortSignal,
+  ) => {
+    let shared = false;
+    if (browserSession) {
+      const [host] = await get(db$)
+        .select({ id: computerUseHosts.id })
+        .from(computerUseHosts)
+        .where(
+          and(eq(computerUseHosts.id, connectionId), sharedConnection(owner)),
+        );
+      signal.throwIfAborted();
+      if (host) {
+        if (!(await set(mayUseSharedHost$, owner, signal))) {
+          return sql`false`;
+        }
+        shared = true;
+      }
+    }
+    return sql`EXISTS (SELECT 1 FROM ${computerUseHosts}
+      WHERE ${computerUseHosts.id}=${connectionId}::uuid
+      AND ${computerUseHosts.orgId}=${owner.orgId}
+      AND ${computerUseHosts.revokedAt} IS NULL
+      AND ${ne(computerUseHosts.hostKind, "android")}
+      AND ${shared ? sharedConnection(owner) : eq(computerUseHosts.userId, owner.userId)})`;
+  },
+);
 
 function projectMutationAvailability(
   input: ProjectMutation,
@@ -400,30 +412,22 @@ export const mutateProject$ = command(
     if (receipt) {
       return receiptMatches(owner, input, receipt) ? "written" : "conflict";
     }
-    let shared = false;
-    if (
-      input.kind === "created" &&
-      input.connectionId &&
-      input.browserSession
-    ) {
-      const [host] = await get(db$)
-        .select({ id: computerUseHosts.id })
-        .from(computerUseHosts)
-        .where(
-          and(
-            eq(computerUseHosts.id, input.connectionId),
-            sharedConnection(owner),
-          ),
-        );
-      signal.throwIfAborted();
-      if (host) {
-        if (!(await set(mayUseSharedHost$, owner, signal))) {
-          return "missing";
-        }
-        shared = true;
-      }
-    }
-    const gates = projectMutationGates(owner, input, shared);
+    const gates: ProjectMutationGates = {
+      threadGate:
+        input.fromThreadId === undefined
+          ? sql`true`
+          : sql`EXISTS (SELECT 1 FROM chat_threads t WHERE t.id=${input.fromThreadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId})`,
+      connectionGate:
+        input.kind === "created" && input.connectionId
+          ? await set(
+              projectConnectionGate$,
+              owner,
+              input.connectionId,
+              input.browserSession === true,
+              signal,
+            )
+          : sql`true`,
+    };
     // Capture the ordering and its event fence together. The existing owner
     // sequence arbitrates publication; stale calculations never mutate rows.
     const captured = await get(

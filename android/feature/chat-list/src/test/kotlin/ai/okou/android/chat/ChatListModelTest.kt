@@ -1822,7 +1822,8 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         assertFalse(empty.copy(source = ChatListSource.Cache).isDeletedForDraft(CHAT_PROJECT))
         assertFalse(empty.copy(phase = Phase.Loading).isDeletedForDraft(CHAT_PROJECT))
         for (phase in listOf(CreatePhase.Creating, CreatePhase.Checking, CreatePhase.Unconfirmed)) {
-            val creating = ProjectCreation(CHAT_PROJECT, "Research", phase, null)
+            val request = CreateProjectRequest(CHAT_PROJECT, CHAT_PROJECT, "Research")
+            val creating = ProjectCreation(request, phase)
             assertFalse(empty.copy(creation = creating).isDeletedForDraft(CHAT_PROJECT))
         }
     }
@@ -1848,7 +1849,10 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     fun temporaryCreateAndMoveFailuresUseTheSameOperationAndLookItUpBeforeRetrying() {
         val calls = mutableListOf<Pair<String, String>>()
         catchUpModelTest({
-            createProjectWrite = { projectId, name, fromThreadId ->
+            createProjectWrite = { request ->
+                val projectId = request.id
+                val name = request.name
+                val fromThreadId = request.fromThreadId
                 calls += "POST" to projectId
                 assertEquals("Research", name)
                 assertEquals(CHAT_PERSONAL, fromThreadId)
@@ -1878,11 +1882,127 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun onlyAbsolutePathsThatSurviveApiTrimmingCanBeBound() {
+        for (path in
+            listOf(
+                "",
+                "relative",
+                "~/Project",
+                "/x\n",
+                "/a\rb",
+                "/a\u0000b",
+                "/Atlas ",
+                "/Atlas\uFEFF",
+            )) {
+            assertFalse(path.validProjectPath())
+        }
+    }
+
+    @Test
+    fun folderAddressesKeepExactNamesAndStopAtHomeOrRoot() {
+        fun checkFolder(
+            home: String,
+            path: String,
+            address: String,
+            name: String?,
+            trail: List<String>,
+        ) {
+            val listing =
+                FolderRead.Listing(path, trail.dropLast(1).lastOrNull(), home, emptyList(), false)
+            val page = ProjectFolderBrowser.Page("host", "Studio", address)
+            page.complete(checkNotNull(page.request), listing)
+            val selected = checkNotNull(page.selection)
+            assertEquals(trail, selected.breadcrumbs)
+            assertEquals(address, ProjectFolder("host", selected.path, home, "Studio").displayPath)
+            assertEquals(name, selected.path.projectFolderName())
+        }
+        checkFolder("/", "/", "~", null, listOf("/"))
+        checkFolder("/", "/Atlas", "~/Atlas", "Atlas", listOf("/", "/Atlas"))
+        checkFolder("/home", "/home", "~", "home", listOf("/home"))
+        checkFolder(
+            "/home",
+            "/home2/Atlas",
+            "/home2/Atlas",
+            "Atlas",
+            listOf("/", "/home2", "/home2/Atlas"),
+        )
+        checkFolder(
+            "/",
+            "/Atlas /notes",
+            "~/Atlas /notes",
+            "notes",
+            listOf("/", "/Atlas ", "/Atlas /notes"),
+        )
+        val home = "/\u0301team\u0600"
+        val name = "\u0301Work"
+        checkFolder(home, "$home/$name", "~/$name", name, listOf(home, "$home/$name"))
+    }
+
+    @Test
+    fun aFolderReplyMustMatchTheRequestedSpelling() {
+        val listing = FolderRead.Listing("/home/é", "/home", "/home", emptyList(), false)
+        for (address in listOf("~/e\u0301", "~/é ", "~/é//")) {
+            val page = ProjectFolderBrowser.Page("host", "Studio", address)
+            page.complete(checkNotNull(page.request), listing)
+            assertNull(page.selection)
+            assertNull(page.read?.listing)
+        }
+    }
+
+    @Test
+    fun projectFolderPathLimitCountsUnicodeCodePoints() {
+        val path = "/📁" + "/folder".repeat(146)
+        assertTrue(path.validProjectPath())
+        assertFalse((path + "\u0301").validProjectPath())
+    }
+
+    @Test
+    fun aFolderIsPartOfTheCreateAndMoveReceiptIdentity() {
+        val writes = mutableListOf<CreateProjectRequest>()
+        catchUpModelTest({
+            createProjectWrite = {
+                writes += it
+                throw ApiFailure.IncompatibleResponse()
+            }
+            projectDetailRead = { throw httpError(404) }
+        }) { _, model ->
+            val folder = ProjectFolder("first", "/a", "/home", "Studio")
+            for (choice in
+                listOf(
+                    folder,
+                    folder.copy(home = "/new-home", computerName = "Renamed"),
+                    folder.copy(path = "/b"),
+                    folder.copy(path = "/b", connectionId = "second"),
+                    null,
+                )) {
+                val name = if (writes.isEmpty()) "\uFEFFNotes " else " Notes "
+                settleAfter { model.createProject(name, CHAT_PERSONAL, choice) }
+                assertEquals(CreatePhase.Unconfirmed, model.state.projectList.creation?.phase)
+            }
+            assertEquals(5, writes.size)
+            assertEquals(writes[0], writes[1])
+            assertEquals(4, writes.distinctBy { it.id }.size)
+            assertTrue(
+                writes.all {
+                    it.eventId == it.id && it.name == "Notes" && it.fromThreadId == CHAT_PERSONAL
+                },
+            )
+            assertEquals(
+                listOf("first", "first", "first", "second", null),
+                writes.map { it.connectionId },
+            )
+            assertEquals(listOf("/a", "/a", "/b", "/b", null), writes.map { it.path })
+        }
+    }
+
+    @Test
     fun editingAnUnconfirmedCreationStartsAnotherOperation() {
         val writes = mutableListOf<Pair<String, String>>()
         val lookups = mutableListOf<String>()
         catchUpModelTest({
-            createProjectWrite = { projectId, name, _ ->
+            createProjectWrite = { request ->
+                val projectId = request.id
+                val name = request.name
                 writes += projectId to name
                 if (writes.size == 1) throw ApiFailure.IncompatibleResponse()
                 confirmedProject(name, projectId, "a0")
@@ -1908,7 +2028,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         var attempts = 0
         var lookups = 0
         catchUpModelTest({
-            createProjectWrite = { _, _, _ ->
+            createProjectWrite = {
                 attempts++
                 throw httpError(429, retryAfter = 0L)
             }

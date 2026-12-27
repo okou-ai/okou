@@ -13,6 +13,7 @@ import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.chat.ProjectFolder
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
@@ -84,12 +85,19 @@ private val ComposerDestinationPanelSaver =
                     if (name.length > ComposerProjectNameInputLimit) emptyList()
                     else {
                         val selection = field.focusedSelection
-                        listOf(
-                            name,
-                            selection.start.coerceIn(0, name.length),
-                            selection.end.coerceIn(0, name.length),
-                            field.overlongSubmission == name.trim(),
-                        )
+                        buildList {
+                            add(name)
+                            add(selection.start.coerceIn(0, name.length))
+                            add(selection.end.coerceIn(0, name.length))
+                            add(field.overlongSubmission == field.normalizedName)
+                            panel.editor.folder?.let {
+                                add(it.connectionId)
+                                add(it.path)
+                                add(it.home)
+                                add(it.computerName)
+                                add(panel.editor.revoked)
+                            }
+                        }
                     }
                 }
             }
@@ -108,6 +116,16 @@ private val ComposerDestinationPanelSaver =
                                 restoreFocus = false,
                                 initialName = name,
                                 initialSelection = TextRange(start, end),
+                                initialFolder =
+                                    (saved.getOrNull(4) as? String)?.let { id ->
+                                        ProjectFolder(
+                                            id,
+                                            saved[5] as String,
+                                            saved[6] as String,
+                                            saved[7] as String,
+                                        )
+                                    },
+                                initiallyRevoked = saved.getOrNull(8) == true,
                             )
                         if (saved.getOrNull(3) == true) editor.field.submitProjectName()
                         ComposerDestinationPanel.NewProject(editor)

@@ -29,6 +29,15 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun projectPickerChecksPresenceWithoutLoadingSetupOrCloudUsage() = runHarness { h ->
+        h.service.listDevicesHandler = { listOf(device) }
+        runStep { h.model.setOpen(open = true, catalogOpen = false, folderPickerOnly = true) }
+        h.assertReads(1, cloud = 0)
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+        assertEquals(0, h.service.releaseCalls)
+    }
+
+    @Test
     fun freshMemoryCacheSurvivesCloseAndReopenWhileStaleSnapshotExpires() = runHarness { h ->
         openWith(h, device)
         assertEquals(listOf(device), h.ui.devices)

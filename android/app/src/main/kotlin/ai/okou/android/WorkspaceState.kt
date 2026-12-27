@@ -457,6 +457,7 @@ internal class WorkspaceState(
     var licensesVisit by mutableStateOf<OpenSourceLicensesVisit?>(null)
     var connectorNavigation by mutableStateOf<State<ConnectorUiState>?>(null)
     var connectorPermissionsOpen by mutableStateOf(false)
+    var projectFolderPickerOpen by mutableStateOf(false)
     var connectorEditorCreating by mutableStateOf(false)
     var pendingCreatedCustomConnector by mutableStateOf<ConnectorTarget?>(null)
     var connectorEditorOwnsBack by mutableStateOf(false)

@@ -44,6 +44,13 @@ abstract class ComputerSessionAccess internal constructor() {
         checkOwner: suspend () -> Unit,
     ): List<ChromeProfile>
 
+    internal abstract suspend fun listDirectories(
+        context: Context,
+        host: String,
+        path: String?,
+        checkOwner: suspend () -> Unit,
+    ): ComputerFolderResult
+
     abstract suspend fun searchWorkspaceFiles(
         context: Context,
         host: String,
@@ -146,6 +153,30 @@ internal class CanonicalComputerSessionAccess(
         query: String,
         checkOwner: suspend () -> Unit,
     ): List<WorkspaceFileMatch> =
+        withFiles(context, host, checkOwner) { stream ->
+            stream.requestWorkspaceFiles(root, query)
+            stream.finishRequest()
+            readWorkspaceFiles(stream::readChunk)
+        }
+
+    override suspend fun listDirectories(
+        context: Context,
+        host: String,
+        path: String?,
+        checkOwner: suspend () -> Unit,
+    ): ComputerFolderResult =
+        withFiles(context, host, checkOwner) { stream ->
+            stream.requestDirectories(path)
+            stream.finishRequest()
+            readDirectories(stream::readChunk)
+        }
+
+    private suspend fun <T : Any> withFiles(
+        context: Context,
+        host: String,
+        checkOwner: suspend () -> Unit,
+        request: suspend (QuicStream) -> T,
+    ): T =
         withControl(
             host = host,
             checkOwner = checkOwner,
@@ -153,13 +184,7 @@ internal class CanonicalComputerSessionAccess(
             services = listOf(ConnectComputerRequestServicesItem.SVC_FS),
             prepareTransport = { NodeTransport.install(context) },
         ) { connection, _ ->
-            connection.withStream { stream ->
-                handshake {
-                    stream.requestWorkspaceFiles(root, query)
-                    stream.finishRequest()
-                    readWorkspaceFiles(stream::readChunk)
-                }
-            }
+            connection.withStream { stream -> handshake { request(stream) } }
         }
 
     private suspend fun <T> withControl(

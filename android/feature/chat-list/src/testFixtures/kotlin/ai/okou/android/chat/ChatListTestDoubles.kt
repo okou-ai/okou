@@ -458,7 +458,7 @@ open class FakeChatListService : ChatListService {
     var pinReorderWrite: (suspend (String, String, String) -> Unit)? = null
     var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
     var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
-    var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
+    var createProjectWrite: (suspend (CreateProjectRequest) -> ConfirmedProject)? = null
     var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
     var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
 
@@ -512,9 +512,8 @@ open class FakeChatListService : ChatListService {
     override suspend fun projectEvents(since: Long) =
         projectEventsRead?.invoke(since) ?: EmptyProjectEvents
 
-    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        createProjectWrite?.invoke(projectId, name, fromThreadId)
-            ?: error("Unexpected Project creation")
+    override suspend fun createProject(request: CreateProjectRequest) =
+        createProjectWrite?.invoke(request) ?: error("Unexpected Project creation")
 
     override suspend fun projectDetail(projectId: String) =
         projectDetailRead?.invoke(projectId) ?: error("Unexpected Project lookup")

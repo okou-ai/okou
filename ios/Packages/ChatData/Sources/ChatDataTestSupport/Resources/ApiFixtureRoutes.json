@@ -101,9 +101,9 @@
 },
 {
   "operations": [
-    {"method":"POST","path":"/api/chat/events","body":119},
-    {"method":"POST","path":"/api/chat/events/catch-up","body":121},
-    {"method":"GET","path":"/api/chat/search","query":122}
+    {"method":"POST","path":"/api/chat/events","body":120},
+    {"method":"POST","path":"/api/chat/events/catch-up","body":122},
+    {"method":"GET","path":"/api/chat/search","query":123}
   ],
   "rules": [
     {"never":true},
@@ -222,12 +222,13 @@
     {"additionalProperties":0,"properties":{"kind":112},"required":["kind"],"types":["object"]},
     {"additionalProperties":0,"properties":{"kind":50,"projectId":3},"required":["kind","projectId"],"types":["object"]},
     {"literals":["new_project"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"kind":115,"projectId":3,"name":58},"required":["kind","projectId","name"],"types":["object"]},
-    {"oneOf":[113,114,116]},
-    {"additionalProperties":0,"properties":{"prompt":1,"threadId":108,"clientThreadId":3,"chatThreadEventId":3,"chatThreadSortEventId":3,"sourceRunId":3,"sourceEventId":3,"model":6,"runOptions":11,"userMessage":105,"computerUseHostId":106,"cloudBrowserEnabled":107,"hasTextContent":107,"realAgentInPreview":107,"revokesEventId":108,"interruptsRunId":108,"clientEventId":3,"destination":117},"required":["prompt","clientThreadId","chatThreadEventId","userMessage","hasTextContent","clientEventId","destination"],"types":["object"]},
-    {"anyOf":[109,110,111,118]},
+    {"maxLength":1024,"minLength":1,"trim":true,"types":["string"]},
+    {"additionalProperties":0,"properties":{"kind":115,"projectId":3,"name":58,"connectionId":3,"path":116},"required":["kind","projectId","name"],"types":["object"]},
+    {"oneOf":[113,114,117]},
+    {"additionalProperties":0,"properties":{"prompt":1,"threadId":108,"clientThreadId":3,"chatThreadEventId":3,"chatThreadSortEventId":3,"sourceRunId":3,"sourceEventId":3,"model":6,"runOptions":11,"userMessage":105,"computerUseHostId":106,"cloudBrowserEnabled":107,"hasTextContent":107,"realAgentInPreview":107,"revokesEventId":108,"interruptsRunId":108,"clientEventId":3,"destination":118},"required":["prompt","clientThreadId","chatThreadEventId","userMessage","hasTextContent","clientEventId","destination"],"types":["object"]},
+    {"anyOf":[109,110,111,119]},
     {"items":0,"maxItems":2,"minItems":2,"prefixItems":[3,85],"types":["array"]},
-    {"items":120,"types":["array"]},
+    {"items":121,"types":["array"]},
     {"properties":{"keyword":27},"required":["keyword"],"types":["object"]}
   ]
 },

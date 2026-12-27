@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.RenameDraft
 import ai.okou.android.normalizedRenameName
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,21 +87,25 @@ internal class RenameEditor(initialName: String) {
 class WorkspaceNameField(
     initialName: String = "",
     initialSelection: TextRange = TextRange(initialName.length),
+    private val normalize: (String) -> String = ::normalizedRenameName,
 ) {
     val input = TextFieldState(initialText = initialName, initialSelection = initialSelection)
+    val normalizedName: String
+        get() = normalize(input.text.toString())
+
     var focusedSelection: TextRange = input.selection
     var overlongSubmission by mutableStateOf<String?>(null)
         private set
 
     fun submitProjectName(): String? {
-        val name = input.text.toString().trim()
+        val name = normalizedName
         overlongSubmission = name.takeIf { it.length > ProjectNameLimit }
         return name.takeIf { it.length in 1..ProjectNameLimit }
     }
 
     internal fun clearLengthErrorOnEdit() {
         val rejected = overlongSubmission ?: return
-        if (normalizedRenameName(input.text) != rejected) overlongSubmission = null
+        if (normalizedName != rejected) overlongSubmission = null
     }
 }
 
@@ -109,8 +114,31 @@ class ProjectCreationEditor(
     initialName: String = "",
     val fromThreadId: String? = null,
     initialSelection: TextRange = TextRange(initialName.length),
+    initialFolder: ProjectFolder? = null,
+    initiallyRevoked: Boolean = false,
 ) {
-    val field = WorkspaceNameField(initialName, initialSelection)
+    val field = WorkspaceNameField(initialName, initialSelection, String::trimJsWhitespace)
+    var folder by mutableStateOf(initialFolder)
+        private set
+
+    internal var browser by mutableStateOf<ProjectFolderBrowser?>(null)
+    var revoked by mutableStateOf(initiallyRevoked)
+        internal set
+
+    val needsComputers: Boolean
+        get() = browser != null || folder != null
+
+    internal fun selectFolder(choice: ProjectFolder?) {
+        folder = choice
+        revoked = false
+        browser = null
+        if (choice != null && field.normalizedName.isEmpty()) {
+            val component = choice.path.projectFolderName() ?: return
+            val name = component.take(ProjectNameLimit).dropLastWhile(Char::isHighSurrogate)
+            field.input.setTextAndPlaceCursorAtEnd(name)
+            field.focusedSelection = field.input.selection
+        }
+    }
 }
 
 /** Retains workspace name forms and their focus destinations across Activity recreation. */
@@ -167,8 +195,7 @@ class WorkspaceNamePresentation : ViewModel() {
         val editor = projectCreation
         val matches =
             editor != null &&
-                editor.fromThreadId == creation.fromThreadId &&
-                normalizedRenameName(editor.field.input.text) == creation.name
+                creation.matches(editor.field.normalizedName, editor.fromThreadId, editor.folder)
         val projectId =
             creation.id.takeIf { id ->
                 matches && chats.uiState.value.projects.any { it.id == id }

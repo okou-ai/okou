@@ -26,7 +26,8 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             var receipt: ProjectEventsEventsItem? = null
             val service =
                 Service().apply {
-                    createProjectWrite = { id, _, _ ->
+                    createProjectWrite = { request ->
+                        val id = request.id
                         attemptId = id
                         calls += "POST"
                         if (lookupPending) throw httpError(503)

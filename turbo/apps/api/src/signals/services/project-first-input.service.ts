@@ -15,6 +15,7 @@ import { conflict } from "../../lib/error";
 import { db$ } from "../external/db";
 import {
   captureProjectOrder,
+  projectConnectionGate$,
   reserveProjectEventsSql,
   type ProjectOwner,
 } from "./project.service";
@@ -38,14 +39,14 @@ function namedProjectFirstInput(
   const order$ = captureProjectOrder(owner);
   return computed(async (get) => {
     const order = await get(order$);
-    const { projectId, name } = destination;
+    const { projectId, name, connectionId, path } = destination;
     const { userId, orgId } = owner;
     const sortOrder = lastProjectSortOrder(order.projects);
     return {
       sequence: reserveProjectEventsSql(owner, order.seq, 1),
       row: normalChatInputInsertSql(
         projects,
-        { userId, orgId, id: projectId, name, sortOrder },
+        { userId, orgId, id: projectId, name, sortOrder, connectionId, path },
         sql`EXISTS (SELECT 1 FROM normal_send_project_sequence)`,
         sql`DO NOTHING`,
       ),
@@ -59,6 +60,8 @@ function namedProjectFirstInput(
           projectId,
           kind: "created",
           name,
+          connectionId,
+          path,
           sortOrder,
           fromThreadId: threadId,
         },
@@ -114,19 +117,36 @@ function projectFirstInputEligibility(
   return { gate: sql`true`, failures: [] };
 }
 
-export function projectFirstInputPublication(
-  owner: ProjectOwner,
-  destination: ProjectFirstInputDestination,
-  threadId: string,
-) {
-  const namedProject$ =
-    destination.kind === "new_project"
-      ? namedProjectFirstInput(owner, destination, threadId)
-      : undefined;
-  const { gate, failures } = projectFirstInputEligibility(owner, destination);
-  return computed(async (get) => {
+export const projectFirstInputPublication$ = command(
+  async (
+    { get, set },
+    owner: ProjectOwner,
+    destination: ProjectFirstInputDestination,
+    threadId: string,
+    signal: AbortSignal,
+  ) => {
+    const { gate, failures } = projectFirstInputEligibility(owner, destination);
+    const creating = destination.kind === "new_project";
+    // First-input destinations require a session. A failed guard rolls back
+    // the entire publication, including the project and list event sequences.
+    if (creating && destination.connectionId) {
+      const access = await set(
+        projectConnectionGate$,
+        owner,
+        destination.connectionId,
+        true,
+        signal,
+      );
+      failures.unshift({
+        suffix: "PROJECT_CONNECTION",
+        condition: sql`NOT ${access}`,
+        response: projectDestinationUnavailable,
+      });
+    }
     return {
-      newProject: namedProject$ ? await get(namedProject$) : undefined,
+      newProject: creating
+        ? await get(namedProjectFirstInput(owner, destination, threadId))
+        : undefined,
       gate,
       failures: [
         ...failures,
@@ -137,8 +157,8 @@ export function projectFirstInputPublication(
         },
       ],
     };
-  });
-}
+  },
+);
 
 /** Match immutable acceptance against the original destination, even after a move or rename. */
 export const readProjectFirstInputReceipt$ = command(
@@ -158,6 +178,8 @@ export const readProjectFirstInputReceipt$ = command(
         createdAt: chatEvents.createdAt,
         projectOrigin: projectEvents.fromThreadId,
         projectName: projectEvents.name,
+        connectionId: projectEvents.connectionId,
+        path: projectEvents.path,
       })
       .from(chatThreadEvents)
       .innerJoin(chatThreads, eq(chatThreadEvents.chatThreadId, chatThreads.id))
@@ -201,7 +223,10 @@ export const readProjectFirstInputReceipt$ = command(
     const createdWithChat = receipt.projectOrigin === clientThreadId;
     const matches =
       destination.kind === "new_project"
-        ? createdWithChat && receipt.projectName === destination.name
+        ? createdWithChat &&
+          receipt.projectName === destination.name &&
+          receipt.connectionId === (destination.connectionId ?? null) &&
+          receipt.path === (destination.path ?? null)
         : !createdWithChat;
     if (!matches) {
       return undefined;

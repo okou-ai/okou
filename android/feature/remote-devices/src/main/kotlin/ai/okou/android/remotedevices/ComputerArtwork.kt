@@ -62,7 +62,7 @@ internal fun ComputerSetupPicture(linux: Boolean, modifier: Modifier = Modifier)
 }
 
 @DrawableRes
-internal fun RemoteDeviceItem.picture(): Int =
+fun RemoteDeviceItem.picture(): Int =
     when {
         isAndroidHost -> R.drawable.okou_computer_phone
         sharedWithMe -> R.drawable.okou_computer_display

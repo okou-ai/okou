@@ -606,6 +606,7 @@ class FakeComposerDestinationPicker(
     @Composable
     override fun Overlay(
         selected: DraftSendDestination,
+        unavailable: Boolean,
         visible: Boolean,
         onSelect: (DraftSendDestination) -> Unit,
     ) {

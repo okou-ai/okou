@@ -47,7 +47,14 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         val showDialog = mutableStateOf(false)
         compose.setOkouContent {
             if (showDialog.value) {
-                CreateProjectNameDialog(createEditor, create = {}, dismiss = {})
+                ProjectDestinationDialog(
+                    createEditor,
+                    computers = null,
+                    selectedName = null,
+                    selectedFolder = null,
+                    select = { _, _ -> },
+                    dismiss = {},
+                )
             } else {
                 Column(Modifier.padding(16.dp)) {
                     OkouActionButton(

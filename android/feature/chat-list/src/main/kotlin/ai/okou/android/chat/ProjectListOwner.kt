@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.markContentReadStart
@@ -36,11 +37,23 @@ internal enum class ProjectCreatePhase {
 }
 
 internal data class ProjectCreation(
-    val id: String,
-    val name: String,
+    private val request: CreateProjectRequest,
     val phase: ProjectCreatePhase,
-    val fromThreadId: String?,
-)
+) {
+    val id
+        get() = request.id
+
+    val fromThreadId
+        get() = request.fromThreadId
+
+    val pendingRequest
+        get() = request.takeIf { phase.inProgress || phase == ProjectCreatePhase.Unconfirmed }
+
+    fun matches(name: String, fromThreadId: String?, folder: ProjectFolder?): Boolean =
+        request.name == name &&
+            request.fromThreadId == fromThreadId &&
+            folder.matchesBinding(request.connectionId, request.path)
+}
 
 internal data class ProjectRenameRejection(val projectId: String, val eventId: String)
 
@@ -89,11 +102,7 @@ internal constructor(
     fun isDeletedForDraft(id: String): Boolean {
         if (isDeleting(id)) return true
         if (source != ChatListSource.Network || phase != ChatReadPhase.Ready) return false
-        if (
-            creation?.id == id &&
-                (creation.phase.inProgress || creation.phase == ProjectCreatePhase.Unconfirmed)
-        )
-            return false
+        if (creation?.pendingRequest?.id == id) return false
         return rows.none { it.id == id }
     }
 
@@ -150,7 +159,9 @@ internal class ProjectListOwner(
 
     private var confirmedProjects: ConfirmedProjects? = null
     private var persistedCacheEpoch: Long? = null
-    private var createRequest: CreateRequest? = null
+    private val createRequest
+        get() = state.creation?.pendingRequest
+
     private val createReceipts = mutableMapOf<String, ConfirmedProject>()
     private val renameReceipts = mutableMapOf<String, ProjectRenameReceipt>()
     private var projectRename: ProjectRename? = null
@@ -180,8 +191,6 @@ internal class ProjectListOwner(
         val rows: List<ConfirmedProject>,
         val hasArchiveMetadata: Boolean,
     )
-
-    private data class CreateRequest(val id: String, val name: String, val fromThreadId: String?)
 
     private data class ProjectRename(val id: String, val name: String, val eventId: String) {
         val submission: RenameSubmission
@@ -409,40 +418,57 @@ internal class ProjectListOwner(
             candidate
         }
 
-    fun createProject(input: String, fromThreadId: String?) {
+    fun createProject(
+        input: String,
+        fromThreadId: String?,
+        folder: ProjectFolder?,
+        refreshComputers: (() -> Unit)?,
+    ) {
         if (!current()) return
-        val phase = state.creation?.phase
-        val name = input.trim()
+        val creation = state.creation
+        val phase = creation?.phase
+        val name = input.trimJsWhitespace()
         if (
             phase?.inProgress == true ||
                 phase == ProjectCreatePhase.Confirmed ||
                 name.length !in 1..ProjectNameLimit
         )
             return
-        val retry = createRequest?.takeIf {
-            phase == ProjectCreatePhase.Unconfirmed &&
-                it.name == name &&
-                it.fromThreadId == fromThreadId
-        }
-        submitCreation(
-            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name, fromThreadId),
-            checking = retry != null,
-        )
+        val retry =
+            creation
+                ?.takeIf {
+                    it.phase == ProjectCreatePhase.Unconfirmed &&
+                        it.matches(name, fromThreadId, folder)
+                }
+                ?.pendingRequest
+        val request =
+            retry
+                ?: run {
+                    val id = newProjectOperationId(wallMillis())
+                    CreateProjectRequest(
+                        id = id,
+                        eventId = id,
+                        name = name,
+                        fromThreadId = fromThreadId,
+                        connectionId = folder?.connectionId,
+                        path = folder?.path,
+                    )
+                }
+        submitCreation(request, retry != null, refreshComputers)
     }
 
     fun dismissProjectCreation() {
         if (!current() || state.creation?.phase?.inProgress == true) return
-        createRequest = null
         state = state.copy(creation = null)
     }
 
-    private fun submitCreation(request: CreateRequest, checking: Boolean) {
-        createRequest = request
+    private fun submitCreation(
+        request: CreateProjectRequest,
+        checking: Boolean,
+        refreshComputers: (() -> Unit)?,
+    ) {
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
-        state =
-            state.copy(
-                creation = ProjectCreation(request.id, request.name, phase, request.fromThreadId),
-            )
+        state = state.copy(creation = ProjectCreation(request, phase))
         scope.launch {
             fun showPhase(phase: ProjectCreatePhase) {
                 val creation = checkNotNull(state.creation)
@@ -460,11 +486,7 @@ internal class ProjectListOwner(
                         observed
                             ?: try {
                                 showPhase(ProjectCreatePhase.Creating)
-                                service.createProject(
-                                    request.id,
-                                    request.name,
-                                    request.fromThreadId,
-                                )
+                                service.createProject(request)
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (
@@ -492,7 +514,10 @@ internal class ProjectListOwner(
                         if (createRequest !== request) return@launch
                         continue
                     }
-                    if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                    if (error is ApiFailure.Http && error.status == 404) {
+                        // A missing source chat and a revoked share both return 404.
+                        if (request.connectionId != null) refreshComputers?.invoke()
+                    } else onFailure(error)
                     requireCurrent()
                     val observed = if (uncertain) observeCreationAfterFailure(request.id) else null
                     if (createRequest !== request) return@launch
@@ -502,7 +527,6 @@ internal class ProjectListOwner(
                         val result =
                             if (uncertain) ProjectCreatePhase.Unconfirmed
                             else ProjectCreatePhase.Rejected
-                        if (!uncertain) createRequest = null
                         showPhase(result)
                     }
                     return@launch
@@ -543,7 +567,6 @@ internal class ProjectListOwner(
         if (confirmedRows().none { it.id == id } && !hasProjectReceipt(id)) {
             createReceipts[id] = project
         }
-        createRequest = null
         val creation = checkNotNull(state.creation)
         publishProjects(state.copy(creation = creation.copy(phase = ProjectCreatePhase.Confirmed)))
         invalidate()
@@ -765,11 +788,9 @@ internal class ProjectListOwner(
         // A create and subsequent delete can arrive in the same batch.
         val settledCreation =
             if (
-                creation != null &&
-                    createRequest != null &&
+                creation?.pendingRequest != null &&
                     (confirmed.any { it.id == creation.id } || hasProjectReceipt(creation.id))
             ) {
-                createRequest = null
                 creation.copy(phase = ProjectCreatePhase.Confirmed)
             } else creation
         val createdFromChat =

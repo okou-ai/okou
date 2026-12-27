@@ -387,7 +387,8 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 .isDeletedForDraft(CHAT_PROJECT)
         assertTrue(deleted)
         fun deletedWhile(phase: ProjectCreatePhase): Boolean {
-            val creation = ProjectCreation("new-project", "Draft", phase, fromThreadId = null)
+            val request = CreateProjectRequest("new-project", "new-project", "Draft")
+            val creation = ProjectCreation(request, phase)
             return networkReady
                 .copy(rows = emptyList(), creation = creation)
                 .isDeletedForDraft("new-project")
