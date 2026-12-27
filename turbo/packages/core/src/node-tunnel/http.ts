@@ -220,38 +220,22 @@ async function writeBody(
   await writer.write(encoder.encode("0\r\n\r\n"));
 }
 
-function requiredFileFeature({ method, path, headers }: NodeTunnelRequest) {
-  // The node routes both origin-form and absolute-form targets by pathname.
-  const { pathname, searchParams } = new URL(path, `http://${NODE_HOST}`);
-  function option(name: string) {
-    const values = searchParams.getAll(name);
-    if (values.length > 1) {
-      throw new NodeTunnelError("bad_request", `Duplicate ${name} option`);
-    }
-    return values[0];
+function fileOption(params: URLSearchParams, name: string) {
+  const values = params.getAll(name);
+  if (values.length > 1) {
+    throw new NodeTunnelError("bad_request", `Duplicate ${name} option`);
   }
-  function flag(name: string, defaultValue = false) {
-    const value = option(name);
-    if (value === undefined) return defaultValue;
-    if (value !== "true" && value !== "false") {
-      throw new NodeTunnelError("bad_request", `Invalid ${name} option`);
-    }
-    return value === "true";
-  }
+  return values[0];
+}
+
+function fileConditionFeature(
+  { method, headers }: NodeTunnelRequest,
+  { pathname, searchParams }: URL,
+) {
   const write = method === "PUT" && pathname === "/v1/fs/write";
   const read = method === "GET" && pathname === "/v1/fs/read";
-  if (
-    write ||
-    (method === "POST" &&
-      (pathname === "/v1/fs/mkdir" || pathname === "/v1/fs/remove"))
-  ) {
-    option("path");
-  } else if (method === "POST" && pathname === "/v1/fs/rename") {
-    option("source");
-    option("destination");
-  }
   // Older peers ignore conditions they don't understand.
-  const expected = option("expectedVersion");
+  const expected = fileOption(searchParams, "expectedVersion");
   const conditions = Object.entries(headers ?? {}).filter(([name]) => {
     return name.toLowerCase().startsWith("if-");
   });
@@ -275,9 +259,36 @@ function requiredFileFeature({ method, path, headers }: NodeTunnelRequest) {
     }
     return "fileVersion";
   }
+  return undefined;
+}
+
+function requiredFileFeature(request: NodeTunnelRequest) {
+  // The node routes both origin-form and absolute-form targets by pathname.
+  const url = new URL(request.path, `http://${NODE_HOST}`);
+  const { pathname, searchParams } = url;
+  if (request.method === "PUT" || request.method === "POST") {
+    if (pathname === "/v1/fs/rename") {
+      fileOption(searchParams, "source");
+      fileOption(searchParams, "destination");
+    } else {
+      fileOption(searchParams, "path");
+    }
+  }
+  const condition = fileConditionFeature(request, url);
+  if (condition) return condition;
+  function flag(name: string, defaultValue = false) {
+    const value = fileOption(searchParams, name);
+    if (value === undefined) return defaultValue;
+    if (value !== "true" && value !== "false") {
+      throw new NodeTunnelError("bad_request", `Invalid ${name} option`);
+    }
+    return value === "true";
+  }
   switch (pathname) {
     case "/v1/fs/write":
-      return write && !flag("overwrite", true) ? "writeNoOverwrite" : undefined;
+      return request.method === "PUT" && !flag("overwrite", true)
+        ? "writeNoOverwrite"
+        : undefined;
     case "/v1/fs/mkdir":
       return flag("parents") ? "mkdirParents" : "mkdir";
     case "/v1/fs/remove":

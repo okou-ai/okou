@@ -469,7 +469,9 @@ internal class DocumentTree(
                 // Resolving either path may block while the other parent moves.
                 verifyTarget()
                 verifySource()
-                commit { to.move(source, target, mode) }
+                commit {
+                    val _ = to.move(source, target, mode)
+                }
             }
         }
     }
