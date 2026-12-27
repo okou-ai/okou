@@ -184,7 +184,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
@@ -441,7 +441,7 @@ jobs:
   lint:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest-8-cores' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - *android-checkout
@@ -453,6 +453,12 @@ jobs:
       - *android-sdk
       - name: Run source checks and Debug lint
         working-directory: android
+        env:
+          # Use 8 workers and an 8 GiB heap on 32 GiB merge_group runners; keep 6 GiB / 4 workers on 16 GiB runners.
+          GRADLE_OPTS: >-
+            -Dorg.gradle.jvmargs='${{ github.event_name == 'merge_group' && '-Xmx8g' || '-Xmx6g' }} -Dfile.encoding=UTF-8'
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=${{ github.event_name == 'merge_group' && '8' || '4' }}
         run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
       - *report-r2-gradle-cache
 
@@ -620,7 +626,7 @@ jobs:
       needs.detect.outputs.reused-ci != 'true' &&
       (needs.node.result == 'success' ||
         (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
@@ -674,10 +680,11 @@ jobs:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # Cold Kotlin compilation and R8 share a JVM. Leave room for R8's JIT-compiled methods.
+          # Use 8 workers and an 8 GiB heap on 32 GiB merge_group runners; keep 6 GiB / 4 workers on 16 GiB runners.
           GRADLE_OPTS: &r8-gradle-opts >-
-            -Dorg.gradle.jvmargs='-Xmx6g -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
+            -Dorg.gradle.jvmargs='${{ github.event_name == 'merge_group' && '-Xmx8g' || '-Xmx6g' }} -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
             -Dorg.gradle.parallel=true
-            -Dorg.gradle.workers.max=4
+            -Dorg.gradle.workers.max=${{ github.event_name == 'merge_group' && '8' || '4' }}
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --format apk --install-emulator
       - name: Verify the Release APK artifact pair exists
@@ -731,7 +738,7 @@ jobs:
       needs.detect.outputs.reused-ci != 'true' &&
       (needs.node.result == 'success' ||
         (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'merge_group' && 'ubuntu-latest-8-cores' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
@@ -1126,8 +1133,8 @@ jobs:
           set -euo pipefail
           prefix="jvm-results/android-jvm-results-${GITHUB_SHA}-shard-"
           python3 android/scripts/check-app-test-sharding.py --verify-junit \
-            "${prefix}0" "${prefix}1" "${prefix}2" "${prefix}3" \
-            "${prefix}4" "${prefix}5" "${prefix}6" "${prefix}7"
+            "${prefix}0" "${prefix}1" "${prefix}2" "${prefix}3" "${prefix}4" \
+            "${prefix}5" "${prefix}6" "${prefix}7" "${prefix}8" "${prefix}9"
       - name: Download Debug device shard results
         id: download
         if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'

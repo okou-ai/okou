@@ -943,6 +943,7 @@ class R2CiCacheTest(unittest.TestCase):
                 ("app-jvm-tests", "1", "true"),
                 ("app-jvm-tests", "5", "true"),
                 ("app-jvm-tests", "7", "true"),
+                ("app-jvm-tests", "9", "true"),
                 ("app-jvm-tests", "invalid", "false"),
                 ("app-jvm-tests", "-1", "false"),
                 ("app-jvm-tests", "../0", "false"),
