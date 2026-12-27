@@ -47,7 +47,7 @@ class RunControlsOwner {
     private class Read(val connection: Connection) {
         private val pending = mutableMapOf<String, Check>()
         private val newerWrites = mutableSetOf<String>()
-        private var refreshUnchanged = false
+        private var resumeRefreshPending = false
         var job: Job? = null
 
         val pendingIds: Set<String>
@@ -69,14 +69,22 @@ class RunControlsOwner {
 
         fun coveredIds() = pending.keys - newerWrites
 
-        fun finish(covered: Set<String>, unsettled: Set<String>, succeeded: Boolean): Boolean {
-            if (!succeeded) pending.keys.removeAll(covered)
-            // A peer can confirm a newer write before its turn. Keep its resume refresh.
+        fun finish(
+            covered: Set<String>,
+            unsettled: Set<String>,
+            before: HistoryCheckpoint?,
+            checkpoint: HistoryCheckpoint?,
+        ): Boolean {
             val completed = pending.keys.filter { it in covered || it !in unsettled }
             for (id in completed) {
-                if (pending.remove(id) == Check.Resume) refreshUnchanged = true
+                // A peer can confirm a command even if our own read fails.
+                val needsRefresh = checkpoint != null || id !in unsettled
+                if (pending.remove(id) == Check.Resume && needsRefresh) resumeRefreshPending = true
             }
-            return refreshUnchanged && pending.isEmpty()
+            val changed = checkpoint != null && checkpoint !== before
+            val refresh = changed || (resumeRefreshPending && pending.isEmpty())
+            if (refresh) resumeRefreshPending = false
+            return refresh
         }
     }
 
@@ -406,9 +414,7 @@ class RunControlsOwner {
             val checked = reading.coveredIds()
             if (checkpoint == null) markInterrupted(checked)
             else reconcile(connection, checkpoint, checked)
-            val refreshUnchanged =
-                reading.finish(checked, mutable.value.phases.keys, succeeded = checkpoint != null)
-            if (checkpoint != null && (checkpoint !== before || refreshUnchanged))
+            if (reading.finish(checked, mutable.value.phases.keys, before, checkpoint))
                 invalidate(threadId)
         }
     }

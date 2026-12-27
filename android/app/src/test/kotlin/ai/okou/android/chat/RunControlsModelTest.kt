@@ -454,10 +454,10 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
-    fun resumeRefreshesTheOriginalWindowWhenAPeerConfirmsTheQueuedSkip() =
-        controlsTest(initial = runWithQueue) { f ->
+    fun resumeRefreshesTheOriginalWindowWhenAPeerConfirmsTheQueuedSkip() = runTest {
+        for (readFails in listOf(false, true)) withControls(initial = runWithQueue) { f ->
             val stop = f.retryableStop()
-            f.withHeldCheck(start = { checkStop(stop.id) }) { gate ->
+            f.withHeldCheck(start = { checkStop(stop.id) }, fail = readFails) { gate ->
                 val skip = f.acceptSkip()
                 f.controls.check(CHAT_PERSONAL)
                 assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
@@ -471,10 +471,12 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     gate.open()
                     f.history.uiState.first { it.transcript?.pendingInputIds?.isEmpty() == true }
                     assertEquals(Phase.Retryable, f.controls.state.phases[stop.id])
+                    assertTrue(f.controls.state.actionFailures.isEmpty())
                     f.assertPosts(2)
                 }
             }
         }
+    }
 
     @Test
     fun retriedStopGetsAFreshStatusReadAfterAnOlderSkipCheckFails() =
