@@ -9,6 +9,10 @@ import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import { sessionStorageSignals } from "../external/session-storage.ts";
+import {
+  integrationPath,
+  isConnectorOAuthPath,
+} from "../integration-continuation.ts";
 import { ROUTES } from "../route-paths.ts";
 import { jsonParseOr } from "../utils.ts";
 
@@ -26,12 +30,9 @@ const lifetime = 15 * 60_000;
 // Capture once before telemetry or Clerk can read the current URL. Only an
 // opaque, time-limited continuation can cross a sign-in in this tab.
 export const captureConnectorOAuth$ = command(({ set }) => {
-  const path = location.pathname.toLowerCase().replace(/\/$/u, "");
+  const path = integrationPath(location.pathname);
   const params = new URLSearchParams(location.search);
-  if (
-    path === ROUTES.connectorOAuthReturn ||
-    path === ROUTES.connectorOAuthConfirm
-  ) {
+  if (isConnectorOAuthPath(path)) {
     const confirm = path === ROUTES.connectorOAuthConfirm;
     if (confirm ? !params.has("attemptId") : !location.hash) {
       return;

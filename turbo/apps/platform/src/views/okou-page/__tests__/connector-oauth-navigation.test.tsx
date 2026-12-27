@@ -94,21 +94,63 @@ test.each([
   },
 );
 
-test("a wrong account can recover the browser return without disclosing the ticket", async () => {
-  context.mocks.api(
-    connectorOAuthCompletionContract.complete,
-    ({ respond }) => {
-      return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Wrong session" },
-      });
-    },
-  );
+const originalToken = "original-token";
+
+async function switchBackToOriginalAccount(path: string, parameters: string) {
+  const clerk = context.mocks.clerk();
+  const reload = vi.spyOn(window.location, "reload");
+  const host = "app.okou.ai";
+  const cleanUrl = `https://${host}${path}`;
+  const user = { id: "original-user", fullName: "Original User" };
+  const session = { id: "original-session", token: originalToken };
+  const organization = {
+    activeOrg: design,
+    memberships: [{ id: "membership-design", organization: design }],
+  };
+  await setupPage({
+    context: createTestRuntime(context),
+    host,
+    path: path + parameters,
+  });
+  click(await findButton("Switch account"));
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn.mock.lastCall?.[0]).toMatchObject({
+      fallbackRedirectUrl: cleanUrl,
+      forceRedirectUrl: cleanUrl,
+    });
+  });
+  clerk.user(user, session);
+  clerk.organization(organization);
+  clerk.stateChanged();
+  expect(location.href).toBe(cleanUrl);
+  expect(reload).toHaveBeenCalledOnce();
+  cleanup();
   await setupPage({
     context,
-    path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}`,
+    host,
+    path,
+    auth: { user, session, organization },
   });
-  await expect(findButton("Switch account")).resolves.toBeInTheDocument();
-  expect(location.hash).toBe("");
+}
+
+test("switching accounts across workspaces resumes the same browser return", async () => {
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, request, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      const token = request.headers.get("authorization");
+      return token === `Bearer ${originalToken}`
+        ? respond(200, { status: "success", username: "octocat" })
+        : respond(400, {
+            error: { code: "BAD_REQUEST", message: "Wrong session" },
+          });
+    },
+  );
+  await switchBackToOriginalAccount(
+    "/connectors/oauth/return",
+    `#attemptId=${attemptId}&ticket=${ticket}`,
+  );
+  await screen.findByText(/^Connected as octocat\./);
 });
 
 test("switching to the original workspace reloads the same return without exposing the ticket", async () => {
@@ -206,23 +248,30 @@ test("an invalid managed Feishu callback cannot reuse another pending return in 
   await screen.findByText(/Invalid connector callback URL/u);
 });
 
-test("preview requires an explicit click and confirms only the reserved account and method", async () => {
+test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
   const navigation = context.mocks.browser.locationAssign();
-  context.mocks.api(connectorAccountsContract.inspect, ({ body, respond }) => {
-    expect(body).toStrictEqual({ selections: [], oauthAttemptId: attemptId });
-    return respond(200, {
-      results: [],
-      pendingAuthorization: {
-        connector: "GitHub",
-        target: { kind: "builtin", connectorSlug: "github" },
-        authMethod: "oauth",
-        family: "builtin",
-        account: { intent: "add" },
-        source: "cli",
-        scopes: ["read:user"],
-      },
-    });
-  });
+  context.mocks.api(
+    connectorAccountsContract.inspect,
+    ({ body, request, respond }) => {
+      expect(body).toStrictEqual({ selections: [], oauthAttemptId: attemptId });
+      const token = request.headers.get("authorization");
+      if (token !== `Bearer ${originalToken}`) {
+        return respond(200, { results: [] });
+      }
+      return respond(200, {
+        results: [],
+        pendingAuthorization: {
+          connector: "GitHub",
+          target: { kind: "builtin", connectorSlug: "github" },
+          authMethod: "oauth",
+          family: "builtin",
+          account: { intent: "add" },
+          source: "cli",
+          scopes: ["read:user"],
+        },
+      });
+    },
+  );
   context.mocks.api(
     builtinConnectorOauthStartContract.start,
     ({ body, respond }) => {
@@ -237,10 +286,10 @@ test("preview requires an explicit click and confirms only the reserved account 
       });
     },
   );
-  await setupPage({
-    context,
-    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
-  });
+  await switchBackToOriginalAccount(
+    "/connectors/oauth/confirm",
+    `?attemptId=${attemptId}`,
+  );
   await screen.findByText("read:user");
   expect(navigation.calls).toStrictEqual([]);
   click(await findEnabledButton("Connect"));
