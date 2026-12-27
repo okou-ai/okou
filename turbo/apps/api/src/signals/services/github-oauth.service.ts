@@ -20,7 +20,7 @@ import {
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
 import type { ConnectorAuthMethodId } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectors } from "@okouai/db/runtime/connector";
-import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import type { AuthTokenType } from "../../types/auth";
 import { githubInstallations } from "@okouai/db/schema/github-installation";
 import { githubUserLinks } from "@okouai/db/schema/github-user-link";
 import { array, number, object, string } from "zod";
@@ -34,6 +34,13 @@ import {
 } from "../../lib/connector-oauth-state";
 import { now } from "../../lib/time";
 import { insertConnectorOAuthState$ } from "./connector-oauth-state.service";
+import {
+  boundBrowserAuthorization,
+  createBrowserBinding,
+  delegatedConnectorBinding$,
+  setConnectorProofCookie$,
+} from "./connector-oauth-binding.service";
+import { connectorStartUrl } from "./connector-native-return";
 import { githubAppUrl } from "../../lib/github-official-app";
 
 const INSTALLATION_ID_RE = /^\d+$/;
@@ -482,13 +489,13 @@ export const startGithubUserOAuth$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly origin: string;
+      readonly tokenType: AuthTokenType;
       readonly authMethodId: ConnectorAuthMethodId;
       readonly method: ConnectorAuthMethodRuntimeConfig;
       readonly readEnv: ConnectorEnvReader;
     },
     signal: AbortSignal,
   ): Promise<string | null> => {
-    const db = set(writeDb$);
     if (args.method.grant.kind !== "auth-code" || !args.method.client) {
       return null;
     }
@@ -513,24 +520,36 @@ export const startGithubUserOAuth$ = command(
       }),
     );
 
-    await db.insert(connectorOauthStates).values({
-      state,
-      connectorSlug: "github",
-      authMethod: args.authMethodId,
-      userId: args.userId,
-      orgId: args.orgId,
-      redirectUri,
-      oauthRequestedScopes: JSON.stringify(
-        connectorGrantScopes(args.method.grant),
-      ),
-      codeVerifier: authResult.codeVerifier,
-      oauthContext: authResult.oauthContext,
-      accountMutation: { intent: "add" },
-      expiresAt: connectorOAuthStateExpiresAt(),
-    });
     signal.throwIfAborted();
-
-    return authResult.url;
+    // Both the authenticated GET redirect and the installation's connect URL
+    // enter the generic GitHub callback. A navigation has no POST body.
+    const proof =
+      set(delegatedConnectorBinding$, "builtin", args.tokenType) ??
+      createBrowserBinding("builtin");
+    const authorization = boundBrowserAuthorization(authResult);
+    const id = await set(
+      insertConnectorOAuthState$,
+      {
+        state,
+        connectorSlug: "github",
+        authMethod: args.authMethodId,
+        userId: args.userId,
+        orgId: args.orgId,
+        redirectUri,
+        completionBinding: proof.binding,
+        authorizationUrl: authorization.url,
+        oauthRequestedScopes: JSON.stringify(
+          connectorGrantScopes(args.method.grant),
+        ),
+        codeVerifier: authorization.codeVerifier,
+        oauthContext: authResult.oauthContext,
+        accountMutation: { intent: "add" },
+        expiresAt: connectorOAuthStateExpiresAt(proof.binding),
+      },
+      signal,
+    );
+    set(setConnectorProofCookie$, id, proof.cookie);
+    return connectorStartUrl(id, authorization.url, proof.binding);
   },
 );
 

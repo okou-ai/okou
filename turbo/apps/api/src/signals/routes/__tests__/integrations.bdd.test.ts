@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 
 import { HeadObjectCommand } from "@aws-sdk/client-s3";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { HttpResponse, http } from "msw";
@@ -11,6 +12,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -911,6 +913,7 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
     expect(authorizeUrl.searchParams.get("redirect_uri")).toBe(
       "https://api.okou.ai/api/connectors/github/callback",
     );
+    expect(authorizeUrl.searchParams.get("code_challenge_method")).toBe("S256");
     const state = authorizeUrl.searchParams.get("state") ?? "";
     expect(state).toMatch(/^[0-9a-f]{64}$/u);
 
@@ -932,11 +935,45 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
       { method: "GET" },
     );
     expect(callbackResponse.status).toBe(307);
-    const successUrl = new URL(callbackResponse.headers.get("location") ?? "");
-    expect(`${successUrl.origin}${successUrl.pathname}`).toBe(
-      "https://app.okou.ai/connectors/github/callback/success",
+    const returned = new URL(callbackResponse.headers.get("location") ?? "");
+    expect(`${returned.origin}${returned.pathname}`).toBe(
+      "https://app.okou.ai/connectors/oauth/return",
     );
-    expect(successUrl.searchParams.has("message")).toBeFalsy();
+    const fragment = new URLSearchParams(returned.hash.slice(1));
+    const attemptId = fragment.get("attemptId");
+    const ticket = fragment.get("ticket");
+    const cookie = started.headers.get("set-cookie")?.split(";")[0];
+    if (!attemptId || !ticket || !cookie) {
+      throw new Error("Missing GitHub browser proof or return ticket");
+    }
+    expect(cookie).toContain(`__Host-okou-oauth-${attemptId}=`);
+    const completion = setupApp({
+      context,
+      routes: connectorOAuthCompletionRoutes,
+    })(connectorOAuthCompletionContract);
+    const body = { kind: "return", attemptId, ticket } as const;
+    const origin = returned.origin;
+    await accept(
+      completion.complete({
+        headers: signIn(actor),
+        extraHeaders: { origin },
+        body,
+      }),
+      [400],
+    );
+    expect(exchangedRedirectUris).toStrictEqual([]);
+    const result = await accept(
+      completion.complete({
+        headers: signIn(actor),
+        extraHeaders: { origin, cookie },
+        body,
+      }),
+      [200],
+    );
+    expect(result.body).toMatchObject({
+      status: "success",
+      username: "bdd-github-user",
+    });
     expect(exchangedRedirectUris).toStrictEqual([
       "https://api.okou.ai/api/connectors/github/callback",
     ]);

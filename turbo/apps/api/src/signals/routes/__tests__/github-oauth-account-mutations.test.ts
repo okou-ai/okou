@@ -6,6 +6,7 @@ import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
 } from "@okouai/api-contracts/contracts/connector-accounts";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 import { http, HttpResponse } from "msw";
@@ -14,9 +15,10 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { builtinConnectorsRoutes } from "../connectors";
 import { githubOauthRoutes } from "../github-oauth";
 import { integrationsGithubRoutes } from "../integrations-github";
@@ -469,6 +471,67 @@ test("github-oauth-account-mutations-003 (2/2) refreshes the existing sibling ac
       }),
     ]),
   );
+});
+
+test("an unlinked installation binds the GitHub connect URL to its browser and limits CLI callers to confirmation", async () => {
+  const actor = createBddApi(context).user();
+  await installGithubApp(
+    createAppWithRoutes({
+      signal: context.signal,
+      routes: GITHUB_SETUP_ROUTES,
+    }),
+    actor,
+  );
+  mockGitHubConnectorOAuth({ userId: 903, login: "github-member" });
+  signIn(actor);
+  const delegated = await accept(
+    integrationsGithub.getInstallation({
+      headers: AUTH_HEADERS,
+      extraHeaders: { "x-client-type": "CLI" },
+    }),
+    [200],
+  );
+  expect(new URL(delegated.body.connectUrl).pathname).toBe(
+    "/connectors/oauth/confirm",
+  );
+  expect(delegated.headers.get("set-cookie")).toBeNull();
+
+  const browser = await accept(
+    integrationsGithub.getInstallation({ headers: AUTH_HEADERS }),
+    [200],
+  );
+  const url = new URL(browser.body.connectUrl);
+  const state = url.searchParams.get("state");
+  const cookie = browser.headers.get("set-cookie")?.split(";")[0];
+  if (!state || !cookie) {
+    throw new Error("Expected a browser-bound GitHub authorization");
+  }
+  const client = setupApp({ context, routes: connectorOAuthCompletionRoutes })(
+    connectorOAuthCompletionContract,
+  );
+  const staged = await accept(
+    client.submitReturn({
+      body: {
+        target: { kind: "builtin", connectorSlug: "github" },
+        query: { state, code: "code-903" },
+      },
+    }),
+    [200],
+  );
+  const { attemptId, ticket } = staged.body;
+  const result = await accept(
+    client.complete({
+      headers: AUTH_HEADERS,
+      extraHeaders: { origin: new URL(env("APP_URL")).origin, cookie },
+      body: { kind: "return", attemptId, ticket },
+    }),
+    [200],
+  );
+  expect(result.body.status).toBe("success");
+  await expect(readGithubInstallation(actor)).resolves.toMatchObject({
+    isConnected: true,
+    connectedGithubUserId: "903",
+  });
 });
 
 test("github-oauth-account-mutations-001 (1/3) links only the first organization's active installation on its callback", async () => {
