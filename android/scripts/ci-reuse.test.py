@@ -617,34 +617,47 @@ class CiReuseHashTest(unittest.TestCase):
         for step_name in CI_REUSE.NODE_MATRIX_STEPS:
             self.assertIn(step_name, node_jobs["build"]["steps"])
 
-        # Jobs with node as a transitive ancestor must declare !cancelled() plus explicit
-        # direct-upstream success checks; otherwise GitHub's implicit success() skips them
-        # whenever node is skipped on a prebuilt R2 cache hit.
+        # Every job with node as a transitive ancestor must declare !cancelled() or always();
+        # otherwise GitHub's implicit success() skips it whenever node is skipped on R2 hits.
+        def depends_on_node(job_id: str) -> bool:
+            seen: set[str] = set()
+            stack = list(android_jobs[job_id]["needs"])
+            while stack:
+                dep = stack.pop()
+                if dep == "node":
+                    return True
+                if dep not in seen and dep in android_jobs:
+                    seen.add(dep)
+                    stack.extend(android_jobs[dep]["needs"])
+            return False
+
+        for job_id, job in android_jobs.items():
+            if depends_on_node(job_id):
+                with self.subTest(node_dependent_job=job_id):
+                    condition = job["if"] or ""
+                    self.assertTrue(
+                        "!cancelled()" in condition or "always()" in condition,
+                        f"{job_id} transitively depends on node without !cancelled()/always(): {condition!r}",
+                    )
+
         release_avd = android_jobs["release-avd"]
         self.assertEqual(release_avd["needs"], ["release-smoke-apk", "release-smoke-aab"])
-        release_avd_if = release_avd["if"] or ""
-        for token in (
-            "!cancelled()",
-            "github.event_name == 'push'",
-            "github.ref == 'refs/heads/main'",
-            "needs.release-smoke-apk.result == 'success'",
-            "needs.release-smoke-aab.result == 'success'",
-            "needs.release-smoke-apk.outputs.refresh-avd == 'true'",
-            "needs.release-smoke-aab.outputs.refresh-avd == 'true'",
-        ):
-            self.assertIn(token, release_avd_if)
+        self.assertEqual(
+            release_avd["if"],
+            "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "needs.release-smoke-apk.result == 'success' && needs.release-smoke-aab.result == 'success' && "
+            "(needs.release-smoke-apk.outputs.refresh-avd == 'true' || "
+            "needs.release-smoke-aab.outputs.refresh-avd == 'true')",
+        )
 
         instrumentation_avd = android_jobs["instrumentation-avd"]
         self.assertEqual(instrumentation_avd["needs"], ["instrumentation"])
-        instrumentation_avd_if = instrumentation_avd["if"] or ""
-        for token in (
-            "!cancelled()",
-            "github.event_name == 'push'",
-            "github.ref == 'refs/heads/main'",
-            "needs.instrumentation.result == 'success'",
+        self.assertEqual(
+            instrumentation_avd["if"],
+            "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "needs.instrumentation.result == 'success' && "
             "needs.instrumentation.outputs.refresh-avd == 'true'",
-        ):
-            self.assertIn(token, instrumentation_avd_if)
+        )
 
 
 class CiReuseResolveTest(unittest.TestCase):

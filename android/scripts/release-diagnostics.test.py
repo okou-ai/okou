@@ -429,7 +429,6 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 setprop_history = []
                 marker_seen = []
                 commands = []
-                logcat_options = []
 
                 def device(*args, **options):
                     nonlocal prop
@@ -463,7 +462,6 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         )
                         self.assertEqual(options.get("check"), False)
                         self.assertEqual(options.get("timeout"), expected_timeout)
-                        logcat_options.append(options)
                         marker = marker_seen[-1]
                         if mode == "logcat-timeout":
                             raise subprocess.TimeoutExpired(
@@ -522,6 +520,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     verify(device, artifacts)
                     report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
                     self.assertIn("--abort-on-hard-verifier-error", report)
+                    self.assertIn("logcat resize exit: 0", report)
                     self.assertIn("logcat exit: 0", report)
                     delete_idx = commands.index(("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"))
                     resize_idx = commands.index(("logcat", "-b", "main", "-b", "system", "-G", "2M"))

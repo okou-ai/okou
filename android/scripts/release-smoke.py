@@ -259,6 +259,12 @@ def _bounded_log_sample(lines, edge=ART_VERIFY_LOGCAT_SAMPLE_EDGE):
     return [*lines[:edge], f"... ({omitted} lines omitted) ...", *lines[-edge:]]
 
 
+def _append_output_section(parts, heading, text):
+    parts.append(f"{heading}:\n{text}")
+    if text and not text.endswith("\n"):
+        parts.append("\n")
+
+
 def verify_all_classes(device, artifacts):
     """Run ART MethodVerifier across 100% of package classes via artd/dex2oat."""
     previous = device("shell", "getprop", "dalvik.vm.dex2oat-flags").stdout.strip()
@@ -278,7 +284,7 @@ def verify_all_classes(device, artifacts):
         delete_result = device("shell", "cmd", "package", "delete-dexopt", PACKAGE)
         # Match the emulator's async 2M logcat resize before writing the marker so a
         # cold-boot 256 KiB main ring buffer cannot wrap and evict it during compile.
-        device("logcat", "-b", "main", "-b", "system", "-G", "2M", check=False)
+        resize_result = device("logcat", "-b", "main", "-b", "system", "-G", "2M", check=False)
         device("shell", "log", "-t", ART_VERIFY_LOG_TAG, marker)
         result = device(
             "shell", "cmd", "package", "compile", "-m", "verify", "-f", PACKAGE,
@@ -323,19 +329,20 @@ def verify_all_classes(device, artifacts):
         if logcat_timed_out
         else str(logcat_returncode)
     )
-    compile_stderr_gap = "\n" if result.stderr and not result.stderr.endswith("\n") else ""
-    report_parts = [
-        f"delete-dexopt stdout:\n{delete_result.stdout}",
-        f"delete-dexopt stderr:\n{delete_result.stderr}",
-        f"compile exit: {result.returncode}\n",
-        f"stdout:\n{result.stdout}",
-        f"stderr:\n{result.stderr}{compile_stderr_gap}",
-        f"logcat exit: {logcat_status}\n",
-        f"logcat filtered lines: {len(all_lines)}\n",
-    ]
+    report_parts = []
+    _append_output_section(report_parts, "delete-dexopt stdout", delete_result.stdout)
+    _append_output_section(report_parts, "delete-dexopt stderr", delete_result.stderr)
+    report_parts.append(f"logcat resize exit: {resize_result.returncode}\n")
+    resize_stderr = _coerce_output(resize_result.stderr)
+    if resize_stderr:
+        _append_output_section(report_parts, "logcat resize stderr", resize_stderr)
+    report_parts.append(f"compile exit: {result.returncode}\n")
+    _append_output_section(report_parts, "stdout", result.stdout)
+    _append_output_section(report_parts, "stderr", result.stderr)
+    report_parts.append(f"logcat exit: {logcat_status}\n")
+    report_parts.append(f"logcat filtered lines: {len(all_lines)}\n")
     if logcat_stderr:
-        logcat_stderr_gap = "" if logcat_stderr.endswith("\n") else "\n"
-        report_parts.append(f"logcat stderr:\n{logcat_stderr}{logcat_stderr_gap}")
+        _append_output_section(report_parts, "logcat stderr", logcat_stderr)
     if start_index is not None:
         report_parts.append(
             f"\ndex2oat/artd logcat ({len(dex2oat_lines)} lines):\n"
