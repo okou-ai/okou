@@ -93,7 +93,11 @@ final class StartingAChatTests: XCTestCase {
     try await waitForBusinessResult(watching: app) {
       app.shell.firstInput == nil && !app.isCreating && app.selectedThreadID != nil
     }
-    XCTAssertEqual(app.selectedThreadID, try XCTUnwrap(id))
+    let recoveredID = try XCTUnwrap(id)
+    XCTAssertEqual(app.selectedThreadID, recoveredID)
+    let refreshed = await app.list.refresh(waitForCurrent: true, includingIndicators: false)
+    XCTAssertTrue(refreshed)
+    XCTAssertEqual(app.selectedThreadID, recoveredID)
     XCTAssertEqual(service.state.value.withLock { $0.statusReads }, 1)
     XCTAssertEqual(try service.sentMessages().count, 1)
     XCTAssertFalse(app.newComposer.hasContent)
