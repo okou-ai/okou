@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.3](https://github.com/okou-ai/okou/compare/okou-node-v1.49.2...okou-node-v1.49.3) (2026-12-27)
+
+
+### Refactoring
+
+* **node:** unify file service behavior across desktop and android ([#60116](https://github.com/okou-ai/okou/issues/60116)) ([6091b5a](https://github.com/okou-ai/okou/commit/6091b5a4fdf642ad7de0e56d12814f716f882a03))
+
 ## [1.49.2](https://github.com/okou-ai/okou/compare/okou-node-v1.49.1...okou-node-v1.49.2) (2026-12-26)
 
 
