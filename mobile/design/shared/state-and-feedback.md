@@ -226,7 +226,9 @@ centered spinner over the video and adjacent image-pager stages.
   with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
   `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
-  - **Android:** First-read skeletons reveal after `250ms`. Keep known search
+  - **Android:** First-read skeletons reveal after `250ms`. When a page waits
+    for several reads, keep the same deadline and visible placeholders until
+    the content or a failure takes their place. Keep known search
     and filter controls in place while data loads, disabling unavailable
     actions. Match the first group heading, leading and trailing slots, and
     card action area. Decorative placeholders have no actions. Allow real

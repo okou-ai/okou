@@ -311,7 +311,8 @@ ID is absent).
 
 - On Android, check that search and filter controls stay in place through
   loading, failure and success at large text sizes. Check data tools and
-  balance cards retain their row structure.
+  balance cards retain their row structure. The member balance placeholders
+  stay visible when profiles arrive before the credit amounts.
 - Verify `Sign out` on both Android and iOS: destructive styling, `"Sign out of
   Okou?"` confirmation dialog, focus/state preservation after `Cancel`, and
   failure feedback when sign-out fails.

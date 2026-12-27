@@ -588,6 +588,7 @@ fun ConnectorDetails(
                                                     visible =
                                                         rememberContentPresentationSkeleton(
                                                             startedAt,
+                                                            readScope = state.target,
                                                         ),
                                                 )
                                             }

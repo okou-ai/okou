@@ -11,6 +11,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouSkeletonLine
@@ -34,7 +35,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
-import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPaneReadFeedback
@@ -109,7 +110,8 @@ internal fun ConnectorPermissionsScreen(
     val accountsKnown = access != ConnectorPermissionAccess.Pending
     val ready = catalog != null && accountsKnown && (readOnly || grants != null)
     val draft = state.permissionDraft
-    val editable = actionsEnabled && model != null && ready && !readOnly
+    val showEditorActions = actionsEnabled && model != null && !readOnly
+    val editable = showEditorActions && ready
     val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
@@ -213,8 +215,10 @@ internal fun ConnectorPermissionsScreen(
                             .pageBottomInset()
                             .padding(horizontal = 16.dp),
                     )
-                } else if (rememberContentReadSkeleton(read.startedAt)) {
-                    PermissionListSkeleton()
+                } else if (
+                    rememberContentPresentationSkeleton(read.startedAt, readScope = state.target)
+                ) {
+                    PermissionListSkeleton(showEditorActions)
                 }
                 PaneReadSnackbarHost(
                     snackbar,
@@ -270,27 +274,31 @@ private fun PermissionScopeRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun PermissionListSkeleton() {
+private fun PermissionListSkeleton(showEditorActions: Boolean) {
     val label = stringResource(R.string.connector_loading_permissions)
     val type = MaterialTheme.typography
-    Column(
-        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = OkouSpace.lg).semantics {
-            contentDescription = label
-        },
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    PermissionListLayout(
+        list = rememberLazyListState(),
+        modifier = Modifier.semantics { contentDescription = label },
+        userScrollEnabled = false,
+        footer = if (showEditorActions) ({ PermissionFooterSkeleton() }) else null,
     ) {
-        PermissionScopeRow {
-            OkouSkeletonLine(
-                type.bodySmall.lineHeight,
-                Modifier.weight(1f),
-                Modifier.fillMaxWidth(.85f),
-            )
-            OkouSkeletonLine(
-                type.labelLarge.lineHeight,
-                Modifier.size(64.dp, OkouControl.minimumTarget),
-            )
+        item {
+            PermissionScopeRow {
+                OkouSkeletonLine(
+                    type.bodySmall.lineHeight,
+                    Modifier.weight(1f),
+                    Modifier.fillMaxWidth(.85f),
+                )
+                if (showEditorActions) {
+                    OkouSkeletonLine(
+                        type.labelLarge.lineHeight,
+                        Modifier.size(64.dp, OkouControl.minimumTarget),
+                    )
+                }
+            }
         }
-        repeat(3) { index ->
+        items(3) { index ->
             OkouSegmentedItem(
                 position = SegmentedRowPosition(index, 3),
                 applyRowPadding = false,
@@ -301,6 +309,25 @@ private fun PermissionListSkeleton() {
             ) {
                 OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.fillMaxWidth(.5f))
             }
+        }
+    }
+}
+
+@Composable
+private fun PermissionFooterSkeleton() {
+    PermissionFooter {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap, Alignment.End),
+        ) {
+            OkouSkeletonLine(
+                MaterialTheme.typography.labelLarge.lineHeight,
+                Modifier.size(64.dp, OkouControl.minimumTarget),
+            )
+            OkouSkeletonBlock(
+                Modifier.size(96.dp, OkouControl.minimumTarget),
+                cornerRadius = OkouControl.minimumTarget / 2,
+            )
         }
     }
 }
@@ -351,183 +378,196 @@ private fun ConnectorPermissionList(
                 draft.rule(catalog, grants, it, now)
             }
         }
-    Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-        val bottomInset = rememberPageBottomInset()
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
-            val viewport = maxHeight - bottomInset.height
-            val inlineFooter = isShortWindowHeight() || viewport < 240.dp
-            val pinnedFooter = footer.takeUnless { inlineFooter }
-            Column( // A pinned footer keeps the gesture bar clear; otherwise the list runs under
-                // it.
-                if (pinnedFooter != null) Modifier.fillMaxSize().pageBottomInset()
-                else Modifier.fillMaxSize(),
-            ) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    LazyColumn(
-                        state = list,
-                        modifier = Modifier.fillMaxSize().testTag("connector-permissions-list"),
-                        contentPadding =
-                            if (pinnedFooter != null)
-                                PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                            else bottomInset.contentPadding(bottom = 12.dp, horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    ) {
-                        item("permission-scope") {
-                            // As iOS's first row: what the policies cover on the row text's edge,
-                            // and Reset at the end of the same line.
-                            PermissionScopeRow {
-                                Text(
-                                    stringResource(
-                                        when {
-                                            grantAccessLost -> R.string.connector_permissions_failed
-                                            readOnly -> R.string.connector_permissions_read_only
-                                            else -> R.string.connector_permissions_scope
-                                        },
-                                    ),
-                                    Modifier.weight(1f).let { modifier ->
-                                        if (grantAccessLost) {
-                                            modifier.semantics {
-                                                liveRegion = LiveRegionMode.Polite
-                                            }
-                                        } else modifier
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                if (reset != null)
-                                    OkouActionButton(
-                                        stringResource(R.string.connector_permissions_reset),
-                                        reset,
-                                        enabled = resetEnabled,
-                                        treatment = OkouActionTreatment.Text,
-                                    )
-                            }
-                        }
+    PermissionListLayout(
+        list = list,
+        modifier = Modifier.testTag("connector-permissions-list"),
+        footer = footer,
+        readFeedback = readFeedback,
+    ) { viewport ->
+        item("permission-scope") {
+            // As iOS's first row: what the policies cover on the row text's edge,
+            // and Reset at the end of the same line.
+            PermissionScopeRow {
+                Text(
+                    stringResource(
                         when {
-                            query.isNotEmpty() && filtered.isEmpty() && !showOther ->
-                                item("permission-empty") {
-                                    ContentEmpty(
-                                        UiR.string.chat_search_no_results,
-                                        viewport,
-                                        Modifier.fillMaxWidth(),
-                                        illustrationLayout = ContentIllustrationLayout.Section,
-                                        action = {
-                                            OkouActionButton(
-                                                label =
-                                                    stringResource(UiR.string.chat_search_clear),
-                                                onClick = clearSearch,
-                                                treatment = OkouActionTreatment.Outline,
-                                            )
-                                        },
-                                    )
-                                }
-                            query.isNotEmpty() ->
-                                permissionRows(
-                                    filtered,
-                                    rules,
-                                    now,
-                                    readOnly,
-                                    editingEnabled,
-                                    change,
-                                )
-                            groups != null -> {
-                                groups.forEachIndexed { index, group ->
-                                    val category = group.category
-                                    val isExpanded = expanded[category] ?: (groups.size == 1)
-                                    item(
-                                        category?.let { "permission-group:$it" }
-                                            ?: "permission-group-other",
-                                    ) {
-                                        val title =
-                                            category
-                                                ?: stringResource(
-                                                    R.string.connector_permissions_other,
-                                                )
-                                        val names = group.permissions.map { it.name }
-                                        PermissionGroupHeader(
-                                            title,
-                                            policySummary(names, rules),
-                                            isExpanded,
-                                            editingEnabled,
-                                            readOnly,
-                                            toggle = { expanded[category] = !isExpanded },
-                                            batch = { change(names, it) },
-                                            topPadding =
-                                                if (index == 0) 0.dp
-                                                else 12.dp - ListItemDefaults.SegmentedGap,
-                                        )
-                                    }
-                                    if (isExpanded) {
-                                        permissionRows(
-                                            group.permissions,
-                                            rules,
-                                            now,
-                                            readOnly,
-                                            editingEnabled,
-                                            change,
-                                        )
-                                    }
-                                }
+                            grantAccessLost -> R.string.connector_permissions_failed
+                            readOnly -> R.string.connector_permissions_read_only
+                            else -> R.string.connector_permissions_scope
+                        },
+                    ),
+                    Modifier.weight(1f).let { modifier ->
+                        if (grantAccessLost) {
+                            modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
                             }
-                            else -> {
-                                if (!readOnly && filtered.size > 1) {
-                                    item("permission-bulk") {
-                                        val names = filtered.map { it.name }
-                                        ConnectorPolicyMenuRow(
-                                            enabled = editingEnabled,
-                                            supportingContent = {
-                                                Text(stringResource(policySummary(names, rules)))
-                                            },
-                                            separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
-                                            items = { dismiss ->
-                                                permissionMenuItems(dismiss, null) {
-                                                    change(names, it)
-                                                }
-                                            },
-                                            segmented = SegmentedRowPosition(0, 1),
-                                        ) {
-                                            Text(stringResource(R.string.connector_permissions_all))
-                                        }
-                                    }
-                                }
-                                permissionRows(
-                                    filtered,
-                                    rules,
-                                    now,
-                                    readOnly,
-                                    editingEnabled,
-                                    change,
-                                )
-                            }
-                        }
-                        if (showOther) {
-                            item("permission-other") {
-                                Box(Modifier.padding(top = 12.dp)) {
-                                    PermissionRow(
-                                        otherLabel,
-                                        otherEndpoints,
-                                        rules.getValue(OTHER_CONNECTOR_ENDPOINTS),
-                                        now,
-                                        readOnly,
-                                        editingEnabled,
-                                        SegmentedRowPosition(0, 1),
-                                        change,
-                                    )
-                                }
-                            }
-                        }
-                        if (inlineFooter && footer != null) item("permission-actions") { footer() }
-                    }
-                    Box(
-                        Modifier.align(Alignment.BottomCenter)
-                            .pageBottomInset()
-                            .padding(bottom = 8.dp),
+                        } else modifier
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (reset != null)
+                    OkouActionButton(
+                        stringResource(R.string.connector_permissions_reset),
+                        reset,
+                        enabled = resetEnabled,
+                        treatment = OkouActionTreatment.Text,
+                    )
+            }
+        }
+        when {
+            query.isNotEmpty() && filtered.isEmpty() && !showOther ->
+                item("permission-empty") {
+                    ContentEmpty(
+                        UiR.string.chat_search_no_results,
+                        viewport,
+                        Modifier.fillMaxWidth(),
+                        illustrationLayout = ContentIllustrationLayout.Section,
+                        action = {
+                            OkouActionButton(
+                                label = stringResource(UiR.string.chat_search_clear),
+                                onClick = clearSearch,
+                                treatment = OkouActionTreatment.Outline,
+                            )
+                        },
+                    )
+                }
+            query.isNotEmpty() ->
+                permissionRows(
+                    filtered,
+                    rules,
+                    now,
+                    readOnly,
+                    editingEnabled,
+                    change,
+                )
+            groups != null -> {
+                groups.forEachIndexed { index, group ->
+                    val category = group.category
+                    val isExpanded = expanded[category] ?: (groups.size == 1)
+                    item(
+                        category?.let { "permission-group:$it" } ?: "permission-group-other",
                     ) {
-                        readFeedback()
+                        val title =
+                            category
+                                ?: stringResource(
+                                    R.string.connector_permissions_other,
+                                )
+                        val names = group.permissions.map { it.name }
+                        PermissionGroupHeader(
+                            title,
+                            policySummary(names, rules),
+                            isExpanded,
+                            editingEnabled,
+                            readOnly,
+                            toggle = { expanded[category] = !isExpanded },
+                            batch = { change(names, it) },
+                            topPadding =
+                                if (index == 0) 0.dp else 12.dp - ListItemDefaults.SegmentedGap,
+                        )
+                    }
+                    if (isExpanded) {
+                        permissionRows(
+                            group.permissions,
+                            rules,
+                            now,
+                            readOnly,
+                            editingEnabled,
+                            change,
+                        )
                     }
                 }
-                pinnedFooter?.invoke()
             }
+            else -> {
+                if (!readOnly && filtered.size > 1) {
+                    item("permission-bulk") {
+                        val names = filtered.map { it.name }
+                        ConnectorPolicyMenuRow(
+                            enabled = editingEnabled,
+                            supportingContent = {
+                                Text(stringResource(policySummary(names, rules)))
+                            },
+                            separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
+                            items = { dismiss ->
+                                permissionMenuItems(dismiss, null) {
+                                    change(names, it)
+                                }
+                            },
+                            segmented = SegmentedRowPosition(0, 1),
+                        ) {
+                            Text(stringResource(R.string.connector_permissions_all))
+                        }
+                    }
+                }
+                permissionRows(
+                    filtered,
+                    rules,
+                    now,
+                    readOnly,
+                    editingEnabled,
+                    change,
+                )
+            }
+        }
+        if (showOther) {
+            item("permission-other") {
+                Box(Modifier.padding(top = 12.dp)) {
+                    PermissionRow(
+                        otherLabel,
+                        otherEndpoints,
+                        rules.getValue(OTHER_CONNECTOR_ENDPOINTS),
+                        now,
+                        readOnly,
+                        editingEnabled,
+                        SegmentedRowPosition(0, 1),
+                        change,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionListLayout(
+    list: LazyListState,
+    modifier: Modifier,
+    footer: (@Composable () -> Unit)?,
+    readFeedback: @Composable () -> Unit = {},
+    userScrollEnabled: Boolean = true,
+    content: LazyListScope.(Dp) -> Unit,
+) {
+    val bottomInset = rememberPageBottomInset()
+    BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxSize().then(bottomInset.modifier)) {
+        val viewport = maxHeight - bottomInset.height
+        val inlineFooter = isShortWindowHeight() || viewport < 240.dp
+        val pinnedFooter = footer.takeUnless { inlineFooter }
+        // A pinned footer keeps the gesture bar clear. Otherwise the list runs under it.
+        Column(
+            if (pinnedFooter != null) Modifier.fillMaxSize().pageBottomInset()
+            else Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = list,
+                    modifier = modifier.fillMaxSize(),
+                    userScrollEnabled = userScrollEnabled,
+                    contentPadding =
+                        if (pinnedFooter != null)
+                            PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                        else bottomInset.contentPadding(bottom = 12.dp, horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                ) {
+                    content(viewport)
+                    if (inlineFooter && footer != null) item("permission-actions") { footer() }
+                }
+                Box(
+                    Modifier.align(Alignment.BottomCenter).pageBottomInset().padding(bottom = 8.dp),
+                ) {
+                    readFeedback()
+                }
+            }
+            pinnedFooter?.invoke()
         }
     }
 }
@@ -688,6 +728,17 @@ private fun PermissionTitle(title: String) {
 }
 
 @Composable
+private fun PermissionFooter(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .testTag("connector-permissions-footer")
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun ConnectorPermissionFooter(
     status: ConnectorPermissionSave,
     canApply: Boolean,
@@ -705,7 +756,7 @@ private fun ConnectorPermissionFooter(
             ConnectorPermissionSave.CatalogChanged -> R.string.connector_permissions_catalog_changed
             else -> null
         }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    PermissionFooter {
         Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
             if (error != null) {
                 Text(

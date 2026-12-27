@@ -234,8 +234,10 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 
 - **Android:**
   - Keep the search field above the scope row and segmented permission
-    placeholders during the first read. If the read fails, keep the field
-    disabled above the failure message.
+    placeholders during the first read. Once editing access is known, reserve
+    the reset and footer slots with inert placeholders in the same positions
+    as the actions. Omit them for read-only access. If the read fails, keep
+    the field disabled above the failure message.
   - Child page with `Permissions` `TopAppBar`, `720dp` cap,
     [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
     and predictive Back when clean/read-only (discard confirmation when dirty;
@@ -409,6 +411,8 @@ closing and reopening a modal:
 
 - On Android, check cold detail and permissions opens. The search field stays
   in place and no placeholder can change permissions or connect an account.
+  Delay the account response and then the grants. Check that the rows stay
+  visible while the editor waits and that the pinned footer keeps its position.
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
   secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),

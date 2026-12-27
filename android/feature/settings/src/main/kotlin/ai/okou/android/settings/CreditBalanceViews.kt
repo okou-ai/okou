@@ -149,6 +149,7 @@ internal fun ColumnScope.MemberCreditBalancesPage(
                 rememberContentPresentationSkeleton(
                     startedAt,
                     preparing = waitingForWorkspace || startedAt == null,
+                    readScope = Unit,
                 )
             repeat(2) { BalanceCardSkeleton(visible = showSkeleton, member = true) }
         }

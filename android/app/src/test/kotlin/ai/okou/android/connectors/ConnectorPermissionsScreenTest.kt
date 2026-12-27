@@ -42,9 +42,13 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 compose.awaitNode(hasContentDescription("Loading permissions…"))
                 val search = desc("Search permissions")
                 val before = search.assertIsNotEnabled().bounds()
+                val footer = compose.awaitNode(hasTestTag("connector-permissions-footer"))
+                val footerBefore = footer.assertIsDisplayed().bounds()
                 assertMissing("Apply")
                 release.signalAndAwait { compose.waitText("Calendar") }
                 assertEquals(before, search.assertIsEnabled().bounds())
+                assertEquals(footerBefore, footer.bounds())
+                text("Apply").assertIsDisplayed().assertIsNotEnabled()
                 assertTrue(fixture.firewallWrites.isEmpty())
             }
         }
