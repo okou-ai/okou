@@ -457,8 +457,8 @@ silent while preserving in-memory state.
   [mixed form](../shared/components.md#mixed-form-sheets) with `Project name`
   and an optional `Computer folder` row. Android uses the adaptive panel and iOS
   uses an inset-grouped sheet. Opening the form requires no computer access.
-  Trim the name using the API's ECMAScript whitespace rules and require
-  1–120 UTF-16 code units.
+  Trim the name using the API's ECMAScript whitespace rules. Require 1–120
+  Unicode code points on Android and 1–120 UTF-16 code units on iOS.
   - Open the folder row to search accessible personal and shared computers.
     Show offline computers disabled. Use the computer's file service without
     enabling Agent access. Start at its home directory (`~`) or reopen the
@@ -486,7 +486,8 @@ silent while preserving in-memory state.
     preserves the previous choice.
     Show the computer and path, a clear action, and a warning that the binding
     cannot change after creation. Suggest a name from the folder only when the
-    name is blank. Changing or clearing the folder preserves an entered name.
+    name is blank. Android uses the first 120 Unicode code points of the
+    folder name. Changing or clearing the folder preserves an entered name.
     Ask before discarding unsaved edits.
   - On access loss, hide the path and block creation until the user chooses a
     folder with access or clears it. Submit the computer and absolute path
@@ -577,6 +578,8 @@ actions on the same object and rolling back failed unconfirmed projections.
 - Verify LTR/RTL chat swipes (sky read/unread, brand dark gray archive/restore,
   system red delete), status presets + `Clear status`, Project create/rename/
   archive/delete, `Move to project`, and Delete chat confirmation.
+- On Android, verify a Project name ending in an emoji at the limit survives
+  folder selection, creation, rename and reload alongside other Projects.
 - After a subfolder fails to open, edit the path and cancel. Check that the
   parent stays unselectable and retry opens the failed subfolder.
 - On Android, switch between touch and keyboard while a row menu, Manage chat,

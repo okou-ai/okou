@@ -431,7 +431,8 @@ internal class ProjectListOwner(
         if (
             phase?.inProgress == true ||
                 phase == ProjectCreatePhase.Confirmed ||
-                name.length !in 1..ProjectNameLimit
+                name.isEmpty() ||
+                !name.hasAtMostCodePoints(ProjectNameLimit)
         )
             return
         val retry =
@@ -575,7 +576,8 @@ internal class ProjectListOwner(
     internal fun renameProject(id: String, input: String): RenameSubmission? {
         val name = input.trim()
         if (
-            name.length !in 1..ProjectNameLimit ||
+            name.isEmpty() ||
+                !name.hasAtMostCodePoints(ProjectNameLimit) ||
                 state.rows.none { it.id == id && it.name.trim() != name }
         )
             return null

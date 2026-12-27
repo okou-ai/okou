@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import ai.okou.android.chat.ProjectCreatePhase as CreatePhase
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
@@ -1954,6 +1955,44 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         val path = "/📁" + "/folder".repeat(146)
         assertTrue(path.validProjectPath())
         assertFalse((path + "\u0301").validProjectPath())
+    }
+
+    @Test
+    fun folderSuggestionKeepsTheLastWholeCodePointAndPlacesTheCursorAfterIt() {
+        val name = "a".repeat(119) + "🚀"
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        editor.selectFolder(ProjectFolder("host", "/home/${name}more", "/home", "Studio"))
+        assertEquals(name, editor.field.submitProjectName())
+        assertEquals(TextRange(name.length), editor.field.input.selection)
+        assertEquals(editor.field.input.selection, editor.field.focusedSelection)
+
+        val overlong = WorkspaceNameField(name + "x")
+        assertNull(overlong.submitProjectName())
+        assertEquals(name + "x", overlong.overlongSubmission)
+    }
+
+    @Test
+    fun creationChecksCodePointsAfterTrimmingTheName() {
+        val name = "a".repeat(119) + "🚀"
+        catchUpModelTest({
+            createProjectWrite = { confirmedProject(it.name, it.id) }
+        }) { _, model ->
+            settleAfter { model.createProject(name + "x") }
+            assertNull(model.state.projectList.creation)
+            settleAfter { model.createProject("\uFEFF$name ") }
+            assertEquals(name, model.singleProject.name)
+        }
+    }
+
+    @Test
+    fun renameChecksCodePointsAfterTrimmingTheName() {
+        val name = "a".repeat(119) + "🚀"
+        refreshedModelTest(HeldProjectRenameService(), settle = true) { service, model ->
+            assertNull(renameProject(model, name + "x"))
+            assertEquals(name, renameProject(model, " $name ")?.name)
+            release(service.response, settle = true)
+            assertEquals(name, model.singleProject.name)
+        }
     }
 
     @Test

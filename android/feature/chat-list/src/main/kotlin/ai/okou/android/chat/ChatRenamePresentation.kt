@@ -99,8 +99,9 @@ class WorkspaceNameField(
 
     fun submitProjectName(): String? {
         val name = normalizedName
-        overlongSubmission = name.takeIf { it.length > ProjectNameLimit }
-        return name.takeIf { it.length in 1..ProjectNameLimit }
+        val withinLimit = name.hasAtMostCodePoints(ProjectNameLimit)
+        overlongSubmission = if (withinLimit) null else name
+        return name.takeIf { it.isNotEmpty() && withinLimit }
     }
 
     internal fun clearLengthErrorOnEdit() {
@@ -134,7 +135,9 @@ class ProjectCreationEditor(
         browser = null
         if (choice != null && field.normalizedName.isEmpty()) {
             val component = choice.path.projectFolderName() ?: return
-            val name = component.take(ProjectNameLimit).dropLastWhile(Char::isHighSurrogate)
+            val name =
+                if (component.hasAtMostCodePoints(ProjectNameLimit)) component
+                else component.take(component.offsetByCodePoints(0, ProjectNameLimit))
             field.input.setTextAndPlaceCursorAtEnd(name)
             field.focusedSelection = field.input.selection
         }

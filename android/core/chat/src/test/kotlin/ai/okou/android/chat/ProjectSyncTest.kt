@@ -8,6 +8,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEvents
+import ai.okou.android.api.generated.ProjectRecord
 import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
@@ -28,6 +29,55 @@ internal class ProjectSyncTest {
 
     private fun projectEventsPage(vararg events: String, hasMore: Boolean = false): ProjectEvents =
         Json.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""")
+
+    @Test
+    fun coldAndReplacementSnapshotsKeepBothProjectsWhenOneNameEndsInAnEmojiAtTheLimit() = runTest {
+        val name = "a".repeat(119) + "🚀"
+        val archive =
+            ProjectArchive(
+                listOf(
+                    ConfirmedProject(CHAT_PROJECT, name, CHAT_DATE, CHAT_DATE),
+                    ConfirmedProject(CHAT_PERSONAL, "Research", CHAT_DATE, CHAT_DATE),
+                ),
+                CHAT_EVENT,
+                17,
+            )
+        val reader =
+            Reader(
+                snapshot = { ProjectSnapshotVariant2(archiveUrl, CHAT_EVENT, 17) },
+                archive = { archive },
+                events = { since ->
+                    if (since == 0L) throw httpError(410) else projectEventsPage()
+                },
+            )
+        val sync = sync(reader)
+        val expired = ProjectCheckpoint(ProjectArchive(emptyList(), null, 0))
+        for (cached in listOf(null, expired)) {
+            val projects = replayProjects(sync.synchronize(cached).checkpoint)
+            assertEquals(
+                mapOf(CHAT_PROJECT to name, CHAT_PERSONAL to "Research"),
+                projects.associate { it.id to it.name },
+            )
+        }
+    }
+
+    @Test
+    fun projectRecordsAndSnapshotsRejectNamesBeyondTheCodePointLimit() = runTest {
+        val record = ProjectRecord(CHAT_PROJECT, "a".repeat(119) + "🚀", CHAT_DATE, CHAT_DATE)
+        val project = record.asConfirmedProject(CHAT_PROJECT)
+        assertEquals(record.name, project.name)
+
+        val overlong = "a".repeat(120) + "🚀"
+        expectFailure<ApiFailure.IncompatibleResponse> {
+            record.copy(name = overlong).asConfirmedProject(CHAT_PROJECT)
+        }
+        val reader =
+            Reader(
+                snapshot = { ProjectSnapshotVariant2(archiveUrl, CHAT_EVENT, 17) },
+                archive = { ProjectArchive(listOf(project.copy(name = overlong)), CHAT_EVENT, 17) },
+            )
+        expectFailure<ApiFailure.IncompatibleResponse> { sync(reader).synchronize(null) }
+    }
 
     @Test
     fun archivedSnapshotAndRecallPreserveRankAndMetadataAcrossSubsequentRenames() = runTest {

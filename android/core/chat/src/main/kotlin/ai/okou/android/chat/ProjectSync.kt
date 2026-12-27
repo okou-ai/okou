@@ -54,7 +54,7 @@ fun isFreshProjectOperationId(id: String, wallMillis: Long): Boolean {
 typealias ConfirmedProject = ProjectArchiveProjectsItem
 
 fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProject {
-    if (id != expectedId || name.isBlank() || name.length > ProjectNameLimit)
+    if (id != expectedId || name.isBlank() || !name.hasAtMostCodePoints(ProjectNameLimit))
         throw ApiFailure.IncompatibleResponse()
     // Validate the timestamp used to rank a receipt without a sort order.
     if (sortOrder == null) chatTime(createdAt)
@@ -93,7 +93,7 @@ data class ProjectCheckpoint(
         archive.projects.forEach {
             requireChatId(it.id)
             requireChatWire(projectIds.add(it.id))
-            requireChatWire(it.name.isNotBlank() && it.name.length <= ProjectNameLimit)
+            requireChatWire(it.name.isNotBlank() && it.name.hasAtMostCodePoints(ProjectNameLimit))
         }
         var previous = snapshotCursor.seqId
         val identities =
