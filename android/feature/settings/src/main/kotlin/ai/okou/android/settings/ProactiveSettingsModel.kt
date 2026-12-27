@@ -165,10 +165,7 @@ class ProactiveSettingsModel(
 
     fun refresh() {
         feedResult = null
-        if (feed.running) {
-            savedSinceDispatch.clear()
-            feed.refresh()
-        }
+        if (feed.running) feed.refresh()
         settings.values.forEach { it.refresh() }
     }
 

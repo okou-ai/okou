@@ -1004,6 +1004,67 @@ class ForYouSourceSettingsTest {
     }
 
     @Test
+    fun queuedRefreshPreservesASaveNewerThanTheDeniedFeedRead() {
+        for (status in listOf(403, 404)) checkQueuedRefresh(status, keepSave = true)
+    }
+
+    @Test
+    fun sessionLossRevokesTheSaveEvenWithAQueuedRefresh() =
+        checkQueuedRefresh(401, keepSave = false)
+
+    @Test
+    fun denialOfTheDispatchedTrailingReadRevokesTheSave() =
+        checkQueuedRefresh(200, keepSave = false)
+
+    private fun checkQueuedRefresh(heldStatus: Int, keepSave: Boolean) =
+        withProactive { api, fixture ->
+            val file = temporary.newFolder().resolve("settings.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            suspend fun cached(setting: Setting) =
+                cache.load(api.identity, setting.cacheKey, ProactivePreference.serializer())?.value
+
+            val model = coroutineScope {
+                val model = proactiveModel(api, cache, scope = this)
+                val offers = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                offers.show()
+                other.show()
+                offers.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+
+                fixture.sourcesReadStatus = heldStatus
+                withGate(attach = { fixture.beforeSourcesReadResponse = it::block }) { feed ->
+                    model.refresh()
+                    feed.awaitStarted()
+                    offers.choose(false)
+                    offers.awaitConfirmed(false)
+                    assertEquals(false, cached(Setting.Offers)?.enabled)
+
+                    // The held response is already built. Only a trailing GET can see this denial.
+                    fixture.sourcesReadStatus = 403
+                    model.refresh()
+                }
+                model
+            }
+
+            val offers = model[Setting.Offers].state.value
+            val expected = if (keepSave) false else null
+            assertEquals(expected, offers.enabled)
+            assertEquals(keepSave, offers.canChoose)
+            assertEquals(!keepSave, offers.readFailed)
+            assertEquals(expected, cached(Setting.Offers)?.enabled)
+            val other = model[Setting.WhatsNew].state.value
+            assertTrue(other.readFailed)
+            assertNull(other.confirmed)
+            assertNull(cached(Setting.WhatsNew))
+            assertEquals(
+                if (heldStatus == 200) 3 else 2,
+                fixture.reads.count { it == "feed-sources" },
+            )
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+        }
+
+    @Test
     fun rowJoiningAfterAWriteWaitsForAPostWriteSnapshot() = withProactive { api, fixture ->
         val model = proactiveModel(api)
         val offers = model[Setting.Offers]
