@@ -15,6 +15,7 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 private const val CAL_READ = "读取日历与日程"
 private const val CAL_WRITE = "创建和更新日程"
@@ -35,6 +36,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun permissionSearchEnablesInPlaceWhenTheCatalogArrives() {
         val release = CountDownLatch(1)
         releaseLatches(release) {
@@ -52,7 +54,11 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 assertMissing(note, "Reset", "Cancel", "Apply")
                 release.signalAndAwait { compose.waitText("Calendar") }
                 assertEquals(before, search.assertIsEnabled().bounds())
-                assertTrue(text(note).displayedBounds().height > 48.dp)
+                val noteBounds = text(note).displayedBounds()
+                assertTrue(
+                    "Expected a wrapped scope note taller than 48 dp, got $noteBounds",
+                    noteBounds.height > 48.dp,
+                )
                 assertEquals(scopeBefore, scope.displayedBounds())
                 assertEquals(footerBefore, footer.bounds())
                 text("Apply").assertIsDisplayed().assertIsNotEnabled()
