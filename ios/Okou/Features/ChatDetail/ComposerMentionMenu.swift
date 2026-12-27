@@ -2,13 +2,14 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-/// Bind the menu to the current project and keyword. Never display a previous
+/// Search artifacts independently of the connected folder. Never display a previous
 /// request's rows during a transition, even if its network read just completed.
-struct ProjectMentionMenu: View {
+struct WorkspaceMentionMenu: View {
   let draft: ComposerDraftStore
   let source: ComposerMentionSource
   let devices: RemoteDeviceResources?
   let availableHeight: CGFloat
+  @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.ArtifactMatches>
   @LoadableValue private var files: Loadable<ComposerMentionSearch.Matches>
 
   init(
@@ -19,15 +20,18 @@ struct ProjectMentionMenu: View {
     self.source = source
     self.devices = devices
     self.availableHeight = availableHeight
+    _artifacts = LoadableValue(task: draft.mentionSearch.artifacts)
     _files = LoadableValue(task: draft.mentionSearch.files)
   }
 
   var body: some View {
-    let request = draft.editor.mentionQuery.flatMap { source.request(for: $0) }
+    let keyword = draft.editor.mentionQuery
+    let request = keyword.flatMap { source.request(for: $0) }
     let menu = ComposerMentionMenu(
       editor: draft.editor, source: source, availableHeight: availableHeight,
+      artifacts: artifacts.data?.keyword == keyword ? artifacts.data?.values ?? [] : [],
       files: files.data?.request == request ? files.data?.values ?? [] : [],
-      loading: request != nil && files.state == .loading)
+      loading: artifacts.state == .loading || (request != nil && files.state == .loading))
     Group {
       if let devices {
         ComputerMentionMenu(menu: menu, resources: devices)
@@ -35,8 +39,12 @@ struct ProjectMentionMenu: View {
         menu
       }
     }
-    .onChange(of: request, initial: true) { _, next in draft.mentionSearch.update(next) }
-    .onDisappear { draft.mentionSearch.update(nil) }
+    .onChange(of: keyword, initial: true) { _, next in draft.mentionSearch.updateArtifacts(next) }
+    .onChange(of: request, initial: true) { _, next in draft.mentionSearch.updateFiles(next) }
+    .onDisappear {
+      draft.mentionSearch.updateArtifacts(nil)
+      draft.mentionSearch.updateFiles(nil)
+    }
   }
 }
 
@@ -62,6 +70,7 @@ struct ComposerMentionMenu: View {
   let editor: ComposerEditor
   let source: ComposerMentionSource
   let availableHeight: CGFloat
+  let artifacts: [ComposerMentionSuggestion]
   let files: [ComposerMentionSuggestion]
   let loading: Bool
 
@@ -70,7 +79,7 @@ struct ComposerMentionMenu: View {
   func content(directory: Loadable<[ChatRemoteDevice]>, retry: (() -> Void)?) -> some View {
     let query = editor.mentionQuery ?? ""
     let suggestions = source.suggestions(
-      for: query, devices: directory.data ?? [], files: files)
+      for: query, devices: directory.data ?? [], artifacts: artifacts, files: files)
     return OkouSuggestionPanel(availableHeight: availableHeight) { height in
       VStack(alignment: .leading, spacing: 0) {
         if case .hasError = directory, let retry {
@@ -130,8 +139,8 @@ struct ComposerMentionMenu: View {
       case .chat:
         label = String(localized: "Chat: \(suggestion.title)")
         hint = String(localized: "Inserts this chat into your message")
-      case .project:
-        label = String(localized: "Project: \(suggestion.title)")
+      case .artifact:
+        label = String(localized: "Artifacts") + ", " + suggestion.title
         hint = ""
       case .file:
         label = String(localized: "File") + ", " + suggestion.title

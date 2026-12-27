@@ -1700,7 +1700,7 @@
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Use",
-      "mentionComputersHint": "Search chats, projects and computers…",
+      "mentionComputersHint": "Search chats, artifacts and computers…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
       "presentationFormat": {

@@ -585,10 +585,13 @@ send, run, or grant access; a typed or pasted command remains plain text.
 ## At-sign mention suggestions
 
 Trigger on a single caret inside an ASCII `@` token at the start or after
-whitespace (ignoring emails and full-width `＠`). Offer Projects, titled Chats,
+whitespace (ignoring emails and full-width `＠`). Offer titled Chats, Artifacts,
 linked Computers (including shared and offline computers, excluding phone
 entries and devices without a connection), and connected-folder Files and
-Directories. Selecting a result inserts an atomic
+Directories. Artifact search covers the user’s own visible chats across the
+workspace, including chats outside projects. A source chat title distinguishes
+artifacts with the same name. Project names can label chats, but the menu does
+not offer projects as references. Selecting a result inserts an atomic
 [inline reference](../shared/foundations.md#inline-references) (preserving
 bound identity, wrapping cleanly, crossing in one arrow press, deleting as one
 unit on Backspace, preserving saved Chrome profiles joined by `" · "` across
@@ -614,22 +617,22 @@ same text stays unbound; reference-only messages are sendable.
     Reopen Add to chat.`. Saved profile names appear after the computer name
     separated by middle dots as one selection/deletion unit.
   - **Popup & ranking:** Shares the flat `FloatingControl` popup (titled
-    `Mention an item` for a Project, falling back to full-screen picker when
-    tight; `20dp` symbol, localized type, up to two lines of `bodyLarge`
-    title). Ranks prefixes before substrings. Projects and chats share 6 slots,
-    reserving 3 each and filling unused slots. Also shows up to 3 computers
+    `Insert a reference`, falling back to full-screen picker when tight, with a
+    `20dp` symbol, localized type and up to two lines of `bodyLarge` title).
+    Ranks prefixes before substrings. Chats and artifacts share 6 slots, with
+    up to 3 artifacts. Also shows up to 3 computers
     and 8 connected-folder file/folder matches in the computer's search order
     (`Searching…` while checking connection or awaiting
     IME commit; keeps local suggestions usable while loading or if a directory
     is unavailable; clears obsolete results on access, workspace, or
-    destination changes). Keeps bound `@Title` (or title alone for existing
-    artifact references), snapping taps to boundaries and safely
+    destination changes). Keeps bound `@Title` (or title alone for artifact
+    references), snapping taps to boundaries and safely
     converting partial IME edits to plain text. Copy/cut preserves editable
     text without the display prefix.
 - **iOS:**
   - Displays a headerless floating card suggestion panel with shadow above the
     composer (no `Mention an item` header or full-screen fallback), offering
-    Projects, Chats, Computers (excluding Android phones and unconnected
+    Chats, Artifacts, Computers (excluding Android phones and unconnected
     devices), and connected-folder Files and Directories as
     atomic inline references. Preserves saved Chrome profiles joined by `" · "`
     when viewing or editing synced drafts without exposing an interactive
@@ -820,7 +823,7 @@ syncs.
   rows stacked `8` units above the frame, quoted passages (`Ask or comment on
   this quote`, `x` removal, multi-quote scroll cap), tap-to-record voice tray
   (`Discard recording`, `28`-tall waveform, `Send recording`, `Transcribe
-  recording`), `/` workflows + skills, `@` mentions (Projects, Chats, Computers
+  recording`), `/` workflows + skills, `@` mentions (Chats, Artifacts, Computers
   excluding phones/unconnected devices, connected-folder
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.

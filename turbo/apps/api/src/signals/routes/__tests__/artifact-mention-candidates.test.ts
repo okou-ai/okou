@@ -160,10 +160,49 @@ async function publish(token: string, title: string, site?: string) {
   return prepared;
 }
 
-describe("Legacy artifact candidates and catalog notifications", () => {
+async function search(actor: ApiTestUser, keyword?: string) {
+  const result = await accept(
+    client()(artifactMentionCandidatesContract).search({
+      headers: fixture.sessionHeaders(actor),
+      query: { keyword },
+    }),
+    [200],
+  );
+  return result.body.artifacts;
+}
+
+describe("Artifact candidates and catalog notifications", () => {
   beforeEach(() => {
     // The Ably client retains the key from its first use across cases.
     mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
+  });
+
+  it("finds personal and project artifacts without a destination Chat and isolates accounts", async () => {
+    const { actor, firstRun, secondRun } = await createSourceRuns();
+    const scope = await project(actor, "Work", firstRun.threadId);
+    await publish(firstRun.token, "Plan_100%");
+    await publish(secondRun.token, "Annual plan");
+
+    await expect(search(actor, "pLaN")).resolves.toMatchObject([
+      { title: "Plan_100%", sourceChatThread: { id: firstRun.threadId } },
+      { title: "Annual plan", sourceChatThread: { id: secondRun.threadId } },
+    ]);
+    await expect(search(actor, "_100%")).resolves.toMatchObject([
+      { title: "Plan_100%" },
+    ]);
+    await expect(search(actor, "%")).resolves.toHaveLength(1);
+    await expect(search(actor, "Work")).resolves.toStrictEqual([]);
+    await move(actor, firstRun.threadId, null);
+    await move(actor, secondRun.threadId, scope.id);
+    await expect(search(actor)).resolves.toHaveLength(2);
+
+    const teammate = bdd.user({ orgId: actor.orgId });
+    await expect(search(teammate)).resolves.toStrictEqual([]);
+    const otherWorkspace = bdd.user({
+      orgId: createUniqueStaffOrgIdFixture(),
+      userId: actor.userId,
+    });
+    await expect(search(otherWorkspace)).resolves.toStrictEqual([]);
   });
 
   it("verifies the Chat owner and workspace", async () => {
@@ -270,5 +309,6 @@ describe("Legacy artifact candidates and catalog notifications", () => {
     );
     expectSourceChatNotification();
     await expect(sourceArtifacts()).resolves.toStrictEqual([]);
+    await expect(search(actor)).resolves.toStrictEqual([]);
   });
 });

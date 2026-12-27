@@ -648,22 +648,15 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
         var computerReads = 0
         val directory =
             object : ComposerMentionDirectory {
-                private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
-                private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
+                private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Research")
                 private val snapshot =
-                    ComposerMentionCatalog(
-                        projects = listOf(project),
-                        chats = listOf(chat),
-                    )
+                    ComposerMentionCatalog(ListComposerMentionLocalCatalog(listOf(chat)))
 
                 override fun observe() =
                     ComposerMentionCatalogObservation(
                         initial = snapshot,
                         updates = emptyFlow(),
                     )
-
-                override fun containsProject(target: ComposerMentionTarget.Project) =
-                    target == project
 
                 override fun containsChat(target: ComposerMentionTarget.Chat) = target == chat
             }
@@ -685,17 +678,17 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             waitMainIdle { model.uiState.value.journal != null }
             val input = tag("message_input")
             input.performClick().performTextInput("@Res")
-            waitDesc("Research, Project")
+            waitDesc("Research, chat")
             waitExists(hasText("Some references are unavailable"))
 
-            // Local project mention still inserts even while remote integrations fail.
-            desc("Research, Project").performClick()
-            val expected = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+            // Local chat mention still inserts even while remote integrations fail.
+            desc("Research, chat").performClick()
+            val expected = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Research")
             assertEquals(expected, model.uiState.value.mentions(target).single().target)
 
             // Reopen the mention popup, then retire workspace and verify invalidations stop reads.
             input.performTextInput("@Res")
-            waitDesc("Research, Project")
+            waitDesc("Research, chat")
             waitExists(hasText("Some references are unavailable"))
             val readsBeforeRetirement = computerReads
             authorized.set(false)

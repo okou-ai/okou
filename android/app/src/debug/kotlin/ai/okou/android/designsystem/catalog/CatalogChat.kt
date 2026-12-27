@@ -205,7 +205,7 @@ private val SuggestionPanelSize = Modifier.fillMaxWidth().heightIn(max = 240.dp)
 private fun MentionSample() {
     val source = remember {
         ComposerMentionSource(
-            projects = listOf(ComposerMentionTarget.Project("p1", "Okou Android")),
+            artifacts = listOf(ComposerMentionTarget.Artifact("a1", "Okou Android")),
             chats =
                 listOf(
                     ComposerMentionTarget.Chat("c1", "iOS CCState"),

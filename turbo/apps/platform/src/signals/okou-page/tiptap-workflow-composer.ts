@@ -2785,14 +2785,15 @@ function createInsertChatThreadCommand(
                 entryKind: chatThread.entryKind,
               },
             }
-          : {
-              type: chatThread.project
-                ? PROJECT_MENTION_NODE_NAME
-                : CHAT_THREAD_MENTION_NODE_NAME,
-              attrs: chatThread.project
-                ? { projectId: chatThread.id, name: chatThread.title }
-                : { threadId: chatThread.id, title: chatThread.title },
-            },
+          : chatThread.kind === "artifact"
+            ? {
+                type: ARTIFACT_MENTION_NODE_NAME,
+                attrs: { artifactId: chatThread.id, title: chatThread.title },
+              }
+            : {
+                type: CHAT_THREAD_MENTION_NODE_NAME,
+                attrs: { threadId: chatThread.id, title: chatThread.title },
+              },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
       content.push({ type: "text", text: " " });

@@ -1,4 +1,8 @@
-import { createComputerSuggestions } from "./composer-chat-thread-suggestions.ts";
+import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
+import {
+  createArtifactSuggestions,
+  createComputerSuggestions,
+} from "./composer-chat-thread-suggestions.ts";
 import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
@@ -32,7 +36,13 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
-import { detach, onRef, Reason } from "../utils.ts";
+import {
+  debounceCommand,
+  detach,
+  onRef,
+  Reason,
+  resetSignal,
+} from "../utils.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -141,6 +151,7 @@ type ComposerSuggestionSignals = Pick<
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
+  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>;
   readonly computers$: ReturnType<typeof createComputerSuggestions>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
@@ -400,9 +411,44 @@ function composerWorkflowSignals(
   };
 }
 
+function createComposerMentionSources(localProject$: Computed<Project | null>) {
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
+  const resetKeyword$ = resetSignal();
+  const artifactKeyword$ = state<string | null>(null);
+  const settleKeyword$ = debounceCommand(
+    command(({ set }, keyword: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(artifactKeyword$, keyword);
+    }),
+    180,
+  );
+  const onMentionQueryChange$ = command(
+    async (
+      { set },
+      range: ChatThreadSuggestionRange | null,
+      signal: AbortSignal,
+    ) => {
+      const keyword = range?.query.trim() ?? null;
+      if (keyword === null) {
+        set(resetKeyword$);
+        set(artifactKeyword$, null);
+        return set(workspaceFiles.onRangeChange$, range, signal);
+      }
+      await Promise.all([
+        set(settleKeyword$, keyword, set(resetKeyword$, signal)),
+        set(workspaceFiles.onRangeChange$, range, signal),
+      ]);
+    },
+  );
+  return { workspaceFiles, artifactKeyword$, onMentionQueryChange$ };
+}
+
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
-  workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
+  {
+    workspaceFiles,
+    artifactKeyword$,
+  }: ReturnType<typeof createComposerMentionSources>,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
@@ -450,6 +496,10 @@ function composerSuggestionSignals(
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
     computers$,
+    artifacts$: createArtifactSuggestions(
+      composer.activeChatThreadSuggestionRange$,
+      artifactKeyword$,
+    ),
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,
@@ -599,12 +649,12 @@ export function createComposerSignals(
     const project = get(activeProject$);
     return project?.connectionId && project.path ? project : null;
   });
-  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
+  const mentions = createComposerMentionSources(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
-      onMentionQueryChange$: workspaceFiles.onRangeChange$,
+      onMentionQueryChange$: mentions.onMentionQueryChange$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -674,7 +724,7 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(workflowComposer, workspaceFiles),
+    suggestion: composerSuggestionSignals(workflowComposer, mentions),
     draft: draftSignals,
     model: {
       ...ui.model,

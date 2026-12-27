@@ -2,7 +2,7 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// Match Web's workspace-wide sources and restrict project contents to the active composer.
+/// Only connected folder searches need the active project.
 struct ComposerMentionSource: Equatable {
   struct Request: Equatable, Sendable {
     let project: ChatProject
@@ -39,7 +39,7 @@ struct ComposerMentionSource: Equatable {
 
   func suggestions(
     for query: String, devices: [ChatRemoteDevice] = [],
-    files: [ComposerMentionSuggestion] = []
+    artifacts: [ComposerMentionSuggestion] = [], files: [ComposerMentionSuggestion] = []
   ) -> [ComposerMentionSuggestion] {
     let needle = query.lowercased()
     // Keep input order within each rank. Prefix matches win even across source boundaries.
@@ -60,10 +60,6 @@ struct ComposerMentionSource: Equatable {
       return prefix + other.prefix(limit - prefix.count)
     }
 
-    let projectRows = ranked(
-      projects.lazy.map {
-        ComposerMentionSuggestion(referenceID: $0.id, title: $0.name, kind: .project)
-      })
     let chats = ranked(
       ChatThreadReplay.replay(snapshot: threads, events: []).lazy.map {
         ComposerMentionSuggestion(referenceID: $0.id, title: $0.title, kind: .chat)
@@ -83,18 +79,19 @@ struct ComposerMentionSource: Equatable {
           referenceID: device.id.uuidString.lowercased(), title: device.displayName, kind: .computer
         )
       })
-    let matches = ranked(projectRows + chats + computers, limit: 9)
+    let matches = ranked(chats + computers + ranked(artifacts), limit: 9)
     return Array((files.prefix(8) + matches).prefix(9))
   }
 }
 
 struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
   enum Kind: String, Sendable {
-    case project, chat, computer, file, directory
+    case chat, computer, artifact, file, directory
 
     var icon: String {
       switch self {
-      case .project, .directory: "folder"
+      case .directory: "folder"
+      case .artifact: "package"
       case .chat: "message-circle"
       case .computer: "monitor"
       case .file: "file-text"
@@ -113,10 +110,10 @@ struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
 
   var part: MessageJSON {
     switch kind {
-    case .project:
+    case .artifact:
       .object([
-        "type": .string("project"), "projectId": .string(referenceID),
-        "nameSnapshot": .string(title)
+        "type": .string("artifact"), "artifactId": .string(referenceID),
+        "titleSnapshot": .string(title)
       ])
     case .chat:
       .object([

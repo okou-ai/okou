@@ -1,11 +1,12 @@
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { cn, PopoverContent } from "@okouai/ui";
+import { cn, PopoverContent, Skeleton } from "@okouai/ui";
 import {
   FileText,
   Folder,
   Laptop,
   MessageCircle,
+  Package,
   Smartphone,
 } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
@@ -31,25 +32,47 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
       ? "android_device"
       : "remote_device";
   }
+  if (suggestion.kind === "artifact") {
+    return "artifact";
+  }
   if (suggestion.kind === "workspace_file") {
     return suggestion.entryKind === "directory" ? "directory" : "file";
   }
-  return suggestion.project ? "project" : "chat";
+  return "chat";
 }
 
 // Ranked rows interleave sources, so each row carries its own type icon.
 const SUGGESTION_ICONS = {
   android_device: Smartphone,
   remote_device: Laptop,
+  artifact: Package,
   directory: Folder,
   file: FileText,
-  project: Folder,
   chat: MessageCircle,
 } as const;
 
 // The slash menu's row geometry, so both composer menus read as one family.
 const MENTION_ROW_CLASS =
   "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors";
+
+/** The chat an artifact came from, so artifacts with the same title can be told apart. */
+function ArtifactSource({
+  suggestion,
+}: {
+  readonly suggestion: ComposerChatThreadSuggestion;
+}) {
+  const title =
+    suggestion.kind === "artifact" ? suggestion.sourceChatThread.title : null;
+  if (!title) {
+    return null;
+  }
+  return (
+    <span className="flex min-w-0 max-w-[40%] shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      <MessageCircle size={12} className="shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate">{title}</span>
+    </span>
+  );
+}
 
 function ComposerMentionSuggestionItem({
   suggestion,
@@ -102,7 +125,22 @@ function ComposerMentionSuggestionItem({
         {suggestion.title}
       </span>
       {project && <ChatProjectLabel project={project} />}
+      <ArtifactSource suggestion={suggestion} />
     </button>
+  );
+}
+
+/** Holds the first artifact row's place while artifacts load. */
+function ArtifactSuggestionPlaceholder() {
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="chat-thread-suggestion-loading"
+      className="flex h-8 w-full items-center gap-2 px-2"
+    >
+      <Skeleton className="size-4 shrink-0 rounded" />
+      <Skeleton className="h-3 w-44 max-w-[60%] rounded" />
+    </div>
   );
 }
 
@@ -110,6 +148,7 @@ export function ComposerMentionSuggestionMenu({
   menuRef,
   anchor,
   chatThreads,
+  loading,
   selectedIndex,
   onSelectChatThread,
   onHighlight,
@@ -117,6 +156,8 @@ export function ComposerMentionSuggestionMenu({
   readonly menuRef: Ref<HTMLDivElement>;
   readonly anchor?: ComponentProps<typeof PopoverContent>["anchor"];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
+  /** Artifacts are still loading below the rows already shown. */
+  readonly loading: boolean;
   readonly selectedIndex: number;
   readonly onSelectChatThread: (
     chatThread: ComposerChatThreadSuggestion,
@@ -140,7 +181,7 @@ export function ComposerMentionSuggestionMenu({
       data-testid="chat-thread-suggestion-menu"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5 [scroll-padding-block:6px]">
-        {chatThreads.length > 0 ? (
+        {chatThreads.length > 0 || loading ? (
           <div role="listbox" className="pt-1.5">
             {chatThreads.map((chatThread, index) => {
               return (
@@ -157,6 +198,7 @@ export function ComposerMentionSuggestionMenu({
                 />
               );
             })}
+            {loading && <ArtifactSuggestionPlaceholder />}
           </div>
         ) : (
           <div

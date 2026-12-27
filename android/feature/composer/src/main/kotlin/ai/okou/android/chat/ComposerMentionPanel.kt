@@ -89,7 +89,7 @@ internal fun ComposerMentionPickerContent(
             token.range.start,
             query.takeUnless { picker.hasPendingInput },
         )
-    val choices = currentComposerMentionSource(editor, destination, paths)
+    val choices = currentComposerMentionSource(editor, destination, query, paths)
     val source = choices.source
     val current = remember(source, query) { source.candidates(query) }
     val candidates =
@@ -147,10 +147,10 @@ fun ComposerMentionRows(
             key = {
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
-                    is ComposerMentionTarget.Project -> "project:${target.projectId}"
                     is ComposerMentionTarget.WorkspaceFile ->
                         "path:${target.workspaceId}:${target.entryKind}:${target.path}"
                     is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
+                    is ComposerMentionTarget.Artifact -> "artifact:${target.artifactId}"
                 }
             },
         ) { item ->
@@ -183,14 +183,13 @@ private fun MentionRow(
     val path = target is ComposerMentionTarget.WorkspaceFile
     val kind = target.kind
     val type = stringResource(kind.label)
+    val detail = candidate.sourceChat?.takeIf { it.isNotBlank() }?.let { "$type · $it" } ?: type
     val description =
         when (target) {
-            is ComposerMentionTarget.Project ->
-                stringResource(R.string.composer_mention_project_item, target.title)
             is ComposerMentionTarget.Chat ->
                 stringResource(R.string.composer_mention_chat_item, target.title)
             is ComposerMentionTarget.WorkspaceFile -> "$type, ${target.title}"
-            else -> stringResource(R.string.composer_mention_resource_item, target.title, type)
+            else -> stringResource(R.string.composer_mention_resource_item, target.title, detail)
         }
     val colors = MaterialTheme.colorScheme
     val tokens = LocalOkouColors.current.tokens
@@ -260,7 +259,7 @@ private fun MentionRow(
             )
             if (!path)
                 Text(
-                    type,
+                    detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

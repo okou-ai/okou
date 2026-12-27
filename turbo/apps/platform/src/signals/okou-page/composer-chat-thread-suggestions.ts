@@ -1,7 +1,10 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
+import { artifactMentionCandidatesContract } from "@okouai/api-contracts/client/artifact-mention-candidates";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import { projects$ } from "../projects/projects.ts";
-import { computed, type Computed } from "ccstate";
+import { computed, type Computed, type State } from "ccstate";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   SUGGESTIONS_PER_SOURCE,
@@ -25,7 +28,39 @@ function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
   }
 }
 
-// Directory failures must not take project or chat mentions down with them.
+export function createArtifactSuggestions(
+  range$: Computed<ChatThreadSuggestionRange | null>,
+  settledKeyword$: State<string | null>,
+) {
+  const keyword$ = computed((get) => {
+    return get(range$)?.query.trim() ?? null;
+  });
+  return computed(
+    async (get): Promise<ComposerChatThreadSuggestion[] | null> => {
+      const keyword = get(keyword$);
+      if (keyword === null || keyword.length > 500) {
+        return [];
+      }
+      // Hide older rows immediately while the new keyword settles.
+      if (get(settledKeyword$) !== keyword) {
+        return null;
+      }
+      const client = get(apiClient$)(artifactMentionCandidatesContract);
+      const { body } = await accept(
+        client.search({
+          query: { keyword },
+          fetchOptions: { cache: "no-store" },
+        }),
+        [200],
+      );
+      return body.artifacts.map((artifact) => {
+        return { kind: "artifact", ...artifact };
+      });
+    },
+  );
+}
+
+// Device discovery runs independently of chat and artifact suggestions.
 export function createComputerSuggestions(
   range$: Computed<ChatThreadSuggestionRange | null>,
 ) {
@@ -53,9 +88,10 @@ export function createComputerSuggestions(
 export function mergeMentionSuggestions(
   result: ComposerChatThreadSuggestionResult,
   computers: readonly ComposerChatThreadSuggestion[],
+  artifacts: readonly ComposerChatThreadSuggestion[],
 ) {
   const matches = rankMentionMatches(
-    [...result.chatThreads, ...computers],
+    [...result.chatThreads, ...computers, ...artifacts],
     result.query ?? "",
     MAX_MENTION_SUGGESTIONS,
   );
@@ -65,7 +101,7 @@ export function mergeMentionSuggestions(
   );
 }
 
-/** The best project and chat matches, each source ranked on its own. */
+/** Project names only disambiguate chats that have the same title. */
 export function createComposerChatThreadSuggestions(
   activeRange$: Computed<ChatThreadSuggestionRange | null>,
 ): Computed<ComposerChatThreadSuggestionResult> {
@@ -76,29 +112,19 @@ export function createComposerChatThreadSuggestions(
     }
 
     const projects = get(projects$);
-    const projectChoices = projects.map((p): ComposerChatThreadSuggestion => {
-      return { id: p.id, title: p.name, project: true };
-    });
     const chats = rankMentionMatches(
       titledChatThreads(get(eventDrivenChatThreads$)),
       range.query,
       SUGGESTIONS_PER_SOURCE,
     );
-    const chatThreads = [
-      ...rankMentionMatches(
-        projectChoices,
-        range.query,
-        SUGGESTIONS_PER_SOURCE,
-      ),
-      ...chats.map(({ id, title, projectId }) => {
-        const sourceProject = projectId
-          ? projects.find((p) => {
-              return p.id === projectId;
-            })
-          : undefined;
-        return { id, title, sourceProject };
-      }),
-    ];
+    const chatThreads = chats.map(({ id, title, projectId }) => {
+      const sourceProject = projectId
+        ? projects.find((p) => {
+            return p.id === projectId;
+          })
+        : undefined;
+      return { id, title, sourceProject };
+    });
 
     return { query: range.query, chatThreads };
   });

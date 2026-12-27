@@ -695,6 +695,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "artifacts",
+    name: "searchArtifactMentions",
+    response: "ArtifactMentionResults",
+    route: artifactMentionCandidatesContract.search,
+  },
+  {
+    domain: "artifacts",
     name: "artifactMentionCandidates",
     response: "ArtifactMentionCandidates",
     route: artifactMentionCandidatesContract.list,
@@ -2371,6 +2377,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactMentionResults",
+    schema: artifactMentionCandidatesContract.search.responses[200],
     direction: "output",
   },
   {

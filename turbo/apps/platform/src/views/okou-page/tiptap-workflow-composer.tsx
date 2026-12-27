@@ -474,6 +474,7 @@ interface ComposerSuggestionMenuState {
   readonly showWorkflows: boolean;
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
   readonly showMentions: boolean;
+  readonly mentionsLoading: boolean;
   readonly highlightSuggestion: (index: number) => void;
   readonly selectWorkflow: (workflow: ComposerSlashWorkflow) => void;
   readonly selectChatThread: (chatThread: ComposerChatThreadSuggestion) => void;
@@ -584,11 +585,16 @@ function useComposerMentionSuggestions(
 ) {
   const result = useGet(composer.suggestion.chatThreadSuggestions$);
   const directory = useLoadable(composer.suggestion.computers$);
+  const artifacts = useLoadable(composer.suggestion.artifacts$);
   return {
     chatThreads: mergeMentionSuggestions(
       result,
       directory.state === "hasData" ? directory.data : [],
+      artifacts.state === "hasData" ? (artifacts.data ?? []) : [],
     ),
+    mentionsLoading:
+      artifacts.state === "loading" ||
+      (artifacts.state === "hasData" && artifacts.data === null),
     showMentions: slashRange === null && result.query !== null,
   };
 }
@@ -871,6 +877,7 @@ function useComposerSuggestionMenu({
     showWorkflows,
     chatThreads,
     showMentions,
+    mentionsLoading: mentions.mentionsLoading,
     highlightSuggestion: setSelectedIndex,
     selectWorkflow: insertWorkflow,
     selectChatThread: insertChatThread,
@@ -1015,6 +1022,7 @@ function ComposerSuggestionSession({
             menuRef={setMentionHintMenuRef}
             anchor={suggestionAnchor}
             chatThreads={suggestionMenu.chatThreads}
+            loading={suggestionMenu.mentionsLoading}
             selectedIndex={suggestionMenu.selectedIndex}
             onSelectChatThread={suggestionMenu.selectChatThread}
             onHighlight={suggestionMenu.highlightSuggestion}

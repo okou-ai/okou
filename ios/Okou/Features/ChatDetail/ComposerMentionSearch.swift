@@ -11,6 +11,14 @@ final class ComposerMentionSearch {
     let values: [ComposerMentionSuggestion]
   }
 
+  struct ArtifactMatches: Sendable {
+    let keyword: String?
+    let values: [ComposerMentionSuggestion]
+  }
+
+  private let keyword = CCState.State<String?>(nil)
+  private let catalog: ChatArtifacts
+  private var artifactTask: Task<ArtifactMatches, Error>?
   private let store: CCState.Store
   private let input = CCState.State<Request?>(nil)
   private let devices: ChatRemoteDevices
@@ -20,6 +28,29 @@ final class ComposerMentionSearch {
   init(store: CCState.Store, commands: ChatCommands) {
     self.store = store
     devices = commands.remoteDevices
+    catalog = commands.artifacts
+  }
+
+  lazy var artifacts = Computed<Task<ArtifactMatches, Error>> { [weak self] get, options in
+    guard let self, !closed else { throw CancellationError() }
+    let query = try get(keyword)
+    let signal = options.signal
+    let task = Task<ArtifactMatches, Error> { @MainActor [catalog] in
+      guard let query else { return ArtifactMatches(keyword: nil, values: []) }
+      try await Task.sleep(for: .milliseconds(180))
+      try Task.checkCancellation()
+      let results = try await catalog.mentions(keyword: query)
+      try Task.checkCancellation()
+      try signal.checkCancellation()
+      let values = results.map {
+        ComposerMentionSuggestion(
+          referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)
+      }
+      return ArtifactMatches(keyword: query, values: values)
+    }
+    artifactTask = task
+    signal.onCancel { task.cancel() }
+    return task
   }
 
   lazy var files = Computed<Task<Matches, Error>> { [weak self] get, options in
@@ -54,7 +85,18 @@ final class ComposerMentionSearch {
     }
   }
 
-  func update(_ request: Request?) {
+  func updateArtifacts(_ query: String?) {
+    guard !closed else { return }
+    do {
+      guard try store.get(keyword) != query else { return }
+      artifactTask?.cancel()
+      try store.set(keyword, query)
+    } catch {
+      preconditionFailure("Cannot update the artifact keyword: \(error)")
+    }
+  }
+
+  func updateFiles(_ request: Request?) {
     guard !closed else { return }
     do {
       guard try store.get(input) != request else { return }
@@ -67,11 +109,14 @@ final class ComposerMentionSearch {
 
   func close() {
     closed = true
+    artifactTask?.cancel()
+    artifactTask = nil
     fileTask?.cancel()
     fileTask = nil
   }
 
   isolated deinit {
+    artifactTask?.cancel()
     fileTask?.cancel()
   }
 }

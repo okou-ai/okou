@@ -18,6 +18,18 @@ final class CandidateScopeTests: XCTestCase {
     XCTAssertEqual(matches.first?.part["titleSnapshot"]?.string, "Archived plan")
   }
 
+  func testPrefixMatchAcrossTypesBeatsAMidTitleMatchAndKeepsItsType() async throws {
+    let fixture = MentionNavigationFixture()
+    let workspace = try await fixture.workspace()
+    defer { workspace.close() }
+    let resource = ComposerMentionSuggestion(
+      referenceID: storeThreadID, title: "Plan.xlsx", kind: .artifact)
+    let matches = workspace.mentionTestSource.suggestions(for: "plan", artifacts: [resource])
+    XCTAssertEqual(matches.first?.referenceID, storeThreadID)
+    XCTAssertEqual(matches.first?.part["type"]?.string, "artifact")
+    XCTAssertEqual(matches.last?.kind, .chat)
+  }
+
   func testFolderFilePrecedesMatchingChatAndKeepsItsType() async throws {
     let fixture = MentionNavigationFixture()
     let workspace = try await fixture.workspace()

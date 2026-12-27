@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
@@ -32,12 +33,12 @@ fun ComposerEntry.mentionDestination(target: ComposerTarget) =
 
 data class ComposerMentionCatalog(
     val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
-) {
-    constructor(
-        projects: List<ComposerMentionTarget.Project>,
-        chats: List<ComposerMentionTarget.Chat>,
-    ) : this(ListComposerMentionLocalCatalog(projects, chats))
-}
+)
+
+data class ComposerArtifactMention(
+    val target: ComposerMentionTarget.Artifact,
+    val sourceChat: String?,
+)
 
 class ComposerMentionCatalogObservation(
     val initial: ComposerMentionCatalog,
@@ -46,8 +47,6 @@ class ComposerMentionCatalogObservation(
 
 interface ComposerMentionDirectory {
     fun observe(): ComposerMentionCatalogObservation
-
-    fun containsProject(target: ComposerMentionTarget.Project): Boolean
 
     fun containsChat(target: ComposerMentionTarget.Chat): Boolean
 }
@@ -59,6 +58,7 @@ class ComposerMentions(
     val authorized: () -> Boolean,
     val sessionFailure: (Exception) -> Unit,
     val chromeProfiles: ComposerChromeProfiles? = null,
+    val loadArtifacts: (suspend (String) -> List<ComposerArtifactMention>)? = null,
 )
 
 internal class MentionChoices(
@@ -93,6 +93,7 @@ private fun <T> ComposerMentions.mentionRead(
 internal fun currentComposerMentionSource(
     editor: ComposerTextController,
     destination: MentionDestination,
+    query: String,
     workspace: WorkspaceMentions,
 ): MentionChoices =
     key(editor, destination) {
@@ -114,13 +115,30 @@ internal fun currentComposerMentionSource(
                     inputs.mentionRead { load().filter(ComposerMentionTarget::isValidMention) }
                 }
             }
+        val results =
+            inputs.loadArtifacts
+                ?.takeIf { query.length <= 500 }
+                ?.let { search ->
+                    key(query) {
+                        inputs.mentionRead {
+                            delay(180)
+                            search(query)
+                        }
+                    }
+                }
         val resumed = rememberDestinationResumed()
         val source =
-            remember(local, devices?.value) {
+            remember(local, devices?.value, results?.value) {
+                val matches = results?.value?.getOrNull().orEmpty()
                 local.copy(
                     computers = devices?.value?.getOrNull().orEmpty(),
-                    loading = devices != null && devices.value == null,
-                    unavailable = devices?.value?.isFailure == true,
+                    artifacts = matches.map { it.target },
+                    sourceChats = matches.associate { it.target.artifactId to it.sourceChat },
+                    loading =
+                        (devices != null && devices.value == null) ||
+                            (results != null && results.value == null),
+                    unavailable =
+                        devices?.value?.isFailure == true || results?.value?.isFailure == true,
                 )
             }
         MentionChoices(source.copy(workspace = workspace)) { item ->
@@ -133,7 +151,7 @@ internal fun currentComposerMentionSource(
                     is ComposerMentionTarget.Computer ->
                         deviceRefresh.intValue == deviceVersion &&
                             devices?.value?.getOrNull()?.contains(item) == true
-                    is ComposerMentionTarget.Project -> inputs.directory.containsProject(item)
+                    is ComposerMentionTarget.Artifact -> item in source.artifacts
                     is ComposerMentionTarget.Chat -> inputs.directory.containsChat(item)
                     else -> false
                 }

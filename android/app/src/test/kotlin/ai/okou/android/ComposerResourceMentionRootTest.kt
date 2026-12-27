@@ -16,6 +16,12 @@ class MentionRootApplication : ComposerRootApplication() {
         super.onCreate()
         remoteDeviceDirectoryService = fixture.service.remoteDeviceDirectory
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") { mentionDevices("Weekly") }
+        fixture.chats.interceptCommandPath("/api/artifact-mention-candidates", "GET") {
+            if (it.requestUrl?.queryParameter("keyword") != "rese") return@interceptCommandPath null
+            """{"artifacts":[{"id":"$MentionArtifactId","title":"Research report",
+                "sourceChatThread":{"id":"$CHAT_PERSONAL","title":"Personal chat"}}]}"""
+                .toJsonResponse()
+        }
     }
 }
 
@@ -246,9 +252,10 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         val input = open()
         input.performClick().performTextInput("@rese")
         val device = hasContentDescription("Research, Computer")
-        val project = hasContentDescription("Research, Project")
+        val report = hasContentDescription("Research report, Artifact · Personal chat")
         waitExists(device)
-        waitExists(project)
+        waitExists(report)
+        node(hasContentDescription("Research, Project")).assertDoesNotExist()
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
             """{"error":{"code":"FORBIDDEN","message":"No access"}}""".toJsonResponse(403)
         }
@@ -256,8 +263,12 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Some references are unavailable"))
         node(device).assertDoesNotExist()
         input.assertIsFocused().assertTextContains("@rese")
-        node(project).performClick()
-        input.assertIsFocused().assertRawDraft("@Research ")
+        node(report).performClick()
+        input.assertIsFocused().assertRawDraft("Research report ")
+        sendButton().performClick()
+        val reference = sentParts().first()
+        assertEquals("artifact", reference.str("type"))
+        assertEquals(MentionArtifactId, reference.str("artifactId"))
     }
 
     @Test

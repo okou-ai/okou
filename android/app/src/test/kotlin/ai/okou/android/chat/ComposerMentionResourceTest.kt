@@ -37,8 +37,8 @@ internal class ComposerMentionResourceTest {
     fun sameNameResourcesKeepBothIdsAndDoNotDisplaceLocalMatches() {
         val source =
             ComposerMentionSource(
-                projects =
-                    (1..6).map { ComposerMentionTarget.Project(CHAT_PROJECT, "My weekly $it") },
+                artifacts =
+                    (1..3).map { ComposerMentionTarget.Artifact(uuid(it), "My weekly $it") },
                 chats = (1..6).map { ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Weekly $it") },
             )
         val second = computer.copy(deviceId = CHAT_PERSONAL)
@@ -47,7 +47,7 @@ internal class ComposerMentionResourceTest {
         assertEquals(
             source.candidates("WEEK"),
             matches.filter {
-                it.target is ComposerMentionTarget.Project ||
+                it.target is ComposerMentionTarget.Artifact ||
                     it.target is ComposerMentionTarget.Chat
             },
         )
@@ -64,13 +64,11 @@ internal class ComposerMentionResourceTest {
     }
 
     @Test
-    fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
-        val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+    fun emptyQueryListsOnlyVisibleTitledChats() {
         val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Release plan")
         val confirmed = testConfirmedChat(title = chat.title)
         val source =
             composerMentionSource(
-                listOf(ConfirmedProject(CHAT_PROJECT, project.title, CHAT_DATE, CHAT_DATE)),
                 listOf(
                     confirmed.copy(id = CHAT_IN_PROJECT, hidden = true),
                     confirmed.copy(title = null),
@@ -78,7 +76,7 @@ internal class ComposerMentionResourceTest {
                     confirmed,
                 ),
             )
-        assertEquals(listOf(project, chat), source.candidates("").map { it.target })
+        assertEquals(listOf(chat), source.candidates("").map { it.target })
     }
 
     @Test
@@ -154,7 +152,13 @@ internal class ComposerMentionResourceTest {
         assertEquals(0, listState.subscriptionCount.value)
         val observation = directory.observe()
         val expected = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat"))
-        assertEquals(expected, observation.initial.local.rankChats("", 6).map { it.target })
+        assertEquals(
+            expected,
+            ComposerMentionSource(observation.initial.local).candidates("").map { it.target },
+        )
+        assertTrue(
+            ComposerMentionSource(observation.initial.local).candidates("Research").isEmpty(),
+        )
         val observed = mutableListOf<ComposerMentionCatalog>()
         whileCollecting(observed, { observation.updates }) {
             // Stable initial read is not re-emitted on the first StateFlow emission.
@@ -242,7 +246,6 @@ internal class ComposerMentionResourceTest {
         val listState = MutableStateFlow(chatListUiState)
         val directory = listState.composerMentionDirectory()
         val alphaTarget = ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Alpha chat")
-        val projectTarget = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
 
         assertTrue(directory.containsChat(alphaTarget))
         assertFalse(
@@ -250,14 +253,6 @@ internal class ComposerMentionResourceTest {
         )
         assertFalse(directory.containsChat(ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "")))
         assertFalse(directory.containsChat(ComposerMentionTarget.Chat(nonStrictId, "Legacy chat")))
-        assertTrue(directory.containsProject(projectTarget))
-        assertFalse(
-            directory.containsProject(
-                ComposerMentionTarget.Project(CHAT_PROJECT, "a".repeat(121)),
-            ),
-        )
-        assertFalse(directory.containsProject(ComposerMentionTarget.Project(nonStrictId, "Bad")))
-
         // Revoking, renaming, or hiding before selection immediately fails revalidation.
         listState.value =
             listState.value.withUpdates(
@@ -269,13 +264,6 @@ internal class ComposerMentionResourceTest {
         assertTrue(
             directory.containsChat(ComposerMentionTarget.Chat(CHAT_IN_PROJECT, "Renamed chat")),
         )
-        assertFalse(directory.containsProject(projectTarget))
-        assertTrue(
-            directory.containsProject(
-                ComposerMentionTarget.Project(CHAT_PROJECT, "Renamed research"),
-            ),
-        )
-
         listState.value =
             listState.value.withUpdates(confirmedThreads = listOf(visibleChat.copy(hidden = true)))
         assertFalse(directory.containsChat(alphaTarget))
@@ -284,16 +272,6 @@ internal class ComposerMentionResourceTest {
     @Test
     fun workspaceLocalCatalogMatchesListCatalogRankingAndEmptyState() {
         val nonStrictId = "11111111-1111-0111-8111-111111111111"
-        val projects =
-            listOf(
-                ConfirmedProject(nonStrictId, "Research invalid id", CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(100), "a".repeat(121), CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(101), "A Research", CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(102), "RESEARCH notes", CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(103), "Research archive", CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(104), "Fourth research", CHAT_DATE, CHAT_DATE),
-                ConfirmedProject(uuid(105), "İstanbul guide", CHAT_DATE, CHAT_DATE),
-            )
         val chats =
             listOf(
                 testConfirmedChat(uuid(200), title = "Research hidden", hidden = true),
@@ -306,15 +284,12 @@ internal class ComposerMentionResourceTest {
                 testConfirmedChat(uuid(206), title = "Research follow-up"),
                 testConfirmedChat(uuid(207), title = "Research 4"),
                 testConfirmedChat(uuid(208), title = "Weekly summary"),
+                testConfirmedChat(uuid(209), title = "İstanbul guide"),
             )
-        val workspaceSource = composerMentionSource(projects, chats)
+        val workspaceSource = composerMentionSource(chats)
         val expectedListSource =
             ComposerMentionSource(
-                projects =
-                    projects.mapNotNull {
-                        ComposerMentionTarget.Project(it.id, it.name)
-                            .takeIf(ComposerMentionTarget::isValidMention)
-                    },
+                artifacts = emptyList(),
                 chats =
                     chats.mapNotNull {
                         val title = it.title?.takeIf(String::isNotEmpty)
@@ -332,13 +307,12 @@ internal class ComposerMentionResourceTest {
             )
         }
         val expandedMatch = workspaceSource.candidates("guide").single()
-        val expected = ComposerMentionTarget.Project(uuid(105), "İstanbul guide")
+        val expected = ComposerMentionTarget.Chat(uuid(209), "İstanbul guide")
         assertEquals(expected, expandedMatch.target)
         assertNull(expandedMatch.match)
         assertEquals(expectedListSource.isEmpty, workspaceSource.isEmpty)
         assertTrue(
             composerMentionSource(
-                    listOf(ConfirmedProject(nonStrictId, "Invalid", CHAT_DATE, CHAT_DATE)),
                     listOf(
                         testConfirmedChat(uuid(200), title = "Hidden", hidden = true),
                         testConfirmedChat(uuid(201), title = null),

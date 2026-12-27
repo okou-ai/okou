@@ -5,6 +5,7 @@ import { artifactReferencesContract } from "@okouai/api-contracts/contracts/arti
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
+import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
@@ -121,6 +122,10 @@ export const chatThreadHandlers = [
       cursor: { lastEventId: null, lastSeqId: 0 },
       hasMore: false,
     });
+  }),
+
+  mockApi(artifactMentionCandidatesContract.search, ({ respond }) => {
+    return respond(200, { artifacts: [] });
   }),
 
   // Canonical directory list, including thread-scoped resource panels.

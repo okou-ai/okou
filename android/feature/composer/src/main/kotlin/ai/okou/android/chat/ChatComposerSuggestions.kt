@@ -368,7 +368,7 @@ internal fun ComposerSuggestionsHost(
                     mentionToken.range.start,
                     pathQuery,
                 )
-            currentComposerMentionSource(activeController, mentionDestination, paths)
+            currentComposerMentionSource(activeController, mentionDestination, mentionQuery, paths)
         } else null
     val mentionSource = mentionChoices?.source
     val mentionCandidates =

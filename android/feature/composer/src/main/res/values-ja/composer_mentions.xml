@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">一部の参照先は利用できません</string>
     <string name="composer_mention_resource_item">%1$s（%2$s）</string>
     <string name="composer_mention_chat_item">%1$s（チャット）</string>
-    <string name="composer_mention_project_item">%1$s（プロジェクト）</string>
     <string name="composer_suggestions_dismiss">候補を閉じる</string>
     <string name="composer_chrome_profiles">Chrome プロフィール</string>
     <string name="composer_chrome_apply">適用</string>

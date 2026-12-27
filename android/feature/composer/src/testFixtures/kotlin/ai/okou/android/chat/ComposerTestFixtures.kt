@@ -303,8 +303,6 @@ fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
                 updates = emptyFlow(),
             )
 
-        override fun containsProject(target: ComposerMentionTarget.Project) = false
-
         override fun containsChat(target: ComposerMentionTarget.Chat) = false
     }
 

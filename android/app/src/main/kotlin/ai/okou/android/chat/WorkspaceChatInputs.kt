@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
@@ -363,12 +364,6 @@ private fun SubscriptionResetOutcome.toComposerOutcome(): RecoveryResetOutcome =
         SubscriptionResetOutcome.ALREADYREDEEMED -> RecoveryResetOutcome.ALREADYREDEEMED
     }
 
-private fun ConfirmedProject.isValidMentionProject(): Boolean =
-    isStrictUuid(id) && name.isNotEmpty() && name.hasAtMostCodePoints(120)
-
-private fun ConfirmedProject.toMentionTarget(): ComposerMentionTarget.Project? =
-    if (isValidMentionProject()) ComposerMentionTarget.Project(id, name) else null
-
 private fun ConfirmedChat.isValidMentionChat(): Boolean =
     hidden != true && !title.isNullOrEmpty() && isStrictUuid(id)
 
@@ -376,21 +371,10 @@ private fun ConfirmedChat.toMentionTarget(title: String): ComposerMentionTarget.
     if (isStrictUuid(id)) ComposerMentionTarget.Chat(id, title) else null
 
 private class WorkspaceMentionLocalCatalog(
-    private val projects: List<ConfirmedProject>,
     private val confirmedThreads: List<ConfirmedChat>,
 ) : ComposerMentionLocalCatalog {
     override val isEmpty: Boolean
-        get() =
-            projects.none(ConfirmedProject::isValidMentionProject) &&
-                confirmedThreads.none(ConfirmedChat::isValidMentionChat)
-
-    override fun rankProjects(needle: String, limit: Int): List<MentionCandidate> =
-        projects.rankMentionItems(
-            needle = needle,
-            limit = limit,
-            titleOf = { it.name.takeIf(String::isNotEmpty) },
-            buildTarget = { item, _ -> item.toMentionTarget() },
-        )
+        get() = confirmedThreads.none(ConfirmedChat::isValidMentionChat)
 
     override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
         confirmedThreads.rankMentionItems(
@@ -401,47 +385,30 @@ private class WorkspaceMentionLocalCatalog(
         )
 }
 
-internal fun composerMentionSource(
-    projects: List<ConfirmedProject>,
-    chats: List<ConfirmedChat>,
-): ComposerMentionSource = ComposerMentionSource(WorkspaceMentionLocalCatalog(projects, chats))
+internal fun composerMentionSource(chats: List<ConfirmedChat>): ComposerMentionSource =
+    ComposerMentionSource(WorkspaceMentionLocalCatalog(chats))
 
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
         override fun observe(): ComposerMentionCatalogObservation {
-            val initial = value
-            // Resume from the last delivered lists after lifecycle collection restarts.
-            val delivered = AtomicReference(initial.projects to initial.confirmedThreads)
+            val initial = value.confirmedThreads
+            val delivered = AtomicReference(initial)
             val updates = flow {
                 this@composerMentionDirectory.collect { state ->
-                    val (projects, threads) = delivered.get()
-                    if (projects === state.projects && threads === state.confirmedThreads)
-                        return@collect
-                    if (projects != state.projects || threads != state.confirmedThreads) {
-                        emit(
-                            ComposerMentionCatalog(
-                                WorkspaceMentionLocalCatalog(
-                                    state.projects,
-                                    state.confirmedThreads,
-                                ),
-                            ),
-                        )
+                    val threads = state.confirmedThreads
+                    val previous = delivered.get()
+                    if (threads === previous) return@collect
+                    if (threads != previous) {
+                        emit(ComposerMentionCatalog(WorkspaceMentionLocalCatalog(threads)))
                     }
-                    delivered.set(state.projects to state.confirmedThreads)
+                    delivered.set(threads)
                 }
             }
             return ComposerMentionCatalogObservation(
-                initial =
-                    ComposerMentionCatalog(
-                        WorkspaceMentionLocalCatalog(initial.projects, initial.confirmedThreads),
-                    ),
+                initial = ComposerMentionCatalog(WorkspaceMentionLocalCatalog(initial)),
                 updates = updates,
             )
         }
-
-        override fun containsProject(target: ComposerMentionTarget.Project): Boolean =
-            target.isValidMention() &&
-                value.projects.any { it.id == target.projectId && it.name == target.nameSnapshot }
 
         override fun containsChat(target: ComposerMentionTarget.Chat): Boolean =
             target.isValidMention() &&
@@ -483,6 +450,7 @@ internal fun Flow<ChatChanges>.composerDeviceInvalidations(): Flow<Unit> = filte
 internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
     computers: RemoteDeviceDirectoryService?,
+    artifacts: ArtifactService?,
     invalidations: Flow<ChatChanges>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
@@ -496,6 +464,17 @@ internal fun composerMentions(
                     service.listDevices().mapNotNull {
                         if (!it.isLinkedComputer) null
                         else ComposerMentionTarget.Computer(it.id, it.displayName)
+                    }
+                }
+            },
+        loadArtifacts =
+            artifacts?.let { service ->
+                { keyword ->
+                    service.mentionCandidates(keyword).mapNotNull {
+                        val target = ComposerMentionTarget.Artifact(it.id, it.title)
+                        if (target.isValidMention())
+                            ComposerArtifactMention(target, it.sourceChatTitle)
+                        else null
                     }
                 }
             },
