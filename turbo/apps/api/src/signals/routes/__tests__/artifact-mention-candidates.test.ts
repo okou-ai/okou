@@ -160,7 +160,7 @@ async function publish(token: string, title: string, site?: string) {
   return prepared;
 }
 
-describe("Project artifact mention candidates", () => {
+describe("Legacy artifact candidates and catalog notifications", () => {
   beforeEach(() => {
     // The Ably client retains the key from its first use across cases.
     mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
@@ -186,169 +186,6 @@ describe("Project artifact mention candidates", () => {
       userId: actor.userId,
     });
     await accept(candidates(otherWorkspace, anchor.id), [404]);
-  });
-
-  it("pages the current Project, binds cursor scope, and follows source moves and deletion", async () => {
-    const { actor, firstRun, secondRun } = await createSourceRuns();
-    const currentProject = await project(
-      actor,
-      "Mention project",
-      firstRun.threadId,
-    );
-    const otherProject = await project(
-      actor,
-      "Other project",
-      secondRun.threadId,
-    );
-    const anchor = await chat.createThread(actor, {
-      model: null,
-      projectId: currentProject.id,
-    });
-    await chat.renameThread(actor, firstRun.threadId, "Source chat");
-    await joinAll([
-      publish(firstRun.token, "Budget%_draft"),
-      publish(firstRun.token, "Another report"),
-      publish(secondRun.token, "Outside report"),
-    ]);
-    await chat.requestSetThreadArchived(actor, firstRun.threadId, true, [204]);
-    await chat.requestSetThreadMuted(actor, firstRun.threadId, true, [204]);
-
-    const all = await accept(candidates(actor, anchor.id), [200]);
-    expect(all.body.projectId).toBe(currentProject.id);
-    const agent = await accept(
-      client()(artifactMentionCandidatesContract).list({
-        headers: { authorization: `Bearer ${firstRun.token}` },
-        params: { id: anchor.id },
-        query: {},
-      }),
-      [200],
-    );
-    expect(agent.body).toStrictEqual(all.body);
-    expect(all.body.artifacts).toHaveLength(2);
-    expect(all.body.artifacts).toStrictEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ title: "Budget%_draft" }),
-        expect.objectContaining({ title: "Another report" }),
-      ]),
-    );
-    for (const candidate of all.body.artifacts) {
-      expect(candidate).toStrictEqual({
-        id: expect.any(String),
-        title: expect.any(String),
-        kind: "hosted-site",
-        sourceChatThread: { id: firstRun.threadId, title: "Source chat" },
-      });
-    }
-    const search = await accept(
-      candidates(actor, anchor.id, { keyword: "%_" }),
-      [200],
-    );
-    expect(
-      search.body.artifacts.map(({ title }) => {
-        return title;
-      }),
-    ).toStrictEqual(["Budget%_draft"]);
-    const first = await accept(
-      candidates(actor, anchor.id, { limit: 1 }),
-      [200],
-    );
-    expect(first.body.nextCursor).toStrictEqual(expect.any(String));
-    const cursor = first.body.nextCursor!;
-    const second = await accept(
-      candidates(actor, anchor.id, { limit: 1, cursor }),
-      [200],
-    );
-    expect(second.body.artifacts).toHaveLength(1);
-    expect(second.body.nextCursor).toBeNull();
-    expect([
-      ...first.body.artifacts.map(({ id }) => {
-        return id;
-      }),
-      ...second.body.artifacts.map(({ id }) => {
-        return id;
-      }),
-    ]).toStrictEqual(
-      all.body.artifacts.map(({ id }) => {
-        return id;
-      }),
-    );
-    await accept(
-      candidates(actor, anchor.id, { cursor, keyword: "Budget" }),
-      [400],
-    );
-
-    const otherWorkspace = bdd.user({ userId: actor.userId });
-    const otherWorkspaceProject = await project(otherWorkspace);
-    const otherWorkspaceAnchor = await chat.createThread(otherWorkspace, {
-      model: null,
-      projectId: otherWorkspaceProject.id,
-    });
-    await accept(
-      candidates(otherWorkspace, otherWorkspaceAnchor.id, { cursor }),
-      [400],
-    );
-    expect(
-      (await accept(candidates(otherWorkspace, otherWorkspaceAnchor.id), [200]))
-        .body.artifacts,
-    ).toStrictEqual([]);
-
-    await move(actor, anchor.id, otherProject.id);
-    await accept(candidates(actor, anchor.id, { cursor }), [400]);
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body,
-    ).toMatchObject({
-      projectId: otherProject.id,
-      artifacts: [expect.objectContaining({ title: "Outside report" })],
-    });
-    await move(actor, anchor.id, currentProject.id);
-    await move(actor, firstRun.threadId, otherProject.id);
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body.artifacts,
-    ).toStrictEqual([]);
-    await move(actor, firstRun.threadId, currentProject.id);
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body.artifacts,
-    ).toHaveLength(2);
-
-    const literalArtifact = all.body.artifacts.find(({ title }) => {
-      return title === "Budget%_draft";
-    });
-    if (!literalArtifact) {
-      throw new Error("Expected the literal-title artifact");
-    }
-    await accept(
-      client()(artifactCatalogContract).delete({
-        headers: fixture.sessionHeaders(actor),
-        params: { artifactId: literalArtifact.id },
-      }),
-      [200],
-    );
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body.artifacts,
-    ).toMatchObject([{ title: "Another report" }]);
-    await chat.deleteThread(actor, firstRun.threadId);
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body.artifacts,
-    ).toStrictEqual([]);
-    // Removing source membership does not remove the surviving catalog entry.
-    expect((await chat.listArtifactCatalog(actor)).artifacts).toContainEqual(
-      expect.objectContaining({ title: "Another report" }),
-    );
-    await accept(
-      client()(projectsContract).delete({
-        headers: fixture.sessionHeaders(actor),
-        params: { id: currentProject.id },
-        body: { eventId: operationId() },
-      }),
-      [204],
-    );
-    expect(
-      (await accept(candidates(actor, anchor.id), [200])).body,
-    ).toStrictEqual({
-      projectId: null,
-      artifacts: [],
-      nextCursor: null,
-    });
   });
 
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
@@ -378,10 +215,28 @@ describe("Project artifact mention candidates", () => {
     }
     const published = await publish(original.token, "Original title", site);
     expectSourceChatNotification();
-    const initial = (await accept(candidates(actor, later.threadId), [200]))
-      .body.artifacts[0];
+    const legacy = await accept(
+      candidates(actor, later.threadId, { keyword: "Original" }),
+      [200],
+    );
+    expect(legacy.body).toStrictEqual({
+      projectId: null,
+      artifacts: [],
+      nextCursor: null,
+    });
+    async function sourceArtifacts() {
+      const result = await accept(
+        client()(artifactCatalogContract).list({
+          headers: fixture.sessionHeaders(actor),
+          query: { chatThreadId: original.threadId, direction: "desc" },
+        }),
+        [200],
+      );
+      return result.body.artifacts;
+    }
+    const [initial] = await sourceArtifacts();
     if (!initial) {
-      throw new Error("Expected a published artifact mention candidate");
+      throw new Error("Expected a published artifact");
     }
     await accept(
       client()(hostContract).updateSiteTitle({
@@ -392,14 +247,13 @@ describe("Project artifact mention candidates", () => {
       [200],
     );
     expectSourceChatNotification();
-    expect(
-      (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
-    ).toMatchObject([{ id: initial.id, title: "Renamed title" }]);
+    await expect(sourceArtifacts()).resolves.toMatchObject([
+      { id: initial.id, title: "Renamed title" },
+    ]);
 
     await publish(later.token, "Attempted replacement title", site);
     expectSourceChatNotification();
-    const reused = (await accept(candidates(actor, later.threadId), [200])).body
-      .artifacts;
+    const reused = await sourceArtifacts();
     expect(reused).toMatchObject([
       {
         id: initial.id,
@@ -415,8 +269,6 @@ describe("Project artifact mention candidates", () => {
       [200],
     );
     expectSourceChatNotification();
-    expect(
-      (await accept(candidates(actor, later.threadId), [200])).body.artifacts,
-    ).toStrictEqual([]);
+    await expect(sourceArtifacts()).resolves.toStrictEqual([]);
   });
 });

@@ -8,8 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
 internal const val MentionPhoneDeviceId = "58163613-31e8-497d-a5e0-408bce1c1045"
 internal const val MentionArtifactId = "eee10041-b45f-47fe-8ca1-ac72f3f67c90"
-internal const val MentionCandidatesPath =
-    "/api/chat-threads/$CHAT_IN_PROJECT/artifact-mention-candidates"
 internal const val MentionDevicesPath = "/api/remote-devices/directory"
 
 internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
@@ -55,16 +53,4 @@ internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
              "accessAllowed":false,"accessExpiresAt":null,
              "connections":[{"id":"phone","kind":"android","displayName":"Phone","lastSeenAt":null}]}
         ]}"""
-        .toJsonResponse()
-
-internal fun mentionArtifacts(
-    title: String,
-    id: String = MentionArtifactId,
-    project: String = CHAT_PROJECT,
-    more: Boolean = false,
-) =
-    """{"projectId":"$project","artifacts":[
-        {"id":"$id","title":${JsonPrimitive(title)},"kind":"file",
-        "sourceChatThread":{"id":"$CHAT_IN_PROJECT","title":"Project chat"}}
-    ],"nextCursor":${if (more) "\"next\"" else "null"}}"""
         .toJsonResponse()

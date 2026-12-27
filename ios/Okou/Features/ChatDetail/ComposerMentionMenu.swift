@@ -9,7 +9,6 @@ struct ProjectMentionMenu: View {
   let source: ComposerMentionSource
   let devices: RemoteDeviceResources?
   let availableHeight: CGFloat
-  @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.Matches>
   @LoadableValue private var files: Loadable<ComposerMentionSearch.Matches>
 
   init(
@@ -20,7 +19,6 @@ struct ProjectMentionMenu: View {
     self.source = source
     self.devices = devices
     self.availableHeight = availableHeight
-    _artifacts = LoadableValue(task: draft.mentionSearch.artifacts)
     _files = LoadableValue(task: draft.mentionSearch.files)
   }
 
@@ -28,9 +26,8 @@ struct ProjectMentionMenu: View {
     let request = draft.editor.mentionQuery.flatMap { source.request(for: $0) }
     let menu = ComposerMentionMenu(
       editor: draft.editor, source: source, availableHeight: availableHeight,
-      artifacts: artifacts.data?.request == request ? artifacts.data?.values ?? [] : [],
       files: files.data?.request == request ? files.data?.values ?? [] : [],
-      loading: request != nil && (artifacts.state == .loading || files.state == .loading))
+      loading: request != nil && files.state == .loading)
     Group {
       if let devices {
         ComputerMentionMenu(menu: menu, resources: devices)
@@ -65,7 +62,6 @@ struct ComposerMentionMenu: View {
   let editor: ComposerEditor
   let source: ComposerMentionSource
   let availableHeight: CGFloat
-  let artifacts: [ComposerMentionSuggestion]
   let files: [ComposerMentionSuggestion]
   let loading: Bool
 
@@ -74,7 +70,7 @@ struct ComposerMentionMenu: View {
   func content(directory: Loadable<[ChatRemoteDevice]>, retry: (() -> Void)?) -> some View {
     let query = editor.mentionQuery ?? ""
     let suggestions = source.suggestions(
-      for: query, devices: directory.data ?? [], artifacts: artifacts, files: files)
+      for: query, devices: directory.data ?? [], files: files)
     return OkouSuggestionPanel(availableHeight: availableHeight) { height in
       VStack(alignment: .leading, spacing: 0) {
         if case .hasError = directory, let retry {
@@ -136,9 +132,6 @@ struct ComposerMentionMenu: View {
         hint = String(localized: "Inserts this chat into your message")
       case .project:
         label = String(localized: "Project: \(suggestion.title)")
-        hint = ""
-      case .artifact:
-        label = String(localized: "Artifacts") + ", " + suggestion.title
         hint = ""
       case .file:
         label = String(localized: "File") + ", " + suggestion.title

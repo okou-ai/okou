@@ -7,7 +7,6 @@ import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
 import ai.okou.android.chat.ChatComposerModel as ComposerModel
-import ai.okou.android.chat.ComposerArtifactMentionPage as ArtifactMentionPage
 import ai.okou.android.chat.ComposerInlineMention as InlineMention
 import ai.okou.android.chat.ComposerJournalStore as JournalStore
 import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
@@ -643,121 +642,24 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
-    private val secondProjectId = "b8287c86-6de0-4d30-a3bd-8fb19e5c8f31"
-    private val secondArtifactId = "2d661a99-7cf8-4b75-97b2-538bc85b4c14"
-
-    @Test
-    fun changedMentionDestinationUpdatesProjectArtifactsAndRejectsStaleSelection() {
-        val projectA = ComposerMentionTarget.Project(CHAT_PROJECT, "Spec research")
-        val projectB = ComposerMentionTarget.Project(secondProjectId, "Design")
-        val artifactA = ComposerArtifactMention(MentionArtifactId, "Alpha spec")
-        val artifactB = ComposerArtifactMention(secondArtifactId, "Beta spec")
-        val catalogs =
-            MutableStateFlow(
-                mapOf<String?, MentionProject?>(
-                    CHAT_PROJECT to
-                        MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
-                    secondProjectId to
-                        MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL)),
-                ),
-            )
-        var catalogCalls = 0
-        val directory =
-            object : ComposerMentionDirectory {
-                private fun build(
-                    map: Map<String?, MentionProject?>,
-                    destination: MentionDestination,
-                ): ComposerMentionCatalog {
-                    return ComposerMentionCatalog(
-                        projects = listOf(projectA, projectB),
-                        chats = emptyList(),
-                        project =
-                            if (destination.unavailable) null
-                            else map[destination.destination.projectId],
-                    )
-                }
-
-                override fun observe(
-                    destination: MentionDestination,
-                ): ComposerMentionCatalogObservation {
-                    catalogCalls++
-                    val initial = build(catalogs.value, destination)
-                    return ComposerMentionCatalogObservation(
-                        initial = initial,
-                        updates = catalogs.drop(1).map { build(it, destination) },
-                        currentProject = { build(catalogs.value, destination).project },
-                    )
-                }
-
-                override fun containsProject(target: ComposerMentionTarget.Project) =
-                    target == projectA || target == projectB
-
-                override fun containsChat(target: ComposerMentionTarget.Chat) = false
-            }
-        val mentions =
-            ComposerMentions(
-                directory = directory,
-                loadComputers = null,
-                loadArtifacts = { threadId, _ ->
-                    if (threadId == CHAT_IN_PROJECT)
-                        ArtifactMentionPage(CHAT_PROJECT, listOf(artifactA), hasMore = false)
-                    else ArtifactMentionPage(secondProjectId, listOf(artifactB), hasMore = false)
-                },
-                invalidations = emptyFlow(),
-                authorized = { true },
-                sessionFailure = { throw it },
-            )
-        val target = ComposerTarget(projectId = CHAT_PROJECT)
-        withDraftComposer(mentionSource = mentions) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.journal != null }
-            val input = tag("message_input")
-            input.performClick().performTextInput("Check @s")
-            waitDesc("Alpha spec, Artifact")
-            input.performTextInput("pec")
-            compose.waitForIdle()
-            assertEquals(1, catalogCalls)
-            desc("Beta spec, Artifact").assertDoesNotExist()
-
-            // Switch the send destination to a different project; artifact candidates follow.
-            onIdle {
-                model.selectDestination(target, DraftSendDestination(projectId = secondProjectId))
-            }
-            waitDesc("Beta spec, Artifact")
-            assertEquals(2, catalogCalls)
-            desc("Alpha spec, Artifact").assertDoesNotExist()
-
-            // Clearing the project destination drops project artifacts while keeping local matches.
-            onIdle { model.selectDestination(target, DraftSendDestination()) }
-            waitDesc("Spec research, Project")
-            assertEquals(3, catalogCalls)
-            desc("Beta spec, Artifact").assertDoesNotExist()
-            input.assertIsFocused().assertTextContains("Check @spec")
-        }
-    }
-
     @Test
     fun unavailableMentionIntegrationsAndRetirementPreserveLocalDrafting() {
         val authorized = AtomicBoolean(true)
-        var artifactReads = 0
+        var computerReads = 0
         val directory =
             object : ComposerMentionDirectory {
                 private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
                 private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
-                private val activeProject =
-                    MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT))
                 private val snapshot =
                     ComposerMentionCatalog(
                         projects = listOf(project),
                         chats = listOf(chat),
-                        project = activeProject,
                     )
 
-                override fun observe(destination: MentionDestination) =
+                override fun observe() =
                     ComposerMentionCatalogObservation(
                         initial = snapshot,
                         updates = emptyFlow(),
-                        currentProject = { activeProject },
                     )
 
                 override fun containsProject(target: ComposerMentionTarget.Project) =
@@ -765,13 +667,12 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
                 override fun containsChat(target: ComposerMentionTarget.Chat) = target == chat
             }
-        val invalidations = MutableSharedFlow<ComposerMentionInvalidation>(extraBufferCapacity = 2)
+        val invalidations = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
         val mentions =
             ComposerMentions(
                 directory = directory,
-                loadComputers = null,
-                loadArtifacts = { _, _ ->
-                    artifactReads++
+                loadComputers = {
+                    computerReads++
                     throw httpError(403)
                 },
                 invalidations = invalidations,
@@ -796,14 +697,13 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             input.performTextInput("@Res")
             waitDesc("Research, Project")
             waitExists(hasText("Some references are unavailable"))
-            val readsBeforeRetirement = artifactReads
+            val readsBeforeRetirement = computerReads
             authorized.set(false)
             updateAndSettle {
-                val sent =
-                    invalidations.tryEmit(ComposerMentionInvalidation(refreshAllArtifacts = true))
+                val sent = invalidations.tryEmit(Unit)
                 assertTrue(sent)
             }
-            assertEquals(readsBeforeRetirement, artifactReads)
+            assertEquals(readsBeforeRetirement, computerReads)
         }
     }
 }

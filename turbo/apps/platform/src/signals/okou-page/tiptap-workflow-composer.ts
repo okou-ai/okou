@@ -257,9 +257,7 @@ export interface WorkflowComposerSignals {
   readonly templateRequests$: Computed<readonly GenerationTemplateRequest[]>;
   readonly activeSlashRange$: Computed<SlashWorkflowRange | null>;
   readonly activeChatThreadSuggestionRange$: Computed<ChatThreadSuggestionRange | null>;
-  readonly chatThreadSuggestions$: Computed<
-    Promise<ComposerChatThreadSuggestionResult>
-  >;
+  readonly chatThreadSuggestions$: Computed<ComposerChatThreadSuggestionResult>;
   readonly reloadWorkflows$: Command<Promise<void>, [AbortSignal]>;
   readonly selectedSuggestionIndex$: Computed<number>;
   readonly setSelectedSuggestionIndex$: Command<void, [number]>;
@@ -284,7 +282,6 @@ export interface WorkflowComposerSignals {
     [HTMLElement | null]
   >;
   readonly setComputerMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
-  readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
   readonly clearSlashRange$: Command<void, []>;
   readonly insertSlashText$: Command<void, [string]>;
@@ -2238,7 +2235,7 @@ function createSuggestionMenuBoundary() {
 
 function createSuggestionHintPlugin(
   key: PluginKey<boolean>,
-  kind: "slash" | "artifactMention" | "computerMention",
+  kind: "slash" | "computerMention",
 ): Plugin<boolean> {
   return new Plugin<boolean>({
     key,
@@ -2278,13 +2275,9 @@ function createSuggestionHintPlugin(
             ? i18n.t(($) => {
                 return $.chat.composer.slashPanel.hint;
               })
-            : kind === "artifactMention"
-              ? i18n.t(($) => {
-                  return $.chat.composer.mentionArtifactHint;
-                })
-              : i18n.t(($) => {
-                  return $.chat.composer.mentionComputersHint;
-                });
+            : i18n.t(($) => {
+                return $.chat.composer.mentionComputersHint;
+              });
         const attributes = {
           class:
             "after:pointer-events-none after:select-none " +
@@ -2317,7 +2310,7 @@ function createSuggestionHintPlugin(
 function createSuggestionHintMenuRef(
   editor: Editor,
   menuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"],
-  kind: "slash" | "artifactMention" | "computerMention",
+  kind: "slash" | "computerMention",
 ) {
   return onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -2349,11 +2342,6 @@ function createSuggestionMenuRefs(
       editor,
       menuRef$,
       "computerMention",
-    ),
-    setArtifactMentionHintMenuRef$: createSuggestionHintMenuRef(
-      editor,
-      menuRef$,
-      "artifactMention",
     ),
   };
 }
@@ -2798,18 +2786,12 @@ function createInsertChatThreadCommand(
               },
             }
           : {
-              type:
-                chatThread.kind === "artifact"
-                  ? ARTIFACT_MENTION_NODE_NAME
-                  : chatThread.project
-                    ? PROJECT_MENTION_NODE_NAME
-                    : CHAT_THREAD_MENTION_NODE_NAME,
-              attrs:
-                chatThread.kind === "artifact"
-                  ? { artifactId: chatThread.id, title: chatThread.title }
-                  : chatThread.project
-                    ? { projectId: chatThread.id, name: chatThread.title }
-                    : { threadId: chatThread.id, title: chatThread.title },
+              type: chatThread.project
+                ? PROJECT_MENTION_NODE_NAME
+                : CHAT_THREAD_MENTION_NODE_NAME,
+              attrs: chatThread.project
+                ? { projectId: chatThread.id, name: chatThread.title }
+                : { threadId: chatThread.id, title: chatThread.title },
             },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {

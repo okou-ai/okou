@@ -14,14 +14,14 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-export interface ArtifactMentionCandidate {
+interface ArtifactMentionCandidate {
   id: string;
   title: string;
   kind: ArtifactCatalogKind;
   sourceChatThread: { id: string; title: string | null };
 }
 
-export interface ArtifactMentionCandidatesResponse {
+interface ArtifactMentionCandidatesResponse {
   projectId: string | null;
   artifacts: ArtifactMentionCandidate[];
   nextCursor: string | null;
@@ -61,7 +61,6 @@ export const artifactMentionCandidatesContract = initContract().router({
       403: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary:
-      "List personal artifact mention candidates in the Chat's current Project",
+    summary: "Return an empty candidate list for older chat composers",
   },
 });

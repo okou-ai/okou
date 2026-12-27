@@ -112,7 +112,6 @@ internal fun ViewModelStore.workspaceConversation(
                     composerMentions(
                         chats.uiState,
                         owner.remoteDeviceDirectory,
-                        owner.artifacts,
                         changes,
                         authorized = authorized,
                         sessionFailure = onFailure,

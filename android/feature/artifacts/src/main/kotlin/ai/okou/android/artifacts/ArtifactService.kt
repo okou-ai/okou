@@ -99,14 +99,6 @@ data class ArtifactItem(
 
 data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
-data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
-
-data class ArtifactMentionPage(
-    val projectId: String?,
-    val items: List<ArtifactMentionItem>,
-    val hasMore: Boolean,
-)
-
 class ArtifactThumbnailRead(
     val originalVersion: String?,
     val image: ArtifactContent.Image? = null,
@@ -367,18 +359,6 @@ class ArtifactService(
     ): List<RelatedChatResource> = workspaceResources.relatedChats(threadId, communicating)
 
     suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
-
-    suspend fun mentionCandidates(threadId: String, keyword: String?): ArtifactMentionPage {
-        val page =
-            transport.read(service) {
-                artifactMentionCandidates(it, threadId, queryKeyword = keyword, queryLimit = 100)
-            }
-        return ArtifactMentionPage(
-            page.projectId,
-            page.artifacts.map { ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title) },
-            page.nextCursor != null,
-        )
-    }
 
     suspend fun page(
         query: ArtifactQuery,

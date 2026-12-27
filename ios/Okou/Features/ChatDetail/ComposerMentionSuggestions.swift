@@ -6,7 +6,6 @@ import Foundation
 struct ComposerMentionSource: Equatable {
   struct Request: Equatable, Sendable {
     let project: ChatProject
-    let threadID: String?
     let query: String
   }
 
@@ -33,14 +32,14 @@ struct ComposerMentionSource: Equatable {
   }
 
   func request(for query: String) -> Request? {
-    guard let project = activeProject else { return nil }
-    let anchor = threadID ?? threads.first { $0.projectId == project.id && !$0.isHidden }?.id
-    return .init(project: project, threadID: anchor, query: query)
+    guard let project = activeProject, project.connectionId != nil, project.path?.isEmpty == false
+    else { return nil }
+    return .init(project: project, query: query)
   }
 
   func suggestions(
     for query: String, devices: [ChatRemoteDevice] = [],
-    artifacts: [ComposerMentionSuggestion] = [], files: [ComposerMentionSuggestion] = []
+    files: [ComposerMentionSuggestion] = []
   ) -> [ComposerMentionSuggestion] {
     let needle = query.lowercased()
     // Keep input order within each rank. Prefix matches win even across source boundaries.
@@ -84,21 +83,20 @@ struct ComposerMentionSource: Equatable {
           referenceID: device.id.uuidString.lowercased(), title: device.displayName, kind: .computer
         )
       })
-    let matches = ranked(projectRows + chats + computers + ranked(artifacts), limit: 9)
+    let matches = ranked(projectRows + chats + computers, limit: 9)
     return Array((files.prefix(8) + matches).prefix(9))
   }
 }
 
 struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
   enum Kind: String, Sendable {
-    case project, chat, computer, artifact, file, directory
+    case project, chat, computer, file, directory
 
     var icon: String {
       switch self {
       case .project, .directory: "folder"
       case .chat: "message-circle"
       case .computer: "monitor"
-      case .artifact: "package"
       case .file: "file-text"
       }
     }
@@ -129,11 +127,6 @@ struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
       .object([
         "type": .string("remote_device"), "deviceId": .string(referenceID),
         "nameSnapshot": .string(title)
-      ])
-    case .artifact:
-      .object([
-        "type": .string("artifact"), "artifactId": .string(referenceID),
-        "titleSnapshot": .string(title)
       ])
     case .file, .directory:
       .object([

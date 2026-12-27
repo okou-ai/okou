@@ -78,8 +78,6 @@ data class ComposerMentionSource(
     val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
     val workspace: WorkspaceMentions = WorkspaceMentions(),
     val computers: List<ComposerMentionTarget.Computer> = emptyList(),
-    val artifacts: List<ComposerMentionTarget.Artifact> = emptyList(),
-    val sourceChats: Map<String, String?> = emptyMap(),
     val loading: Boolean = false,
     val unavailable: Boolean = false,
 ) {
@@ -88,22 +86,18 @@ data class ComposerMentionSource(
         chats: List<ComposerMentionTarget.Chat>,
         workspace: WorkspaceMentions = WorkspaceMentions(),
         computers: List<ComposerMentionTarget.Computer> = emptyList(),
-        artifacts: List<ComposerMentionTarget.Artifact> = emptyList(),
-        sourceChats: Map<String, String?> = emptyMap(),
         loading: Boolean = false,
         unavailable: Boolean = false,
     ) : this(
         local = ListComposerMentionLocalCatalog(projects, chats),
         workspace = workspace,
         computers = computers,
-        artifacts = artifacts,
-        sourceChats = sourceChats,
         loading = loading,
         unavailable = unavailable,
     )
 
     val isEmpty: Boolean
-        get() = local.isEmpty && computers.isEmpty() && artifacts.isEmpty()
+        get() = local.isEmpty && computers.isEmpty()
 
     fun candidates(query: String): List<MentionCandidate> {
         val needle = query.lowercase()
@@ -114,12 +108,9 @@ data class ComposerMentionSource(
         val projectLimit =
             MAX_MENTION_SUGGESTIONS - minOf(chatMatches.size, RESERVED_MENTIONS_PER_TYPE)
         val computerMatches = computers.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE)
-        val artifactMatches =
-            artifacts.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE) {
-                sourceChats[it.artifactId]
-            }
-        return (projectMatches.take(projectLimit) + chatMatches + computerMatches + artifactMatches)
-            .sortedBy { it.position != 0 } + workspace.candidates
+        return (projectMatches.take(projectLimit) + chatMatches + computerMatches).sortedBy {
+            it.position != 0
+        } + workspace.candidates
     }
 }
 
@@ -127,20 +118,17 @@ data class MentionCandidate(
     val target: ComposerMentionTarget.Suggestion,
     val position: Int,
     val match: IntRange?,
-    val sourceChat: String? = null,
 )
 
 private fun <T : ComposerMentionTarget.Suggestion> List<T>.rankMentions(
     needle: String,
     limit: Int,
-    sourceChat: (T) -> String? = { null },
 ): List<MentionCandidate> =
     rankMentionItems(
         needle = needle,
         limit = limit,
         titleOf = { it.title },
         buildTarget = { item, _ -> item },
-        sourceChat = sourceChat,
     )
 
 inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
@@ -148,7 +136,6 @@ inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
     limit: Int,
     titleOf: (R) -> String?,
     buildTarget: (R, String) -> T?,
-    sourceChat: (T) -> String? = { null },
 ): List<MentionCandidate> {
     if (limit <= 0) return emptyList()
     val prefix = ArrayList<MentionCandidate>(limit)
@@ -171,7 +158,7 @@ inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
                 else null
         }
         val target = buildTarget(item, rawTitle) ?: continue
-        val candidate = MentionCandidate(target, position, match, sourceChat(target))
+        val candidate = MentionCandidate(target, position, match)
         if (position == 0) {
             prefix += candidate
             if (prefix.size == limit) break

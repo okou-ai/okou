@@ -587,9 +587,8 @@ send, run, or grant access; a typed or pasted command remains plain text.
 Trigger on a single caret inside an ASCII `@` token at the start or after
 whitespace (ignoring emails and full-width `＠`). Offer Projects, titled Chats,
 linked Computers (including shared and offline computers, excluding phone
-entries and devices without a connection), whole Project Artifacts from the
-current/selected Project, and connected-folder Files and Directories. Selecting
-a result inserts an atomic
+entries and devices without a connection), and connected-folder Files and
+Directories. Selecting a result inserts an atomic
 [inline reference](../shared/foundations.md#inline-references) (preserving
 bound identity, wrapping cleanly, crossing in one arrow press, deleting as one
 unit on Backspace, preserving saved Chrome profiles joined by `" · "` across
@@ -616,22 +615,22 @@ same text stays unbound; reference-only messages are sendable.
     separated by middle dots as one selection/deletion unit.
   - **Popup & ranking:** Shares the flat `FloatingControl` popup (titled
     `Mention an item` for a Project, falling back to full-screen picker when
-    tight; `20dp` symbol, localized type, up to two lines of `bodyLarge` title,
-    source chat title on artifacts). Ranks prefixes before substrings in order
-    Projects, chats, computers, artifacts (Projects and chats share 6 slots,
-    reserving 3 each and filling unused slots; up to 3 computers and 3
-    artifacts), plus up to 8 connected-folder file/folder matches in the
-    computer's search order (`Searching…` while checking connection or awaiting
+    tight; `20dp` symbol, localized type, up to two lines of `bodyLarge`
+    title). Ranks prefixes before substrings. Projects and chats share 6 slots,
+    reserving 3 each and filling unused slots. Also shows up to 3 computers
+    and 8 connected-folder file/folder matches in the computer's search order
+    (`Searching…` while checking connection or awaiting
     IME commit; keeps local suggestions usable while loading or if a directory
     is unavailable; clears obsolete results on access, workspace, or
-    destination changes). Keeps bound `@Title` (or title alone for artifacts),
-    snapping taps to boundaries and safely converting partial IME edits to
-    plain text; copy/cut preserves editable text without the display prefix.
+    destination changes). Keeps bound `@Title` (or title alone for existing
+    artifact references), snapping taps to boundaries and safely
+    converting partial IME edits to plain text. Copy/cut preserves editable
+    text without the display prefix.
 - **iOS:**
   - Displays a headerless floating card suggestion panel with shadow above the
     composer (no `Mention an item` header or full-screen fallback), offering
     Projects, Chats, Computers (excluding Android phones and unconnected
-    devices), Project Artifacts, and connected-folder Files and Directories as
+    devices), and connected-folder Files and Directories as
     atomic inline references. Preserves saved Chrome profiles joined by `" · "`
     when viewing or editing synced drafts without exposing an interactive
     Chrome profile picker.
@@ -822,7 +821,7 @@ syncs.
   this quote`, `x` removal, multi-quote scroll cap), tap-to-record voice tray
   (`Discard recording`, `28`-tall waveform, `Send recording`, `Transcribe
   recording`), `/` workflows + skills, `@` mentions (Projects, Chats, Computers
-  excluding phones/unconnected devices, Project Artifacts, connected-folder
+  excluding phones/unconnected devices, connected-folder
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
 - On Android:
@@ -833,7 +832,7 @@ syncs.
     committed words and edits before IME commit, changing destination and note
     while waiting, equal filenames in different folders, long paths, keyboard
     selection, a folder alone, and cross-device edits before retry.
-  - Pick same-name computers and artifacts in New Chat, a reply, a quote note,
+  - Pick same-name computers in New Chat, a reply, a quote note,
     and between quotes; check keyboard selection and compact search, empty
     results, delayed results after changing Projects, revoked access, and
     same-title replacements across reopen, remote refresh, rejection, and

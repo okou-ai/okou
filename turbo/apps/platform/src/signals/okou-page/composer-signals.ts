@@ -41,7 +41,6 @@ import {
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
-import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { composerWorkflows$ } from "./composer-workflows.ts";
@@ -50,7 +49,6 @@ import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces"
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { projectSkills$ } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
-import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
 import type { ChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import {
@@ -137,23 +135,13 @@ type ComposerSuggestionSignals = Pick<
   | "closeSuggestionMenu$"
   | "setSlashHintMenuRef$"
   | "setComputerMentionHintMenuRef$"
-  | "setArtifactMentionHintMenuRef$"
   | "clearSlashRange$"
   | "insertSlashText$"
   | "insertChatThread$"
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
-  readonly chatThreadSuggestionScopeKey$: Computed<string>;
-  /**
-   * The query's project and chat rows, ranked like the full result, without
-   * waiting for the Project's artifacts. The menu shows them while artifact
-   * candidates or a directory search are still pending.
-   */
   readonly computers$: ReturnType<typeof createComputerSuggestions>;
-  readonly localChatThreadSuggestions$: WorkflowComposerSignals["chatThreadSuggestions$"];
-  /** The query's Project artifacts are part of the @ menu's results. */
-  readonly artifactMentionsActive$: Computed<boolean>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
     [HTMLElement | null, (event: KeyboardEvent) => boolean]
@@ -414,32 +402,16 @@ function composerWorkflowSignals(
 
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
-  artifacts: ReturnType<typeof createComposerArtifactSuggestions>,
   workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
   );
-  const localChatThreadSuggestions$ = computed(async (get) => {
-    const scopeKey = get(artifacts.scopeKey$);
-    const range = get(composer.activeChatThreadSuggestionRange$);
-    const legacy = await get(composer.chatThreadSuggestions$);
-    if (!range) {
-      return { ...legacy, scopeKey };
-    }
-    return { ...legacy, scopeKey, files: get(workspaceFiles.rows$) };
-  });
-  const chatThreadSuggestions$ = computed(async (get) => {
-    const local = await get(localChatThreadSuggestions$);
-    if (local.query === null) {
-      return local;
-    }
-    const candidates = await get(artifacts.suggestions$);
-    return {
-      ...local,
-      artifacts: candidates.rows,
-      artifactsPending: candidates.pending,
-    };
+  const chatThreadSuggestions$ = computed((get) => {
+    const result = get(composer.chatThreadSuggestions$);
+    return result.query === null
+      ? result
+      : { ...result, files: get(workspaceFiles.rows$) };
   });
   const sessionActive$ = computed((get) => {
     return (
@@ -478,9 +450,6 @@ function composerSuggestionSignals(
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
     computers$,
-    localChatThreadSuggestions$,
-    artifactMentionsActive$: artifacts.active$,
-    chatThreadSuggestionScopeKey$: artifacts.scopeKey$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,
@@ -494,7 +463,6 @@ function composerSuggestionSignals(
     closeSuggestionMenu$: composer.closeSuggestionMenu$,
     setSlashHintMenuRef$: composer.setSlashHintMenuRef$,
     setComputerMentionHintMenuRef$: composer.setComputerMentionHintMenuRef$,
-    setArtifactMentionHintMenuRef$: composer.setArtifactMentionHintMenuRef$,
     clearSlashRange$: composer.clearSlashRange$,
     insertSlashText$: composer.insertSlashText$,
     insertChatThread$: composer.insertChatThread$,
@@ -620,30 +588,6 @@ function createBlockedPaidTools(
   });
 }
 
-function createComposerMentionSources(
-  options: CreateComposerSignalsOptions,
-  localProject$: Computed<Project | null>,
-) {
-  const artifacts = createComposerArtifactSuggestions(
-    options.threadId,
-    options.project?.projectId,
-  );
-  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
-  const onMentionQueryChange$ = command(
-    async (
-      { set },
-      range: ChatThreadSuggestionRange | null,
-      signal: AbortSignal,
-    ) => {
-      await Promise.all([
-        set(artifacts.queryChanged$, range, signal),
-        set(workspaceFiles.onRangeChange$, range, signal),
-      ]);
-    },
-  );
-  return { artifacts, workspaceFiles, onMentionQueryChange$ };
-}
-
 export function createComposerSignals(
   options: CreateComposerSignalsOptions,
 ): ComposerSignals {
@@ -655,12 +599,12 @@ export function createComposerSignals(
     const project = get(activeProject$);
     return project?.connectionId && project.path ? project : null;
   });
-  const mentionSources = createComposerMentionSources(options, localProject$);
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
-      onMentionQueryChange$: mentionSources.onMentionQueryChange$,
+      onMentionQueryChange$: workspaceFiles.onRangeChange$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -730,11 +674,7 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(
-      workflowComposer,
-      mentionSources.artifacts,
-      mentionSources.workspaceFiles,
-    ),
+    suggestion: composerSuggestionSignals(workflowComposer, workspaceFiles),
     draft: draftSignals,
     model: {
       ...ui.model,

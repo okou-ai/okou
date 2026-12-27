@@ -1,41 +1,40 @@
 import { computed } from "ccstate";
+import { and, eq } from "drizzle-orm";
+import { uuid } from "zod";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
-import { badRequestMessage, notFound } from "../../lib/error";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { pathParamsOf, queryOf } from "../context/request";
+import { pathParamsOf } from "../context/request";
+import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import { createArtifactMentionCandidates } from "../services/artifact-mention-candidates.service";
 
-const identity$ = computed((get) => {
-  const { orgId, userId } = get(organizationAuthContext$);
-  return { orgId, userId };
-});
-const request$ = computed((get) => {
-  return {
-    ...get(identity$),
-    chatThreadId: get(pathParamsOf(artifactMentionCandidatesContract.list)).id,
-    ...get(queryOf(artifactMentionCandidatesContract.list)),
-  };
-});
-const candidates$ = createArtifactMentionCandidates(request$);
+// Installed clients still request this endpoint. Preserve Chat access checks
+// and return an empty menu without resolving any Project or artifact.
 const list$ = computed(async (get) => {
-  const result = await get(candidates$);
-  if (result.kind === "not_found") {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const { id } = get(pathParamsOf(artifactMentionCandidatesContract.list));
+  if (!uuid().safeParse(id).success) {
     return notFound("Chat thread not found");
   }
-  if (result.kind === "invalid_cursor") {
-    return badRequestMessage(
-      "Artifact mention cursor does not match this query",
+  const [thread] = await get(db$)
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(
+      and(
+        eq(chatThreads.id, id),
+        eq(chatThreads.orgId, orgId),
+        eq(chatThreads.userId, userId),
+        eq(chatThreads.hidden, false),
+      ),
     );
+  if (!thread) {
+    return notFound("Chat thread not found");
   }
   return {
     status: 200 as const,
-    body: {
-      projectId: result.projectId,
-      artifacts: result.artifacts,
-      nextCursor: result.nextCursor,
-    },
+    body: { projectId: null, artifacts: [], nextCursor: null },
   };
 });
 

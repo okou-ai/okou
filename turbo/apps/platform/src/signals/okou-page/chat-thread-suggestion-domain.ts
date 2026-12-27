@@ -23,16 +23,6 @@ export type ComposerChatThreadSuggestion =
       readonly project?: false;
     }
   | {
-      readonly kind: "artifact";
-      readonly id: string;
-      readonly title: string;
-      readonly project?: false;
-      readonly sourceChatThread?: {
-        readonly id: string;
-        readonly title: string | null;
-      };
-    }
-  | {
       readonly kind: "workspace_file";
       readonly id: string;
       readonly title: string;
@@ -43,8 +33,8 @@ export type ComposerChatThreadSuggestion =
     };
 
 /**
- * Matches kept from each suggestion source: @ mention projects, chats, computers and
- * artifacts, and slash search workflows.
+ * Matches kept from each suggestion source: @ mention projects, chats and computers,
+ * and slash search workflows.
  */
 export const SUGGESTIONS_PER_SOURCE = 3;
 

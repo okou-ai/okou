@@ -13,12 +13,8 @@ import {
 
 export interface ComposerChatThreadSuggestionResult {
   readonly query: string | null;
-  readonly scopeKey?: string;
   readonly files?: readonly ComposerChatThreadSuggestion[];
-  readonly artifacts?: readonly ComposerChatThreadSuggestion[];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
-  /** The query's Project artifacts are still to be searched for. */
-  readonly artifactsPending?: boolean;
 }
 
 function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
@@ -59,7 +55,7 @@ export function mergeMentionSuggestions(
   computers: readonly ComposerChatThreadSuggestion[],
 ) {
   const matches = rankMentionMatches(
-    [...result.chatThreads, ...computers, ...(result.artifacts ?? [])],
+    [...result.chatThreads, ...computers],
     result.query ?? "",
     MAX_MENTION_SUGGESTIONS,
   );
@@ -72,11 +68,11 @@ export function mergeMentionSuggestions(
 /** The best project and chat matches, each source ranked on its own. */
 export function createComposerChatThreadSuggestions(
   activeRange$: Computed<ChatThreadSuggestionRange | null>,
-): Computed<Promise<ComposerChatThreadSuggestionResult>> {
-  return computed((get): Promise<ComposerChatThreadSuggestionResult> => {
+): Computed<ComposerChatThreadSuggestionResult> {
+  return computed((get): ComposerChatThreadSuggestionResult => {
     const range = get(activeRange$);
     if (!range) {
-      return Promise.resolve({ query: null, chatThreads: [] });
+      return { query: null, chatThreads: [] };
     }
 
     const projects = get(projects$);
@@ -104,6 +100,6 @@ export function createComposerChatThreadSuggestions(
       }),
     ];
 
-    return Promise.resolve({ query: range.query, chatThreads });
+    return { query: range.query, chatThreads };
   });
 }

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
@@ -407,92 +406,36 @@ internal fun composerMentionSource(
     chats: List<ConfirmedChat>,
 ): ComposerMentionSource = ComposerMentionSource(WorkspaceMentionLocalCatalog(projects, chats))
 
-internal fun ChatListUiState.mentionProject(destination: MentionDestination): MentionProject? =
-    mentionProject(projects, confirmedThreads, destination)
-
-private fun mentionProject(
-    projects: List<ConfirmedProject>,
-    confirmedThreads: List<ConfirmedChat>,
-    destination: MentionDestination,
-): MentionProject? {
-    if (destination.unavailable) return null
-    val threadId = destination.threadId
-    val projectId =
-        if (threadId == null) destination.destination.projectId
-        else confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true }?.projectId
-    if (projectId == null || projects.none { it.id == projectId }) return null
-    var anchor = threadId
-    var members: LinkedHashSet<String>? = null
-    for (thread in confirmedThreads) {
-        if (thread.hidden == true || thread.projectId != projectId) continue
-        if (anchor == null) anchor = thread.id
-        val set = members ?: LinkedHashSet<String>().also { members = it }
-        set.add(thread.id)
-    }
-    val resolvedAnchor = anchor ?: return null
-    return MentionProject(projectId, resolvedAnchor, members ?: emptySet())
-}
-
-private fun composerMentionCatalog(
-    projects: List<ConfirmedProject>,
-    confirmedThreads: List<ConfirmedChat>,
-    destination: MentionDestination,
-): ComposerMentionCatalog =
-    ComposerMentionCatalog(
-        local = WorkspaceMentionLocalCatalog(projects, confirmedThreads),
-        project = mentionProject(projects, confirmedThreads, destination),
-    )
-
-private class DeliveredMentionCatalog(
-    val projects: List<ConfirmedProject>,
-    val threads: List<ConfirmedChat>,
-    val catalog: ComposerMentionCatalog,
-)
-
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun observe(destination: MentionDestination): ComposerMentionCatalogObservation {
-            val initialState = value
-            val initialProjects = initialState.projects
-            val initialThreads = initialState.confirmedThreads
-            val initialCatalog =
-                composerMentionCatalog(initialProjects, initialThreads, destination)
-            val delivered =
-                AtomicReference(
-                    DeliveredMentionCatalog(initialProjects, initialThreads, initialCatalog),
-                )
+        override fun observe(): ComposerMentionCatalogObservation {
+            val initial = value
+            // Resume from the last delivered lists after lifecycle collection restarts.
+            val delivered = AtomicReference(initial.projects to initial.confirmedThreads)
             val updates = flow {
                 this@composerMentionDirectory.collect { state ->
-                    val current = delivered.get()
-                    val projects = state.projects
-                    val threads = state.confirmedThreads
-                    if (projects === current.projects && threads === current.threads) {
+                    val (projects, threads) = delivered.get()
+                    if (projects === state.projects && threads === state.confirmedThreads)
                         return@collect
+                    if (projects != state.projects || threads != state.confirmedThreads) {
+                        emit(
+                            ComposerMentionCatalog(
+                                WorkspaceMentionLocalCatalog(
+                                    state.projects,
+                                    state.confirmedThreads,
+                                ),
+                            ),
+                        )
                     }
-                    if (projects == current.projects && threads == current.threads) {
-                        delivered.set(DeliveredMentionCatalog(projects, threads, current.catalog))
-                        return@collect
-                    }
-                    val next = composerMentionCatalog(projects, threads, destination)
-                    emit(next)
-                    delivered.set(DeliveredMentionCatalog(projects, threads, next))
+                    delivered.set(state.projects to state.confirmedThreads)
                 }
             }
             return ComposerMentionCatalogObservation(
-                initial = initialCatalog,
+                initial =
+                    ComposerMentionCatalog(
+                        WorkspaceMentionLocalCatalog(initial.projects, initial.confirmedThreads),
+                    ),
                 updates = updates,
-                currentProject = {
-                    val state = value
-                    val current = delivered.get()
-                    if (
-                        state.projects === current.projects &&
-                            state.confirmedThreads === current.threads
-                    ) {
-                        current.catalog.project
-                    } else {
-                        mentionProject(state.projects, state.confirmedThreads, destination)
-                    }
-                },
             )
         }
 
@@ -532,23 +475,14 @@ internal fun StateFlow<ChatListUiState>.composerSkillWorkspaces(): ComposerSkill
             value.skillWorkspace(destination)?.skillProject()
     }
 
-internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<ComposerMentionInvalidation> {
-    val mapped = map {
-        ComposerMentionInvalidation(
-            refreshDevices = it.resync || it.remoteDevices,
-            refreshAllArtifacts = it.resync,
-            artifactThreads = it.artifactThreads,
-        )
-    }
-    return mapped.filter {
-        it.refreshDevices || it.refreshAllArtifacts || it.artifactThreads.isNotEmpty()
-    }
+internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<Unit> = filter {
+    it.resync || it.remoteDevices
 }
+    .map { Unit }
 
 internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
     computers: RemoteDeviceDirectoryService?,
-    artifacts: ArtifactService?,
     invalidations: Flow<ChatChanges>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
@@ -563,20 +497,6 @@ internal fun composerMentions(
                         if (!it.isLinkedComputer) null
                         else ComposerMentionTarget.Computer(it.id, it.displayName)
                     }
-                }
-            },
-        loadArtifacts =
-            artifacts?.let { service ->
-                { threadId, query ->
-                    val page = service.mentionCandidates(threadId, query)
-                    ComposerArtifactMentionPage(
-                        projectId = page.projectId,
-                        items =
-                            page.items.map {
-                                ComposerArtifactMention(it.id, it.title, it.sourceChatTitle)
-                            },
-                        hasMore = page.hasMore,
-                    )
                 }
             },
         invalidations = invalidations.composerMentionInvalidations(),
