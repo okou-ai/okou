@@ -27,10 +27,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val BreakdownDotSize = 10.dp
-private val BreakdownLabelSpacing = Arrangement.spacedBy(2.dp)
 
 @Composable
-private fun BoxScope.BreakdownDot(inlineBalance: Boolean, color: Color? = null) {
+private fun BoxScope.BreakdownDot(inlineBalance: Boolean, color: Color?) {
     val position =
         if (inlineBalance) Modifier.padding(top = 6.dp) else Modifier.align(Alignment.CenterStart)
     val dot = position.size(BreakdownDotSize)
@@ -39,12 +38,6 @@ private fun BoxScope.BreakdownDot(inlineBalance: Boolean, color: Color? = null) 
     } else {
         Box(dot.background(color, CircleShape))
     }
-}
-
-private fun Modifier.breakdownTextInset(inlineBalance: Boolean): Modifier {
-    val gap = if (inlineBalance) 10.dp else 8.dp
-    // Round the dot and gap separately to preserve the text origin at fractional densities.
-    return padding(start = BreakdownDotSize).padding(start = gap)
 }
 
 @Composable
@@ -58,34 +51,25 @@ internal fun CreditBreakdownRow(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val style = if (isHeading) typography.titleSmall else typography.bodyLarge
-    val stacked = settingsDetailsStacked()
-    val inlineBalance = !stacked && !isHeading
-    val inset = Modifier.breakdownTextInset(inlineBalance)
-
-    CreditLabelValue(
-        stacked = stacked,
+    BreakdownRowLayout(
+        dotColor = dotColor,
         modifier = Modifier.semantics(mergeDescendants = true) {},
-        inlineSpacing = if (isHeading) 8.dp else 12.dp,
-        verticalAlignment = if (isHeading) Alignment.CenterVertically else Alignment.Top,
-    ) { labelModifier, valueModifier, align ->
-        Column(labelModifier, verticalArrangement = BreakdownLabelSpacing) {
-            val textModifier = Modifier.fillMaxWidth().then(inset)
-            Box {
-                BreakdownDot(inlineBalance, dotColor)
-                Text(label, modifier = textModifier, style = style, color = colors.onSurface)
-            }
+        isHeading = isHeading,
+        label = { Text(label, modifier = it, style = style, color = colors.onSurface) },
+        supporting = {
             if (supporting != null) {
                 Text(
                     supporting,
-                    modifier = textModifier,
+                    modifier = it,
                     style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )
             }
-        }
+        },
+    ) { modifier, align ->
         Text(
             value,
-            modifier = if (stacked) valueModifier.then(inset) else valueModifier,
+            modifier = modifier,
             style = style.copy(fontFeatureSettings = "tnum"),
             color = colors.onSurface,
             textAlign = align,
@@ -95,28 +79,57 @@ internal fun CreditBreakdownRow(
 
 @Composable
 internal fun CreditBreakdownRowPlaceholder(showDescription: Boolean) {
-    val stacked = settingsDetailsStacked()
-    val inset = Modifier.breakdownTextInset(inlineBalance = !stacked)
-    val lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
-    CreditLabelValue(stacked) { label, value, _ ->
-        Column(label, verticalArrangement = BreakdownLabelSpacing) {
-            Box {
-                BreakdownDot(inlineBalance = !stacked)
-                OkouSkeletonLine(lineHeight, inset, Modifier.width(112.dp))
-            }
+    val type = MaterialTheme.typography
+    BreakdownRowLayout(
+        dotColor = null,
+        label = { OkouSkeletonLine(type.bodyLarge.lineHeight, it, Modifier.width(112.dp)) },
+        supporting = {
             if (showDescription) {
                 OkouSkeletonLine(
-                    MaterialTheme.typography.bodySmall.lineHeight,
-                    inset,
+                    type.bodySmall.lineHeight,
+                    it,
                     Modifier.width(164.dp).testTag("credit-balance-placeholder-description"),
                 )
             }
-        }
+        },
+    ) { modifier, _ ->
         OkouSkeletonLine(
-            lineHeight,
-            if (stacked) value.then(inset) else value,
+            type.bodyLarge.lineHeight,
+            modifier,
             Modifier.width(56.dp).testTag("credit-balance-placeholder-value"),
         )
+    }
+}
+
+@Composable
+private fun BreakdownRowLayout(
+    dotColor: Color?,
+    modifier: Modifier = Modifier,
+    isHeading: Boolean = false,
+    label: @Composable (Modifier) -> Unit,
+    supporting: @Composable (Modifier) -> Unit,
+    value: @Composable (Modifier, TextAlign) -> Unit,
+) {
+    val stacked = settingsDetailsStacked()
+    val inlineBalance = !stacked && !isHeading
+    val gap = if (inlineBalance) 10.dp else 8.dp
+    // Round the dot and gap separately to preserve the text origin at fractional densities.
+    val inset = Modifier.padding(start = BreakdownDotSize).padding(start = gap)
+    CreditLabelValue(
+        stacked = stacked,
+        modifier = modifier,
+        inlineSpacing = if (isHeading) 8.dp else 12.dp,
+        verticalAlignment = if (isHeading) Alignment.CenterVertically else Alignment.Top,
+    ) { labelModifier, valueModifier, align ->
+        Column(labelModifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val textModifier = Modifier.fillMaxWidth().then(inset)
+            Box {
+                BreakdownDot(inlineBalance, dotColor)
+                label(textModifier)
+            }
+            supporting(textModifier)
+        }
+        value(if (stacked) valueModifier.then(inset) else valueModifier, align)
     }
 }
 
