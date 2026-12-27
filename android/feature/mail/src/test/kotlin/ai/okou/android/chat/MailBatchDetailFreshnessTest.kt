@@ -276,7 +276,7 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun anOlderHeaderCannotReopenASendAfterTheBatchReportsProgress() {
+    fun olderReadsCannotReopenASendAfterTheBatchReportsProgress() {
         for (status in
             listOf(MailDraftStatus.QUEUED, MailDraftStatus.SENDING, MailDraftStatus.SENT)) {
             val tail = SuspendGate()
@@ -307,27 +307,53 @@ class MailBatchDetailFreshnessTest {
                 }
             }
         }
+        withDelayedSummary { release ->
+            val sending = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
+            fixture.reviewStreamHandler = null
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            withHeldRead({ model.activate(listOf(firstMailId), reviewing = true) }) {
+                // A sibling triggers the batch refresh but does not request another detail GET.
+                fixture[firstMailId] = sending
+                step { fixture.emitDraftChange(secondMailId) }
+                assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
+            }
+            assertEquals(sending, entryOf(firstMailId).draft)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            model.selectBatchDraft(mailBatchId, null)
+            deactivate(firstMailId)
+            idle { release.complete(Unit) }
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            assertTrue(review().selectedIds.isEmpty())
+        }
+    }
+
+    private enum class RollbackStart {
+        BeforeHeader,
+        AfterHeader,
+        AfterBack,
     }
 
     @Test
     fun aSendRollbackNeedsFreshRecipientsBeforeTheRowCanBeSelectedAgain() {
         val restored = mailDraft("Restored").copy(to = listOf("current@example.com"))
         for (latest in listOf(restored, restored.asReconnect())) {
-            verifyRollback(latest, opened = true)
-            verifyRollback(latest, opened = false)
+            for (start in RollbackStart.entries) verifyRollback(latest, start)
             verifyRollbackWithSharedRead(latest)
         }
-        verifyRollback(restored, opened = false, pause = true)
+        verifyRollback(restored, RollbackStart.AfterHeader, pause = true)
     }
 
-    private fun verifyRollback(latest: MailDraft, opened: Boolean, pause: Boolean = false) {
+    private fun verifyRollback(latest: MailDraft, start: RollbackStart, pause: Boolean = false) {
         val tail = SuspendGate()
         withDelayedSummary(tail = { tail.hold() }) { release ->
-            if (opened) visitDetail()
-            completeOnExit(tail.release) {
+            if (start == RollbackStart.AfterBack) visitDetail()
+            suspend fun deliverFirstHeader() {
                 step { release.complete(Unit) }
                 tail.started.await()
-                val seen = row().summary
+            }
+            completeOnExit(tail.release) {
+                if (start != RollbackStart.BeforeHeader) deliverFirstHeader()
+                val seen = model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary
                 val reads = fixture.reads.toList()
                 fixture.reviewStreamHandler = null
                 fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
@@ -338,9 +364,13 @@ class MailBatchDetailFreshnessTest {
                 fixture[firstMailId] = latest
                 step { fixture.emitDraftChange(firstMailId) }
                 assertEquals(MailDraftStatus.DRAFT, batchDrafts().first().status)
+                if (start == RollbackStart.BeforeHeader) deliverFirstHeader()
                 model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
                 assertTrue(review().selectedIds.isEmpty())
-                assertEquals(seen, row().summary)
+                assertEquals(
+                    seen,
+                    model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary,
+                )
                 assertTrue(row(secondMailId).canSend)
                 if (pause) {
                     step { model.pauseBatch(mailBatchId) }

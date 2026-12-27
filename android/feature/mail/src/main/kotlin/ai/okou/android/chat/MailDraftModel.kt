@@ -1472,7 +1472,7 @@ class MailDraftModel(
     private fun acceptBatchStatus(batchId: String, id: String, status: MailDraftStatus) {
         // Neither an older stream nor a shared detail read can undo an observed send.
         batchReviewStreams[batchId]?.writesAcknowledgedDuringStream?.add(id)
-        if (status.isInFlight) draftReads[id]?.observedSend = true
+        draftReads[id]?.predatesWrite = true
         if (reconcileBatchWrite(batchId, id, status) || !status.isInFlight) return
 
         // A rollback to DRAFT only verifies status. Keep the subject visible, but wait
@@ -1731,13 +1731,11 @@ class MailDraftModel(
             unavailableBatchMember(memberId, batchId)
             return
         }
-        if (incoming.status.isInFlight) draftReads[memberId]?.observedSend = true
         val overlapsDelete = memberId in stream.outlookDeletes
         if (isProvisionalDelete(memberId, incoming.provider, incoming.status, overlapsDelete))
             return
         val predatesWrite = memberId in stream.writesAcknowledgedDuringStream || overlapsDelete
-        // A stale draft must not undo a newer reconnect requirement or revive a disabled row.
-        if (predatesWrite && incoming.status == MailDraftStatus.DRAFT && existing != null) return
+        if (incoming.status != MailDraftStatus.DRAFT) draftReads[memberId]?.predatesWrite = true
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
                 ?: existing?.summary?.status?.takeIf { it.isTerminal }
@@ -1745,6 +1743,11 @@ class MailDraftModel(
                 ?: if (predatesWrite)
                     currentBatchMember(batchId, memberId).effectiveReviewStatus(incoming)
                 else null
+        if (predatesWrite && incoming.status == MailDraftStatus.DRAFT) {
+            // A first header may still display a queued send or an unconfirmed Outlook
+            // delete, but cannot restore editable recipients after a send rolls back.
+            if (existing != null || knownStatus == MailDraftStatus.DRAFT && !overlapsDelete) return
+        }
         val knownReview =
             if (knownStatus == MailDraftStatus.DELETED) {
                 mutable.value[memberId]?.draft?.gmailReview?.takeIf {
@@ -2047,13 +2050,13 @@ class MailDraftModel(
 
     private inner class DraftRead(private val id: String) {
         val changedConnectorSlugs = mutableSetOf<String>()
-        var observedSend = false
+        var predatesWrite = false
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
                 read = {
                     changedConnectorSlugs.clear()
-                    observedSend = false
+                    predatesWrite = false
                     service.get(id)
                 },
                 onSuccess = ::accept,
@@ -2075,6 +2078,12 @@ class MailDraftModel(
             )
 
         private fun accept(draft: MailDraft) {
+            // A sibling's notification can reveal a send during the very first GET.
+            // There may be no loaded detail or queued refresh for this member yet.
+            if (predatesWrite && draft.status == MailDraftStatus.DRAFT) {
+                request.refresh()
+                return
+            }
             // Applying the draft releases the batch observer. Queue a matching change first.
             if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
             // A send can retire the batch check while a card still observes this read.
@@ -2089,8 +2098,7 @@ class MailDraftModel(
         }
 
         private fun conflictsWithBatch(draft: MailDraft): Boolean =
-            observedSend ||
-                needsBatchRecheck(id) ||
+            needsBatchRecheck(id) ||
                 batchEntries.value.keys.any { batchId ->
                     currentBatchMember(batchId, id).effectiveStatus(draft) != draft.status
                 }
