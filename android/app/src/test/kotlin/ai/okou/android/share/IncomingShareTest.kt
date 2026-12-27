@@ -134,6 +134,42 @@ class IncomingShareTest {
     }
 
     @Test
+    @Config(shadows = [SharePackageManagerShadow::class])
+    fun looksUpEachProviderOncePerShareAndRechecksOwnershipOnTheNextShare() {
+        val packages = shadowOf(app.packageManager) as SharePackageManagerShadow
+        packages.resetCounts()
+        val text = extractShare { putExtra(Intent.EXTRA_TEXT, "Notes") }
+        assertEquals("Notes", text?.text)
+        assertEquals(0, packages.providerQueries)
+        assertTrue(packages.resolutions.isEmpty())
+
+        val authority = "com.external.files"
+        val first = Uri.parse("content://$authority/first")
+        val other = Uri.parse("content://com.external.photos/photo")
+        val last = Uri.parse("content://10@$authority/last")
+        val intent =
+            sendIntent(mimeType = "*/*", action = Intent.ACTION_SEND_MULTIPLE) {
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(first, other, last))
+            }
+        assertEquals(listOf(first, other, last), extractIncomingShare(app, intent)?.uris)
+        assertEquals(1, packages.providerQueries)
+        assertEquals(listOf(authority, other.authority), packages.resolutions)
+
+        packages.addOrUpdateProvider(
+            ProviderInfo().apply {
+                name = "com.other.InternalProvider"
+                this.authority = authority
+                packageName = "com.other"
+                applicationInfo = ApplicationInfo().apply { uid = Process.myUid() }
+            },
+        )
+        packages.resetCounts()
+        assertEquals(listOf(other), extractIncomingShare(app, intent)?.uris)
+        assertEquals(1, packages.providerQueries)
+        assertEquals(listOf(authority, other.authority), packages.resolutions)
+    }
+
+    @Test
     fun rejectsFileSchemeOwnPackagePrefixUserPrefixedAndSelfUidProviders() {
         val external = Uri.parse("content://com.external.unlisted/item/42")
         val ownPrefix = Uri.parse("content://${app.packageName}.chat-attachments/secret")
