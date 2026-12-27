@@ -64,6 +64,7 @@ enum class CustomConnectorSaveProblem {
     Forbidden,
     Network,
     Failed,
+    Unconfirmed,
 }
 
 class CustomConnectorInjectionRow(

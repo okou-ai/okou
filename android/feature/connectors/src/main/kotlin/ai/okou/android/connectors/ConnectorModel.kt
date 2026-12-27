@@ -1357,25 +1357,19 @@ class ConnectorModel(
             reportSessionFailure(error, callerJob)
             if (!authorized()) return
             val problem = mapCustomEditorSaveProblem(error)
+            val uncertain = problem == CustomConnectorSaveProblem.Unconfirmed
             if (session.isEditing) {
                 val target = ConnectorTarget.Custom(checkNotNull(session.editingId))
-                val uncertain =
-                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
                 when {
-                    error is ApiFailure.Http && error.status == 404 ->
+                    problem == CustomConnectorSaveProblem.Unavailable ->
                         evictMissingCustomConnector(target)
-                    (error is ApiFailure.Http && error.status == 403) || uncertain ->
+                    problem == CustomConnectorSaveProblem.Forbidden || uncertain ->
                         refreshCustomDefinitionAfterFailure(
                             target,
                             refreshAccounts = uncertain,
                         )
                 }
-            } else if (
-                error is ApiFailure &&
-                    error.hasUncertainResponse() &&
-                    !error.connectionFailed() &&
-                    canLoad()
-            ) {
+            } else if (uncertain && canLoad()) {
                 refreshDirectory(browse = false, accounts = false, custom = true)
             }
             mutableState.update { state ->
@@ -1519,7 +1513,8 @@ class ConnectorModel(
             error is ApiFailure.Http && error.status == 404 ->
                 CustomConnectorSaveProblem.Unavailable
             error is ApiFailure.Http && error.status == 403 -> CustomConnectorSaveProblem.Forbidden
-            error is ApiFailure.Network -> CustomConnectorSaveProblem.Network
+            error.hasUncertainResponse() -> CustomConnectorSaveProblem.Unconfirmed
+            error.connectionFailed() -> CustomConnectorSaveProblem.Network
             else -> CustomConnectorSaveProblem.Failed
         }
 

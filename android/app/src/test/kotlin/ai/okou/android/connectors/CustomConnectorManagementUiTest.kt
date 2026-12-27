@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.assertTextColor
 import ai.okou.android.connectors.ConnectorTarget as Target
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
@@ -640,7 +641,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                         ),
                 ),
             )
-        }) { fixture, _ ->
+        }) { fixture, model ->
             openNewCustomEditor()
             // Edited-then-cleared required field shows inline error on blur.
             replaceEditorField("custom-connector-name", "Temp")
@@ -663,7 +664,18 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fixture.customCreateStatus = 500
             val restingCreate = createButton.bounds()
             createButton.assertEnabledAndClick()
-            compose.waitText("Couldn’t create this custom connector. Your draft is kept.")
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+            val createNotice = "Couldn’t create this custom connector. Your draft is kept."
+            compose.waitText(createNotice)
+            unmergedText(createNotice).assertTextColor(colors.onSurfaceVariant)
+            assertEquals(restingCreate, createButton.bounds())
+            // A rejected retry keeps the same message but changes its color.
+            fixture.customCreateStatus = 400
+            createButton.assertEnabledAndClick()
+            waitIdle {
+                model.uiState.value.customEditor?.problem == CustomConnectorSaveProblem.Failed
+            }
+            unmergedText(createNotice).assertTextColor(colors.error)
             assertEquals(restingCreate, createButton.bounds())
             // Discard create draft and open OAuth edit to verify re-entry hint, toggle target, and
             // kept edit error copy.
@@ -694,7 +706,9 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fixture.customUpdateStatus = 500
             saveButton.assertEnabledAndClick()
             confirmDisconnectOAuthDialog()
-            compose.waitText("Couldn’t save. Your changes are kept.")
+            val unconfirmed = "Couldn’t save. Your changes are kept."
+            compose.waitText(unconfirmed)
+            unmergedText(unconfirmed).assertTextColor(colors.onSurfaceVariant)
         }
 
     @Test

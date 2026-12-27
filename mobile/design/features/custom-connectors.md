@@ -118,6 +118,8 @@ discard on Back and hub navigation; saving locks exit.
   Keep the newest confirmed route and permissions for the next edit while
   the normal post-save refresh runs. If access was lost, a failed response
   keeps the draft read-only until access returns.
+  Use muted text for access changes, unavailable configurations, and saves
+  without a confirmed outcome. Use the error color for a rejected save.
   When the directory refreshes, use the updated route and access settings
   when reopening the editor from the current or a cached detail screen.
   If the detail request reports that the connector is unavailable, keep

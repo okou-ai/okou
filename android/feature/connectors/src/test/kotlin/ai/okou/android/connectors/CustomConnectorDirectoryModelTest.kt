@@ -649,6 +649,7 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
             val conflict = model.await { it.customEditor?.problem == SaveProblem.Unavailable }
             assertFalse(conflict.customEditor!!.oauthConfirmPending)
+            assertFalse(conflict.customEditor.statusIsError)
             assertFalse(model.confirmCustomEditorOAuthSave())
             assertFalse(model.requestCustomEditorSave())
             assertFalse(model.openCustomEdit(target.id))
@@ -920,6 +921,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             }
             val actual = forbidden.customEditor?.session?.displayName?.text.toString()
             assertEquals("Billing Edited", actual)
+            assertTrue(forbidden.customEditor!!.statusIsError)
 
             // Restore edit permission, then delete remotely -> 404 surfaces Unavailable and evicts
             // from catalog.
@@ -1336,6 +1338,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             setAccessAndAwaitCanEdit(fixture, model, target, "viewer", canEdit = false) {
                 it.customEditor?.oauthConfirmPending == false
             }
+            assertFalse(model.uiState.value.customEditor!!.statusIsError)
             assertFalse(model.confirmCustomEditorOAuthSave())
 
             // Restore editor access, re-open OAuth confirmation, then lose access (404).

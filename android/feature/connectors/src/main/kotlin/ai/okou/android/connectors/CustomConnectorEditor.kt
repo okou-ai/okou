@@ -253,7 +253,7 @@ internal fun CustomConnectorEditorScreen(
         editorState.saving || session.isDirty || (session.isCreate && handleCleanCreateBack)
     LiveDestinationBackHandler(enabled = interceptSystemBack, onBack = ::requestClose)
 
-    val footerError =
+    val footerStatus =
         when {
             editorState.problem == CustomConnectorSaveProblem.Unavailable ->
                 R.string.connector_custom_unavailable
@@ -262,7 +262,8 @@ internal fun CustomConnectorEditorScreen(
                 R.string.connector_custom_edit_forbidden
             editorState.problem == CustomConnectorSaveProblem.Network ->
                 R.string.connector_network_failed
-            editorState.problem == CustomConnectorSaveProblem.Failed ->
+            editorState.problem == CustomConnectorSaveProblem.Failed ||
+                editorState.problem == CustomConnectorSaveProblem.Unconfirmed ->
                 if (session.isCreate) R.string.connector_custom_create_failed
                 else UiR.string.chat_rename_save_failed
             else -> null
@@ -549,14 +550,16 @@ internal fun CustomConnectorEditorScreen(
                             else UiR.string.chat_rename_save_failed,
                         ),
                     status = {
-                        if (footerError != null) {
+                        if (footerStatus != null) {
                             Text(
-                                stringResource(footerError),
+                                stringResource(footerStatus),
                                 modifier =
                                     Modifier.padding(top = 8.dp)
                                         .semantics { liveRegion = LiveRegionMode.Polite }
                                         .testTag("custom-connector-editor-error"),
-                                color = MaterialTheme.colorScheme.error,
+                                color =
+                                    if (editorState.statusIsError) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }

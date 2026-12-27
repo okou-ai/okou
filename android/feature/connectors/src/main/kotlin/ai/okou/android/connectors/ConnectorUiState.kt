@@ -155,6 +155,15 @@ internal constructor(
         get() =
             session.baseline?.canEdit == false || problem == CustomConnectorSaveProblem.Unavailable
 
+    internal val statusIsError: Boolean
+        get() =
+            when (problem) {
+                CustomConnectorSaveProblem.Forbidden -> true
+                CustomConnectorSaveProblem.Network,
+                CustomConnectorSaveProblem.Failed -> !editAccessLost
+                else -> false
+            }
+
     val canExitWithoutConfirmation: Boolean
         get() = !saving && !session.isDirty
 }
