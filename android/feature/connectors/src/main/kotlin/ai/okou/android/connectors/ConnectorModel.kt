@@ -492,7 +492,10 @@ class ConnectorModel(
             scope = viewModelScope,
             canRead = {
                 val target = mutableState.value.target
-                canLoad() && target != null && authorization.pendingTarget()?.target != target
+                canLoad() &&
+                    target != null &&
+                    authorization.pendingTarget()?.target != target &&
+                    target !in receiptAccountReads
             },
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
@@ -505,7 +508,7 @@ class ConnectorModel(
             },
             read = {
                 val target = mutableState.value.target ?: return@CoalescedRead null
-                readAccounts(target, fromReceipt = false)
+                readAccounts(target)
             },
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
@@ -883,22 +886,19 @@ class ConnectorModel(
             return
         }
         deferredAccountsTarget = null
-        when {
-            // The restarted receipt will publish the new list for this target.
-            invalidate && target in receiptAccountReads -> accountsRead.cancel()
-            invalidate -> accountsRead.refresh()
-            else -> accountsRead.join()
-        }
+        if (invalidate) accountsRead.refresh() else accountsRead.join()
     }
 
     private suspend fun readReceiptAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
+        // The pending receipt supplies the account list for every refresh of this target.
+        if (mutableState.value.target == target) accountsRead.cancel()
         while (true) {
             try {
                 return coroutineScope {
                     val job = coroutineContext.job
                     receiptAccountReads[target] = job
                     try {
-                        readAccounts(target, fromReceipt = true)
+                        readAccounts(target)
                     } finally {
                         receiptAccountReads.remove(target, job)
                     }
@@ -914,21 +914,18 @@ class ConnectorModel(
         receiptAccountReads[target]?.cancel(ReceiptAccountReadSuperseded())
     }
 
-    private suspend fun readAccounts(
-        target: ConnectorTarget,
-        fromReceipt: Boolean,
-    ): List<ConnectorSavedAccount> {
+    private suspend fun readAccounts(target: ConnectorTarget): List<ConnectorSavedAccount> {
         try {
             return service.accounts(target) {
                 if (authorized()) {
-                    evictServicePolicies(target, fromReceipt)
+                    evictServicePolicies(target)
                     memberPolicies.cancelService(target)
                 }
             }
         } catch (error: ApiFailure.Http) {
             currentCoroutineContext().ensureActive()
             if (error.status in 403..404 && authorized()) {
-                evictServiceAccounts(target, fromReceipt)
+                evictServiceAccounts(target)
                 memberPolicies.cancelService(target)
             }
             throw error
@@ -1901,6 +1898,7 @@ class ConnectorModel(
     internal fun forgetInactiveService(target: ConnectorTarget) {
         if (mutableState.value.target == target) return
         recentServices.remove(target)
+        invalidateReceiptAccountRead(target)
         evictServiceAccounts(target)
     }
 
@@ -1999,11 +1997,7 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServiceAccounts(
-        target: ConnectorTarget,
-        fromReceipt: Boolean = false,
-    ) {
-        if (!fromReceipt) invalidateReceiptAccountRead(target)
+    private fun evictServiceAccounts(target: ConnectorTarget) {
         invalidateRename(target)
         permissions.forgetGrants(target)
         if (connectedRead.running) accountsDeniedDuringOverview += target
@@ -2013,9 +2007,6 @@ class ConnectorModel(
                 confirmedAt = snapshotClock.markNow(),
             )
         updateRecentService(target) { cached -> cached.copy(accounts = denied) }
-        if (mutableState.value.target == target && fromReceipt) {
-            accountsRead.cancel()
-        }
         mutableState.update { state ->
             state.copy(
                 accounts = if (state.target == target) denied else state.accounts,
@@ -2025,18 +2016,11 @@ class ConnectorModel(
         }
     }
 
-    private fun evictServicePolicies(
-        target: ConnectorTarget,
-        fromReceipt: Boolean,
-    ) {
-        if (!fromReceipt) invalidateReceiptAccountRead(target)
+    private fun evictServicePolicies(target: ConnectorTarget) {
         fun clearPolicies(accounts: List<ConnectorSavedAccount>) = accounts.map {
             if (it.policy == null) it else it.copy(policy = null)
         }
 
-        val restartAccounts =
-            mutableState.value.target == target && fromReceipt && accountsRead.running
-        if (restartAccounts) accountsRead.cancel()
         updateRecentService(target) { cached -> cached.copy(accounts = ConnectorRead()) }
         mutableState.update { state ->
             val overview = state.connected.data
@@ -2055,7 +2039,6 @@ class ConnectorModel(
                     if (state.target == target)
                         state.accounts.copy(
                             data = state.accounts.data?.let(::clearPolicies),
-                            startedAt = state.accounts.startedAt.takeUnless { restartAccounts },
                             confirmedAt = null,
                         )
                     else state.accounts,
@@ -2067,7 +2050,6 @@ class ConnectorModel(
                     else state.cachedAccounts,
             )
         }
-        if (restartAccounts && canLoad()) refreshDetail()
     }
 
     private fun invalidateAccountPolicy(

@@ -752,6 +752,21 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
 internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
     private val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
 
+    private suspend fun <T> ConnectorModel.withHeldReceipt(
+        fixture: ConnectorApiFixture,
+        exercise: suspend (String) -> T,
+    ): T {
+        val reply = LatchGate()
+        fixture.onAccountListReply = reply::hold
+        return releaseLatchesResult(reply.release) {
+            openCustomAuthorization(connectionId = null)
+            customAuthorization.submitValues(emptyMap())
+            reply.started.awaitReady()
+            fixture.onAccountListReply = null
+            exercise(checkNotNull(customAuthorization.state.value?.authorizedConnectionId))
+        }
+    }
+
     @Test
     fun accessChangeDuringReadbackKeepsOnlyTheNewAccount() =
         verifyRemovalDuringReadback(
@@ -779,16 +794,8 @@ internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
         ) { fixture, model ->
             fixture.defaultCustomAccountDisplayName = false
             val (_, initial) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
-            val reply = LatchGate()
-            fixture.onAccountListReply = reply::hold
             val (added, removed) =
-                releaseLatchesResult(reply.release) {
-                    model.openCustomAuthorization(connectionId = null)
-                    model.customAuthorization.submitValues(emptyMap())
-                    reply.started.awaitReady()
-                    fixture.onAccountListReply = null
-                    val receipt =
-                        checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
+                model.withHeldReceipt(fixture) { receipt ->
                     val removed = if (removeExisting) CUSTOM_HTTP_ACCOUNT else receipt
                     fixture.removeAccount(removed)
                     realtime.emit(change)
@@ -819,6 +826,29 @@ internal class CustomConnectorReceiptTest : CustomConnectorModelTestFixture() {
             assertEquals(added != removed, model.openPostConnectNaming(added))
         }
     }
+
+    @Test
+    fun resumingWithDeniedPoliciesSharesThePendingReceiptRead() =
+        withCustomModel(httpConnector(authMode = "none")) { fixture, model ->
+            model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            fixture.denyPolicyReads = true
+            val added =
+                model.withHeldReceipt(fixture) { receipt ->
+                    // A competing policy denial would restart the receipt and its account list.
+                    withLatch({ fixture.policyReadReplyGate = it }) {
+                        model.pauseAndResume()
+                        val resumed = model.await {
+                            it.visibleConnected?.get(target)?.accounts?.singleOrNull()?.id ==
+                                receipt
+                        }
+                        assertNull(resumed.accounts.startedAt)
+                    }
+                    receipt
+                }
+            val settled = model.awaitAuthorized()
+            assertEquals(added, settled.accounts.data?.single()?.id)
+            assertEquals(1, fixture.customValuesWrites.size)
+        }
 
     @Test
     fun removalAfterReadbackClosesNamingAndLeavesTheDetailEmpty() =
