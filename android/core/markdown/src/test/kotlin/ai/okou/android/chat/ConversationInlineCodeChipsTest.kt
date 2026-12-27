@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -201,7 +202,9 @@ class ConversationInlineCodeChipsTest {
             }
             Column {
                 Sample("ltr", "See `abc אבגדה` שלום")
-                Sample("rtl", "ראו `אבג abcde`")
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Sample("rtl", "ראו `אבג abcde`")
+                }
                 Sample("wrapped", "See `abc مرحبا abc مرحبا abc مرحبا`", Modifier.width(120.dp))
             }
         }
