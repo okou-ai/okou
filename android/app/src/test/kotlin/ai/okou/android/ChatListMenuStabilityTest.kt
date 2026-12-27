@@ -59,6 +59,31 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun reducedMotionArchiveClosesTheProjectChildSlotImmediately() {
+        val state =
+            mutableStateOf(
+                projectList(
+                    chat(MENU_CHAT_A, "Chat A", projectId = MENU_PROJECT),
+                    chat(MENU_CHAT_B, "Chat B", projectId = MENU_PROJECT),
+                ),
+            )
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = archiveOnSwipe(state, ChatRowAction.Archive),
+            animationScale = 0f,
+        )
+        val target = boundsOf(MENU_CHAT_A).top
+        compose.runWithManualClock {
+            chatNode(MENU_CHAT_A).swipeLeft()
+            advanceAndExpect(32) {
+                chatNode(MENU_CHAT_A).assertDoesNotExist()
+                assertEquals(target, boundsOf(MENU_CHAT_B).top)
+            }
+        }
+    }
+
+    @Test
     fun archivingAPinPreservesOrClosesTheSeparator() {
         assertPinnedArchiveMotion(remainingPin = pin(title = "Remaining pin"))
         assertPinnedArchiveMotion(remainingPin = null)
