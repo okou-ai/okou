@@ -1006,6 +1006,35 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             assertEquals(1, fixture.customUpdateWrites.size)
         }
 
+    @Test
+    fun lateRenameReplyKeepsTheRefreshedOAuthRouteForTheNextEdit() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
+            val route = "https://shared.example.com/v2"
+            fixture.whileAwaitingUpdateReply(model::requestCustomEditorSave) {
+                // The first rename has committed. Another editor changes the route.
+                fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
+                    it.copy(prefixTemplates = listOf(route))
+                }
+                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+                model.await { it.userCustomByTarget?.get(target)?.prefixTemplates == listOf(route) }
+                model.pause()
+            }
+            val saved = model.await { it.customEditor == null }
+            assertEquals(listOf(route), saved.detail.data?.customDefinition?.prefixTemplates)
+            model.resume()
+            val reopened = model.openEditSession(CUSTOM_HTTP_ID)
+            assertEquals(route, reopened.prefixesRaw.text.toString())
+            reopened.displayName.setTextAndPlaceCursorAtEnd("Payments")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor == null }
+            assertEquals(2, fixture.customUpdateWrites.size)
+            val write = fixture.customUpdateWrites.last().second
+            assertEquals(route, write["prefixTemplates"]!!.jsonArray.single().jsonPrimitive.content)
+        }
+
     private suspend fun ConnectorApiFixture.whileAwaitingUpdateReply(
         submit: () -> Boolean,
         refresh: suspend () -> Unit,

@@ -1322,6 +1322,7 @@ class ConnectorModel(
         input: CustomConnectorWriteInput,
     ) {
         val callerJob = currentCoroutineContext().job
+        val submittedBaseline = session.baseline
         try {
             val saved =
                 if (session.isCreate) {
@@ -1344,8 +1345,13 @@ class ConnectorModel(
                     refreshDirectory(browse = false, accounts = false, custom = true)
                 }
             } else {
-                // A successful PUT can arrive after a read has already revoked access.
-                if (mutableState.value.customEditor?.editAccessLost == true) {
+                // The PUT confirms this save. A refresh may already show a different route
+                // or permission. Keep that read until the normal post-save refresh settles.
+                val current = session.baseline
+                if (
+                    mutableState.value.customEditor?.editAccessLost == true ||
+                        (current != submittedBaseline && current != saved)
+                ) {
                     mutableState.update { it.copy(customEditor = null) }
                 } else applyUpdatedCustomConnector(saved)
                 if (canLoad()) {
