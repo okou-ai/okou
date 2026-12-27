@@ -397,113 +397,121 @@ test("pinned iOS uses browser Strava parameters for ten minutes while native cli
   });
 });
 
-test("keeps the original iOS receipt and approves the browser once for the original owner", async () => {
-  const actor = owner();
-  const other = bdd.user();
-  const codes = captureExchanges([]);
-  const headers = bdd.authenticate(actor);
-  await accept(
-    switches.update({
-      headers,
-      body: {
-        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-      },
-    }),
-    [200],
-  );
-  const params = { connectorSlug: "github" } as const;
-  const account = { intent: "add" } as const;
-  const started = await accept(
-    builtin.start({
-      headers,
-      extraHeaders: {
-        "x-client-type": "iOS",
-        "x-client-version": "0.105.0",
-        "x-client-distribution": "app-store",
-      },
-      params,
-      body: {
-        account,
-        authMethod: "oauth",
-        nativeCallback: "ios-https",
-        nativeAppAuthorization: "ios",
-      },
-    }),
-    [200],
-  );
-  const { oauthAttemptId: id, authorizationUrl } = started.body;
-  expect(authorizationUrl).toBe(
-    `${origin}/connectors/oauth/confirm?attemptId=${id}`,
-  );
-  expect(started.body.nativeAppAuthorization).toBeUndefined();
-  expect(started.body.nativeCallbackUrl).toContain(id);
-  const inspect = (user: ApiTestUser) => {
-    return accept(
-      accounts.inspect({
-        headers: bdd.authenticate(user),
-        body: { selections: [], oauthAttemptId: id },
+test.each(["success", "error"] as const)(
+  "approves the browser only once and returns %s to the original iOS attempt",
+  async (status) => {
+    const actor = owner();
+    const other = bdd.user();
+    const codes = captureExchanges([]);
+    const headers = bdd.authenticate(actor);
+    await accept(
+      switches.update({
+        headers,
+        body: {
+          switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
+        },
       }),
       [200],
     );
-  };
-  expect((await inspect(other)).body.pendingAuthorization).toBeUndefined();
-  expect((await inspect(actor)).body.pendingAuthorization).toMatchObject({
-    target: github,
-    account,
-    source: "ios",
-    authMethod: "oauth",
-  });
-  const approve = (user: ApiTestUser) => {
-    return accept(
+    const params = { connectorSlug: "github" } as const;
+    const account = { intent: "add" } as const;
+    const started = await accept(
       builtin.start({
-        headers: bdd.authenticate(user),
-        extraHeaders: { origin },
+        headers,
+        extraHeaders: {
+          "x-client-type": "iOS",
+          "x-client-version": "0.105.0",
+          "x-client-distribution": "app-store",
+        },
         params,
         body: {
           account,
           authMethod: "oauth",
-          completion: { mode: "web", confirmationId: id },
+          nativeCallback: "ios-https",
+          nativeAppAuthorization: "ios",
         },
       }),
-      [200, 400],
+      [200],
     );
-  };
-  expect((await approve(other)).status).toBe(400);
-  await expect(receipt(actor, id, github)).resolves.toBeUndefined();
-  const results = await Promise.all([approve(actor), approve(actor)]);
-  expect(
-    results
-      .map((result) => {
-        return result.status;
-      })
-      .sort(),
-  ).toStrictEqual([200, 400]);
-  const approved = results.find((result) => {
-    return result.status === 200;
-  });
-  if (!approved || approved.status !== 200) {
-    throw new Error("Missing browser authorization");
-  }
-  expect(approved.body.oauthAttemptId).toBe(id);
-  expect(codes).toHaveLength(0);
-  const result = await stage(github, {
-    code: randomUUID(),
-    state: stateOf(approved.body.authorizationUrl),
-  });
-  expect(result.nativeAppReturn).toBeUndefined();
-  const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
-  const completed = await finish(
-    actor,
-    { kind: "return", ...result },
-    { origin, cookie },
-  );
-  expect(completed.body).toMatchObject({
-    status: "success",
-    nativeAppReturn: { platform: "ios", attemptId: id },
-  });
-  await expect(receipt(actor, id, github)).resolves.toBe(id);
-  expect(codes).toHaveLength(1);
-});
+    const { oauthAttemptId: id, authorizationUrl } = started.body;
+    expect(authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    expect(started.body.nativeAppAuthorization).toBeUndefined();
+    expect(started.body.nativeCallbackUrl).toContain(id);
+    const inspect = (user: ApiTestUser) => {
+      return accept(
+        accounts.inspect({
+          headers: bdd.authenticate(user),
+          body: { selections: [], oauthAttemptId: id },
+        }),
+        [200],
+      );
+    };
+    expect((await inspect(other)).body.pendingAuthorization).toBeUndefined();
+    expect((await inspect(actor)).body.pendingAuthorization).toMatchObject({
+      target: github,
+      account,
+      source: "ios",
+      authMethod: "oauth",
+    });
+    const approve = (user: ApiTestUser) => {
+      return accept(
+        builtin.start({
+          headers: bdd.authenticate(user),
+          extraHeaders: { origin },
+          params,
+          body: {
+            account,
+            authMethod: "oauth",
+            completion: { mode: "web", confirmationId: id },
+          },
+        }),
+        [200, 400],
+      );
+    };
+    expect((await approve(other)).status).toBe(400);
+    await expect(receipt(actor, id, github)).resolves.toBeUndefined();
+    const results = await Promise.all([approve(actor), approve(actor)]);
+    expect(
+      results
+        .map((result) => {
+          return result.status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 400]);
+    const approved = results.find((result) => {
+      return result.status === 200;
+    });
+    if (!approved || approved.status !== 200) {
+      throw new Error("Missing browser authorization");
+    }
+    expect(approved.body.oauthAttemptId).toBe(id);
+    expect(codes).toHaveLength(0);
+    const result = await stage(github, {
+      ...(status === "success"
+        ? { code: randomUUID() }
+        : { error: "access_denied" }),
+      state: stateOf(approved.body.authorizationUrl),
+    });
+    expect(result.nativeAppReturn).toBeUndefined();
+    const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const completed = await finish(
+      actor,
+      { kind: "return", ...result },
+      { origin, cookie },
+    );
+    expect(completed.body).toMatchObject({
+      status,
+      nativeAppReturn: { platform: "ios", attemptId: id },
+    });
+    const connected = status === "success";
+    await expect(receipt(actor, id, github)).resolves.toBe(
+      connected ? id : undefined,
+    );
+    expect(codes).toHaveLength(connected ? 1 : 0);
+  },
+);
 
 describe("Bound connector OAuth completion", () => {
   it("does not issue a Web proof to another origin or permit mismatched native platforms", async () => {

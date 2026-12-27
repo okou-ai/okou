@@ -3,6 +3,7 @@ import { waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { findButton } from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   acme,
@@ -55,6 +56,15 @@ test("the Mac window verifies the owner and directs workspace changes to Desktop
   expect(
     within(trigger).getByRole("img", { name: acme.name }),
   ).toBeInTheDocument();
+});
+
+test("connector recovery asks Desktop to manage the account only on a click", async () => {
+  const bridge = desktop();
+  await setupPage({ context, path: "/connectors/oauth/confirm" });
+  const button = await findButton("Switch account");
+  expect(bridge.manageAccount).not.toHaveBeenCalled();
+  click(button);
+  expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
 });
 
 test("a pending draft holds the Mac refresh until the server acknowledges it", async () => {

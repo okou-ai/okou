@@ -8,7 +8,6 @@ import {
 import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import { switchWorkspaceAndRetry$ } from "../../signals/auth.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
@@ -131,22 +130,20 @@ export function ConnectorRecoveryPage() {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {!managedByDesktop() && (
-        <Button
-          variant="outline"
-          pending={account.state === "loading"}
-          onClick={() => {
-            detach(
-              switchAccount(window.location.href, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.artifacts.access.switchAccount;
-          })}
-        </Button>
-      )}
+      <Button
+        variant="outline"
+        pending={account.state === "loading"}
+        onClick={() => {
+          detach(
+            switchAccount(window.location.href, signal),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        {t(($) => {
+          return $.artifacts.access.switchAccount;
+        })}
+      </Button>
     </ConnectorFlowCard>
   );
 }

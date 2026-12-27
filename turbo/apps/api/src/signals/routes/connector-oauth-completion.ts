@@ -11,6 +11,7 @@ import {
   stageConnectorReturn$,
   verifyConnectorReturn$,
 } from "../services/connector-oauth-return.service";
+import { connectorHttpsReturn } from "../services/connector-native-return";
 import { clearConnectorProofCookie$ } from "../services/connector-oauth-binding.service";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import {
@@ -124,6 +125,9 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
         body: {
           status: "error" as const,
           message: "Connector authorization cancelled",
+          // A browser confirming for the pinned iOS app must also return on denial.
+          nativeAppReturn:
+            binding.mode === "web" ? connectorHttpsReturn(stored) : undefined,
         },
       };
     }
