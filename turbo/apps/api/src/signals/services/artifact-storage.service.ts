@@ -62,6 +62,7 @@ type StoredGeneratedArtifactObject = Omit<
 };
 
 export interface ResolvedArtifactObject {
+  readonly etag?: string | undefined;
   readonly key: string;
   readonly url: string;
   readonly layout: LinkLayout;
@@ -405,6 +406,7 @@ function resolvedV2ArtifactObjectFromHead(args: {
   const layout = layoutFromMetadata(args.head.metadata);
   return {
     key: args.key,
+    etag: args.head.etag,
     url: buildFileUrlFromKey(args.key, layout),
     layout,
     filename,

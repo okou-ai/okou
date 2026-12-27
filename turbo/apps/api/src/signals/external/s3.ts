@@ -797,6 +797,49 @@ async function getObject(
   };
 }
 
+export interface S3ObjectStreamSource {
+  readonly bucket: string;
+  readonly key: string;
+  readonly byteLength: number;
+  readonly etag: string;
+}
+
+/** Open a fresh, single-use body for the revision authorized by the caller. */
+export const openS3ObjectStream$ = command(
+  async (
+    { get },
+    source: S3ObjectStreamSource,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array> | null> => {
+    const { bucket, key } = source;
+    const client$ = s3ClientForBucket(bucket);
+    const object = await getObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (
+      signal.aborted ||
+      object.ContentLength !== source.byteLength ||
+      object.ETag !== source.etag
+    ) {
+      closeS3Body(object.Body);
+      signal.throwIfAborted();
+      return null;
+    }
+    // Passing the native R2 stream through unchanged preserves its known length.
+    if (object.Body instanceof ReadableStream) {
+      return object.Body;
+    }
+    if (!isAsyncIterableByteStream(object.Body)) {
+      closeS3Body(object.Body);
+      throw new Error("S3 object body is not an async byte stream");
+    }
+    return ReadableStream.from(object.Body);
+  },
+);
+
 async function readBoundedS3Object(
   client: S3Client | R2Bucket,
   args: BoundedS3Read,
