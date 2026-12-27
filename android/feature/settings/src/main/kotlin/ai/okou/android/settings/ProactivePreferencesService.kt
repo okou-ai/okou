@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.settings.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.UpdateForYouSources
 import kotlinx.serialization.Serializable
+import retrofit2.Response
 
 enum class ProactiveSetting(val cacheKey: String, val usesFeedSources: Boolean) {
     MorningBrief("morning-brief", false),
@@ -60,44 +61,46 @@ internal constructor(
     internal suspend fun readSuggestionsSchedule() =
         transport.read(api) { proactiveSuggestionsPreference(it) }
 
-    internal suspend fun update(setting: ProactiveSetting, enabled: Boolean): ProactivePreference =
-        when (setting) {
+    internal suspend fun update(
+        setting: ProactiveSetting,
+        enabled: Boolean,
+        onDispatch: () -> Unit = {},
+    ): ProactivePreference {
+        suspend fun <T> write(request: suspend SettingsApi.(String) -> Response<T>) =
+            transport.write(api) {
+                onDispatch()
+                request(it)
+            }
+
+        return when (setting) {
             ProactiveSetting.MorningBrief ->
-                transport
-                    .write(api) {
-                        updateMorningBriefPreference(it, SetMorningBriefPreference(enabled))
-                    }
+                write { updateMorningBriefPreference(it, SetMorningBriefPreference(enabled)) }
                     .toPreference()
             ProactiveSetting.Suggestions -> {
-                val saved =
-                    transport.write(api) {
-                        updateProactiveSuggestionsWithFeed(
-                            it,
-                            SetProactiveSuggestionsPreference(enabled),
-                        )
-                    }
+                val saved = write {
+                    updateProactiveSuggestionsWithFeed(
+                        it,
+                        SetProactiveSuggestionsPreference(enabled),
+                    )
+                }
                 // The response confirms the automation preference. The same transaction sets
                 // card delivery to the requested value, even if schedule preparation failed.
                 saved.toPreference(cardsEnabled = enabled)
             }
             ProactiveSetting.WhatsNew ->
-                transport
-                    .write(api) { updateForYouSources(it, UpdateForYouSources(whatsNew = enabled)) }
+                write { updateForYouSources(it, UpdateForYouSources(whatsNew = enabled)) }
                     .whatsNew
                     .toSourcePreference()
             ProactiveSetting.Offers ->
-                transport
-                    .write(api) { updateForYouSources(it, UpdateForYouSources(offers = enabled)) }
+                write { updateForYouSources(it, UpdateForYouSources(offers = enabled)) }
                     .offers
                     .toSourcePreference()
             ProactiveSetting.SystemUpdates ->
-                transport
-                    .write(api) {
-                        updateForYouSources(it, UpdateForYouSources(systemUpdates = enabled))
-                    }
+                write { updateForYouSources(it, UpdateForYouSources(systemUpdates = enabled)) }
                     .systemUpdates
                     .toSourcePreference()
         }
+    }
 }
 
 internal fun Boolean.toSourcePreference() =
