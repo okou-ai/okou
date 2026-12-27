@@ -123,7 +123,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         text("Open source licenses").scrollAndClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
-        waitMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
+        waitMainNode(hasContentDescription(searchLabel) and isEnabled())
         search.performTextReplacement("com.google.accompanist:accompanist-drawablepainter")
         text("Accompanist Drawable Painter library").performClick()
         assertDisplayed("License text")
