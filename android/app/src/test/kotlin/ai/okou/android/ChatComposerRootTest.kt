@@ -500,7 +500,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 fast.focusAndAssert().assertIsFocused()
                 refreshDefaultModel { app.modelFixture.gptFastAvailable = false }
                 waitGone(hasTestTag("chat-model-speed"))
-                waitExists(hasTestTag("chat-model-list") and isFocused())
+                tag("chat-model-list").assertFocusedWhenDialogGainsFocus()
                 chooseEffort("Medium")
                 assertEffort("Medium")
                 awaitConversation { requests.size == 5 }

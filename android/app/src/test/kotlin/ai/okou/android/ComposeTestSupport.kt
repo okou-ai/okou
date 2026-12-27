@@ -60,9 +60,7 @@ import org.junit.runners.model.MultipleFailureException
 import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowViewRootImpl
 
 internal class TestBrowser {
     private val opened = mutableListOf<Intent>()
@@ -178,12 +176,7 @@ internal interface ComposeRuleFixture {
 
     fun SemanticsNodeInteraction.assertFocusedWhenDialogGainsFocus() {
         assertIsNotFocused()
-        // Robolectric delivers window focus to the activity but not to dialog windows.
-        onIdle {
-            val dialog = ShadowDialog.getShownDialogs().single { it.isShowing }
-            val decor = checkNotNull(dialog.window).decorView
-            Shadow.extract<ShadowViewRootImpl>(decor.parent).callWindowFocusChanged(true)
-        }
+        onIdle(::dispatchDialogWindowFocus)
         assertIsFocused()
     }
 
