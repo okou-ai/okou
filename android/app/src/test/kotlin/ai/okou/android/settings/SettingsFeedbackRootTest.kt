@@ -155,6 +155,19 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
+    fun modelUsageRowIsHiddenWhenFeatureSwitchIsDisabled() {
+        app.settings.enabledFeatureSwitches = emptyList()
+        openSettings()
+        val model = settingsModel()
+        waitMainIdle("Settings receives model usage eligibility") {
+            model.uiState.value.conversationOptions.value?.usageSubscriptionTokens == false
+        }
+        await("Subscriptions")
+        assertMissing("Model usage")
+        assertTrue(app.settings.modelUsageReads.isEmpty())
+    }
+
+    @Test
     fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
         val requestGate = LatchGate()
         app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")

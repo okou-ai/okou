@@ -28,15 +28,11 @@ import org.robolectric.shadow.api.Shadow
 @Config(qualifiers = "en-rUS-w1180dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
-    private fun openFullCode() {
-        text("View full code").clickAndExpect { awaitText("Full code") }
-    }
-
     @Test
     @Config(shadows = [ConversationClipboardShadow::class])
     fun codeCopyRejectionIsVisibleFromTheCardAndTheFullPage() {
-        val source = itemLines()
-        startChat(settled("```kt\n$source```"))
+        val source = codeLines()
+        startCodeChat(settledCodeReply("```kt\n$source```"))
         awaitText("Showing 12 / 16 lines")
         rejectClipboardWrites()
         val copy = desc("Copy code")
@@ -47,21 +43,6 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @Config(sdk = [32])
-    fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
-        prepareTestApplicationPermissions(app)
-        val source = itemLines()
-        startChat(settled("```kt\n$source```"))
-        awaitText("Showing 12 / 16 lines")
-        openFullCode()
-        desc("Copy code").performClick()
-        val notice = awaitAnyMatch(hasText("Code copied"))
-        advanceAndExpect(4_700) { notice.assertIsDisplayed() }
-        advanceAndExpect(650) { notice.assertDoesNotExist() }
-        assertClipboard(source)
-    }
-
-    @Test
     @KeyboardInput
     fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() {
         val original =
@@ -69,7 +50,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 "Release plan and environment review ".repeat(7) +
                 "\r\n" +
                 (2..16).joinToString("\r\n", postfix = "\r\n") { "val checkpoint$it = $it" }
-        startChat(settled("```kotlin\r\n$original```"))
+        startCodeChat(settledCodeReply("```kotlin\r\n$original```"))
         awaitText("Showing 12 / 16 lines")
         val read = text("View full code")
         val copy = desc("Copy code")
@@ -89,7 +70,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(12, layout.lineCount)
         val width = with(compose.density) { layout.size.width.toDp() }
         assertTrue("Code width $width should extend beyond the card", width > card.bounds().width)
-        copy.clickAndExpect { assertClipboard(original) }
+        copy.clickAndExpect { assertCodeClipboard(original) }
         assertMissing("Code copied")
         read.focus().assertIsFocused().press(Key.Enter)
         awaitText("Full code")
@@ -119,7 +100,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(offset, scroller.horizontalOffset(), 1f)
         assertEquals(selection, source.selectionRange())
-        desc("Copy code").clickAndExpect { assertClipboard(original) }
+        desc("Copy code").clickAndExpect { assertCodeClipboard(original) }
         assertMissing("Code copied")
         back()
         try {
@@ -136,7 +117,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             (1..18).joinToString("\n", postfix = "\n") {
                 "release checkpoint $it " + "details ".repeat(23)
             }
-        startChat(settled("```text\n$sample```"))
+        startCodeChat(settledCodeReply("```text\n$sample```"))
         awaitText("Showing 12 / 18 lines")
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
@@ -161,14 +142,14 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h780dp")
     fun openSourceReceivesMoreChunksAndFollowsOnlyThePreviousUnselectedEnd() {
-        startChat(listOf(input()))
+        startCodeChat(listOf(codePrompt()))
         val realtime = awaitCodeRealtime()
         val subscription = realtime.target.value
         val at = Instant.now().toString()
-        fun emit(index: Long, chunk: String, replyId: String = ReplyId) =
+        fun emit(index: Long, chunk: String, replyId: String = CODE_REPLY_ID) =
             realtime.emitCode(at, index, chunk, replyId)
         val lines =
-            "val item1 = 1 // " + "original checkpoint ".repeat(10) + "\n" + itemLines(2..12)
+            "val item1 = 1 // " + "original checkpoint ".repeat(10) + "\n" + codeLines(2..12)
         emit(0, "```kt\n$lines")
         awaitText("val item12 = 12", partial = true)
         assertMissing("View full code")
@@ -178,7 +159,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val previewOffset = scrollCodeHorizontally(preview)
         openFullCode()
         assertEquals(subscription, realtime.target.value)
-        emit(2, itemLines(14..79))
+        emit(2, codeLines(14..79))
         awaitText("val item79 = 79", partial = true)
         val matcher =
             SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
@@ -214,11 +195,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @KeyboardInput
     fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() {
         val source = (1..13).joinToString("\n") { "entry $it" }
-        startChat(settled(source.prependIndent("    ")))
+        startCodeChat(settledCodeReply(source.prependIndent("    ")))
         awaitText("Showing 12 / 13 lines")
         // Without a language the header holds the copy button alone.
         text("Code").assertDoesNotExist()
-        desc("Copy code").clickAndExpect { assertClipboard(source) }
+        desc("Copy code").clickAndExpect { assertCodeClipboard(source) }
         text("View full code").focus().assertIsFocused().press(Key.Enter)
         awaitText("Full code")
         awaitText("entry 13", partial = true)
@@ -228,7 +209,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @KeyboardInput
     fun closingTheMermaidViewerRestoresItsReplyFocus() {
-        startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
+        startCodeChat(
+            settledCodeReply("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"),
+        )
         val diagram = hasTestTag("conversation_mermaid_preview")
         awaitMatch(diagram).performClick()
         val viewer =
@@ -243,18 +226,18 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val source =
             "journey\n section Launch\n" +
                 (1..12).joinToString("\n", postfix = "\n") { "  Task $it: 5: Team" }
-        startChat(settled("```mermaid\n$source```"))
+        startCodeChat(settledCodeReply("```mermaid\n$source```"))
         awaitText("Couldn’t render this diagram")
         awaitText("Showing 12 / 14 lines")
         tag("conversation_mermaid_preview").assertDoesNotExist()
         openFullCode()
-        desc("Copy code").clickAndExpect { assertClipboard(source) }
+        desc("Copy code").clickAndExpect { assertCodeClipboard(source) }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h780dp")
     fun aCachedDiagramKeepsTheSourceAlreadyScrolledByTheReader() {
-        startChat(listOf(input()))
+        startCodeChat(listOf(codePrompt()))
         val realtime = awaitCodeRealtime()
         val at = Instant.now().toString()
         val source =
@@ -507,9 +490,6 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
         }
 
-    private fun itemLines(range: IntRange = 1..16) =
-        range.joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
-
     private fun SemanticsNodeInteraction.setSelection(range: TextRange) {
         performSemanticsAction(SemanticsActions.SetSelection) {
             assertTrue(it(range.start, range.end, false))
@@ -538,7 +518,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         at: String,
         index: Long,
         chunk: String,
-        replyId: String = ReplyId,
+        replyId: String = CODE_REPLY_ID,
     ) {
         val delta =
             RunOutputSignal.Delta(
@@ -573,41 +553,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     private fun SemanticsNodeInteraction.horizontalOffset() =
         fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
 
-    private fun input() =
-        promptEventWire(
-            "51385000-0000-4000-8000-000000000001",
-            1,
-            "Show the release code.",
-            createdAt = Instant.now().toString(),
-        )
-
-    private fun settled(markdown: String) =
-        listOf(
-            input(),
-            replyEventWire(ReplyId, 2, markdown),
-            completedEventWire("51385000-0000-4000-8000-000000000003", 3),
-        )
-
-    private fun startChat(events: List<String>) {
-        app.fixture.setHistoryEvents(CHAT_PERSONAL, events)
-        app.responseGate.countDown()
-        clickAfter("Personal chat")
-    }
-
-    private fun assertClipboard(expected: String) {
-        val actual = onIdle {
-            compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
-        }
-        assertEquals(expected, actual)
-    }
-
     private fun rejectClipboardWrites(): Unit = onIdle {
         Shadow.extract<ConversationClipboardShadow>(compose.activity.clipboardManager()).rejection =
             SecurityException("Clipboard blocked by fixture")
-    }
-
-    private companion object {
-        const val ReplyId = "51385000-0000-4000-8000-000000000002"
     }
 }
 

@@ -594,14 +594,3 @@ private fun ArtifactCatalogRootTestFixture.assertPausedAt(
     assertEquals(positionMs, player.currentPosition)
     assertTrue(!player.isPlaying)
 }
-
-private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
-    fixture: ArtifactApiFixture,
-    awaitPlay: Boolean = true,
-) {
-    app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
-    openArtifactsHub()
-    selectArtifactFilter("Files")
-    clickAfter(fixture.video.title)
-    if (awaitPlay) waitExists(hasContentDescription("Play"))
-}

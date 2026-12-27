@@ -103,6 +103,16 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected var replacement: ActivityScenario<MainActivity>? = null
     protected var cleanupApplication: ComposerRootApplication? = null
 
+    protected fun startWithModelCatalog(
+        configure: DefaultModelApiFixture.() -> Unit,
+    ): HeldModelDefaultApplication {
+        val app = compose.activity.application as HeldModelDefaultApplication
+        cleanupApplication = app
+        // The initial catalog read can start independently of the new-chat context request.
+        releaseLatches(app.catalogGate.release, app.contextGate) { app.modelFixture.configure() }
+        return app
+    }
+
     protected fun openPersonalChat(capture: Boolean = true) {
         (compose.activity.application as ComposerRootApplication).contextGate.countDown()
         awaitLabel("Personal chat").performClick()

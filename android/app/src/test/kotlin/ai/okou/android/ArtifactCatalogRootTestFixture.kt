@@ -353,6 +353,16 @@ internal fun ArtifactCatalogRootTestFixture.openFilteredItem(
     if (clickTitle != null) clickAfter(clickTitle)
 }
 
+internal fun ArtifactCatalogRootTestFixture.openCatalogVideo(
+    fixture: ArtifactApiFixture =
+        ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
+    awaitPlay: Boolean = true,
+) {
+    fixture.showOnlyFiles()
+    openFilteredItem(fixture, null, fixture.video.title)
+    if (awaitPlay) waitDesc("Play")
+}
+
 internal fun samplePngBytes(): ByteArray =
     Base64.getDecoder()
         .decode(

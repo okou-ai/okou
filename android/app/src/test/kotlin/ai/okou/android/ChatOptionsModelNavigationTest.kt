@@ -123,8 +123,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
 
     @Test
     @KeyboardInput
+    @Config(application = HeldModelDefaultApplication::class)
     fun keyboardReturnsToTheEditorWhenTheModelMarkDisappears() {
-        val _ = startDraftApp { it.modelFixture.planRestricted = true }
+        val _ = startWithModelCatalog { planRestricted = true }
 
         waitExists(hasText("Personal chat"))
         text("New Message").performSemanticsAction(SemanticsActions.OnClick)
@@ -304,15 +305,17 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(application = HeldModelDefaultApplication::class)
     fun visualizationRemainsAvailableWhileTheModelMarkStaysHidden() {
-        val _ = startDraftApp {
-            it.modelFixture.onlyAuto = true
-            it.modelFixture.selectAutoElsewhere()
+        val _ = startWithModelCatalog {
+            onlyAuto = true
+            selectAutoElsewhere()
         }
-        compose.activityRule.scenario.recreate()
         waitExists(hasText("Personal chat"))
         text("New Message").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
+        val defaults = readySession().settings.defaultModel
+        awaitConversation { defaults.state.value.options?.choices?.isEmpty() == true }
         tag("message_input").clickAndExpect { waitGone(hasTestTag("composer-model")) }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
@@ -322,6 +325,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(application = HeldModelDefaultApplication::class)
     fun existingUltrafastChatClearsToStandardPreservesEffortAndRollsBack() {
         val (app, writes) =
             openExistingUltrafastChat { attempt ->
@@ -383,6 +387,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(application = HeldModelDefaultApplication::class)
     fun existingUltrafastChatSwitchesToFastAndKeepsNewChatDraftsIndependent() {
         val (app, writes) =
             openExistingUltrafastChat { attempt ->
@@ -448,10 +453,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     private fun openExistingUltrafastChat(
         onWrite: (attempt: Int) -> MockResponse,
     ): Pair<DraftModelRootApplication, ConcurrentLinkedQueue<JsonObject>> {
-        val app = startDraftApp {
-            it.modelFixture.gptFastAvailable = true
-            it.modelFixture.gptUltrafastAvailable = true
-            it.modelFixture.gptFastMultiplier = null
+        val app = startWithModelCatalog {
+            gptFastAvailable = true
+            gptUltrafastAvailable = true
+            gptFastMultiplier = null
         }
         waitExists(hasText("Personal chat"))
         val ready = readySession()

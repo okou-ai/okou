@@ -29,7 +29,11 @@ class NativeMediaPlaybackTest {
             val videoBytes =
                 instrumentation.context.assets.open("media/landscape.mp4").use { it.readBytes() }
             val audioBytes = silentWavBytes(durationSeconds = 3)
-            val artifacts = ArtifactApiFixture(chatFixture, includeVideo = true).apply { install() }
+            val artifacts =
+                ArtifactApiFixture(chatFixture, includeVideo = true).apply {
+                    showOnlyFiles()
+                    install()
+                }
 
             val videoGrants = AtomicInteger()
             val videoByteReads = AtomicInteger()

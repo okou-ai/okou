@@ -143,6 +143,20 @@ internal fun ArtifactCatalogRootTestFixture.installFixture(
         block()
     }
 
+internal fun ArtifactCatalogRootTestFixture.startOnList() {
+    app.responseGate.countDown()
+    waitIdle {
+        val state =
+            compose.activity.sessionModel().uiState.value.ready?.chats?.uiState?.value
+                ?: return@waitIdle false
+        state.confirmedAt != null &&
+            state.projectsPhase == ChatReadPhase.Ready &&
+            state.indicatorsPhase == ChatReadPhase.Ready
+    }
+    awaitText("Research")
+    awaitText("Personal chat")
+}
+
 internal fun ArtifactCatalogRootTestFixture.startChat(
     fixture: ArtifactApiFixture = installFixture(),
     awaitItem: String? = null,
