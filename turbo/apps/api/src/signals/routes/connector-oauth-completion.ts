@@ -16,6 +16,7 @@ import { builtinConnectorAutomaticOAuthRedirectUri } from "../services/mcp-oauth
 import { completeBuiltinAutomatic$ } from "./connectors-automatic";
 import {
   finishBoundBuiltin$,
+  validBoundAuthCodeReturn,
   validBoundOpenIdReturn,
 } from "./connectors-slug-callback";
 import {
@@ -69,6 +70,8 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   } else if (
     binding.family === "custom" ||
+    (binding.family === "builtin" &&
+      !validBoundAuthCodeReturn(stored, query)) ||
     (binding.family === "openid" && !validBoundOpenIdReturn(stored, query)) ||
     (binding.family === "automatic" &&
       !validBoundAutomaticReturn(

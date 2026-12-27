@@ -44,6 +44,7 @@ export interface AuthCodeGrantProvider<
   buildAuthUrl(
     args: ConnectorAuthCodeAuthorizeArgs<ConnectorSlug, AuthMethodId>,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  validateCallback?(oauthContext: string | undefined): void;
   exchangeCode(
     args: ConnectorAuthCodeExchangeArgs<ConnectorSlug, AuthMethodId>,
   ): Promise<

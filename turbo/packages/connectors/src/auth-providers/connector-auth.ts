@@ -160,6 +160,7 @@ type RuntimeAuthCodeGrantProvider = {
   buildAuthUrl(
     args: never,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  validateCallback?(oauthContext: string | undefined): void;
   exchangeCode(args: never): Promise<ConnectorAuthProviderGrantResult>;
 };
 
@@ -1312,7 +1313,22 @@ export async function exchangeConnectorAuthCodeWithMethod(
   return result;
 }
 
-// This check must stay local. Only the claim winner contacts the provider.
+// Callback checks must stay local. Only the claim winner contacts the provider.
+export function validateConnectorAuthCodeCallback(
+  connectorSlug: string,
+  authMethodId: string,
+  oauthContext: string | undefined,
+): void {
+  const { grant } = getRuntimeAuthProviderRegistration(
+    connectorSlug,
+    authMethodId,
+  ).entry;
+  if (grant?.kind !== "auth-code") {
+    throw new Error("Expected an authorization code grant");
+  }
+  grant.validateCallback?.(oauthContext);
+}
+
 export function validateConnectorOpenIdCallback(
   connectorSlug: string,
   authMethodId: string,

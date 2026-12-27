@@ -45,7 +45,7 @@ async function codeChallenge(codeVerifier: string): Promise<string> {
   return base64Url(new Uint8Array(digest));
 }
 
-function parseDatadogDomain(oauthContext: string | undefined): string {
+export function parseDatadogDomain(oauthContext: string | undefined): string {
   if (!oauthContext) {
     throw new Error("Datadog domain missing from OAuth callback");
   }

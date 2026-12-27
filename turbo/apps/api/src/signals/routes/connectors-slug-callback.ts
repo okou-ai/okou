@@ -26,6 +26,7 @@ import {
 } from "@okouai/connectors/connector-auth-method";
 import {
   exchangeConnectorAuthCodeWithMethod,
+  validateConnectorAuthCodeCallback,
   validateConnectorOpenIdCallback,
   verifyConnectorOpenIdAuthCallbackWithMethod,
   type ConnectorAuthProviderGrantResult,
@@ -408,18 +409,18 @@ function callbackResultFromRedirect(
   throw new Error(`Unexpected connector callback redirect: ${location}`);
 }
 
-function callbackOAuthContext(args: {
-  readonly storedContext: string | undefined;
-  readonly realmId: string | undefined;
-  readonly domain: string | undefined;
-}): string | undefined {
-  if (!args.realmId && !args.domain) {
-    return args.storedContext;
+function callbackOAuthContext(
+  stored: StoredBuiltinOAuthState,
+  query: ConnectorCallbackQuery,
+): string | undefined {
+  const { realmId, domain } = query;
+  if (!realmId && !domain) {
+    return stored.oauthContext ?? undefined;
   }
   return JSON.stringify({
-    ...(args.storedContext ? { storedContext: args.storedContext } : {}),
-    ...(args.realmId ? { realmId: args.realmId } : {}),
-    ...(args.domain ? { domain: args.domain } : {}),
+    ...(stored.oauthContext ? { storedContext: stored.oauthContext } : {}),
+    ...(realmId ? { realmId } : {}),
+    ...(domain ? { domain } : {}),
   });
 }
 
@@ -569,6 +570,35 @@ function openIdCallbackInput(
   };
 }
 
+function stravaMobileScopes(
+  stored: StoredBuiltinOAuthState,
+  query: ConnectorCallbackQuery,
+) {
+  return isStravaMobileAuthorization(stored)
+    ? (query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
+    : undefined;
+}
+
+export function validBoundAuthCodeReturn(
+  stored: StoredBuiltinOAuthState,
+  query: ConnectorCallbackQuery,
+) {
+  if (query.error) {
+    return true;
+  }
+  if (stravaMobileScopes(stored, query)?.length === 0) {
+    return false;
+  }
+  const validation = safeSync(() => {
+    validateConnectorAuthCodeCallback(
+      stored.connectorSlug,
+      stored.authMethod,
+      callbackOAuthContext(stored, query),
+    );
+  });
+  return "ok" in validation;
+}
+
 export function validBoundOpenIdReturn(
   stored: StoredBuiltinOAuthState,
   query: ConnectorCallbackQuery,
@@ -631,17 +661,10 @@ async function exchangeAndValidateCallbackGrant(
           redirectUri: stored.redirectUri,
           state: args.state,
           codeVerifier: stored.codeVerifier ?? undefined,
-          oauthContext: callbackOAuthContext({
-            storedContext: stored.oauthContext ?? undefined,
-            realmId: args.query.realmId,
-            domain: args.query.domain,
-          }),
+          oauthContext: callbackOAuthContext(stored, args.query),
         });
   signal.throwIfAborted();
-  const nativeGrantedScopes =
-    args.grantKind === "auth-code" && isStravaMobileAuthorization(stored)
-      ? (args.query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
-      : undefined;
+  const nativeGrantedScopes = stravaMobileScopes(stored, args.query);
   const tokenScopes = new Set(token.scopes);
   const grantedScopes =
     nativeGrantedScopes?.filter((scope) => {

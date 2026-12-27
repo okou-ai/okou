@@ -19,7 +19,7 @@ import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/con
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -388,6 +388,94 @@ describe("Bound connector OAuth completion", () => {
     await expect(receipt(actor, attemptId, github)).resolves.toBeUndefined();
     expect(codes).toStrictEqual([]);
   });
+
+  it.each([
+    {
+      connectorSlug: "quickbooks",
+      tokenUrl: "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+      field: "realmId",
+      value: "12345",
+    },
+    {
+      connectorSlug: "datadog",
+      tokenUrl: "https://api.datadoghq.com/oauth2/v1/token",
+      field: "domain",
+      value: "datadoghq.com",
+    },
+    {
+      connectorSlug: "strava",
+      tokenUrl: "https://www.strava.com/oauth/token",
+      field: "scope",
+      value: "read,activity:read_all,profile:read_all",
+    },
+  ])(
+    "preserves the $connectorSlug attempt when $field is invalid",
+    async ({ connectorSlug, tokenUrl, field, value }) => {
+      const actor = owner();
+      const { binding, proof } = freshProof();
+      const target = { kind: "builtin", connectorSlug } as const;
+      const prefix = connectorSlug.toUpperCase();
+      mockOptionalEnv(`${prefix}_OAUTH_CLIENT_ID`, "test-client");
+      mockOptionalEnv(`${prefix}_OAUTH_CLIENT_SECRET`, "test-secret");
+      let exchanges = 0;
+      server.use(
+        http.post(tokenUrl, () => {
+          exchanges++;
+          return HttpResponse.json({
+            access_token: "test-access",
+            refresh_token: "test-refresh",
+            expires_in: 3600,
+            scope: connectorSlug === "strava" ? value : undefined,
+          });
+        }),
+        http.get(
+          "https://accounts.platform.intuit.com/v1/openid_connect/userinfo",
+          () => {
+            return HttpResponse.json({ sub: "quickbooks-user" });
+          },
+        ),
+        http.get("https://www.strava.com/api/v3/athlete", () => {
+          return HttpResponse.json({ id: 42, firstname: "Ada" });
+        }),
+      );
+      const started = await accept(
+        builtin.start({
+          headers: bdd.authenticate(actor),
+          params: { connectorSlug },
+          body: {
+            account: { intent: "add" },
+            authMethod: "oauth",
+            nativeCallback: "android-https",
+            nativeAppAuthorization: "android",
+            completion: binding,
+          },
+        }),
+        [200],
+      );
+      const attemptId = started.body.oauthAttemptId;
+      const query = {
+        state: stateOf(started.body.authorizationUrl),
+        code: randomUUID(),
+      };
+      const body = { kind: "return", attemptId, proof } as const;
+      const invalid = await stage(
+        target,
+        field === "domain" ? { ...query, domain: "other.example" } : query,
+      );
+      const rejected = await finish(actor, { ...body, ticket: invalid.ticket });
+      expect({ status: rejected.status, exchanges }).toStrictEqual({
+        status: 400,
+        exchanges: 0,
+      });
+      await expect(receipt(actor, attemptId, target)).resolves.toBeUndefined();
+      const { ticket } = await stage(target, { ...query, [field]: value });
+      expect((await finish(actor, { ...body, ticket })).body).toMatchObject({
+        status: "success",
+      });
+      expect(exchanges).toBe(1);
+      await expect(receipt(actor, attemptId, target)).resolves.toBeDefined();
+    },
+  );
 
   it("keeps account addition and targeted reconnect separate", async () => {
     const actor = owner();

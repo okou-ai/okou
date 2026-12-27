@@ -97,26 +97,6 @@ describe("connector/providers/quickbooks", () => {
     });
 
     it("throws when realmId is missing from OAuth callback context", async () => {
-      const tokenHandler = http.post(
-        "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
-        () => {
-          return HttpResponse.json({
-            access_token: "quickbooks-test-token",
-            refresh_token: "quickbooks-refresh-token",
-          });
-        },
-      );
-      const userInfoHandler = http.get(
-        "https://accounts.platform.intuit.com/v1/openid_connect/userinfo",
-        () => {
-          return HttpResponse.json({
-            sub: "intuit-user-123",
-            email: "test@example.com",
-          });
-        },
-      );
-      server.use(tokenHandler, userInfoHandler);
-
       await expect(
         exchangeQuickBooksCode(
           authCodeGrant(),
