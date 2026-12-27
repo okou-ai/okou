@@ -14,7 +14,10 @@ import { clearConnectorProofCookie$ } from "../services/connector-oauth-binding.
 import { claimBoundOAuthAttempt$ } from "../services/connector-oauth-state.service";
 import { builtinConnectorAutomaticOAuthRedirectUri } from "../services/mcp-oauth-client-metadata.service";
 import { completeBuiltinAutomatic$ } from "./connectors-automatic";
-import { finishBoundBuiltin$ } from "./connectors-slug-callback";
+import {
+  finishBoundBuiltin$,
+  validBoundOpenIdReturn,
+} from "./connectors-slug-callback";
 import {
   finishBoundCustom$,
   validBoundCustomReturn,
@@ -66,6 +69,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   } else if (
     binding.family === "custom" ||
+    (binding.family === "openid" && !validBoundOpenIdReturn(stored, query)) ||
     (binding.family === "automatic" &&
       !validBoundAutomaticReturn(
         stored,

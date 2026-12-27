@@ -1,4 +1,5 @@
 import { object, string, enum as zEnum } from "zod";
+import type { ConnectorOpenIdVerifyArgs } from "../../provider-flow-types";
 
 const STEAM_OPENID_ENDPOINT = "https://steamcommunity.com/openid/login";
 const STEAM_OPENID_NS = "http://specs.openid.net/auth/2.0";
@@ -77,41 +78,37 @@ function validateSignedFields(params: Readonly<Record<string, string>>): void {
   }
 }
 
-function validateSteamOpenIdCallback(args: {
-  readonly params: Readonly<Record<string, string>>;
-  readonly expectedReturnTo: string;
-  readonly expectedRealm: string;
-}): string {
-  if (requiredOpenIdParam(args.params, "openid.mode") !== "id_res") {
+export function validateSteamOpenIdCallback({
+  callbackParams: params,
+  expectedReturnTo,
+  expectedRealm,
+}: ConnectorOpenIdVerifyArgs): string {
+  if (requiredOpenIdParam(params, "openid.mode") !== "id_res") {
     throw new Error("Steam OpenID callback did not contain an assertion");
   }
-  if (requiredOpenIdParam(args.params, "openid.ns") !== STEAM_OPENID_NS) {
+  if (requiredOpenIdParam(params, "openid.ns") !== STEAM_OPENID_NS) {
     throw new Error("Steam OpenID callback used an unexpected namespace");
   }
   if (
-    requiredOpenIdParam(args.params, "openid.op_endpoint") !==
-    STEAM_OPENID_ENDPOINT
+    requiredOpenIdParam(params, "openid.op_endpoint") !== STEAM_OPENID_ENDPOINT
   ) {
     throw new Error("Steam OpenID callback used an unexpected endpoint");
   }
-  if (
-    requiredOpenIdParam(args.params, "openid.return_to") !==
-    args.expectedReturnTo
-  ) {
+  if (requiredOpenIdParam(params, "openid.return_to") !== expectedReturnTo) {
     throw new Error("Steam OpenID callback used an unexpected return URL");
   }
 
-  const callbackRealm = args.params["openid.realm"];
-  if (callbackRealm && callbackRealm !== args.expectedRealm) {
+  const callbackRealm = params["openid.realm"];
+  if (callbackRealm && callbackRealm !== expectedRealm) {
     throw new Error("Steam OpenID callback used an unexpected realm");
   }
-  validateSignedFields(args.params);
+  validateSignedFields(params);
 
   const claimedSteamId = parseSteamClaimedId(
-    requiredOpenIdParam(args.params, "openid.claimed_id"),
+    requiredOpenIdParam(params, "openid.claimed_id"),
   );
   const identitySteamId = parseSteamClaimedId(
-    requiredOpenIdParam(args.params, "openid.identity"),
+    requiredOpenIdParam(params, "openid.identity"),
   );
   if (claimedSteamId !== identitySteamId) {
     throw new Error("Steam OpenID callback identity did not match claimed ID");
@@ -134,18 +131,10 @@ function parseSteamOpenIdVerificationResponse(
 }
 
 export async function verifySteamOpenIdCallback(
-  args: {
-    readonly callbackParams: Readonly<Record<string, string>>;
-    readonly expectedReturnTo: string;
-    readonly expectedRealm: string;
-  },
+  args: ConnectorOpenIdVerifyArgs,
   signal: AbortSignal,
 ): Promise<SteamOpenIdVerificationResult> {
-  const steamId = validateSteamOpenIdCallback({
-    params: args.callbackParams,
-    expectedReturnTo: args.expectedReturnTo,
-    expectedRealm: args.expectedRealm,
-  });
+  const steamId = validateSteamOpenIdCallback(args);
 
   const body = new URLSearchParams(
     Object.entries(args.callbackParams).filter(([name]) => {

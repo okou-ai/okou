@@ -26,6 +26,7 @@ import {
 } from "@okouai/connectors/connector-auth-method";
 import {
   exchangeConnectorAuthCodeWithMethod,
+  validateConnectorOpenIdCallback,
   verifyConnectorOpenIdAuthCallbackWithMethod,
   type ConnectorAuthProviderGrantResult,
 } from "@okouai/connectors/auth-providers";
@@ -68,7 +69,7 @@ import {
   linkGithubUser$,
   loadActiveGithubInstallationForOrg$,
 } from "../services/github-oauth.service";
-import { safeJsonParse, tapError } from "../utils";
+import { safeJsonParse, safeSync, tapError } from "../utils";
 import { SLACK_CONNECTOR_OAUTH_STATE_PREFIX } from "../services/slack-connector-oauth-state";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -550,16 +551,45 @@ function hasOpenIdCallbackFields(query: ConnectorCallbackQuery): boolean {
   });
 }
 
-function openIdCallbackParamsFromQuery(
+function openIdCallbackInput(
+  stored: StoredBuiltinOAuthState,
   query: ConnectorCallbackQuery,
-): Record<string, string> {
-  return Object.fromEntries(
+) {
+  const callbackParams = Object.fromEntries(
     Object.entries(query).flatMap(([name, value]) => {
       return value === undefined || !name.startsWith("openid.")
         ? []
         : ([[name, value]] as const);
     }),
   );
+  return {
+    callbackParams,
+    expectedReturnTo: stored.redirectUri,
+    expectedRealm: storedOpenIdRealm(stored.oauthContext, stored.redirectUri),
+  };
+}
+
+export function validBoundOpenIdReturn(
+  stored: StoredBuiltinOAuthState,
+  query: ConnectorCallbackQuery,
+) {
+  const input = openIdCallbackInput(stored, query);
+  if (query["openid.mode"] === "cancel") {
+    return (
+      (query["openid.return_to"] === undefined ||
+        query["openid.return_to"] === input.expectedReturnTo) &&
+      (query["openid.realm"] === undefined ||
+        query["openid.realm"] === input.expectedRealm)
+    );
+  }
+  const validation = safeSync(() => {
+    validateConnectorOpenIdCallback(
+      stored.connectorSlug,
+      stored.authMethod,
+      input,
+    );
+  });
+  return "ok" in validation;
 }
 
 async function exchangeAndValidateCallbackGrant(
@@ -590,12 +620,7 @@ async function exchangeAndValidateCallbackGrant(
             connectorSlug: resolvedState.resolvedMethod.connectorSlug,
             authMethodId: resolvedState.resolvedMethod.authMethodId,
             method: resolvedState.resolvedMethod.method,
-            callbackParams: openIdCallbackParamsFromQuery(args.query),
-            expectedReturnTo: stored.redirectUri,
-            expectedRealm: storedOpenIdRealm(
-              stored.oauthContext,
-              stored.redirectUri,
-            ),
+            ...openIdCallbackInput(stored, args.query),
           },
           signal,
         )

@@ -204,13 +204,6 @@ export const verifyConnectorReturn$ = command(
     if (query.state !== stored.state || !validResult(binding.family, query)) {
       return null;
     }
-    if (
-      binding.family === "openid" &&
-      query["openid.mode"] !== "cancel" &&
-      query["openid.return_to"] !== stored.redirectUri
-    ) {
-      return null;
-    }
     return { query, claim: { ...identity, stored, binding, ticketHash } };
   },
 );

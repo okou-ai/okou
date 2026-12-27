@@ -172,27 +172,36 @@ describe("Steam OpenID connector", () => {
       }),
       [400],
     );
-    const invalid = await accept(
-      client.submitReturn({
-        body: {
-          target: STEAM_TARGET,
-          query: { ...query, "openid.return_to": "https://other.example" },
-        },
-      }),
-      [200],
-    );
     const body = {
       kind: "return",
       attemptId: startResponse.body.oauthAttemptId,
       proof,
     } as const;
-    await accept(
-      client.complete({
-        headers,
-        body: { ...body, ticket: invalid.body.ticket },
-      }),
-      [400],
-    );
+    const mismatches: Record<string, string>[] = [
+      { ...query, "openid.return_to": "https://other.example" },
+      { ...query, "openid.op_endpoint": "https://other.example/openid" },
+      { ...query, "openid.realm": "https://other.example/" },
+      {
+        state: query.state,
+        "openid.mode": "cancel",
+        "openid.return_to": "https://other.example",
+      },
+    ];
+    for (const mismatch of mismatches) {
+      const invalid = await accept(
+        client.submitReturn({
+          body: { target: STEAM_TARGET, query: mismatch },
+        }),
+        [200],
+      );
+      await accept(
+        client.complete({
+          headers,
+          body: { ...body, ticket: invalid.body.ticket },
+        }),
+        [400],
+      );
+    }
     const staged = await accept(
       client.submitReturn({ body: { target: STEAM_TARGET, query } }),
       [200],
@@ -205,6 +214,7 @@ describe("Steam OpenID connector", () => {
       [200],
     );
     expect(verified.body.status).toBe("success");
+    await accept(completionRequest(actor, body.attemptId), [200]);
   });
 
   it("connectors-openid.bdd-001 returns the native attempt after Steam verifies the assertion", async () => {

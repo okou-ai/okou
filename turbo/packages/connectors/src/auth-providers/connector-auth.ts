@@ -31,6 +31,7 @@ import type {
 } from "./grant-result";
 import {
   type AuthUrlResult,
+  type ConnectorOpenIdVerifyArgs,
   type ExternalCodeAuthorizationStartResult,
   type OAuthDeviceAuthPollResultBase,
   type OAuthDeviceAuthStartResult,
@@ -173,6 +174,7 @@ type RuntimeOpenIdAuthGrantProvider = {
   buildAuthUrl(
     args: never,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  validateCallback(args: ConnectorOpenIdVerifyArgs): void;
   verifyCallback(
     args: never,
     signal: AbortSignal,
@@ -1129,12 +1131,6 @@ interface RuntimeOpenIdAuthorizeArgs {
   readonly state: string;
 }
 
-interface RuntimeOpenIdVerifyArgs {
-  readonly callbackParams: Readonly<Record<string, string>>;
-  readonly expectedReturnTo: string;
-  readonly expectedRealm: string;
-}
-
 interface RuntimeExternalCodeStartArgs {
   readonly authClient: ConnectorAuthClientIdentity;
   readonly externalCodeGrant: ConnectorExternalCodeGrantConfig;
@@ -1316,12 +1312,24 @@ export async function exchangeConnectorAuthCodeWithMethod(
   return result;
 }
 
+// This check must stay local. Only the claim winner contacts the provider.
+export function validateConnectorOpenIdCallback(
+  connectorSlug: string,
+  authMethodId: string,
+  args: ConnectorOpenIdVerifyArgs,
+): void {
+  const { grant } = getRuntimeAuthProviderRegistration(
+    connectorSlug,
+    authMethodId,
+  ).entry;
+  if (grant?.kind !== "openid-auth") {
+    throw new Error("Expected an OpenID grant");
+  }
+  grant.validateCallback(args);
+}
+
 export async function verifyConnectorOpenIdAuthCallbackWithMethod(
-  args: ConnectorAuthProviderMethodSelection & {
-    readonly callbackParams: Readonly<Record<string, string>>;
-    readonly expectedReturnTo: string;
-    readonly expectedRealm: string;
-  },
+  args: ConnectorAuthProviderMethodSelection & ConnectorOpenIdVerifyArgs,
   signal: AbortSignal,
 ): Promise<ConnectorAuthProviderGrantResult> {
   const provider = connectorOpenIdAuthGrantProviderFor(args);
@@ -1331,7 +1339,7 @@ export async function verifyConnectorOpenIdAuthCallbackWithMethod(
     );
   }
   const result = await invokeRuntimeProviderWithSignal<
-    RuntimeOpenIdVerifyArgs,
+    ConnectorOpenIdVerifyArgs,
     Promise<ConnectorAuthProviderGrantResult>
   >(
     provider.verifyCallback,

@@ -66,6 +66,7 @@ export interface OpenIdAuthGrantProvider<
   buildAuthUrl(
     args: ConnectorOpenIdAuthorizeArgs,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
+  validateCallback(args: ConnectorOpenIdVerifyArgs): void;
   verifyCallback(
     args: ConnectorOpenIdVerifyArgs,
     signal: AbortSignal,
