@@ -75,6 +75,7 @@ internal class GmailTriggerModelTest {
                     testScheduler.advanceTimeBy(1_000)
                     model.deactivate(card)
                     repeat(3) { model.onChatChanges(ChatChanges(resync = true)) }
+                    model.onConversationReopened(thread)
                     testScheduler.advanceTimeBy(9_000)
                     testScheduler.runCurrent()
                     assertEquals(listOf(0L, 7_000L, 10_000L), attempts)

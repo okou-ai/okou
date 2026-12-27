@@ -106,6 +106,36 @@ class GmailAttachmentTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reopeningDuringBackoffKeepsTheScheduledCheck() = runTest {
+        val attempts = mutableListOf<Long>()
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueueJson(ready)
+            ApiTransport(
+                    server.url("/"),
+                    tokens = {
+                        attempts += testScheduler.currentTime
+                        if (attempts.size == 1) throw ApiFailure.Http(429, null, null, 7)
+                        "token"
+                    },
+                    version = "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val model = attachmentModel(transport)
+                    model.activate(card)
+                    testScheduler.advanceTimeBy(1_000)
+                    model.onConversationReopened(thread)
+                    model.waitForReview()
+                    assertEquals(listOf(0L, 7_000L), attempts)
+                    server.expect("GET")
+                }
+        }
+    }
+
     @Test
     fun disabledDoesNothingAndCancelDoesNotStartOAuth() =
         withMockApiTransport { server, transport ->

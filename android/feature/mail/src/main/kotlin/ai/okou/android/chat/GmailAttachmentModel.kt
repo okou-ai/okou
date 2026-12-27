@@ -65,7 +65,7 @@ class GmailAttachmentModel(
     fun onConversationReopened(threadId: String) {
         for (card in cards.visibleKeys) {
             if (card.threadId.equals(threadId, ignoreCase = true)) {
-                reads[card]?.replace() ?: refresh(card)
+                reads[card]?.replace(keepScheduledRetry = true) ?: refresh(card)
             }
         }
     }

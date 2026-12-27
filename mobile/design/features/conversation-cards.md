@@ -652,7 +652,8 @@ Currently implemented on Android.
   still eligible. Discard the choice on access loss. A failed check can
   recover automatically.
 - Closing an overlay leaves the card alone. Reopening the same chat refreshes
-  visible reviews. If sign-in, creation or the follow-up is in progress, keep
+  visible reviews, keeping the timing and attempt limit of any scheduled retry.
+  If sign-in, creation or the follow-up is in progress, keep
   the controls disabled until that operation settles. After leaving the chat,
   ignore any late sign-in result.
 - Only **Create trigger** or **Connect and create trigger** can authorize
@@ -705,8 +706,9 @@ Shipped on both Android and iOS.
 - **Android:** Recheck visible reviews and failed reads on foreground return,
   realtime resync, and Gmail connection or account access changes. Duplicate
   cards share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
-  Leaving the last card cancels the read. Closing an overlay or reopening
-  the same chat keeps an approval in progress and its controls disabled.
+  Leaving the last card cancels the read. Reopening the same chat keeps
+  any scheduled retry on its original timeline. Closing an overlay or
+  reopening the chat keeps an approval in progress and its controls disabled.
   Leaving the chat ends any pending sign-in. An unconfirmed submission
   still requires an explicit status check or a recorded outcome, even if a
   notification reopens the chat while the card is visible.

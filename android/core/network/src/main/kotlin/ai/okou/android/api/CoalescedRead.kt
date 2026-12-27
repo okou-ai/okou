@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -34,6 +35,7 @@ class CoalescedRead<T : Any>(
     },
 ) {
     private var job: Job? = null
+    private var retryWait: Job? = null
 
     /**
      * A refresh received since the last dispatch, available for transfer before a write cancels it.
@@ -64,11 +66,13 @@ class CoalescedRead<T : Any>(
      */
     fun takePending(): Boolean = pending.also { pending = false }
 
-    fun replace() {
+    /** For the same resource, a scheduled retry can serve the new request at its original time. */
+    fun replace(keepScheduledRetry: Boolean = false) {
         if (!canRead()) {
             cancel()
             return
         }
+        if (keepScheduledRetry && job != null && retryWait === job) return
         start()
     }
 
@@ -99,7 +103,18 @@ class CoalescedRead<T : Any>(
                         if (!current()) return@launch
                         var completed: T? = null
                         val error =
-                            retryBoundedRead(canRead = ::current, retryDelay = retryDelay) {
+                            retryBoundedRead(
+                                canRead = ::current,
+                                retryDelay = retryDelay,
+                                awaitRetry = { wait, _ ->
+                                    retryWait = owner
+                                    try {
+                                        delay(wait)
+                                    } finally {
+                                        if (retryWait === owner) retryWait = null
+                                    }
+                                },
+                            ) {
                                 pending = false
                                 try {
                                     completed = read()

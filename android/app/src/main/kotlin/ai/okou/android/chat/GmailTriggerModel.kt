@@ -140,7 +140,7 @@ internal class GmailTriggerModel(
     fun onConversationReopened(threadId: String) {
         for (card in jobs.visibleKeys) {
             if (card.threadId.equals(threadId, ignoreCase = true)) {
-                reads[card]?.replace() ?: refresh(card)
+                reads[card]?.replace(keepScheduledRetry = true) ?: refresh(card)
             }
         }
     }
