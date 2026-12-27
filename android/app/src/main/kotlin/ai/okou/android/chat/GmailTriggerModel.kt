@@ -219,12 +219,19 @@ internal class GmailTriggerModel(
         proposal: GmailTriggerProposal,
     ): GmailTriggerState {
         if (proposal.created) return Created(proposal, FollowupState.Idle)
-        val selected = (current(card) as? Review)?.selected ?: return Review(proposal)
+        val previous = current(card) as? Review ?: return Review(proposal)
+        val selected = previous.selected
+        // A status read can finish just after Google sign-in timed out in the background.
+        if (selected == null) {
+            return if (proposal.mailboxes.isEmpty()) previous.copy(proposal = proposal)
+            else Review(proposal)
+        }
         val mailbox =
             proposal.mailboxes.firstOrNull {
                 it.id == selected.id && it.email.equals(selected.email, ignoreCase = true)
             } ?: return Review(proposal)
-        return Review(proposal, mailbox)
+        return if (mailbox.needsConnection) previous.copy(proposal = proposal, selected = mailbox)
+        else Review(proposal, mailbox)
     }
 
     fun select(card: GmailTriggerRequest, mailbox: GmailTriggerMailbox) {

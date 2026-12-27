@@ -88,7 +88,14 @@ class ArtifactCatalogRefreshTest {
     }
 
     @Test
-    fun previewInvalidationsPreserveTheReadClockAndServerDelayAndCoalesceAfterDispatch() {
+    fun previewRetriesAbsorbEarlierInvalidationsWithoutStartingAnotherBurst() =
+        checkPreviewRetries(invalidateLast = false)
+
+    @Test
+    fun previewChangesAfterTheLastDispatchTriggerOneFollowUp() =
+        checkPreviewRetries(invalidateLast = true)
+
+    private fun checkPreviewRetries(invalidateLast: Boolean) {
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
         val clock = TestTimeSource()
         withArtifactCatalogModel(catalogChanges = changes, snapshotClock = clock) { api, model, _ ->
@@ -107,7 +114,8 @@ class ArtifactCatalogRefreshTest {
                     2 -> MockResponse().setResponseCode(503)
                     3 -> {
                         check(last.await(8, TimeUnit.SECONDS))
-                        websiteDetail(previewId, "Old", "fixture")
+                        if (invalidateLast) websiteDetail(previewId, "Old", "fixture")
+                        else MockResponse().setResponseCode(503)
                     }
                     else -> MockResponse().setResponseCode(403)
                 }
@@ -132,17 +140,23 @@ class ArtifactCatalogRefreshTest {
                 assertEquals(10_000L, testScheduler.currentTime)
                 assertEquals(initial, preview.value?.readStartedAt)
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
-                repeat(3) { changes.emit(ArtifactCatalogChange(resync = true)) }
-                runCurrent()
+                if (invalidateLast) {
+                    repeat(3) { changes.emit(ArtifactCatalogChange(resync = true)) }
+                    runCurrent()
+                }
                 last.countDown()
-                val denied = checkNotNull(preview.first { it?.problem == ArtifactProblem.Denied })
-                assertNull(denied.content)
-                assertEquals(4, attempts.get())
+                val settled = checkNotNull(preview.first { it?.problem != null })
+                val expected =
+                    if (invalidateLast) ArtifactProblem.Denied else ArtifactProblem.Temporary
+                assertEquals(expected, settled.problem)
+                assertNull(settled.content)
+                val expectedAttempts = if (invalidateLast) 4 else 3
+                assertEquals(expectedAttempts, attempts.get())
                 model.pause()
                 changes.emit(change)
                 runCurrent()
-                assertEquals(ArtifactProblem.Denied, preview.value?.problem)
-                assertEquals(4, attempts.get())
+                assertEquals(expected, preview.value?.problem)
+                assertEquals(expectedAttempts, attempts.get())
             }
         }
     }

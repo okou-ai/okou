@@ -183,11 +183,49 @@ internal class GmailTriggerModelTest {
         }
 
     @Test
+    fun resumeKeepsBackgroundSignInFailureUntilTheMailboxIsUsable() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val reconnect =
+                    """{"id":"$inbox","email":"work@example.org","action":"reconnect"}"""
+                for (accounts in listOf("", reconnect)) {
+                    val result = CompletableDeferred<GmailSignIn>()
+                    val model = model(transport) { result.await() }
+                    val reviews = model.observe(card).filterIsInstance<GmailTriggerState.Review>()
+                    server.enqueue(review(accounts))
+                    model.activate(card)
+                    val ready = reviews.first()
+                    model.approve(card, ready, prompt)
+                    model.deactivate(card)
+                    result.complete(GmailSignIn.Failed)
+                    val failed = reviews.first {
+                        it.phase == GmailTriggerState.Review.Phase.SignInFailed
+                    }
+
+                    server.enqueue(review(accounts))
+                    model.activate(card)
+                    val resumed = reviews.first { it.proposal !== failed.proposal }
+                    assertEquals(failed.phase, resumed.phase)
+                    assertEquals(ready.selected?.id, resumed.selected?.id)
+                    server.enqueue(review())
+                    model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+                    val connected = reviews.first { it.proposal !== resumed.proposal }
+                    assertFalse(connected.needsConnection)
+                    assertEquals(GmailTriggerState.Review.Phase.Ready, connected.phase)
+                    model.deactivate(card)
+                }
+                assertTrue(composer.writes.isEmpty())
+                assertEquals(6, server.requestCount)
+            }
+        }
+
+    @Test
     fun cancelledOrStaleAuthorizationDoesNotCreate() = withMockApiTransport { server, transport ->
         runTest {
             val result = CompletableDeferred<GmailSignIn>()
             val model = model(transport) { result.await() }
             server.enqueue(review(accounts = ""))
+            model.activate(card)
             val ready = model.load()
             model.approve(card, ready, prompt)
             model.onChatChanges(ChatChanges(resync = true))
