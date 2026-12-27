@@ -267,6 +267,12 @@ private class VerifiedWorkspaceAccess(val membership: MembershipAccess?)
 internal fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
 
+internal fun AuthenticationState.effectiveForSession(): AuthenticationState {
+    val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
+    val access = membershipAccess ?: return this
+    return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
+}
+
 /** One owner for authorization, pending work and the currently permitted workspace resource. */
 class SessionModel(
     private val authentication: Authentication,
@@ -625,12 +631,6 @@ class SessionModel(
         )
     }
 
-    private fun AuthenticationState.effectiveForSession(): AuthenticationState {
-        val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
-        val access = membershipAccess ?: return this
-        return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
-    }
-
     private fun effectiveAuthState(): AuthenticationState =
         authentication.state.value.effectiveForSession()
 
@@ -680,6 +680,7 @@ class SessionModel(
             ) {
                 previousSession.workspaceIdentity()?.let(instructionsDrafts::forgetWorkspace)
             } else if (observed?.membershipAccess != snapshot.membershipAccess) {
+                authenticatedWebProfileStore?.clearAllAsync()
                 (previousIdentity ?: previousSession.workspaceIdentity())?.let(
                     instructionsDrafts::forgetWorkspace,
                 )
@@ -877,6 +878,7 @@ class SessionModel(
                     } ?: return null
                 ensureCurrent()
                 if (verified.membership != known) {
+                    authenticatedWebProfileStore?.clearAllAsync()
                     instructionsDrafts.forgetConfirmed(scoped)
                     retire()
                     prepare(snapshot, verifiedAccess = verified)
@@ -1485,6 +1487,7 @@ class SessionModel(
         val session = checkNotNull(snapshot.session)
         val removed = checkNotNull(session.workspaceIdentity())
         discardFirstInputsAndInstructions(removed)
+        authenticatedWebProfileStore?.clearAllAsync()
         externalSwitches.discardRevoked(removed)
         confirmMemberships(session.userId, memberships)
         val failure =
@@ -1560,6 +1563,8 @@ class SessionModel(
                     try {
                         val updated =
                             readWithBoundedRetry({ current(ticket, snapshot) }) {
+                                // This attempt covers changes received during the retry delay.
+                                val _ = requests.tryReceive()
                                 if (foreground.value) owner.organization() else null
                             } ?: continue
                         if (!current(ticket, snapshot)) break
@@ -1733,7 +1738,7 @@ class SessionModel(
         val returning = active && !foreground.value
         foreground.value = active
         pushForeground?.setForeground(this, active)
-        if (active && signOutJob == null) {
+        if (active && signOutJob == null && !requiredUpdate) {
             pushRegistrar?.onForeground()
             notificationReconciler?.requestReconcile(0L)
             if (returning) homeScreenSync?.onForeground(this)
@@ -1790,6 +1795,7 @@ class SessionModel(
         val identity = snapshot.session?.workspaceIdentity()
         identity?.let(::discardFirstInputsAndInstructions)
         if (stage == SessionStage.AccessRemoved) {
+            authenticatedWebProfileStore?.clearAllAsync()
             val session = snapshot.session
             if (error is ApiFailure.Unauthenticated) {
                 if (session == null) clearWorkspaceMemory()

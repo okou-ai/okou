@@ -6,6 +6,8 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
@@ -316,6 +318,58 @@ class AndroidPushRegistrarTest {
     }
 
     @Test
+    fun requiredUpdateCancelsRegistrationAndDiscardsPendingAndNewSyncs() = runTest {
+        val required = MutableStateFlow<Boolean?>(null)
+        val auth = defaultAuth()
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        val cancelled = CompletableDeferred<Unit>()
+        service.registerAction = { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+
+        registrar.start()
+        registrar.onForeground()
+        runCurrent()
+        assertEquals(0L, store.read().revision)
+
+        required.value = false
+        runCurrent()
+        assertEquals(1L, service.registered.single().second.revision)
+        registrar.onForeground()
+        required.value = true
+        runCurrent()
+        assertTrue(cancelled.isCompleted)
+
+        auth.state.value = testPushAuthState("user-b", "sess-b")
+        registrar.onPermissionResult()
+        registrar.onForeground()
+        registrar.onNewToken("rotated")
+        registrar.syncNow()
+        runCurrent()
+        val record = store.read()
+        assertEquals(1L, record.revision)
+        assertNull(record.confirmed)
+        assertEquals(1, service.registered.size)
+    }
+
+    @Test
+    fun updateRequiredBeforeRegistrationReturnsPreventsConfirmation() = runTest {
+        val required = MutableStateFlow(false)
+        val (store, registrar) = createRegistrar(service = service, updatesRequired = required)
+        service.registerAction = { _, _ -> required.value = true }
+
+        registrar.syncNow()
+
+        assertEquals(1L, store.read().revision)
+        assertNull(store.read().confirmed)
+        assertEquals(PushRegistrationState.Idle, registrar.state.value)
+    }
+
+    @Test
     fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
         var enabled = true
         val (postEntered, releasePost) = service.holdRegister()
@@ -501,6 +555,7 @@ class AndroidPushRegistrarTest {
         notificationsEnabled: () -> Boolean = { true },
         ensureChannel: () -> Unit = {},
         diagnostics: PushDiagnostics? = null,
+        updatesRequired: StateFlow<Boolean?> = MutableStateFlow(false),
     ): Pair<AndroidPushStore, AndroidPushRegistrar> {
         val store = AndroidPushStore.create(scope, { installId }) { storeFile }
         val registrar =
@@ -514,6 +569,7 @@ class AndroidPushRegistrarTest {
                 notificationsEnabled = notificationsEnabled,
                 ensureChannel = ensureChannel,
                 diagnostics = diagnostics,
+                updatesRequired = updatesRequired,
             )
         return store to registrar
     }

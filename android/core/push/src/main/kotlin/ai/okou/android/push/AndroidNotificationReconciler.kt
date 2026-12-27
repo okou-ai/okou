@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
 import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.chat.isStrictUuid
 import java.util.concurrent.atomic.AtomicBoolean
@@ -10,7 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +24,7 @@ class AndroidNotificationReconciler(
     private val service: AndroidPushService,
     private val tray: AndroidNotificationTray,
     private val scope: CoroutineScope,
+    private val updatesRequired: StateFlow<Boolean?>,
 ) {
     private val started = AtomicBoolean(false)
     private val reconcileMutex = Mutex()
@@ -37,20 +37,17 @@ class AndroidNotificationReconciler(
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
-            authentication.state
-                .distinctUntilChangedBy(AuthenticationState::pushSessionKey)
-                .collect { snapshot ->
-                    val session = snapshot.session
-                    when {
-                        !snapshot.initialized || snapshot.failed -> cancelPendingWork()
-                        snapshot.complete && session?.active == true ->
-                            requestReconcile(debounceMillis = 0L, cancelInFlight = true)
-                        else -> {
-                            cancelPendingWork()
-                            tray.clearOutsideSession(snapshot)
-                        }
+            authentication.pushSessions(updatesRequired).collect { (snapshot, required) ->
+                val session = snapshot.session
+                when {
+                    !snapshot.initialized || snapshot.failed -> cancelPendingWork()
+                    required != false || !snapshot.complete || session?.active != true -> {
+                        cancelPendingWork()
+                        tray.clearOutsideSession(snapshot)
                     }
+                    else -> requestReconcile(debounceMillis = 0L, cancelInFlight = true)
                 }
+            }
         }
     }
 
@@ -67,11 +64,12 @@ class AndroidNotificationReconciler(
 
     suspend fun clearSession(session: NativeSession) = tray.clearSession(session)
 
-    fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job {
+    fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job? {
         val delayMs = debounceMillis.coerceAtLeast(0L)
         val previous: Job?
         val active: Job
         synchronized(jobLock) {
+            if (updatesRequired.value != false) return null
             val current = workerJob
             if (!cancelInFlight && current?.isActive == true) {
                 if (inFlight) {
@@ -146,10 +144,14 @@ class AndroidNotificationReconciler(
 
     internal suspend fun reconcileNow() {
         reconcileMutex.withLock {
+            if (updatesRequired.value != false) return
             val snapshot = authentication.state.value
             if (!snapshot.initialized || snapshot.failed || !snapshot.complete) return
             val session = snapshot.session?.takeIf { it.active } ?: return
             val authKey = snapshot.pushSessionKey()
+            fun current() =
+                updatesRequired.value == false &&
+                    authentication.state.value.pushSessionKey() == authKey
 
             val candidates =
                 tray.snapshot(session).filter { item ->
@@ -160,7 +162,7 @@ class AndroidNotificationReconciler(
             if (candidates.isEmpty()) return
 
             for (batch in candidates.chunked(MAX_RECONCILE_BATCH_SIZE)) {
-                if (authentication.state.value.pushSessionKey() != authKey) return
+                if (!current()) return
                 val request =
                     PushNotificationReconcileRequest(
                         notifications =
@@ -180,7 +182,7 @@ class AndroidNotificationReconciler(
                     } catch (_: Exception) {
                         return
                     }
-                if (authentication.state.value.pushSessionKey() != authKey) return
+                if (!current()) return
                 val toRemove = response.removeIdentifiers.toHashSet()
                 if (toRemove.isNotEmpty()) {
                     tray.removeReconciled(session, batch.filter { it.notificationId in toRemove })

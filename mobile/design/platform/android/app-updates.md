@@ -67,7 +67,8 @@ progress indicator.
     layout (with wordmark), showing `"Update Okou to continue"` over `"This
     version is no longer supported. Update to keep working."`, keeping the
     installed version, reason, channel update/download flow, and retry action
-    available.
+    available. While blocked, cancel push registration and notification
+    reconciliation. Returning to the foreground leaves both suspended.
   - **iOS:** Covers the workspace with a non-dismissible centered empty-state
     view (no wordmark) showing Lucide `download` on the `52pt` mark circle,
     `"Update required"`, and `"This build no longer supports the current API.

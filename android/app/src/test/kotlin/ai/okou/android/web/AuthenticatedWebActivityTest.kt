@@ -3,11 +3,8 @@ package ai.okou.android.web
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
-import ai.okou.android.chat.*
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.preferences.MemberPreferencesCache
-import ai.okou.android.settings.DefaultModelStore
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -20,20 +17,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.view.WindowCompat
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.*
@@ -46,6 +38,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     val webViewBackgroundColors = ConcurrentHashMap<WebView, Int>()
     val supportChecks = AtomicInteger(0)
     var attachSucceeds: Boolean = true
+    var onTransferClear: () -> Unit = {}
     var authenticatedWebSupportedValue: Boolean = true
 
     override val authenticatedWebSupported: Boolean
@@ -66,6 +59,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
                         deleteIfUnused: Boolean,
                     ) {
                         cleared.add(profileName to deleteIfUnused)
+                        if (!deleteIfUnused) onTransferClear()
                     }
                 },
             scope = testWebScope,
@@ -100,20 +94,18 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = AuthenticatedWebTestApplication::class)
-class AuthenticatedWebActivityTest {
+class AuthenticatedWebActivityTest : SessionModelTestFixture() {
     @get:Rule val compose = createEmptyComposeRule()
-    @get:Rule val temporary = TemporaryFolder()
 
-    private val scope =
-        AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
+    private val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
     private val destination = "${BuildConfig.WEB_ORIGIN}/browsers/thread-1".toHttpUrl()
 
     private fun launchIntent(
         app: AuthenticatedWebTestApplication,
         url: HttpUrl = destination,
         title: String = "Cloud Browser",
-        sessionScope: AuthenticatedWebSessionScope = scope,
-        launchToken: String = app.authenticatedWebLaunchToken,
+        sessionScope: AuthenticatedWebSessionScope =
+            app.authenticatedWebProfileStore.sessionScope(identity),
         themeMode: OkouThemeMode = OkouThemeMode.SYSTEM,
         colorPalette: OkouColorPalette = OkouColorPalette.DEFAULT,
     ): Intent =
@@ -122,7 +114,6 @@ class AuthenticatedWebActivityTest {
             url = url,
             title = title,
             sessionScope = sessionScope,
-            launchToken = launchToken,
             themeMode = themeMode,
             colorPalette = colorPalette,
         )
@@ -130,7 +121,7 @@ class AuthenticatedWebActivityTest {
     private fun extract(
         app: AuthenticatedWebTestApplication,
         intent: Intent,
-        expectedLaunchToken: String = app.authenticatedWebLaunchToken,
+        expectedLaunchToken: String = app.authenticatedWebProfileStore.launchToken.value,
     ): AuthenticatedWebLaunchRequest? =
         AuthenticatedWebActivity.extractLaunchRequest(
             intent,
@@ -160,6 +151,7 @@ class AuthenticatedWebActivityTest {
     @Test
     fun extractLaunchRequestRejectsStaleTokenAuthPathsAndMismatchedApiOrigin() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val scope = app.authenticatedWebProfileStore.sessionScope(identity)
         val validIntent =
             launchIntent(
                 app,
@@ -188,12 +180,16 @@ class AuthenticatedWebActivityTest {
     @Test
     fun activityFinishesImmediatelyWhenProcessTokenOrSessionIsInvalid() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val scope = app.authenticatedWebProfileStore.sessionScope(identity)
         val auth = app.authentication as TestAuthentication
         auth.state.value = testAuthenticationState("user-a", "sess-a")
 
         val invalidIntents =
             listOf(
-                launchIntent(app, launchToken = "different-process-token"),
+                launchIntent(
+                    app,
+                    sessionScope = scope.copy(launchToken = "different-process-token"),
+                ),
                 launchIntent(app, sessionScope = scope.copy(workspaceId = "org-b")),
             )
         for (intent in invalidIntents) {
@@ -311,7 +307,7 @@ class AuthenticatedWebActivityTest {
         try {
             controller.setup()
             var opener: AuthenticatedWebOpener? = null
-            controller.get().setContent { opener = rememberAuthenticatedWebOpener(scope) }
+            controller.get().setContent { opener = rememberAuthenticatedWebOpener(identity) }
             compose.waitUntil(5_000) { opener != null }
             val resolved = checkNotNull(opener)
             assertEquals(0, app.supportChecks.get())
@@ -356,126 +352,126 @@ class AuthenticatedWebActivityTest {
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    @Config(application = TestOkouApplication::class)
-    fun sessionModelSignOutAndAccountChangeClearIsolatedWebProfile() {
-        val dispatcher = StandardTestDispatcher()
-        withTestMain(dispatcher) {
-            runTest(dispatcher) {
-                val cleared = mutableListOf<Pair<String, Boolean>>()
-                val backend =
-                    object : AuthenticatedWebProfileBackend {
-                        override fun attachProfile(webView: WebView, profileName: String): Boolean =
-                            true
+    fun activityClosesOnlyForChangesToTheSelectedMembership() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = app.authentication as TestAuthentication
+        val admin = MembershipAccess("org-a", "org:admin", listOf("org:manage"))
+        val member = admin.copy(role = "org:member", permissions = emptyList())
+        val initial =
+            testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin))
+        auth.state.value = initial
+        withLaunchedActivity(app) { activity ->
+            compose.waitUntil(5_000) { app.transferCalls.isNotEmpty() }
+            auth.state.value =
+                initial.copy(membershipAccess = listOf(admin, member.copy(workspaceId = "org-b")))
+            compose.waitForIdle()
+            assertFalse(activity.isFinishing)
+            auth.state.value = initial.copy(membershipAccess = listOf(member))
+            compose.waitUntil(5_000) { activity.isFinishing }
+        }
+    }
 
-                        override suspend fun clearProfileStorage(
-                            profileName: String,
-                            deleteIfUnused: Boolean,
-                        ) {
-                            cleared.add(profileName to deleteIfUnused)
-                        }
-                    }
-                val profileStore = AuthenticatedWebProfileStore(backend, scope = backgroundScope)
+    @Test
+    fun revocationDuringProfileCleanupPreventsSsoTransfer() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = testAuthenticationState("user-a", "sess-a")
+        app.onTransferClear = { app.authenticatedWebProfileStore.clearAllAsync() }
+        withLaunchedActivity(app) { activity ->
+            compose.waitUntil(5_000) { activity.isFinishing }
+            assertTrue(app.transferCalls.isEmpty())
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+        }
+    }
 
-                val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
-                auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
-
-                val viewModelStore = ViewModelStore()
-                val appContext = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-                val drafts =
-                    PersonalInstructionsDraftStore(appContext, temporary.newFolder(), dispatcher)
-                try {
-                    ChatCacheStore(appContext, temporary.newFolder(), dispatcher).useCache { cache
-                        ->
-                        val journal =
-                            ComposerJournalStore(appContext, temporary.newFolder(), dispatcher)
-                        try {
-                            val prefsCache =
-                                MemberPreferencesCache({ temporary.newFolder() }, dispatcher)
-                            val preferences =
-                                PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                                    temporary.newFolder().resolve("expansion.preferences_pb")
-                                }
-                            val expansion = ProjectExpansionStore(preferences)
-                            val defaultModel =
-                                DefaultModelStore(
-                                    PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                                        temporary
-                                            .newFolder()
-                                            .resolve("default-model.preferences_pb")
-                                    },
-                                    backgroundScope,
-                                )
-                            try {
-                                val model = viewModelStore.testModel {
-                                    SessionModel(
-                                        auth,
-                                        WorkspaceSessionFactory { identity, tokens ->
-                                            appContext.createWorkspaceSession(identity, tokens)
-                                        },
-                                        "https://api.okou.ai",
-                                        cache,
-                                        drafts,
-                                        journal,
-                                        RunControlOwners(),
-                                        prefsCache,
-                                        expansion,
-                                        defaultModel,
-                                        dispatcher,
-                                        updatesRequired = flowOf(false),
-                                        authenticatedWebProfileStore = profileStore,
-                                    )
-                                }
-
-                                runCurrent()
-                                assertEquals(SessionStage.Ready, model.uiState.value.stage)
-                                assertTrue(cleared.isEmpty())
-
-                                // Explicit sign-out clears the isolated profile.
-                                runStep { model.signOut(model.uiState.value.generation) }
-                                assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-                                assertTrue(
-                                    cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
-                                )
-
-                                // Signing in as user-b and directly replacing with user-c clears on
-                                // replacement.
-                                auth.state.value =
-                                    testAuthenticationState("user-b", "sess-b", "org-b")
-                                runCurrent()
-                                val clearCountBeforeReplace = cleared.size
-                                auth.state.value =
-                                    testAuthenticationState("user-c", "sess-c", "org-c")
-                                runCurrent()
-                                assertEquals(clearCountBeforeReplace + 1, cleared.size)
-                                assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, cleared.last())
-
-                                // Clerk can end the session without an Okou sign-out.
-                                cleared.clear()
-                                runStep {
-                                    auth.state.value = AuthenticationState(initialized = true)
-                                }
-                                assertEquals(SessionStage.SignIn, model.uiState.value.stage)
-                                assertTrue(
-                                    cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
-                                )
-                            } finally {
-                                val jobs = viewModelStore.viewModelScopeJobs()
-                                try {
-                                    viewModelStore.clear()
-                                } finally {
-                                    drainScopeJobs(jobs)
-                                }
-                            }
-                        } finally {
-                            withContext(NonCancellable) { journal.close() }
-                        }
-                    }
-                } finally {
-                    withContext(NonCancellable) { drafts.close() }
+    @Test
+    fun nativeAccessRemovalClosesWebAndRejectsAnAlreadyCreatedIntent() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = app.authentication as TestAuthentication
+        val signedIn = testAuthenticationState("user-a", "sess-a")
+        auth.state.value = signedIn
+        val pending = launchIntent(app)
+        withLaunchedActivity(app) { activity ->
+            compose.waitUntil(5_000) { app.transferCalls.isNotEmpty() }
+            check(
+                auth,
+                configure = { it.verifyOrganization = { throw httpError(403) } },
+                authenticatedWebProfileStore = app.authenticatedWebProfileStore,
+            ) { model, _ ->
+                expectCurrent {
+                    assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
                 }
+                assertEquals(signedIn, auth.state.value)
             }
+            compose.waitUntil(5_000) { activity.isFinishing }
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+            assertNull(extract(app, pending))
+        }
+    }
+
+    @Test
+    fun removalConfirmedByTheMembershipListRevokesTheSameSession() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val pending = launchIntent(app)
+        check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            auth.available = auth.available.filter { it.id != "org-a" }
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertEquals(SessionStage.ChooseWorkspace, model.uiState.value.stage)
+            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
+            assertNull(extract(app, pending))
+        }
+    }
+
+    @Test
+    fun selectedPermissionChangeClearsTheProfileButOtherMembershipsDoNot() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val access = MembershipAccess("org-a", "org:member", listOf("org:manage"))
+        val initial = testAuthenticationState().copy(membershipAccess = listOf(access))
+        val auth = TestAuthentication(initial)
+        check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            runStep {
+                auth.state.value =
+                    initial.copy(
+                        membershipAccess = listOf(access, access.copy(workspaceId = "org-b")),
+                    )
+            }
+            assertTrue(app.cleared.isEmpty())
+            runStep {
+                auth.state.value =
+                    initial.copy(membershipAccess = listOf(access.copy(permissions = emptyList())))
+            }
+            assertEquals(listOf(AUTHENTICATED_WEB_PROFILE_NAME to true), app.cleared)
+        }
+    }
+
+    @Test
+    fun sessionModelSignOutAndAccountChangeClearIsolatedWebProfile() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
+        val cleared = app.cleared
+        check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            assertTrue(cleared.isEmpty())
+
+            runStep { model.signOut(model.uiState.value.generation) }
+            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertTrue(cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) })
+
+            runStep { auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b") }
+            val clearCountBeforeReplace = cleared.size
+            runStep { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-c") }
+            assertEquals(clearCountBeforeReplace + 1, cleared.size)
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, cleared.last())
+
+            cleared.clear()
+            runStep { auth.state.value = AuthenticationState(initialized = true) }
+            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertTrue(cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) })
         }
     }
 }

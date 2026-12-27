@@ -942,6 +942,35 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun organizationRetryAbsorbsInvalidationsDuringBackoffOnRecoveryAndExhaustion() {
+        check { model, resources ->
+            step { model.foregroundChanged(true) }
+            step { model.readyWorkspace().updates.foreground(true) }
+            val resource = resources.single()
+            for (recover in listOf(false, true)) {
+                var attempts = 0
+                resource.verifyOrganization = {
+                    attempts++
+                    if (attempts < 3 || !recover) throw httpError(503)
+                    testOrganization().copy(computerLimit = 42L)
+                }
+
+                step { resource.realtime.invalidate(ChatChanges(organization = true)) }
+                for (attempt in 1..2) {
+                    advanceAndRun(1_000)
+                    step { resource.realtime.invalidate(ChatChanges(billing = true)) }
+                    expectAfter(1_999) { assertEquals(attempt, attempts) }
+                    expectAfter(1) { assertEquals(attempt + 1, attempts) }
+                }
+                assertEquals(
+                    if (recover) 42L else 5L,
+                    model.readyWorkspace().organization.computerLimit,
+                )
+            }
+        }
+    }
+
+    @Test
     fun realtimeResyncOrganizationAndBillingRefreshMetadataAndCancelOnSwitch() {
         val auth = TestAuthentication()
         var orgAReads = 0
@@ -1186,6 +1215,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 registrar =
                     AndroidPushRegistrar(
                         authentication = auth,
+                        updatesRequired = MutableStateFlow(false),
                         store = store,
                         service = service,
                         tokenProvider = { PushTokenResult.Available("tok-a") },
@@ -1757,6 +1787,41 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals("org-a", model.readyWorkspaceId)
             assertEquals(tap, taps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun returningToRequiredUpdateDoesNotDispatchForegroundRegistration() {
+        val auth = TestAuthentication()
+        val required = MutableStateFlow(false)
+        var foregroundSyncs = 0
+        check(
+            auth,
+            updatesRequired = required,
+            pushRegistrar = {
+                val file = temporary.newFolder().resolve("registration.preferences_pb")
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    // Keep the worker enabled to observe SessionModel's own dispatch boundary.
+                    updatesRequired = MutableStateFlow(false),
+                    store = AndroidPushStore.create(backgroundScope) { file },
+                    service = TestAndroidPushService(),
+                    tokenProvider = { PushTokenResult.Unavailable },
+                    apiOrigin = "https://api.okou.ai",
+                    applicationId = null,
+                    notificationsEnabled = { false },
+                    ensureChannel = { foregroundSyncs++ },
+                    scope = backgroundScope,
+                )
+            },
+        ) { model, _ ->
+            runStep { model.foregroundChanged(true) }
+            assertEquals(1, foregroundSyncs)
+            model.foregroundChanged(false)
+            runStep { required.value = true }
+            assertEquals(Stage.UpdateRequired, model.stage)
+            runStep { model.foregroundChanged(true) }
+            assertEquals(1, foregroundSyncs)
         }
     }
 

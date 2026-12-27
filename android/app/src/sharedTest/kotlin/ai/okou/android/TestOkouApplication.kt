@@ -175,6 +175,7 @@ open class TestOkouApplication : OkouApplication() {
         val scope = ensureTestPushScope()
         return AndroidPushRegistrar(
             authentication = authentication,
+            updatesRequired = updates.required,
             store =
                 AndroidPushStore.create(scope) {
                     noBackupFilesDir.resolve("test-push-${UUID.randomUUID()}.preferences_pb")
@@ -192,6 +193,7 @@ open class TestOkouApplication : OkouApplication() {
     override fun createNotificationReconciler(): AndroidNotificationReconciler =
         AndroidNotificationReconciler(
             authentication = authentication,
+            updatesRequired = updates.required,
             service = testPushService,
             tray = notificationTray,
             scope = ensureTestPushScope(),

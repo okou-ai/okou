@@ -9,6 +9,7 @@ internal data class AuthenticatedWebSessionScope(
     val userId: String,
     val sessionId: String,
     val workspaceId: String,
+    val launchToken: String,
 )
 
 internal enum class AuthenticatedWebTransferResult {

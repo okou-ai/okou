@@ -252,7 +252,6 @@ open class OkouApplication :
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
-    internal val authenticatedWebLaunchToken: String = UUID.randomUUID().toString()
     internal open val authenticatedWebSupported: Boolean by lazy { canOpenInAppAuthWeb(this) }
     internal open val authenticatedWebPolicy: AuthenticatedWebPolicy by lazy {
         AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
@@ -347,6 +346,7 @@ open class OkouApplication :
             }
         return AndroidPushRegistrar(
             authentication = authentication,
+            updatesRequired = updates.required,
             store = store,
             service = pushService,
             tokenProvider = FirebasePushTokenProvider(this, BuildConfig.APPLICATION_ID),
@@ -363,6 +363,7 @@ open class OkouApplication :
     protected open fun createNotificationReconciler(): AndroidNotificationReconciler =
         AndroidNotificationReconciler(
             authentication = authentication,
+            updatesRequired = updates.required,
             service = pushService,
             tray = notificationTray,
             scope = applicationScope,

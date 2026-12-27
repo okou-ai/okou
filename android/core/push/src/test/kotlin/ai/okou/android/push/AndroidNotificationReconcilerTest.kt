@@ -7,6 +7,9 @@ import ai.okou.android.push.ActiveChatNotification as ChatNotification
 import ai.okou.android.push.PushNotificationReconcileResponse as ReconcileResponse
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
@@ -66,6 +69,7 @@ class AndroidNotificationReconcilerTest {
     private fun TestScope.harness(
         authState: AuthenticationState = testPushAuthState("user-a", "sess-a"),
         initial: List<ChatNotification> = emptyList(),
+        updatesRequired: StateFlow<Boolean?> = MutableStateFlow(false),
         beforeRead: (MutableList<ChatNotification>) -> Unit = {},
     ): Harness {
         val auth = FakePushAuthentication(authState)
@@ -79,7 +83,14 @@ class AndroidNotificationReconcilerTest {
             service = service,
             store = store,
             tray = tray,
-            reconciler = AndroidNotificationReconciler(auth, service, tray, backgroundScope),
+            reconciler =
+                AndroidNotificationReconciler(
+                    auth,
+                    service,
+                    tray,
+                    backgroundScope,
+                    updatesRequired,
+                ),
         )
     }
 
@@ -257,7 +268,7 @@ class AndroidNotificationReconcilerTest {
         val firstInstance = h.store.items.first().instanceId
         val response = CompletableDeferred<ReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
-        val job = h.reconciler.requestReconcile()
+        val job = checkNotNull(h.reconciler.requestReconcile())
         runCurrent()
         assertEquals(1, h.service.requests.size)
 
@@ -277,7 +288,7 @@ class AndroidNotificationReconcilerTest {
         assertEquals(NotificationPostResult.Posted, h.tray.post(payload))
         val response = CompletableDeferred<ReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
-        val job = h.reconciler.requestReconcile()
+        val job = checkNotNull(h.reconciler.requestReconcile())
         runCurrent()
         assertEquals(1, h.service.requests.size)
 
@@ -327,6 +338,56 @@ class AndroidNotificationReconcilerTest {
         runStep { h.auth.state.value = h.auth.state.value.copy(failed = true) }
         runStep { response.complete(ReconcileResponse(listOf(item.tag))) }
         assertEquals(listOf(item), h.store.items)
+    }
+
+    @Test
+    fun requiredUpdateCancelsActiveAndTrailingReconciliationAndIgnoresNewTriggers() = runTest {
+        val required = MutableStateFlow(false)
+        val item = entry("notification-a", "user-a")
+        val h = harness(initial = listOf(item), updatesRequired = required)
+        val cancelled = CompletableDeferred<Unit>()
+        h.service.reconcileAction = { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+        runStep { h.reconciler.start() }
+        assertEquals(1, h.service.requests.size)
+        h.reconciler.requestReconcile(350L)
+        runStep { required.value = true }
+        assertTrue(cancelled.isCompleted)
+        assertEquals(listOf(item), h.store.items)
+
+        // Account isolation still clears the prior user's notifications locally.
+        runStep { h.auth.state.value = testPushAuthState("user-b", "sess-b") }
+        assertNull(h.reconciler.requestReconcile())
+        h.reconciler.reconcileNow()
+        runStep { advanceTimeBy(350L) }
+        assertEquals(1, h.service.requests.size)
+        assertTrue(h.store.items.isEmpty())
+    }
+
+    @Test
+    fun requiredUpdateCancelsDebounceAndFencesLateRemoval() = runTest {
+        val required = MutableStateFlow(false)
+        val item = entry("notification-a", "user-a")
+        val h = harness(initial = listOf(item), updatesRequired = required)
+        runStep { h.reconciler.start() }
+        val pending = checkNotNull(h.reconciler.requestReconcile(350L))
+        runStep { required.value = true }
+        assertTrue(pending.isCancelled)
+        assertEquals(1, h.service.requests.size)
+
+        val late = MutableStateFlow(false)
+        val active = harness(initial = listOf(item), updatesRequired = late)
+        active.service.reconcileAction = { _, _ ->
+            late.value = true
+            ReconcileResponse(listOf(item.notificationId))
+        }
+        active.reconciler.reconcileNow()
+        assertEquals(listOf(item), active.store.items)
     }
 
     @Test

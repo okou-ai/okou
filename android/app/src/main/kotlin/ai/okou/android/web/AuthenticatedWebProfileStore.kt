@@ -1,16 +1,20 @@
 package ai.okou.android.web
 
+import ai.okou.android.auth.WorkspaceIdentity
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.annotation.UiThread
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -86,13 +90,26 @@ internal constructor(
     private val profileName: String = AUTHENTICATED_WEB_PROFILE_NAME,
 ) {
     private val mutex = Mutex()
+    private val mutableLaunchToken = MutableStateFlow(UUID.randomUUID().toString())
+    internal val launchToken = mutableLaunchToken.asStateFlow()
+
+    internal fun sessionScope(identity: WorkspaceIdentity) =
+        AuthenticatedWebSessionScope(
+            identity.apiOrigin,
+            identity.userId,
+            identity.sessionId,
+            identity.workspaceId,
+            launchToken.value,
+        )
 
     @UiThread
     internal fun attachProfile(webView: WebView): Boolean =
         backend.attachProfile(webView, profileName)
 
-    internal suspend fun clearForTransfer() {
-        mutex.withLock { backend.clearProfileStorage(profileName, deleteIfUnused = false) }
+    internal suspend fun clearForTransfer(token: String): Boolean = mutex.withLock {
+        if (token != launchToken.value) return@withLock false
+        backend.clearProfileStorage(profileName, deleteIfUnused = false)
+        token == launchToken.value
     }
 
     internal suspend fun clearAll() {
@@ -100,6 +117,8 @@ internal constructor(
     }
 
     internal fun clearAllAsync() {
+        // Revoke active and queued launches before scheduling the isolated storage wipe.
+        mutableLaunchToken.value = UUID.randomUUID().toString()
         scope.launch {
             try {
                 clearAll()

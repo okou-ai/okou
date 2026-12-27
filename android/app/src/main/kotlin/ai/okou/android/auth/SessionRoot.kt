@@ -80,7 +80,6 @@ import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedKey
 import ai.okou.android.state.rememberSavedNullableEnum
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.web.AuthenticatedWebSessionScope
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
@@ -485,13 +484,7 @@ internal fun SessionRoot(
                         remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
                     val authenticatedWebOpener =
                         rememberAuthenticatedWebOpener(
-                            sessionScope =
-                                AuthenticatedWebSessionScope(
-                                    apiOrigin = identity.apiOrigin,
-                                    userId = identity.userId,
-                                    sessionId = identity.sessionId,
-                                    workspaceId = identity.workspaceId,
-                                ),
+                            identity = identity,
                             themeMode = {
                                 (ready?.preferences?.uiState?.value?.theme
                                         ?: state.cachedPreferences?.theme)
