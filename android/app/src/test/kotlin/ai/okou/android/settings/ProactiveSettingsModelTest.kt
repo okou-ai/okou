@@ -1004,6 +1004,117 @@ class ForYouSourceSettingsTest {
     }
 
     @Test
+    fun rowJoiningAfterAWriteWaitsForAPostWriteSnapshot() = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val offers = model[Setting.Offers]
+        val late = model[Setting.SystemUpdates]
+        offers.show()
+        offers.awaitConfirmed(true)
+        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+            model.refresh()
+            gate.awaitStarted()
+            offers.choose(false)
+            offers.awaitConfirmed(false)
+            fixture.systemUpdates = false
+            runStep { late.show() }
+            gate.release.countDown()
+            val result = late.state.first { it.confirmed != null || it.readFailed }
+            assertEquals(false, result.enabled)
+            assertEquals(false, offers.state.value.enabled)
+            assertEquals(3, fixture.reads.count { it == "feed-sources" })
+        }
+    }
+
+    @Test
+    fun confirmedCacheReopensWhileReadingAndIsIsolatedByMemberAndWorkspace() =
+        withProactive({ offers = false }) { api, fixture ->
+            val file = temporary.newFolder().resolve("settings.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            val original = proactiveModel(api, cache)
+            original.show()
+            original[Setting.Offers].awaitConfirmed(false)
+            original.leaveSettings()
+
+            fixture.offers = true
+            withGate(3, { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+                val reopened = proactiveModel(api, cache)
+                val otherWorkspace =
+                    proactiveModel(api, cache, api.identity.copy(workspaceId = "other"))
+                val otherMember = proactiveModel(api, cache, api.identity.copy(userId = "other"))
+                reopened.show()
+                otherWorkspace.show()
+                otherMember.show()
+                gate.awaitStarted()
+                val offers = reopened[Setting.Offers]
+                offers.awaitConfirmed(false)
+                assertTrue(offers.state.value.canChoose)
+                assertNull(otherWorkspace[Setting.Offers].state.value.enabled)
+                assertNull(otherMember[Setting.Offers].state.value.enabled)
+
+                gate.release.signalAndAwait { offers.awaitConfirmed(true) }
+                otherWorkspace[Setting.Offers].awaitConfirmed(true)
+                otherMember[Setting.Offers].awaitConfirmed(true)
+            }
+        }
+
+    private val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
+}
+
+class ProactiveFeedAccessTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun deniedRefreshRevokesSuggestionsStillWaitingOnThePreviousSchedule() =
+        withProactive { api, fixture ->
+            val model = proactiveModel(api)
+            val offers = model[Setting.Offers]
+            val suggestions = model.suggestions
+            offers.show()
+            suggestions.show()
+            offers.awaitConfirmed(true)
+            suggestions.awaitConfirmed(false)
+
+            withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
+                fixture.offers = false
+                model.refresh()
+                schedule.awaitStarted()
+                offers.awaitConfirmed(false)
+
+                // The older schedule is still held when the next feed read loses access.
+                fixture.sourcesReadStatus = 403
+                model.refresh()
+                val _ = offers.state.first { it.readFailed }
+                assertTrue(suggestions.state.value.hidden)
+                assertNull(suggestions.state.value.confirmed)
+                suggestions.choose(true)
+                assertNull(suggestions.state.value.choice)
+            }
+        }
+
+    @Test
+    fun anEarlierFeedFailureCannotMaskScheduleAccessLoss() = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val suggestions = model.suggestions
+        suggestions.show()
+        suggestions.awaitConfirmed(false)
+
+        fixture.suggestionsEligible = false
+        fixture.sourcesReadStatus = 400
+        withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
+            model.refresh()
+            schedule.awaitStarted()
+            val stale = suggestions.state.first { it.readFailed }
+            assertTrue(stale.canChoose)
+        }
+        val denied = suggestions.state.first { it.hidden }
+        assertNull(denied.confirmed)
+    }
+
+    @Test fun failedSaveCannotRestoreARevokedSource() = checkSaveDuringDenial(400)
+
+    @Test fun successfulSaveSupersedesAnOlderFeedDenial() = checkSaveDuringDenial(200)
+
+    @Test
     fun queuedRefreshPreservesASaveNewerThanTheDeniedFeedRead() {
         for (status in listOf(403, 404)) checkQueuedRefresh(status, keepSave = true)
     }
@@ -1063,115 +1174,6 @@ class ForYouSourceSettingsTest {
             )
             assertEquals(listOf(Setting.Offers to false), fixture.writes)
         }
-
-    @Test
-    fun rowJoiningAfterAWriteWaitsForAPostWriteSnapshot() = withProactive { api, fixture ->
-        val model = proactiveModel(api)
-        val offers = model[Setting.Offers]
-        val late = model[Setting.SystemUpdates]
-        offers.show()
-        offers.awaitConfirmed(true)
-        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
-            model.refresh()
-            gate.awaitStarted()
-            offers.choose(false)
-            offers.awaitConfirmed(false)
-            fixture.systemUpdates = false
-            runStep { late.show() }
-            gate.release.countDown()
-            val result = late.state.first { it.confirmed != null || it.readFailed }
-            assertEquals(false, result.enabled)
-            assertEquals(false, offers.state.value.enabled)
-            assertEquals(3, fixture.reads.count { it == "feed-sources" })
-        }
-    }
-
-    @Test
-    fun confirmedCacheReopensWhileReadingAndIsIsolatedByMemberAndWorkspace() =
-        withProactive({ offers = false }) { api, fixture ->
-            val file = temporary.newFolder().resolve("settings.preferences_pb")
-            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
-            val original = proactiveModel(api, cache)
-            original.show()
-            original[Setting.Offers].awaitConfirmed(false)
-            original.leaveSettings()
-
-            fixture.offers = true
-            withGate(3, { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
-                val reopened = proactiveModel(api, cache)
-                val otherWorkspace =
-                    proactiveModel(api, cache, api.identity.copy(workspaceId = "other"))
-                val otherMember = proactiveModel(api, cache, api.identity.copy(userId = "other"))
-                reopened.show()
-                otherWorkspace.show()
-                otherMember.show()
-                gate.awaitStarted()
-                val offers = reopened[Setting.Offers]
-                offers.awaitConfirmed(false)
-                assertTrue(offers.state.value.canChoose)
-                assertNull(otherWorkspace[Setting.Offers].state.value.enabled)
-                assertNull(otherMember[Setting.Offers].state.value.enabled)
-
-                gate.release.signalAndAwait { offers.awaitConfirmed(true) }
-                otherWorkspace[Setting.Offers].awaitConfirmed(true)
-                otherMember[Setting.Offers].awaitConfirmed(true)
-            }
-        }
-
-    private val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
-}
-
-class ProactiveFeedAccessTest {
-    @Test
-    fun deniedRefreshRevokesSuggestionsStillWaitingOnThePreviousSchedule() =
-        withProactive { api, fixture ->
-            val model = proactiveModel(api)
-            val offers = model[Setting.Offers]
-            val suggestions = model.suggestions
-            offers.show()
-            suggestions.show()
-            offers.awaitConfirmed(true)
-            suggestions.awaitConfirmed(false)
-
-            withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
-                fixture.offers = false
-                model.refresh()
-                schedule.awaitStarted()
-                offers.awaitConfirmed(false)
-
-                // The older schedule is still held when the next feed read loses access.
-                fixture.sourcesReadStatus = 403
-                model.refresh()
-                val _ = offers.state.first { it.readFailed }
-                assertTrue(suggestions.state.value.hidden)
-                assertNull(suggestions.state.value.confirmed)
-                suggestions.choose(true)
-                assertNull(suggestions.state.value.choice)
-            }
-        }
-
-    @Test
-    fun anEarlierFeedFailureCannotMaskScheduleAccessLoss() = withProactive { api, fixture ->
-        val model = proactiveModel(api)
-        val suggestions = model.suggestions
-        suggestions.show()
-        suggestions.awaitConfirmed(false)
-
-        fixture.suggestionsEligible = false
-        fixture.sourcesReadStatus = 400
-        withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
-            model.refresh()
-            schedule.awaitStarted()
-            val stale = suggestions.state.first { it.readFailed }
-            assertTrue(stale.canChoose)
-        }
-        val denied = suggestions.state.first { it.hidden }
-        assertNull(denied.confirmed)
-    }
-
-    @Test fun failedSaveCannotRestoreARevokedSource() = checkSaveDuringDenial(400)
-
-    @Test fun successfulSaveSupersedesAnOlderFeedDenial() = checkSaveDuringDenial(200)
 
     @Test
     fun keepingASavedValueDoesNotKeepRetriesForANewerEdit() = withProactive { api, fixture ->
