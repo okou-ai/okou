@@ -8,6 +8,73 @@ import XCTest
 
 @MainActor
 final class ProjectFolderTests: XCTestCase {
+  func testCancellingPathEntryRestoresTheFailedChildAndRetrySelectsOnlyThatFolder() throws {
+    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: nil)
+    var browser = ProjectFolderBrowser(target: target)
+    let home = ComputerFolderListing(
+      path: "/home", parentPath: "/", homePath: "/home",
+      directories: [.init(name: "Atlas", path: "/home/Atlas")], truncated: false)
+    let initial = try XCTUnwrap(browser.request)
+    browser.complete(initial, with: .success(home))
+    XCTAssertEqual(browser.selection?.path, "/home")
+
+    browser.open("/home/Atlas")
+    let child = try XCTUnwrap(browser.request)
+    XCTAssertEqual(browser.listing?.path, "/home")
+    XCTAssertNil(browser.selection)
+    browser.complete(child, with: .failure(FolderReadError.denied))
+    browser.edit()
+    browser.address = "/other"
+    browser.cancelEdit()
+    XCTAssertNil(browser.request)
+    XCTAssertEqual(browser.listing?.path, "/home")
+    XCTAssertNil(browser.selection)
+
+    browser.retry()
+    let retry = try XCTUnwrap(browser.request)
+    XCTAssertEqual(retry.path, "/home/Atlas")
+    let atlas = ComputerFolderListing(
+      path: "/home/Atlas", parentPath: "/home", homePath: "/home", directories: [],
+      truncated: false)
+    browser.complete(retry, with: .success(atlas))
+    let folder = try XCTUnwrap(browser.selection)
+    XCTAssertEqual(folder.connectionID, target.connectionID)
+    XCTAssertEqual(folder.path, "/home/Atlas")
+  }
+
+  func testCancelledReadCannotReplaceAFailedReopenAndRevocationDiscardsTheEdit() throws {
+    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
+    var browser = ProjectFolderBrowser(target: target)
+    let initial = try XCTUnwrap(browser.request)
+    browser.complete(initial, with: .failure(FolderReadError.missing))
+    browser.edit()
+    browser.open("/other")
+    let cancelled = try XCTUnwrap(browser.request)
+    browser.cancelEdit()
+    let other = ComputerFolderListing(
+      path: "/other", parentPath: "/", homePath: "/home", directories: [], truncated: false)
+    browser.complete(cancelled, with: .success(other))
+    XCTAssertNil(browser.request)
+    XCTAssertNil(browser.selection)
+    browser.retry()
+    let retry = try XCTUnwrap(browser.request)
+    XCTAssertEqual(retry.path, "/saved")
+    let saved = ComputerFolderListing(
+      path: "/saved", parentPath: "/", homePath: "/home", directories: [], truncated: false)
+    browser.complete(retry, with: .success(saved))
+    XCTAssertEqual(browser.selection?.path, "/saved")
+
+    browser.edit()
+    browser.open("/private")
+    let attempt = try XCTUnwrap(browser.request)
+    browser.complete(attempt, with: .failure(FolderReadError.access))
+    browser.cancelEdit()
+    XCTAssertTrue(browser.lostAccess)
+    XCTAssertFalse(browser.editing)
+    XCTAssertNil(browser.listing)
+    XCTAssertNil(browser.selection)
+  }
+
   func testOnlyConfirmedAbsoluteFoldersCanBecomeBindings() throws {
     let host = UUID()
     for path in [

@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -66,62 +64,81 @@ internal class ProjectFolderBrowser(initial: ProjectFolder?) {
     var page by mutableStateOf(initial?.let { Page(it.connectionId, it.computerName, it.path) })
 
     class Page(val connectionId: String, val name: String, path: String?) {
-        class Request(val path: String?)
+        sealed interface Read {
+            val listing: FolderRead.Listing?
 
-        var pending by mutableStateOf<Request?>(Request(path))
-            private set
+            class Loading(val path: String?, override val listing: FolderRead.Listing?) : Read
 
-        var listing by mutableStateOf<FolderRead.Listing?>(null)
-            private set
+            class Loaded(override val listing: FolderRead.Listing) : Read
 
-        var error by mutableStateOf<FolderRead.Failure?>(null)
-            private set
+            class Failed(
+                val path: String?,
+                val reason: FolderRead.Failure,
+                override val listing: FolderRead.Listing?,
+            ) : Read
 
-        var editing by mutableStateOf(false)
-            private set
+            data object Revoked : Read {
+                override val listing: FolderRead.Listing? = null
+            }
+        }
 
-        val input = TextFieldState()
-        private var lastPath = path
+        // A typed path only replaces the browsing result after a successful read.
+        private class PathEdit(val input: TextFieldState) {
+            var attempt by mutableStateOf<Read?>(null)
+        }
+
+        private var browse by mutableStateOf<Read>(Read.Loading(path, null))
+        private var editor by mutableStateOf<PathEdit?>(null)
+        val input
+            get() = editor?.input
+
+        val read: Read?
+            get() {
+                val current = editor
+                return if (current == null) browse else current.attempt
+            }
+
+        val request
+            get() = read as? Read.Loading
+
+        val selection: FolderRead.Listing?
+            get() = (read as? Read.Loaded)?.listing?.takeIf { it.path.validProjectPath() }
 
         fun edit() {
-            input.setTextAndPlaceCursorAtEnd(listing?.path ?: lastPath ?: "~")
-            error = null
-            editing = true
+            val path = browse.listing?.path ?: (browse as? Read.Failed)?.path ?: "~"
+            editor = PathEdit(TextFieldState(path))
         }
 
         fun cancelEdit() {
-            editing = false
-            pending = null
-            error = null
-            if (listing == null) open(null)
+            editor = null
         }
 
-        fun open(path: String? = lastPath) {
-            error = null
-            lastPath = path
-            pending = Request(path)
+        fun open(path: String?) = update(Read.Loading(path, read?.listing))
+
+        fun retry() {
+            val failure = read as? Read.Failed ?: return
+            open(failure.path)
+        }
+
+        private fun update(result: Read) {
+            val current = editor
+            if (current == null) browse = result else current.attempt = result
         }
 
         fun revoke() {
-            listing = null
-            pending = null
-            editing = false
-            input.clearText()
-            error = FolderRead.Failure.Access
+            browse = Read.Revoked
+            editor = null
         }
 
-        fun complete(request: Request, result: FolderRead) {
-            if (pending !== request) return
-            pending = null
+        fun complete(request: Read.Loading, result: FolderRead) {
+            if (read !== request) return
             when (result) {
                 is FolderRead.Listing -> {
-                    listing = result
-                    editing = false
+                    browse = Read.Loaded(result)
+                    editor = null
                 }
-                is FolderRead.Failure -> {
-                    error = result
-                    if (result == FolderRead.Failure.Access) revoke()
-                }
+                FolderRead.Failure.Access -> revoke()
+                is FolderRead.Failure -> update(Read.Failed(request.path, result, request.listing))
             }
         }
     }

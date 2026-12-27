@@ -97,7 +97,7 @@ internal fun CreateProjectDialog(
     }
     fun back() {
         when {
-            page?.editing == true -> page.cancelEdit()
+            page?.input != null -> page.cancelEdit()
             page != null -> browser.page = null
             else -> editor.browser = null
         }

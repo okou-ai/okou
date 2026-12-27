@@ -9,6 +9,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.chat.ProjectFolderBrowser.Page.Read
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -156,8 +157,9 @@ internal fun directoryPage(
     source: ProjectComputers?,
     back: () -> Unit,
 ): EditorPage {
-    val pending = page.pending
     val missing = source == null || source.removed(page.connectionId)
+    val read = if (missing) Read.Revoked else page.read
+    val pending = page.request
     val ready = source?.devices != null
     LaunchedEffect(page, pending, missing, ready) {
         if (missing) {
@@ -167,24 +169,20 @@ internal fun directoryPage(
             ensureActive()
             page.complete(pending, result)
         }
-        if (
-            page.error == FolderRead.Failure.Access &&
-                editor.folder?.connectionId == page.connectionId
-        ) {
+        if (page.read == Read.Revoked && editor.folder?.connectionId == page.connectionId) {
             editor.revoked = true
         }
     }
-    val listing = page.listing.takeUnless { missing }
-    val error = if (missing) FolderRead.Failure.Access else page.error
-    val editing = page.editing && !missing
-    val enabled = pending == null && ready && error != FolderRead.Failure.Access
-    val canSelect = enabled && error == null && listing?.path?.validProjectPath() == true
+    val listing = read?.listing
+    val input = page.input.takeUnless { missing }
+    val enabled = pending == null && ready && read != Read.Revoked
+    val canSelect = enabled && page.selection != null
     val keyboard = LocalSoftwareKeyboardController.current
-    val canOpen = enabled && page.input.text.isNotBlank()
+    val canOpen = enabled && input != null && input.text.isNotBlank()
     val open: () -> Unit = {
         if (canOpen) {
             keyboard?.hide()
-            page.open(page.input.text.toString())
+            page.open(input.text.toString())
         }
     }
     val name =
@@ -198,7 +196,7 @@ internal fun directoryPage(
                 cancelLabel = stringResource(UiR.string.okou_back),
                 confirmLabel =
                     when {
-                        editing -> stringResource(R.string.project_folder_open)
+                        input != null -> stringResource(R.string.project_folder_open)
                         listing != null ->
                             stringResource(
                                 R.string.project_folder_select,
@@ -213,13 +211,16 @@ internal fun directoryPage(
                         else -> null
                     },
                 cancel = back,
-                confirmEnabled = if (editing) canOpen else canSelect,
+                confirmEnabled = if (input != null) canOpen else canSelect,
                 confirm = {
-                    if (editing) open()
-                    else if (canSelect)
-                        editor.selectFolder(
-                            ProjectFolder(page.connectionId, listing.path, listing.home, name),
-                        )
+                    if (input != null) open()
+                    else if (enabled) {
+                        page.selection?.let {
+                            editor.selectFolder(
+                                ProjectFolder(page.connectionId, it.path, it.home, name),
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -229,37 +230,36 @@ internal fun directoryPage(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsSheetDescription(name)
-                        if (editing) {
+                        if (input != null) {
                             OkouOutlinedTextField(
-                                page.input,
+                                input,
                                 stringResource(R.string.project_folder_path),
                                 readOnly = !enabled,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                 onKeyboardAction = { open() },
                             )
-                        } else if (error != FolderRead.Failure.Access) {
+                        } else if (read != Read.Revoked) {
                             OkouGroupedItem(0, 1) {
                                 FolderAddress(listing, enabled, page::edit) { page.open(it) }
                             }
                         }
-                        if (error != null) {
+                        if (read == Read.Revoked) {
+                            FolderProblem(R.string.project_folder_access)
+                        } else if (read is Read.Failed) {
                             FolderProblem(
-                                error.message(),
-                                if (error == FolderRead.Failure.Access || editing) null
-                                else ({ page.open() }),
+                                read.reason.message(),
+                                if (input == null) page::retry else null,
                             )
                         } else if (source?.failed == true && !ready) {
                             FolderProblem(R.string.project_folder_load_computers, source.retry)
                         } else if (pending != null) {
                             OkouLoadingRow(stringResource(R.string.project_folder_loading))
-                        } else if (
-                            !editing && listing != null && !listing.path.validProjectPath()
-                        ) {
+                        } else if (read is Read.Loaded && page.selection == null) {
                             FolderProblem(R.string.project_folder_invalid)
                         }
                     }
                 }
-                if (!editing && listing != null) {
+                if (listing != null) {
                     listing.parent?.let { parent ->
                         item {
                             SettingsRow(

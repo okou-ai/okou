@@ -510,7 +510,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         }
 
     @Test
-    fun failedBrowseBlocksThePreviousFolderUntilRetryThenClearKeepsTheInferredName() {
+    fun cancellingPathEntryRestoresTheFailedChildAndRetrySelectsOnlyThatFolder() {
         val editor = ProjectCreationEditor(restoreFocus = false)
         val reads = mutableListOf<String?>()
         val computer =
@@ -543,12 +543,17 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Select “home”").assertIsEnabled()
         text("Atlas").performClick()
         text("Select “home”").assertIsNotEnabled()
+        desc("Folder path").performClick()
+        desc("Folder path").performTextReplacement("/other")
+        text("Back").performClick()
+        text("Select “home”").assertIsNotEnabled()
         text("Try again").performClick()
         text("No subfolders").assertIsDisplayed()
         text("Select “Atlas”").assertIsEnabled()
         text("~").performClick()
         text("Atlas").performClick()
         text("Select “Atlas”").performClick()
+        onIdle { assertEquals("/home/Atlas", editor.folder?.path) }
         desc("Project name").assertTextContains("Atlas").assertIsNotFocused()
         text("~/Atlas").assertIsDisplayed()
         text("You can’t change or remove the folder after creating the project.")
@@ -559,6 +564,32 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             assertNull(editor.folder)
             assertEquals(listOf(null, "/home/Atlas", "/home/Atlas", "/home", "/home/Atlas"), reads)
         }
+    }
+
+    @Test
+    fun cancellingAnInflightPathKeepsTheFailedReopenAndRevocationDiscardsTheEdit() {
+        val page = ProjectFolderBrowser.Page("host", "Studio", "/saved")
+        page.complete(checkNotNull(page.request), FolderRead.Failure.Missing)
+        assertNull(page.request)
+        page.edit()
+        page.open("/other")
+        val cancelled = checkNotNull(page.request)
+        page.cancelEdit()
+        page.complete(cancelled, FolderRead.Listing("/other", "/", "/home", emptyList(), false))
+        assertNull(page.selection)
+        assertNull(page.request)
+        page.retry()
+        val retry = checkNotNull(page.request)
+        assertEquals("/saved", retry.path)
+        page.complete(retry, FolderRead.Listing("/saved", "/", "/home", emptyList(), false))
+        assertEquals("/saved", page.selection?.path)
+        page.edit()
+        page.open("/private")
+        page.complete(checkNotNull(page.request), FolderRead.Failure.Access)
+        page.cancelEdit()
+        assertNull(page.input)
+        assertNull(page.read?.listing)
+        assertNull(page.selection)
     }
 
     @Test

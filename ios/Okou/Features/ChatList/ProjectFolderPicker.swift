@@ -116,25 +116,122 @@ private func accessLost(_ error: Error) -> Bool {
   return status == 401 || status == 403 || status == 404
 }
 
+struct ProjectFolderBrowser {
+  struct Request: Equatable {
+    let path: String?
+    let id = UUID()
+  }
+
+  enum Read {
+    case loading(Request, previous: ComputerFolderListing?)
+    case loaded(ComputerFolderListing)
+    case failed(path: String?, error: Error, previous: ComputerFolderListing?)
+    case revoked
+  }
+
+  // A typed path only replaces the browsing result after a successful read.
+  private struct PathEdit {
+    var address: String
+    var attempt: Read?
+  }
+
+  private let connectionID: UUID
+  private var browse: Read
+  private var editor: PathEdit?
+
+  init(target: ProjectFolderTarget) {
+    connectionID = target.connectionID
+    browse = .loading(Request(path: target.path), previous: nil)
+  }
+
+  var read: Read? {
+    if let editor { return editor.attempt }
+    return browse
+  }
+
+  var request: Request? {
+    guard case .loading(let request, _) = read else { return nil }
+    return request
+  }
+
+  var listing: ComputerFolderListing? {
+    switch browse {
+    case .loading(_, let previous), .failed(_, _, let previous): previous
+    case .loaded(let value): value
+    case .revoked: nil
+    }
+  }
+
+  var selection: ChatProjectFolder? {
+    guard case .loaded(let value) = read else { return nil }
+    return ChatProjectFolder(connectionID: connectionID, path: value.path)
+  }
+
+  var lostAccess: Bool {
+    if case .revoked = browse { return true }
+    return false
+  }
+
+  var editing: Bool { editor != nil }
+  var address: String {
+    get { editor?.address ?? "" }
+    set { editor?.address = newValue }
+  }
+
+  mutating func edit() {
+    let path: String?
+    if case .failed(let failedPath, _, _) = browse {
+      path = listing?.path ?? failedPath
+    } else {
+      path = listing?.path
+    }
+    editor = PathEdit(address: path ?? "~")
+  }
+
+  mutating func cancelEdit() {
+    editor = nil
+  }
+
+  mutating func open(_ path: String?) {
+    update(.loading(Request(path: path), previous: listing))
+  }
+
+  mutating func retry() {
+    guard case .failed(let path, _, _) = read else { return }
+    open(path)
+  }
+
+  private mutating func update(_ result: Read) {
+    if editing { editor?.attempt = result } else { browse = result }
+  }
+
+  mutating func revoke() {
+    browse = .revoked
+    editor = nil
+  }
+
+  mutating func complete(_ current: Request, with result: Result<ComputerFolderListing, Error>) {
+    guard request == current else { return }
+    switch result {
+    case .success(let value):
+      browse = .loaded(value)
+      editor = nil
+    case .failure(let error) where accessLost(error):
+      revoke()
+    case .failure(let error):
+      update(.failed(path: current.path, error: error, previous: listing))
+    }
+  }
+}
+
 struct ProjectDirectoryPicker: View {
   let resources: RemoteDeviceResources
   let target: ProjectFolderTarget
   let revoked: () -> Void
   let choose: (ChatProjectFolder, String) -> Void
 
-  private struct Request: Equatable {
-    let path: String?
-    let id = UUID()
-  }
-
   @LoadableValue private var directory: Loadable<ComputerDirectoryRead>
-  @State private var request: Request?
-  @State private var listing: ComputerFolderListing?
-  @State private var editing = false
-  @State private var address = ""
-  @State private var failure: String?
-  @State private var lostAccess = false
-  @State private var failedPath: String?
+  @State private var browser: ProjectFolderBrowser
 
   init(
     resources: RemoteDeviceResources, target: ProjectFolderTarget, revoked: @escaping () -> Void,
@@ -145,7 +242,7 @@ struct ProjectDirectoryPicker: View {
     self.revoked = revoked
     self.choose = choose
     _directory = LoadableValue(task: resources.computers, keepLast: true)
-    _request = State(initialValue: Request(path: target.path))
+    _browser = State(initialValue: ProjectFolderBrowser(target: target))
   }
 
   private var missing: Bool {
@@ -159,39 +256,38 @@ struct ProjectDirectoryPicker: View {
     }
   }
 
-  private var selection: ChatProjectFolder? {
-    guard let listing else { return nil }
-    return ChatProjectFolder(connectionID: target.connectionID, path: listing.path)
-  }
-
   var body: some View {
+    let request = browser.request
     Group {
-      if missing || lostAccess {
+      if missing || browser.lostAccess {
         Text(
           computerText(
             "You no longer have access to this computer. Choose another or clear the folder.")
         )
         .padding(OkouSpace.lg)
-        .onAppear(perform: revoke)
+        .onAppear {
+          browser.revoke()
+          revoked()
+        }
       } else {
         List {
           Section {
             location
-            if let failure {
-              OkouLoadErrorRow(message: failure) { open(failedPath) }
+            if case .failed(_, let error, _) = browser.read {
+              OkouLoadErrorRow(message: message(for: error)) { browser.retry() }
             } else if request != nil {
               OkouLoadingRow("\(computerText("Loading…"))")
-            } else if selection == nil && !editing {
+            } else if browser.selection == nil && !browser.editing {
               Text(computerText("This path can’t be used for a project. Choose another folder."))
             }
           } header: {
             Text(verbatim: target.name)
           }
-          if let listing, !editing {
+          if let listing = browser.listing, !browser.editing {
             children(listing)
           }
         }
-        .id(listing?.path)
+        .id(browser.listing?.path)
         .font(.okou(.body))
         .safeAreaInset(edge: .bottom) { actions }
         .task(id: request) {
@@ -204,20 +300,16 @@ struct ProjectDirectoryPicker: View {
   }
 
   @ViewBuilder private var location: some View {
-    if editing {
-      TextField(computerText("Folder path"), text: $address)
+    if browser.editing {
+      TextField(computerText("Folder path"), text: $browser.address)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .submitLabel(.go)
         .onSubmit(openAddress)
-        .disabled(request != nil)
-      Button("Cancel") {
-        request = nil
-        failure = nil
-        editing = false
-        if listing == nil { open(target.path) }
-      }
+        .disabled(browser.request != nil)
+      Button("Cancel") { browser.cancelEdit() }
     } else {
+      let listing = browser.listing
       HStack {
         ScrollView(.horizontal) {
           HStack(spacing: OkouSpace.xs) {
@@ -228,7 +320,7 @@ struct ProjectDirectoryPicker: View {
                 Text(verbatim: label)
               } else {
                 Button {
-                  open(path)
+                  browser.open(path)
                 } label: {
                   Text(verbatim: label).frame(minWidth: 44, minHeight: 44)
                 }
@@ -240,21 +332,19 @@ struct ProjectDirectoryPicker: View {
         .scrollIndicators(.hidden)
         .defaultScrollAnchor(.trailing, for: .initialOffset)
         Button {
-          address = listing?.path ?? target.path ?? "~"
-          failure = nil
-          editing = true
+          browser.edit()
         } label: {
           OkouIcon("pencil", size: OkouIconSize.standard).frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel(computerText("Folder path"))
       }
       .buttonStyle(.plain)
-      .disabled(request != nil)
+      .disabled(browser.request != nil)
     }
   }
 
   private var components: [String] {
-    guard let listing else { return ["~"] }
+    guard let listing = browser.listing else { return ["~"] }
     var path = listing.path
     var paths = [path]
     while path != listing.homePath && path != "/" {
@@ -268,7 +358,7 @@ struct ProjectDirectoryPicker: View {
   @ViewBuilder private func children(_ current: ComputerFolderListing) -> some View {
     if let parent = current.parentPath {
       Button {
-        open(parent)
+        browser.open(parent)
       } label: {
         Label {
           Text(computerText("Parent folder"))
@@ -276,7 +366,7 @@ struct ProjectDirectoryPicker: View {
           OkouIcon("arrow-up", size: OkouIconSize.standard)
         }
       }
-      .disabled(request != nil)
+      .disabled(browser.request != nil)
     }
     if current.truncated {
       Text(computerText("Some folders may be missing. Enter a path to open another folder."))
@@ -285,7 +375,7 @@ struct ProjectDirectoryPicker: View {
     }
     ForEach(current.directories) { folder in
       Button {
-        open(folder.path)
+        browser.open(folder.path)
       } label: {
         HStack {
           OkouRowLabel(Text(verbatim: folder.name)) {
@@ -294,64 +384,46 @@ struct ProjectDirectoryPicker: View {
           Spacer()
           OkouIcon("chevron-right", size: OkouIconSize.accessory)
         }
-      }.disabled(request != nil)
+      }.disabled(browser.request != nil)
     }
   }
 
   @ViewBuilder private var actions: some View {
-    if editing {
+    if browser.editing {
       Button(computerText("Open folder"), action: openAddress)
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
         .disabled(!canOpenAddress)
         .padding(OkouSpace.lg)
-    } else if let selection, let listing {
-      let component = selection.path.split(separator: "/").last.map { String($0) } ?? "/"
-      Button(computerText("Select “\(component)”")) { choose(selection, listing.homePath) }
-        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
-        .disabled(request != nil || failure != nil)
-        .padding(OkouSpace.lg)
+    } else if let listing = browser.listing {
+      let component = listing.path.split(separator: "/").last.map { String($0) } ?? "/"
+      Button(computerText("Select “\(component)”")) {
+        if let selection = browser.selection { choose(selection, listing.homePath) }
+      }
+      .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      .disabled(browser.selection == nil)
+      .padding(OkouSpace.lg)
     }
   }
 
   private var canOpenAddress: Bool {
-    request == nil && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    browser.request == nil
+      && !browser.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 
   private func openAddress() {
-    if canOpenAddress { open(address) }
+    if canOpenAddress { browser.open(browser.address) }
   }
 
-  private func open(_ path: String?) {
-    failure = nil
-    request = Request(path: path)
-  }
-
-  private func revoke() {
-    listing = nil
-    request = nil
-    address = ""
-    failedPath = nil
-    lostAccess = true
-    revoked()
-  }
-
-  private func read(_ current: Request) async {
+  private func read(_ current: ProjectFolderBrowser.Request) async {
+    let result: Result<ComputerFolderListing, Error>
     do {
       let value = try await resources.folders(on: target.connectionID, path: current.path)
-      guard !Task.isCancelled, request == current else { return }
-      listing = value
-      editing = false
-      request = nil
+      result = .success(value)
     } catch {
-      guard !Task.isCancelled, request == current else { return }
-      request = nil
-      if accessLost(error) {
-        revoke()
-        return
-      }
-      failedPath = current.path
-      failure = message(for: error)
+      result = .failure(error)
     }
+    guard !Task.isCancelled else { return }
+    browser.complete(current, with: result)
   }
 
   private func message(for error: Error) -> String {

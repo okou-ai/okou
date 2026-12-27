@@ -464,10 +464,13 @@ silent while preserving in-memory state.
     selected folder. Make ancestors in the current path tappable and include
     a parent row and subfolders. If the list is truncated, show an incomplete
     list notice even when there are no results. Show the empty state only for
-    a complete listing. While a directory is loading or a read error is shown,
-    disable selection of the previous directory. Allow retrying or opening a
-    different folder. Send a typed path as entered, preserving spaces. It must
-    open successfully before the returned path can be selected.
+    a complete listing. Keep the previous directory visible but unselectable
+    during a read and after a failure. Allow retrying or opening a different
+    folder. Send a typed path as entered, preserving spaces. Only a successful
+    read can make the returned path selectable.
+  - Cancelling path entry restores the previous directory, error and retry
+    target without another read. Ignore late results from the cancelled entry.
+    Losing computer access clears both the listing and the edit.
   - Entering a folder only browses. Select the current folder explicitly to
     return to the form without reopening the keyboard. Back inside the picker
     preserves the previous choice.
@@ -560,6 +563,8 @@ actions on the same object and rolling back failed unconfirmed projections.
 - Verify LTR/RTL chat swipes (sky read/unread, brand dark gray archive/restore,
   system red delete), status presets + `Clear status`, Project create/rename/
   archive/delete, `Move to project`, and Delete chat confirmation.
+- After a subfolder fails to open, edit the path and cancel. Check that the
+  parent stays unselectable and retry opens the failed subfolder.
 - On Android, switch between touch and keyboard while a row menu, Manage chat,
   rename, delete confirmation, or New project from Filter is open. Check the
   originating row or Filter on dismissal and the collapsed Project header after
