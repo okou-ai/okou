@@ -53,10 +53,21 @@ class GmailAttachmentModel(
         if (cards.deactivate(card)) reads.remove(card)?.cancel()
     }
 
-    fun onNavigation() {
-        // Dismissing overlays in the same chat must not bypass an explicit status check.
-        reset(states.value.filterKeys { cards.isVisible(it) && !cards.hasJob(it) })
-        for (card in cards.visibleKeys) refresh(card)
+    fun onConversationChanged(threadId: String?) {
+        for (card in states.value.keys) {
+            if (card.threadId.equals(threadId, ignoreCase = true)) continue
+            reads.remove(card)?.cancel()
+            cards.cancel(card)
+            mutable.update { it - card }
+        }
+    }
+
+    fun onConversationReopened(threadId: String) {
+        for (card in cards.visibleKeys) {
+            if (card.threadId.equals(threadId, ignoreCase = true)) {
+                reads[card]?.replace() ?: refresh(card)
+            }
+        }
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -178,12 +189,10 @@ class GmailAttachmentModel(
             null
         }
 
-    fun clear() = reset(emptyMap())
-
-    private fun reset(retained: Map<GmailAttachmentRequest, GmailAttachmentState>) {
+    fun clear() {
         reads.values.toList().forEach { it.cancel() }
         cards.clear()
-        mutable.value = retained
+        mutable.value = emptyMap()
     }
 
     private fun review(access: GmailAccess) =

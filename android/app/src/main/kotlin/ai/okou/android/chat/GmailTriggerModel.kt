@@ -91,11 +91,7 @@ internal class GmailTriggerModel(
         scope.launch {
             history.collect {
                 for (card in entries.value.keys) {
-                    if (!inConversation(card)) {
-                        reads.remove(card)?.cancel()
-                        jobs.cancel(card)
-                        entries.update { it - card }
-                    } else reconcileReceipt(card)
+                    if (!inConversation(card)) remove(card) else reconcileReceipt(card)
                 }
                 loadVisible()
             }
@@ -129,14 +125,24 @@ internal class GmailTriggerModel(
         for (card in jobs.visibleKeys) if (card !in entries.value) check(card)
     }
 
-    fun onNavigation() {
-        // A notification can reopen the same chat. Keep its choices and explicit status checks.
-        reset(
-            entries.value.filterKeys {
-                jobs.isVisible(it) && !jobs.hasJob(it) && inConversation(it)
-            },
-        )
-        for (card in jobs.visibleKeys) refresh(card)
+    fun onConversationChanged(threadId: String?) {
+        for (card in entries.value.keys) {
+            if (!card.threadId.equals(threadId, ignoreCase = true)) remove(card)
+        }
+    }
+
+    private fun remove(card: GmailTriggerRequest) {
+        reads.remove(card)?.cancel()
+        jobs.cancel(card)
+        entries.update { it - card }
+    }
+
+    fun onConversationReopened(threadId: String) {
+        for (card in jobs.visibleKeys) {
+            if (card.threadId.equals(threadId, ignoreCase = true)) {
+                reads[card]?.replace() ?: refresh(card)
+            }
+        }
     }
 
     private fun inConversation(card: GmailTriggerRequest): Boolean {
@@ -332,12 +338,10 @@ internal class GmailTriggerModel(
         return Created(proposal, followup)
     }
 
-    fun clear() = reset(emptyMap())
-
-    private fun reset(retained: Map<GmailTriggerRequest, GmailTriggerState>) {
+    fun clear() {
         reads.values.toList().forEach { it.cancel() }
         jobs.clear()
-        entries.value = retained
+        entries.value = emptyMap()
     }
 }
 

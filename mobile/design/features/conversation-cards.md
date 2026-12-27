@@ -651,6 +651,10 @@ Currently implemented on Android.
   until a successful check. Restore the choice only if the same mailbox is
   still eligible. Discard the choice on access loss. A failed check can
   recover automatically.
+- Closing an overlay leaves the card alone. Reopening the same chat refreshes
+  visible reviews. If sign-in, creation or the follow-up is in progress, keep
+  the controls disabled until that operation settles. After leaving the chat,
+  ignore any late sign-in result.
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel**, and leaving
@@ -701,8 +705,10 @@ Shipped on both Android and iOS.
 - **Android:** Recheck visible reviews and failed reads on foreground return,
   realtime resync, and Gmail connection or account access changes. Duplicate
   cards share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
-  Leaving the last card cancels the read. An unconfirmed submission still
-  requires an explicit status check or a recorded outcome, even if a
+  Leaving the last card cancels the read. Closing an overlay or reopening
+  the same chat keeps an approval in progress and its controls disabled.
+  Leaving the chat ends any pending sign-in. An unconfirmed submission
+  still requires an explicit status check or a recorded outcome, even if a
   notification reopens the chat while the card is visible.
 
 ## Gmail attachment picker

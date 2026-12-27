@@ -115,7 +115,7 @@ internal class GmailTriggerModelTest {
                 assertTrue(refreshed.needsConnection)
 
                 server.enqueue(review("$home,$work"))
-                model.onNavigation()
+                model.onConversationReopened(thread)
                 val reopened = reviews.first { it.proposal !== refreshed.proposal }
                 assertSame(reopened.proposal.mailboxes.last(), reopened.selected)
 
@@ -286,6 +286,27 @@ internal class GmailTriggerModelTest {
     }
 
     @Test
+    fun switchingChatsDuringSignInIgnoresTheLateAccountResult() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val opened = CompletableDeferred<Unit>()
+                val result = CompletableDeferred<GmailSignIn>()
+                val model = model(transport) { opened.signalAndAwait { result.await() } }
+                server.enqueue(review(accounts = ""))
+                model.activate(card)
+                model.approve(card, model.load(), prompt)
+                opened.await()
+                model.deactivate(card)
+                model.onConversationChanged("another-thread")
+                result.complete(GmailSignIn.Connected(connection))
+                testScheduler.runCurrent()
+                assertEquals(GmailTriggerState.Checking, model.current(card))
+                assertEquals(1, server.requestCount)
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
+
+    @Test
     fun addKeepsSourceAndVerifiedAccountSeparateAndRetryOnlySendsTheInput() =
         withMockApiTransport { server, transport ->
             runTest {
@@ -341,7 +362,7 @@ internal class GmailTriggerModelTest {
                 assertEquals(Unavailable.Unconfirmed, model.awaitFailure())
                 assertTrue(composer.writes.isEmpty())
                 model.activate(card)
-                model.onNavigation()
+                model.onConversationReopened(thread)
                 testScheduler.runCurrent()
                 assertEquals(Unavailable.Unconfirmed, model.current(card))
                 assertEquals(4, server.requestCount)
@@ -457,7 +478,7 @@ internal class GmailTriggerModelTest {
                 model.approve(card, ready, prompt)
                 model.awaitCreated(FollowupState.Sent)
                 model.activate(card)
-                model.onNavigation()
+                model.onConversationReopened(thread)
                 model.awaitCreated(FollowupState.Sent)
                 assertEquals(1, server.requestCount)
                 assertTrue(composer.writes.isEmpty())

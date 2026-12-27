@@ -193,13 +193,47 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             assertEquals("GET", server.requireRequest().method)
             compose.runOnIdle {
                 ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
-                    .dismissOverlays()
+                    .onConversationReopened(thread)
             }
             compose.waitForCardText("work@example.org")
             text("Create trigger").assertIsEnabled()
             assertEquals("GET", server.requireRequest().method)
             assertEquals(2, server.requestCount)
             assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
+    fun reopeningDuringConfirmationKeepsApprovalDisabledUntilTheOriginalReceipt() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(review())
+            render(transport)
+            compose.waitForCardText("Create trigger")
+            val cards = onIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java].also {
+                    it.onConversationChanged(thread)
+                }
+            }
+            text("Create trigger").performClick()
+            text("Create trigger").assertIsNotEnabled()
+            assertEquals("GET", server.requireRequest().method)
+            assertEquals("POST", server.requireRequest().method)
+
+            // A deep link dismisses overlays before and after resolving the destination.
+            onIdle {
+                cards.dismissOverlays()
+                cards.onConversationChanged(thread, detailPaneVisible = false)
+                cards.dismissOverlays()
+                cards.onConversationReopened(thread)
+                cards.onConversationChanged(thread)
+            }
+            text("Create trigger").assertIsNotEnabled()
+            text("Cancel").assertIsNotEnabled()
+            assertTrue(composer.writes.isEmpty())
+
+            server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
+            compose.waitForCardText("Follow-up sent")
+            assertEquals(id, composer.writes.single().clientEventId)
+            assertEquals(2, server.requestCount)
         }
 
     @Test

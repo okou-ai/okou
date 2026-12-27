@@ -323,8 +323,6 @@ private constructor(
                     mailDrafts?.reconnect?.value?.presented == true
             },
             onDismissExtra = {
-                gmailAttachments?.model?.onNavigation()
-                gmailTriggers?.onNavigation()
                 connectors?.authorization?.hideAuthorizationForNavigation()
                 mailDrafts?.hideReconnect()
                 overlaySlot.state.value.activeMailReview?.review?.let(::closeMailDraftReview)
@@ -394,8 +392,16 @@ private constructor(
     internal fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
         overlays.isActiveOrSuspended(target)
 
-    internal fun onConversationChanged(id: String?) {
-        overlays.onConversationChanged(id)
+    internal fun onConversationChanged(id: String?, detailPaneVisible: Boolean = true) {
+        // A preview can hide the chat and its overlays without ending an inline approval.
+        overlays.onConversationChanged(id.takeIf { detailPaneVisible })
+        gmailAttachments?.model?.onConversationChanged(id)
+        gmailTriggers?.onConversationChanged(id)
+    }
+
+    internal fun onConversationReopened(id: String) {
+        gmailAttachments?.model?.onConversationReopened(id)
+        gmailTriggers?.onConversationReopened(id)
     }
 
     internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean =
