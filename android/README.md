@@ -1332,9 +1332,12 @@ and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
-`main`) and writes entries immutably with `If-None-Match: *`. Gradle `PUT`
-uploads are buffered in a bounded in-memory worker pool (`256 MiB`, 4 workers)
-so slow R2 uploads cannot hit Gradle's HTTP build cache socket timeout; same-session
+`main`) and writes entries immutably with `If-None-Match: *`. The proxy caches
+individual Gradle entries up to `192 MiB` in R2. It skips larger uploads and
+treats oversized reads as cache misses. Up to four workers upload entries
+asynchronously so Gradle `PUT` requests do not wait on R2. Queued and active
+uploads share a `256 MiB` payload budget. Workers release their references to
+each payload when its upload finishes. Same-session
 `GET` and duplicate `PUT` requests observe in-flight entries immediately, and
 `stop-gradle-proxy` drains pending uploads within a bounded shutdown timeout
 before seed finalization and stats reporting. For Android Capture,

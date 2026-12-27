@@ -98,7 +98,7 @@ MAVEN_CHECKSUM_SUFFIXES = (
     (".md5", "md5"),
 )
 
-MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_GRADLE_ENTRY_BYTES = 192 * 1024 * 1024
 MAX_ASYNC_PUT_BYTES = 256 * 1024 * 1024
 ASYNC_PUT_WORKERS = 4
 MAX_SEED_ENTRY_BYTES = 2 * 1024 * 1024
@@ -843,17 +843,15 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
                 if self._put_closed:
                     return
                 key = self._put_queue.popleft()
-                body = self._pending_puts.get(key)
-                if body is None:
-                    continue
+                body = self._pending_puts[key]
                 self._put_active += 1
             try:
                 self._upload_gradle_put(key, body)
             finally:
                 with self._put_cond:
-                    removed = self._pending_puts.pop(key, None)
-                    if removed is not None:
-                        self._pending_put_bytes -= len(removed)
+                    self._pending_put_bytes -= len(body)
+                    # Release both references before the worker waits for another upload.
+                    del self._pending_puts[key], body
                     self._put_active -= 1
                     if not self._put_queue and self._put_active == 0:
                         self._put_cond.notify_all()

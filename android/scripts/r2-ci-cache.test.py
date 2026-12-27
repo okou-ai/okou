@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+import gc
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -595,6 +596,21 @@ class R2CiCacheTest(unittest.TestCase):
             self.mock_r2.put_release.pop(path1, None)
             client.close()
 
+    def test_idle_gradle_put_worker_releases_uploaded_body(self) -> None:
+        released = threading.Event()
+
+        class Payload(bytes):
+            def __del__(self) -> None:
+                released.set()
+
+        key = "f" * 32
+        with self.proxy("a" * 32) as (proxy, _, _):
+            self.assertEqual(proxy.enqueue_gradle_put(key, Payload(b"entry")), "enqueued")
+            self._wait_gradle_puts_idle(proxy)
+            self.assertEqual(self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"], b"entry")
+            gc.collect()
+            self.assertTrue(released.is_set())
+
     def test_gradle_async_put_backpressure_circuit_breaker_and_shutdown_timeout(self) -> None:
         token = "b" * 32
         k1 = "1" * 32
@@ -735,20 +751,38 @@ class R2CiCacheTest(unittest.TestCase):
         self.assertIn(b"200 OK", response)
         self.assertTrue(response.endswith(b"ok"))
 
-    def test_oversized_expect_100_and_chunked_puts_degrade_without_rst(self) -> None:
+    def test_gradle_expect_100_at_entry_size_limit(self) -> None:
+        token = "2" * 32
+        path = f"/{token}/{'f' * 32}"
+        # Use one byte per MiB so the proxy can read the entire boundary payload.
+        limit = MOD.MAX_GRADLE_ENTRY_BYTES // (1024 * 1024)
+        payload = b"x" * 192
+        with patch.object(MOD, "MAX_GRADLE_ENTRY_BYTES", limit), self.proxy(token) as (proxy, port, _):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(
+                    sock, port, path, "Expect: 100-continue", f"Content-Length: {len(payload)}", "Connection: close"
+                )
+                self.assertIn(b"100 Continue", read_response(sock, headers_only=True))
+                sock.sendall(payload)
+                self.assertIn(b"200 OK", read_response(sock))
+            self._wait_gradle_puts_idle(proxy)
+            with self.connect(port) as conn:
+                self.assert_request(conn, 200, "GET", path, expected=payload)
+
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(sock, port, path, "Expect: 100-continue", f"Content-Length: {len(payload) + 1}")
+                resp = read_response(sock, headers_only=True)
+                self.assertNotIn(b"100 Continue", resp)
+                self.assertIn(b"204 No Content", resp)
+                self.assertNotIn(b"Content-Length", resp)
+            self.assert_stats(proxy.snapshot_stats(), skipped_oversized=1, puts=1, errors=0)
+
+    def test_invalid_expect_100_and_oversized_puts_degrade_without_rst(self) -> None:
         token = "2" * 32
         key = "f" * 32
         orig_limit = MOD.MAX_GRADLE_ENTRY_BYTES
         orig_drain = MOD.MAX_DRAIN_BYTES
         with self.proxy(token) as (proxy, port, _):
-            # Oversized Expect: 100-continue with Content-Length returns 204 without 100 Continue
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", f"Content-Length: {orig_limit + 1024}")
-                resp = read_response(sock)
-                self.assertNotIn(b"100 Continue", resp)
-                self.assertIn(b"204 No Content", resp)
-                self.assertNotIn(b"Content-Length", resp)
-
             # Invalid route with Expect: 100-continue returns 404 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
                 self.send_put(sock, port, f"/wrong/{key}", "Expect: 100-continue", "Content-Length: 10")
@@ -786,7 +820,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assert_healthy(sock, port, token)
 
             stats = proxy.snapshot_stats()
-            self.assert_stats(stats, skipped_oversized=3, errors=1, puts=0)
+            self.assert_stats(stats, skipped_oversized=2, errors=1, puts=0)
 
     def test_r2_client_pools_and_reuses_connections_across_proxy_threads(self) -> None:
         token = "3" * 32
