@@ -142,6 +142,9 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         )
         val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(2)
+        // The workspace switches reach Compose after the settings model. Measure both
+        // edges in the layout with the two reply headers in place.
+        compose.waitUntilNodeCount(hasTestTag("conversation_reply_header"), 2, 10_000)
         val stopped = tag("conversation_stopped").bounds()
         // Reverse LazyColumn places the latest (stopped) turn's reply actions at index 0 and the
         // earlier failed turn's reply actions at index 1.
