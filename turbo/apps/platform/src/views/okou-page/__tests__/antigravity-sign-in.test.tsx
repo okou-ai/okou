@@ -279,7 +279,7 @@ test("keeps connected accounts visible without offering to add another", async (
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
-test("the composer shows the Google AI plan group and icon for Gemini models", async () => {
+test("the composer shows CLI names and versions for linked and unlinked groups and the Google icon for Gemini", async () => {
   const account = antigravityAccount();
   context.mocks.data.personalModelProviders([account]);
   context.mocks.api(modelsV2Contract.list, ({ respond }) => {
@@ -289,6 +289,11 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
         serviceTier: null,
         modelSettings: {},
         selectedImageModel: null,
+      },
+      providerClis: {
+        codex: { name: "Codex", version: "1.4.0" },
+        claude: { name: "Claude Code", version: "2.1.6" },
+        antigravity: { name: "Antigravity", version: "1.6.2" },
       },
       models: [
         { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
@@ -319,7 +324,9 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
   click(await composerModelTrigger("Okou"));
   const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
   const panel = within(panelEl);
-  expect(panel.getByText("Your Google AI plan")).toBeInTheDocument();
+  expect(panel.getByText("Antigravity 1.6.2")).toBeInTheDocument();
+  expect(panel.getByText("Codex 1.4.0")).toBeInTheDocument();
+  expect(panel.getByText("Claude Code 2.1.6")).toBeInTheDocument();
 
   const geminiRow = queryAllByRoleFast("radio", panelEl).find((row) => {
     return row.textContent?.includes("Gemini 4 Neon");

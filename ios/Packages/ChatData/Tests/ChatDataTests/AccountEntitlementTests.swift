@@ -5,6 +5,14 @@ import XCTest
 
 @MainActor
 final class AccountEntitlementTests: XCTestCase {
+  func testModelGroupLabelsUseTheSandboxCLIForEachProvider() async throws {
+    let api = ChatHTTPFixture.api { try ModelHTTPFixtures.response($0) }
+    let config = try await ChatModelService(client: api.client).load()
+    XCTAssertEqual(config.providerLabels["codex"], "Codex 1.4.0")
+    XCTAssertEqual(config.providerLabels["claude"], "Claude Code 2.1.6")
+    XCTAssertEqual(config.providerLabels["antigravity"], "Antigravity 1.6.2")
+  }
+
   func testARetiredEffortFallsBackToTheProvidersDefaultWithoutResubmittingIt() async throws {
     let api = ChatHTTPFixture.api { try ModelHTTPFixtures.response($0) }
     let config = try await ChatModelService(client: api.client).load()

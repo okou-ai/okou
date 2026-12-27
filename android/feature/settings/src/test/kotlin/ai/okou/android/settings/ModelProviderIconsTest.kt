@@ -31,23 +31,25 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     @After fun closeOwner() = scope.cancel()
 
     @Test
-    fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
+    fun modelListShowsVersionedGroupsAndKeepsUnversionedProvidersAtEveryFontSize() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
         val choices =
             listOf(
-                modelChoice("gpt-5.6-sol", "GPT 5.6 Sol", ModelProvider.CODEX),
+                modelChoice("gpt-5.6-sol", "GPT 5.6 Sol", ModelProvider.CODEX, "Codex 1.4.0"),
                 modelChoice("claude-sonnet-5", "Claude Sonnet 5", ModelProvider.CLAUDE),
                 modelChoice(
                     "gemini-4-neon",
                     "Gemini 4 Neon",
                     ModelProvider.ANTIGRAVITY,
+                    "Antigravity 1.6.2",
                     reconnectRequired = true,
                 ),
                 modelChoice(
                     "gpt-pro-restricted",
                     "GPT Pro Restricted",
                     ModelProvider.CODEX,
+                    "Codex 1.4.0",
                     canSelect = false,
                 ),
             )
@@ -80,7 +82,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
         }
-        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) compose
+        for (company in listOf("Codex 1.4.0", "Claude Code", "Antigravity 1.6.2")) compose
             .onNode(hasText(company) and isHeading())
             .assertExists()
         compose
@@ -534,6 +536,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         id: String,
         label: String,
         provider: ModelProvider,
+        providerLabel: String? = null,
         canSelect: Boolean = true,
         reconnectRequired: Boolean = false,
     ) =
@@ -546,6 +549,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             fastMultiplier = null,
             reconnectRequired = reconnectRequired,
             provider = provider,
+            providerLabel = providerLabel,
         )
 
     private fun dialogSelectable(title: String) =

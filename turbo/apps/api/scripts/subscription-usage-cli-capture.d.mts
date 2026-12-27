@@ -32,12 +32,14 @@ export function createCodexUsageBody(
   nowSeconds?: number,
 ): Record<string, unknown>;
 
+export function readBuildTemplateCliVersions(): Promise<{
+  readonly claudeCodeVersion: string;
+  readonly codexCliVersion: string;
+  readonly agyVersion: string;
+}>;
+
 export function readCliVersions(): Promise<{
-  readonly pinned: {
-    readonly claudeCodeVersion: string;
-    readonly codexCliVersion: string;
-    readonly agyVersion: string;
-  };
+  readonly pinned: Awaited<ReturnType<typeof readBuildTemplateCliVersions>>;
   readonly installed: {
     readonly codex: string;
     readonly claude: string;

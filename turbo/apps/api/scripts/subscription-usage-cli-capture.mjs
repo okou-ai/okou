@@ -182,7 +182,7 @@ export function createCodexUsageBody(
   };
 }
 
-async function readBuildTemplateCliVersions() {
+export async function readBuildTemplateCliVersions() {
   const script = await readFile(buildTemplatePath, "utf8");
   const lines = script.split(/\r?\n/);
   const extract = (name) => {

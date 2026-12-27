@@ -11,7 +11,10 @@ public enum ModelHTTPFixtures {
     {"enabled":["subscriptionLinkingEntry"]}
     """
   public static let userModels = """
-    {"preference":\(preference),"models":[
+    {"preference":\(preference),"providerClis":{
+    "codex":{"name":"Codex","version":"1.4.0"},
+    "claude":{"name":"Claude Code","version":"2.1.6"},
+    "antigravity":{"name":"Antigravity","version":"1.6.2"}},"models":[
     {"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},
     {"id":"codex-model","name":"Codex Example","shortName":"Codex","provider":"codex","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium","tiers":["priority"],"fastMultiplier":3.75},
     {"id":"claude-model","name":"Claude Example","shortName":"Claude","provider":"claude","efforts":["low","medium","high","extra","max"],"defaultEffort":"high"}]}

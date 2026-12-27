@@ -5,6 +5,7 @@ import type { PersonalSubscriptionProviderType } from "@okouai/api-contracts/con
 import type { V2ModelItem } from "@okouai/api-contracts/contracts/models";
 import {
   isV2ModelConfigurable,
+  subscriptionTypeToV2ModelProvider,
   v2ModelProviderToSubscriptionType,
   v2ModelSupportsTier,
 } from "@okouai/api-contracts/contracts/v2-model-helpers";
@@ -311,7 +312,12 @@ function groupModelsByProvider(
 
 function usePlanGroupTitle() {
   const { t } = useTranslation();
+  const providerClis = useLastResolved(userModels$)?.providerClis;
   return (type: PersonalSubscriptionProviderType) => {
+    const cli = providerClis?.[subscriptionTypeToV2ModelProvider(type)];
+    if (cli) {
+      return `${cli.name} ${cli.version}`;
+    }
     switch (type) {
       case "codex-oauth-token": {
         return t(($) => {

@@ -415,15 +415,15 @@ private struct ChatModelPickerContent: View {
         let rows = configuration.models.filter {
           ($0.selectedModel == nil ? "built-in" : $0.providerType) == type
         }
-        if !rows.isEmpty {
+        if let first = rows.first {
           Section {
             ForEach(rows) { row in modelRow(row, configuration: configuration) }
           } header: {
-            // Allowance lives on the Subscriptions page; the header only names the provider.
             if let provider = PersonalSubscriptionType(rawValue: type) {
+              let label = configuration.providerLabels[first.provider]
               HStack(spacing: OkouSpace.sm) {
                 SubscriptionBrandIcon(type: provider)
-                Text(providerTitle(provider))
+                Text(verbatim: label ?? providerTitle(provider))
               }
               .okouSectionHeader()
             }

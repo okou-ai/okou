@@ -311,9 +311,16 @@ data class UserModelsModelsItem(
 )
 
 @Serializable
+data class UserModelsProviderClisValue(
+    val `name`: String,
+    val `version`: String,
+)
+
+@Serializable
 data class UserModels(
     val `preference`: UserModelsPreference,
     val `models`: List<UserModelsModelsItem>,
+    val `providerClis`: Map<String, UserModelsProviderClisValue>? = null,
 )
 
 @Serializable
