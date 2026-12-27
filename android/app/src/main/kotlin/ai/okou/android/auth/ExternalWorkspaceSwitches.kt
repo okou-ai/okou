@@ -19,10 +19,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-// The third transient entry failure changes the screen while the same read keeps retrying.
-private val SessionUiState.retryingInitialEntry: Boolean
-    get() = entryReadFailed && retrying
-
 /** Inboxes own chat destinations. A switch only owns the work to reach their workspace. */
 internal class ExternalWorkspaceSwitches(
     private val scope: CoroutineScope,
@@ -31,8 +27,7 @@ internal class ExternalWorkspaceSwitches(
     private val taps: NotificationTapInbox?,
     private val entries: AppEntryInbox?,
     private val shares: IncomingShareInbox?,
-    private val entryWorkspace: () -> String?,
-    private val activate: suspend (NativeSession, String, (NativeSession?) -> Boolean) -> Boolean,
+    private val activate: suspend (Activation) -> Boolean,
 ) {
     private class Request(
         val id: String,
@@ -52,7 +47,7 @@ internal class ExternalWorkspaceSwitches(
         fun accepts(request: Request, session: NativeSession, ui: SessionUiState): Boolean =
             request.userId == session.userId &&
                 (ui.stage != SessionStage.AccessRemoved || trackedId == request.id) &&
-                (ui.stage != SessionStage.Unavailable || ui.working || ui.retryingInitialEntry)
+                ui.canHandleChatLaunch
     }
 
     private val notifications = Source {
@@ -70,7 +65,7 @@ internal class ExternalWorkspaceSwitches(
     private val mutableFailureId = MutableStateFlow<String?>(null)
     val failureId = mutableFailureId.asStateFlow()
 
-    private enum class Outcome {
+    enum class Outcome {
         Selected,
         Failed,
         Superseded,
@@ -79,29 +74,42 @@ internal class ExternalWorkspaceSwitches(
     private fun Source.matching(session: NativeSession, workspaceId: String): Request? =
         current()?.takeIf { it.workspaceId == workspaceId && accepts(it, session, state.value) }
 
-    private inner class Activation(
+    inner class Activation(
         val session: NativeSession,
         val workspaceId: String,
-        var initialMemberships: List<WorkspaceMembership>?,
     ) {
         // The collector can still be queued when a lookup or selection resumes.
-        fun current(live: NativeSession? = auth.value.session): Request? {
+        private fun current(live: NativeSession?): Request? {
             if (!live.sameSignIn(session)) return null
             return sources.firstNotNullOfOrNull { it.matching(session, workspaceId) }
         }
 
-        val outcome = CompletableDeferred<Outcome>()
+        fun isCurrent(live: NativeSession? = auth.value.session) = current(live) != null
 
-        fun cancel(result: Outcome = Outcome.Superseded) {
-            job.cancel()
-            outcome.complete(result)
+        private val outcome = CompletableDeferred<Outcome>()
+
+        suspend fun awaitOutcome(): Outcome = outcome.await()
+
+        fun start() {
+            job.start()
         }
 
-        val job: Job =
+        fun reject() {
+            activations.remove(workspaceId)
+            job.cancel()
+            outcome.complete(fail(current(auth.value.session)))
+        }
+
+        fun cancel() {
+            job.cancel()
+            outcome.complete(Outcome.Superseded)
+        }
+
+        private val job: Job =
             scope.launch(start = CoroutineStart.LAZY) {
                 val selected =
                     try {
-                        activate(session, workspaceId) { current(it) != null }
+                        activate(this@Activation)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -109,16 +117,19 @@ internal class ExternalWorkspaceSwitches(
                     }
                 currentCoroutineContext().ensureActive()
                 activations.remove(workspaceId)
-                outcome.complete(if (selected) Outcome.Selected else fail(current()))
+                outcome.complete(
+                    if (selected) Outcome.Selected else fail(current(auth.value.session)),
+                )
             }
     }
 
     // At most one live target per source. Clearing one inbox must leave the other alone.
     private val activations = mutableMapOf<String, Activation>()
 
-    private var initialSwitch: Activation? = null
+    val hasPendingShare: Boolean
+        get() = !shares?.pending?.value.isNullOrEmpty()
 
-    fun observe() {
+    fun observe(onChange: () -> Unit) {
         if (taps == null && entries == null) return
         // Main.immediate could see the gap between clearing the other inbox and submitting
         // the replacement in the same Activity callback. Read both after that callback.
@@ -126,40 +137,28 @@ internal class ExternalWorkspaceSwitches(
             combine(
                     taps?.pending ?: flowOf(null),
                     entries?.pending ?: flowOf(null),
+                    shares?.pending ?: flowOf(emptyList()),
                     state,
-                ) { _, _, _ ->
+                ) { _, _, _, _ ->
                     Unit
                 }
-                .collect { update() }
+                .collect { onChange() }
         }
-        if (shares != null) {
-            scope.launch {
-                shares.pending.collect {
-                    if (shares.pending.value.isNotEmpty()) clearRequests()
-                }
-            }
-        }
-    }
-
-    private fun selectingWorkspace(): String? {
-        val switch = state.value.workspaceSwitch ?: return entryWorkspace()
-        if (switch.failed) return null
-        return if (switch.kind == WorkspaceSwitchKind.Switch) switch.target else switch.workspaceId
     }
 
     // The picker or switcher owns the error. A waiting chat must not retry its selection.
-    fun selectionFailed() {
-        val workspaceId = selectingWorkspace() ?: return
+    fun selectionFailed(workspaceId: String?) {
+        if (workspaceId == null) return
         val session = auth.value.session ?: return
         for (source in sources) source.matching(session, workspaceId)?.discard()
     }
 
-    private fun update() {
+    fun update(selectingWorkspace: String?, route: (Activation) -> Unit) {
         val ui = state.value
         val snapshot = auth.value
         val session = snapshot.session
         for (activation in activations.values.toList()) {
-            if (activation.current() == null) {
+            if (!activation.isCurrent()) {
                 activations.remove(activation.workspaceId)
                 activation.cancel()
             }
@@ -181,49 +180,15 @@ internal class ExternalWorkspaceSwitches(
             if (ui.stage == SessionStage.Restoring) continue
             val activeWorkspace =
                 ui.ready?.identity?.workspaceId ?: ui.opening?.identity?.workspaceId
-            if (
-                activeWorkspace == request.workspaceId ||
-                    selectingWorkspace() == request.workspaceId
-            )
+            if (activeWorkspace == request.workspaceId || selectingWorkspace == request.workspaceId)
                 continue
             source.trackedId = request.id
-            if (request.workspaceId in activations) continue
-            val initial =
-                (ui.stage == SessionStage.LoadingWorkspace || ui.retryingInitialEntry) &&
-                    (!snapshot.complete || !session.active || session.workspaceId == null)
-            if (initial && ui.memberships.none { it.id == request.workspaceId }) continue
-            val activation =
-                Activation(session, request.workspaceId, ui.memberships.takeIf { initial })
-            activations[request.workspaceId] = activation
-            if (initial) initialSwitch = activation
-            activation.job.start()
+            route(
+                activations.getOrPut(request.workspaceId) {
+                    Activation(session, request.workspaceId)
+                },
+            )
         }
-    }
-
-    // An inbox emission may still be queued when both startup reads finish.
-    suspend fun shouldResumeEntry(): Boolean {
-        update()
-        while (true) {
-            val attempt = initialSwitch ?: return true
-            val outcome = attempt.outcome.await()
-            update()
-            if (initialSwitch === attempt) {
-                initialSwitch = null
-                return outcome == Outcome.Superseded
-            }
-        }
-    }
-
-    fun takeInitialMemberships(session: NativeSession): List<WorkspaceMembership>? {
-        val attempt = initialSwitch ?: return null
-        initialSwitch = null
-        if (
-            !session.sameSignIn(attempt.session) ||
-                session.workspaceId != attempt.workspaceId ||
-                attempt.current() == null
-        )
-            return null
-        return attempt.initialMemberships
     }
 
     private fun fail(request: Request?): Outcome {
@@ -245,7 +210,6 @@ internal class ExternalWorkspaceSwitches(
 
     fun cancel() {
         sources.forEach { it.trackedId = null }
-        initialSwitch = null
         activations.values.forEach { it.cancel() }
         activations.clear()
         clearFailure()
@@ -269,16 +233,12 @@ internal class ExternalWorkspaceSwitches(
     }
 
     fun confirmMemberships(memberships: List<WorkspaceMembership>) {
-        // A retry can replace the list while selection is still pending.
-        initialSwitch?.initialMemberships = memberships
         for (source in sources) {
             val request = source.current() ?: continue
             if (memberships.any { it.id == request.workspaceId }) continue
             val activation = activations[request.workspaceId]
-            if (source.trackedId != request.id && activation?.current()?.id != request.id) continue
-            // Losing access fails the current launch even though its job must stop.
-            val result = fail(request)
-            activations.remove(request.workspaceId)?.cancel(result)
+            if (activation != null) activation.reject()
+            else if (source.trackedId == request.id) fail(request)
         }
     }
 
