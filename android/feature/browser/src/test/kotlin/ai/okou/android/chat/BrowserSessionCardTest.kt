@@ -421,7 +421,10 @@ class BrowserSessionCardTest {
                 assertEquals(Color.Red, center())
                 shot.set("Second" to "/second.png?X-Amz-Signature=sig1")
                 emitBrowserChange(changes)
-                awaitLatch(entered)
+                compose.waitUntil("Second summary and pending screenshot download", 5_000) {
+                    compose.onNodeWithText("Second", substring = true).isDisplayed() &&
+                        entered.count == 0L
+                }
                 assertEquals(Color.Red, center())
 
                 compose.runWithManualClock {
