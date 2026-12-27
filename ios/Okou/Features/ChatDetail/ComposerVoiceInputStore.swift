@@ -453,6 +453,7 @@ final class ComposerVoiceInputStore {
         return
       }
       _ = await preparationTask?.result
+      await session.discardStaging(recordingID: id)
       let hasPreparedText = await session.hasPreparedText
       guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !hasPreparedText {

@@ -220,6 +220,7 @@ import { teamsConnectRoutes } from "./routes/teams-connect";
 import { teamsOauthRoutes } from "./routes/teams-oauth";
 import { uploadsCompleteRoutes } from "./routes/uploads-complete";
 import { uploadsMultipartRoutes } from "./routes/uploads-multipart";
+import { uploadsVoiceRoutes } from "./routes/uploads-voice";
 import { uploadsPrepareRoutes } from "./routes/uploads-prepare";
 import { usageMembersRoutes } from "./routes/usage-members";
 import { usageRecordRoutes } from "./routes/usage-record";
@@ -511,6 +512,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...uploadsMultipartRoutes,
   ...prefillRoutes,
   ...uploadsPrepareRoutes,
+  ...uploadsVoiceRoutes,
   ...presentationTemplatesRoutes,
   ...userTemplatesRoutes,
   ...registryResourceDownloadRoutes,

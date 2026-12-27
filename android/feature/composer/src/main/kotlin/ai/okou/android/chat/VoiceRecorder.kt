@@ -117,7 +117,10 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
     @SuppressLint(
         "MissingPermission",
     ) // The foreground composer checks RECORD_AUDIO before starting.
-    suspend fun record(progress: (Int, Float) -> Unit): VoiceResult? =
+    suspend fun record(
+        upload: VoiceOpusUpload? = null,
+        progress: (Int, Float) -> Unit,
+    ): VoiceResult? =
         withContext(Dispatchers.IO) {
             if (requestedAction != null) return@withContext null
             val minimum =
@@ -167,6 +170,7 @@ internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
                             VoiceAction.Draft,
                         )
                     }
+                    if (count > 0) upload?.push(samples, size, count)
                     size += count
                     if (now - lastUpdate >= VoiceLevelMillis) {
                         var peak = 0

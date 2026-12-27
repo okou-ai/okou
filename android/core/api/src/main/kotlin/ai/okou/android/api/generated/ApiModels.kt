@@ -216,6 +216,23 @@ data class PolishedVoice(
 )
 
 @Serializable
+data class VoicePacketRequest(
+    val `recordingId`: String,
+    val `offset`: Long,
+    val `packets`: List<String>,
+    val `samples`: Long? = null,
+    val `preSkip`: Long? = null,
+    val `discard`: Boolean? = null,
+)
+
+@Serializable
+data class VoicePacketReceipt(
+    val `offset`: Long,
+    val `fileId`: String? = null,
+    val `size`: Long? = null,
+)
+
+@Serializable
 enum class PrepareChatUploadRequestPurpose {
     @SerialName("artifact") ARTIFACT,
 }

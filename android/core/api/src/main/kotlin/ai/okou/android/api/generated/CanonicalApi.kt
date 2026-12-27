@@ -369,6 +369,12 @@ interface CanonicalApi {
         @Body body: PolishVoiceRequest,
     ): Response<PolishedVoice>
 
+    @PATCH("/api/uploads/voice")
+    suspend fun `uploadVoicePackets`(
+        @Header("Authorization") token: String,
+        @Body body: VoicePacketRequest,
+    ): Response<VoicePacketReceipt>
+
     @POST("/api/uploads/prepare")
     suspend fun `prepareChatUpload`(
         @Header("Authorization") token: String,

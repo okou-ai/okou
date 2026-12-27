@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.PolishVoiceRequest
+import ai.okou.android.api.generated.VoicePacketRequest
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.validateTransportUrl
 import java.io.File
@@ -39,6 +40,11 @@ class CanonicalVoiceService(
     fun withReadGate(canRead: () -> Boolean): CanonicalVoiceService =
         CanonicalVoiceService(api, transfers, canRead, allowLoopbackCleartext)
 
+    internal suspend fun patchVoice(body: VoicePacketRequest) = api.write { token ->
+        check(canRead())
+        uploadVoicePackets(token, body)
+    }
+
     override suspend fun resolve(fileId: String): HttpUrl {
         val response = readWithBoundedRetry(canRead) { api.resolveChatUpload(fileId) }
         val url = response.downloadUrl.toHttpUrl()
@@ -54,7 +60,11 @@ class CanonicalVoiceService(
                 }
             if (local != null) return local
         }
-        return transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+        val audio = transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+        // Synced clips may be Opus. The transcription API still takes 16 kHz PCM WAV.
+        return if (audio.size >= 4 && audio.copyOf(4).contentEquals("OggS".toByteArray())) {
+            withContext(Dispatchers.IO) { decodeVoiceWav(audio) }
+        } else audio
     }
 
     override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int): String? {

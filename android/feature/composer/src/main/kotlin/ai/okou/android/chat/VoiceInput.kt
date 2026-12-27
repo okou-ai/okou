@@ -61,11 +61,14 @@ internal class VoiceCapture(
             else -> hit
         }
 
-    suspend fun record(): VoiceResult? = recorder.record { elapsed, level ->
-        seconds = elapsed
-        levels = levels.takeLast(MaxVoiceLevels - 1) + level
-        lastSampleNanos = System.nanoTime()
-    }
+    var upload: VoiceOpusUpload? = null
+
+    suspend fun record(): VoiceResult? =
+        recorder.record(upload) { elapsed, level ->
+            seconds = elapsed
+            levels = levels.takeLast(MaxVoiceLevels - 1) + level
+            lastSampleNanos = System.nanoTime()
+        }
 
     fun finish(action: VoiceAction = VoiceAction.Draft) {
         recorder.finish(action)
@@ -195,17 +198,25 @@ internal class VoiceInput(
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             model.draftInput(draftKey, target.key).use { draft ->
                 playback?.beginCapture(session)
+                val upload =
+                    if (mode != VoiceMode.Dictation && voiceService is CanonicalVoiceService) {
+                        VoiceOpusUpload(model.viewModelScope, voiceService::patchVoice)
+                    } else null
+                session.upload = upload
                 val result =
                     try {
                         record(session)
                     } catch (cancelled: CancellationException) {
+                        upload?.discard()
                         throw cancelled
                     } catch (_: Exception) {
                         null
                     } finally {
+                        upload?.stop()
                         playback?.endCapture(session)
                         capture = null
                     }
+                if (session.discarded || result == null) upload?.discard()
                 if (session.discarded) return@launch
                 if (result == null) {
                     if (!session.interrupted) error = R.string.voice_record_failed
@@ -222,13 +233,14 @@ internal class VoiceInput(
                         else -> result.action
                     }
                 when (action) {
-                    VoiceAction.Draft -> save(draft, result.wav)
+                    VoiceAction.Draft -> save(draft, result.wav, upload)
                     VoiceAction.Text -> {
+                        upload?.discard()
                         if (session.holding) editor.editor.keyboardRequested = true
                         dictate(input, draft, result.wav, null)
                     }
                     VoiceAction.Send -> {
-                        val key = save(draft, result.wav) ?: return@launch
+                        val key = save(draft, result.wav, upload) ?: return@launch
                         if (input != null) sendAfterUpload(key, input, content)
                     }
                 }
@@ -236,10 +248,13 @@ internal class VoiceInput(
         }
     }
 
-    private fun save(draft: DraftInput, wav: ByteArray): String? {
+    private fun save(draft: DraftInput, wav: ByteArray, upload: VoiceOpusUpload? = null): String? {
         if (dictationOnly) return null
-        val key = model.addVoice(draft, wav)
-        if (key == null) error = R.string.voice_record_failed
+        val key = model.addVoice(draft, wav, upload)
+        if (key == null) {
+            upload?.discard()
+            error = R.string.voice_record_failed
+        }
         return key
     }
 

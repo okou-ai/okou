@@ -719,6 +719,10 @@ async function main(mode) {
     triggers: { crons },
     mtls_certificates: googleCertificates,
     r2_buckets: storageBindings(runtime, account),
+    durable_objects: {
+      bindings: [{ name: "VOICE_UPLOADS", class_name: "VoiceUpload" }],
+    },
+    migrations: [{ tag: "voice-v1", new_sqlite_classes: ["VoiceUpload"] }],
   };
   const packed = packSecrets(validated);
   console.log(

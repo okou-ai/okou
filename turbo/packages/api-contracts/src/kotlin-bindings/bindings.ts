@@ -1538,6 +1538,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: voiceIoPolishSegmentsContract.post,
   },
   {
+    name: "uploadVoicePackets",
+    request: "VoicePacketRequest",
+    response: "VoicePacketReceipt",
+    route: uploadsContract.voice,
+  },
+  {
     name: "prepareChatUpload",
     request: "PrepareChatUploadRequest",
     response: "PrepareChatUploadResult",
@@ -2745,6 +2751,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "PolishedVoice",
     schema: voiceIoPolishSegmentsContract.post.responses[200],
+    direction: "output",
+  },
+  {
+    name: "VoicePacketRequest",
+    schema: uploadsContract.voice.body,
+    direction: "input",
+  },
+  {
+    name: "VoicePacketReceipt",
+    schema: uploadsContract.voice.responses[200],
     direction: "output",
   },
   {

@@ -4,6 +4,11 @@ export function createTestWorker(
   contents: string,
   options: Pick<
     V4WorkerOptions,
-    "name" | "bindings" | "hyperdrives" | "outboundService"
+    | "name"
+    | "bindings"
+    | "hyperdrives"
+    | "outboundService"
+    | "r2Buckets"
+    | "durableObjects"
   >,
 ): Promise<Miniflare>;
