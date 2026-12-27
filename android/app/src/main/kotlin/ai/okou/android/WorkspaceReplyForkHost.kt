@@ -66,7 +66,7 @@ internal fun WorkspaceReplyForkHost(
                     )
                         openLatest(id)
                 } finally {
-                    result = null
+                    if (result == id) result = null
                 }
             }
         }

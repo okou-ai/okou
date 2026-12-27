@@ -370,7 +370,9 @@ deletion behavior.
   running (reopening that reply shows pending progress). Uncertain outcomes
   reconcile with the same submission; failures stay inline preserving draft and
   model. Acceptance returns to the source reading position with
-  `New chat created` and optional `Open`.
+  `New chat created` and optional `Open`. If another fork succeeds in the
+  same conversation while the notice is visible, the new notice gets its
+  own display time and `Open` leads to the latest chat.
 - **iOS:** Launched from text selection only, presenting a fitted native sheet
   titled `New chat` with no header banner above the prefilled quote and
   composer. Interactive swipe dismissal and close controls are blocked while
@@ -891,8 +893,9 @@ syncs.
     `200ms` exit/re-entry motion, `Accept suggestion` `300ms` guard, immediate
     per-chat model saves, mixed cross-device drafts (including retired video
     templates around quotes), system share into empty vs. non-empty drafts,
-    `Fork chat` adaptive panel, and Automation `Queue` badge/panel skip and
-    `Stop` error recovery.
+    and Automation `Queue` badge/panel skip and `Stop` error recovery.
+  - Verify the `Fork chat` adaptive panel and that `Open` leads to the latest
+    chat after two quick forks. Leaving the source dismisses the notice.
   - Open and dismiss `Queue` with each combination of touch and keyboard.
     Check the button and the empty-queue timeline fallback. A touch return
     leaves both unfocused, including after switching back to the keyboard.
