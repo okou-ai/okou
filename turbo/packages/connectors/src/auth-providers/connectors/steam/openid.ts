@@ -75,6 +75,7 @@ function validateSignedFields(params: Readonly<Record<string, string>>): void {
     if (!signedFields.has(field)) {
       throw new Error("Steam OpenID callback did not sign required fields");
     }
+    requiredOpenIdParam(params, `openid.${field}`);
   }
 }
 

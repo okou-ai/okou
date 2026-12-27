@@ -40,9 +40,10 @@ function signIn(actor: ApiTestUser) {
 
 /** Steam's check_authentication answer; flip `valid` to model Steam rejecting assertions. */
 function steamVerifies() {
-  const verification = { valid: true };
+  const verification = { valid: true, requests: 0 };
   server.use(
     http.post(STEAM_ENDPOINT, () => {
+      verification.requests++;
       return HttpResponse.text(
         `ns:http://specs.openid.net/auth/2.0\nis_valid:${String(verification.valid)}\n`,
       );
@@ -142,26 +143,41 @@ async function connectSteam(actor: ApiTestUser) {
   return await connectors.readDefaultBuiltinAccount(actor, "steam");
 }
 
+async function boundSteamAttempt() {
+  mockEnv("APP_URL", "https://app.okou.ai");
+  const verification = steamVerifies();
+  const actor = bdd.user();
+  const proof = randomBytes(32).toString("base64url");
+  const started = await accept(
+    startRequest(
+      actor,
+      { intent: "add" },
+      "ios-https",
+      createHash("sha256").update(proof).digest("hex"),
+    ),
+    [200],
+  );
+  const client = setupApp({
+    context,
+    routes: connectorOAuthCompletionRoutes,
+  })(connectorOAuthCompletionContract);
+  return {
+    actor,
+    verification,
+    client,
+    query: steamAssertion(started.body.authorizationUrl),
+    body: {
+      kind: "return",
+      attemptId: started.body.oauthAttemptId,
+      proof,
+    } as const,
+  };
+}
+
 describe("Steam OpenID connector", () => {
-  it("checks the bound OpenID purpose and return URL before consuming the Steam attempt", async () => {
-    mockEnv("APP_URL", "https://app.okou.ai");
-    steamVerifies();
-    const actor = bdd.user();
-    const proof = randomBytes(32).toString("base64url");
-    const startResponse = await accept(
-      startRequest(
-        actor,
-        { intent: "add" },
-        "ios-https",
-        createHash("sha256").update(proof).digest("hex"),
-      ),
-      [200],
-    );
-    const query = steamAssertion(startResponse.body.authorizationUrl);
-    const client = setupApp({
-      context,
-      routes: connectorOAuthCompletionRoutes,
-    })(connectorOAuthCompletionContract);
+  it("checks the bound OpenID purpose and assertion before consuming the Steam attempt", async () => {
+    const { actor, client, query, body, verification } =
+      await boundSteamAttempt();
     const headers = signIn(actor);
     await accept(
       client.submitReturn({
@@ -172,12 +188,10 @@ describe("Steam OpenID connector", () => {
       }),
       [400],
     );
-    const body = {
-      kind: "return",
-      attemptId: startResponse.body.oauthAttemptId,
-      proof,
-    } as const;
+    const { "openid.response_nonce": _nonce, ...withoutNonce } = query;
     const mismatches: Record<string, string>[] = [
+      withoutNonce,
+      { ...query, "openid.assoc_handle": "" },
       { ...query, "openid.return_to": "https://other.example" },
       { ...query, "openid.op_endpoint": "https://other.example/openid" },
       { ...query, "openid.realm": "https://other.example/" },
@@ -202,6 +216,8 @@ describe("Steam OpenID connector", () => {
         [400],
       );
     }
+    expect(verification.requests).toBe(0);
+    await accept(completionRequest(actor, body.attemptId), [404]);
     const staged = await accept(
       client.submitReturn({ body: { target: STEAM_TARGET, query } }),
       [200],
@@ -214,7 +230,52 @@ describe("Steam OpenID connector", () => {
       [200],
     );
     expect(verified.body.status).toBe("success");
+    expect(verification.requests).toBe(1);
     await accept(completionRequest(actor, body.attemptId), [200]);
+  });
+
+  it("accepts a Steam browser cancellation without assertion fields and retires the pending return", async () => {
+    const { actor, client, query, body, verification } =
+      await boundSteamAttempt();
+    const pending = await accept(
+      client.submitReturn({ body: { target: STEAM_TARGET, query } }),
+      [200],
+    );
+    const redirect = await accept(
+      callbackClient().callback({
+        params: { connectorSlug: "steam" },
+        query: {
+          state: query.state,
+          "openid.ns": query["openid.ns"],
+          "openid.mode": "cancel",
+        },
+        headers: {},
+      }),
+      [307],
+    );
+    const location = new URL(redirect.headers.get("location") ?? "");
+    const ticket = new URLSearchParams(location.hash.slice(1)).get("ticket");
+    if (!ticket) {
+      throw new Error("Missing Steam cancellation ticket");
+    }
+    const headers = signIn(actor);
+    const cancelled = await accept(
+      client.complete({ headers, body: { ...body, ticket } }),
+      [200],
+    );
+    expect(cancelled.body).toStrictEqual({
+      status: "error",
+      message: "Connector authorization cancelled",
+    });
+    await accept(
+      client.complete({
+        headers,
+        body: { ...body, ticket: pending.body.ticket },
+      }),
+      [400],
+    );
+    expect(verification.requests).toBe(0);
+    await accept(completionRequest(actor, body.attemptId), [404]);
   });
 
   it("connectors-openid.bdd-001 returns the native attempt after Steam verifies the assertion", async () => {
