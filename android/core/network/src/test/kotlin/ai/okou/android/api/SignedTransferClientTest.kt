@@ -254,6 +254,7 @@ class SignedTransferClientTest {
 
             // Unknown total size (*) in 206 marks truncated with null totalBytes.
             assertPrefix("/stream.log", partial("bytes 0-8/*", "123456789"), "12345678", true, null)
+            assertPrefix("/short.log", partial("bytes 0-3/*", "1234"), "1234", true, null)
 
             // Non-zero start offset in 206 fails closed instead of showing mid-file bytes.
             enqueue(partial("bytes 5-12/100", "56789012"))
@@ -269,13 +270,15 @@ class SignedTransferClientTest {
             val response = MockResponse().setResponseCode(200).setBody("abcdefghijklmno")
             assertPrefix("/no-range.log", response, "abcdefgh", true, 15L)
 
-            // Chunked 200 OK larger than limit -> truncated with null totalBytes.
+            // An unknown-length response crosses several buffer boundaries before the probe.
+            val prefix = "0123456789".repeat(2000)
             assertPrefix(
                 "/chunked.log",
-                MockResponse().setChunkedBody("0123456789abcdef", 3),
-                "01234567",
+                MockResponse().setChunkedBody(prefix + "tail", 503),
+                prefix,
                 true,
                 null,
+                maximumBytes = prefix.length.toLong(),
             )
 
             // Empty 0-byte file on R2 / host-worker returns 416 bytes */0 without retry.
@@ -313,10 +316,11 @@ class SignedTransferClientTest {
             body: String,
             truncated: Boolean,
             totalBytes: Long?,
+            maximumBytes: Long = 8,
         ) {
             server.enqueue(response)
-            val actual = transfers.downloadPrefix(server.url(path), 8)
-            assertEquals("bytes=0-8", server.requireRequest().getHeader("Range"))
+            val actual = transfers.downloadPrefix(server.url(path), maximumBytes)
+            assertEquals("bytes=0-$maximumBytes", server.requireRequest().getHeader("Range"))
             assertEquals(body, actual.bytes.decodeToString())
             assertEquals(truncated, actual.truncated)
             assertEquals(totalBytes, actual.totalBytes)
