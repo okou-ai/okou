@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.137.0](https://github.com/okou-ai/okou/compare/ios-v0.136.0...ios-v0.137.0) (2026-12-27)
+
+
+### Features
+
+* show sandbox cli versions in the model picker on web, ios and android ([#60217](https://github.com/okou-ai/okou/issues/60217)) ([8c1cfcd](https://github.com/okou-ai/okou/commit/8c1cfcd2a2d807fb2dd1fc5ee5943fc66d7a36df))
+
+
+### Bug Fixes
+
+* **ios:** show cloud browser availability before the first message ([#60175](https://github.com/okou-ai/okou/issues/60175)) ([69e69f5](https://github.com/okou-ai/okou/commit/69e69f57005273fd8f75f454ebcb5aa83d3206bb))
+
 ## [0.136.0](https://github.com/okou-ai/okou/compare/ios-v0.135.2...ios-v0.136.0) (2026-12-26)
 
 

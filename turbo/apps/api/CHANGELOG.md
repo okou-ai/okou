@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.116.0](https://github.com/okou-ai/okou/compare/api-v3.115.17...api-v3.116.0) (2026-12-27)
+
+
+### Features
+
+* show sandbox cli versions in the model picker on web, ios and android ([#60217](https://github.com/okou-ai/okou/issues/60217)) ([8c1cfcd](https://github.com/okou-ai/okou/commit/8c1cfcd2a2d807fb2dd1fc5ee5943fc66d7a36df))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.112.0
+    * @okouai/core bumped to 8.1040.0
+    * @okouai/db bumped to 3.53.14
+    * @okouai/pi-agent-runtime bumped to 1.59.70
+
 ## [3.115.17](https://github.com/okou-ai/okou/compare/api-v3.115.16...api-v3.115.17) (2026-12-26)
 
 
