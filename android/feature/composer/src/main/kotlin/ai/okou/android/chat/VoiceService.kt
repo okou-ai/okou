@@ -18,8 +18,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
+data class VoicePlaybackSource(val url: HttpUrl, val durationSeconds: Double?)
+
 interface VoiceService {
-    suspend fun resolve(fileId: String): HttpUrl
+    suspend fun resolve(fileId: String): VoicePlaybackSource
 
     suspend fun readClip(file: File?, fileId: String?): ByteArray
 
@@ -45,11 +47,14 @@ class CanonicalVoiceService(
         uploadVoicePackets(token, body)
     }
 
-    override suspend fun resolve(fileId: String): HttpUrl {
+    override suspend fun resolve(fileId: String): VoicePlaybackSource {
         val response = readWithBoundedRetry(canRead) { api.resolveChatUpload(fileId) }
         val url = response.downloadUrl.toHttpUrl()
         validateTransportUrl(url, allowLoopbackCleartext = allowLoopbackCleartext)
-        return url
+        return VoicePlaybackSource(
+            url,
+            response.voiceDurationSeconds?.takeIf { it.isFinite() && it > 0 },
+        )
     }
 
     override suspend fun readClip(file: File?, fileId: String?): ByteArray {
@@ -60,7 +65,7 @@ class CanonicalVoiceService(
                 }
             if (local != null) return local
         }
-        val audio = transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+        val audio = transfers.download(resolve(checkNotNull(fileId)).url, MaxVoiceBytes)
         // Synced clips may be Opus. The transcription API still takes 16 kHz PCM WAV.
         return if (audio.size >= 4 && audio.copyOf(4).contentEquals("OggS".toByteArray())) {
             withContext(Dispatchers.IO) { decodeVoiceWav(audio) }

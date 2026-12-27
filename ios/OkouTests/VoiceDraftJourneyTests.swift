@@ -144,6 +144,20 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
   }
 
+  func testVoiceTimingUsesRecordedSamplesInsteadOfThePreviewAssetsDuration() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service, audio: true)
+    let id = VoiceComposerFixture.voiceClipID
+    let playback = session.draft.voicePlayback
+    let original = await playback.duration([id])
+    XCTAssertGreaterThan(try XCTUnwrap(original), 0)
+    service.state.value.withLock { $0.samples = 4_936_704 }
+    let duration = await playback.duration([id])
+    XCTAssertEqual(try XCTUnwrap(duration), 308.544, accuracy: 0.0001)
+    let combined = await playback.duration([id, id])
+    XCTAssertEqual(try XCTUnwrap(combined), 617.088, accuracy: 0.0001)
+  }
+
   func testPrivateVoiceMessageAppearsAsAPlayableClipWithoutTranscription() async throws {
     let ready = expectation(description: "Player resolves the uploaded file")
     let service = VoiceComposerFixture(clipRead: ready)

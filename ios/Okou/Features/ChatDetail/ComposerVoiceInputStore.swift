@@ -420,6 +420,23 @@ final class ComposerVoiceInputStore {
     return true
   }
 
+  private func checkTranscriptionQuota(usingSavedRecording: Bool, owner: UUID) async throws -> Bool
+  {
+    if usingSavedRecording || quotaTask == nil {
+      quotaTask?.cancel()
+      quotaTask = checkQuota()
+      quotaAllowed = false
+    }
+    guard let quotaTask else { throw VoiceDraftError.unavailable }
+    do { try await quotaTask.value } catch {
+      guard generation == owner else { return false }
+      phase = .saved
+      reportQuotaFailure(error)
+      return false
+    }
+    return generation == owner
+  }
+
   func finish(
     asAudio: Bool? = nil,
     send: (@MainActor () async -> Void)? = nil
@@ -457,19 +474,10 @@ final class ComposerVoiceInputStore {
       let hasPreparedText = await session.hasPreparedText
       guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !hasPreparedText {
-        if usingSavedRecording || quotaTask == nil {
-          quotaTask?.cancel()
-          quotaTask = checkQuota()
-          quotaAllowed = false
-        }
-        guard let quotaTask else { throw VoiceDraftError.unavailable }
-        do { try await quotaTask.value } catch {
-          guard generation == owner else { return }
-          phase = .saved
-          reportQuotaFailure(error)
-          return
-        }
-        guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
+        guard
+          try await checkTranscriptionQuota(usingSavedRecording: usingSavedRecording, owner: owner),
+          generation == owner, composer.canEditVoice, !snapshot.voiceOnly
+        else { return }
       }
       let preparation = Task { try await session.finish(recordingID: id) }
       preparationTask = preparation

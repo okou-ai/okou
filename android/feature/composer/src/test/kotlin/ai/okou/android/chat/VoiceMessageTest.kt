@@ -269,7 +269,7 @@ class VoiceMessageTest {
             val signed = enqueueFileUrl()
             enqueueAll(httpStatusResponse(503, "0"), quota(), httpStatusResponse(503, "0"))
 
-            assertEquals(signed, service.resolve(first))
+            assertEquals(VoicePlaybackSource(signed, null), service.resolve(first))
             val failure =
                 expectFailure<ApiFailure.Http> { service.dictate(oneSecondWav(), "", 0, 0) }
             assertEquals(503, failure.status)

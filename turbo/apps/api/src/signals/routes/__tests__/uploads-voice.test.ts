@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { describe, beforeEach, expect, it } from "vitest";
 import { createTestWorker } from "../../../../scripts/worker-test-runtime.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -7,6 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import type { StorageBindings } from "../../../lib/request-runtime";
 import type { VoicePatch } from "../../../lib/voice-ogg";
 import { createUploadsVoiceRoutes } from "../uploads-voice";
+import { webFileUrlRoutes } from "../web-file-url";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -58,7 +60,7 @@ describe("private voice uploads in workerd", () => {
       recordingId,
       offset: 250,
       packets: ["+P/+"],
-      samples: 80_000,
+      samples: 80_128,
     };
     const bucket = await worker.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
     const staged = await accept(patch(first), [200]);
@@ -89,7 +91,26 @@ describe("private voice uploads in workerd", () => {
     expect(bytes.subarray(28, 36).toString()).toBe("OpusHead");
     const last = bytes.lastIndexOf("OggS");
     expect(bytes[last + 5]).toBe(4);
-    expect(bytes.readUInt32LE(last + 6)).toBe(80_000 * 3 + 312);
+    expect(bytes.readUInt32LE(last + 6)).toBe(tail.samples * 3 + 312);
+
+    // Serve the published R2 metadata through the signed file lookup used by
+    // all players. Neither the last packet nor the codec delay adds time.
+    context.mocks.s3.send.mockResolvedValue({
+      ContentLength: bytes.length,
+      Metadata: clip?.customMetadata,
+    });
+    context.mocks.s3.getSignedUrl.mockResolvedValue(
+      "https://cdn.example.org/clip.ogg",
+    );
+    const files = setupApp({ context, routes: webFileUrlRoutes })(
+      webFilesContract,
+    );
+    const query = { file_id: complete.body.fileId! };
+    const resolved = await accept(files.fileUrl({ headers, query }), [200]);
+    expect(resolved.body.voiceDurationSeconds).toBe(5.008);
+    context.mocks.s3.send.mockResolvedValue({ ContentLength: bytes.length });
+    const legacy = await accept(files.fileUrl({ headers, query }), [200]);
+    expect(legacy.body).not.toHaveProperty("voiceDurationSeconds");
   });
 
   it("uploads-voice-002 rejects invalid audio and prevents a delayed append from reviving a discarded recording", async () => {

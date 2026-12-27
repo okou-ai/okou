@@ -1310,7 +1310,8 @@
     {"method":"POST","path":"/api/uploads/multipart/abort","body":11},
     {"method":"POST","path":"/api/uploads/multipart/complete","body":13},
     {"method":"POST","path":"/api/uploads/prepare","body":18},
-    {"method":"POST","path":"/api/uploads/prepare/private","body":18}
+    {"method":"POST","path":"/api/uploads/prepare/private","body":18},
+    {"method":"PATCH","path":"/api/uploads/voice","body":25}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
@@ -1331,7 +1332,14 @@
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
     {"literals":[true],"types":["boolean"]},
     {"literals":["artifact"],"types":["string"]},
-    {"properties":{"requirePrivateArtifact":14,"filename":9,"contentType":1,"size":15,"multipart":16,"purpose":17},"required":["filename","contentType","size"],"types":["object"]}
+    {"properties":{"requirePrivateArtifact":14,"filename":9,"contentType":1,"size":15,"multipart":16,"purpose":17},"required":["filename","contentType","size"],"types":["object"]},
+    {"never":true},
+    {"maximum":42000,"minimum":0,"types":["integer"]},
+    {"maxLength":1700,"minLength":4,"types":["string"]},
+    {"items":21,"maxItems":256,"types":["array"]},
+    {"maximum":13107178,"minimum":1,"types":["integer"]},
+    {"maximum":3840,"minimum":0,"types":["integer"]},
+    {"additionalProperties":19,"properties":{"recordingId":0,"offset":20,"packets":22,"samples":23,"preSkip":24,"discard":14},"required":["recordingId","offset","packets"],"types":["object"]}
   ]
 },
 {

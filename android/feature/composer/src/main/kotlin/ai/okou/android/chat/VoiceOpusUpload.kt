@@ -58,7 +58,10 @@ internal class VoicePackets(private val patch: suspend (VoicePacketRequest) -> V
     }
 
     suspend fun discard() {
-        if (started) patch(VoicePacketRequest(id, 0, emptyList(), discard = true))
+        if (started) {
+            val receipt = patch(VoicePacketRequest(id, 0, emptyList(), discard = true))
+            check(receipt.offset == 0L && receipt.fileId == null)
+        }
     }
 }
 

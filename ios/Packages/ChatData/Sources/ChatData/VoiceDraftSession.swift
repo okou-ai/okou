@@ -242,12 +242,16 @@ public actor VoiceDraftSession {
     if record?.id == id { staging = nil }
   }
 
-  public func discardStaging(recordingID id: UUID) async {
-    guard record?.id == id else { return }
-    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
+  private func stop() {
     staging?.cancel()
     staging = nil
     encoder = nil
+  }
+
+  public func discardStaging(recordingID id: UUID) async {
+    guard record?.id == id else { return }
+    let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
+    stop()
     if needsCleanup && record?.uploadedClipID == nil {
       // The worker's expiration alarm covers interrupted cleanup.
       _ = try? await client.uploadPackets(id: id, offset: 0, packets: [], discard: true)

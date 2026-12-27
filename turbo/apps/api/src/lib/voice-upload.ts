@@ -51,7 +51,7 @@ export class VoiceUpload {
     return Buffer.concat([Buffer.from(await prefix.arrayBuffer()), bytes]);
   }
 
-  private async publish(key: string, bytes: Buffer) {
+  private async publish(key: string, bytes: Buffer, samples: number) {
     const bucket = this.env.PRIVATE_ARTIFACTS_BUCKET;
     const digest = createHash("sha256").update(bytes).digest("hex");
     const created = await bucket.put(key, bytes, {
@@ -60,6 +60,7 @@ export class VoiceUpload {
       customMetadata: {
         "artifact-id": key.split("/")[1]!,
         "voice-sha256": digest,
+        "voice-samples": String(samples),
       },
     });
     if (created) {
@@ -132,8 +133,8 @@ export class VoiceUpload {
       // Arm cleanup before the first R2 write. Alternating keys keeps the last
       // acknowledged prefix intact if the next write is interrupted.
       await storage.setAlarm(now() + 60 * 60 * 1000);
-      if (next.complete) {
-        if (!(await this.publish(key, bytes))) {
+      if (patch.samples !== undefined) {
+        if (!(await this.publish(key, bytes, patch.samples))) {
           return new Response(null, { status: 409 });
         }
       } else {

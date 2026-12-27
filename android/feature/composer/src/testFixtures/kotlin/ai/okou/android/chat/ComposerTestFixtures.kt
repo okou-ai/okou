@@ -53,7 +53,6 @@ import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
-import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.rules.TemporaryFolder
 
@@ -247,7 +246,7 @@ open class FakeDraftComposerService(
     override val templateService: ComposerTemplateService? = null,
     override val voiceService: VoiceService? =
         object : VoiceService {
-            override suspend fun resolve(fileId: String): HttpUrl =
+            override suspend fun resolve(fileId: String): VoicePlaybackSource =
                 error("Unexpected voice playback")
 
             override suspend fun readClip(file: File?, fileId: String?): ByteArray =

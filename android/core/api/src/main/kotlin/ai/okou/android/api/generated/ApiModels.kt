@@ -469,6 +469,7 @@ data class ChatUploadedFile(
     val `downloadUrl`: String,
     val `publicUrl`: String?,
     val `previewImageUrl`: String? = null,
+    val `voiceDurationSeconds`: Double? = null,
 )
 
 @Serializable
