@@ -18,12 +18,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
@@ -53,6 +55,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
 
     override val authenticatedWebProfileStore: AuthenticatedWebProfileStore by lazy {
         AuthenticatedWebProfileStore(
+            authentication = authentication,
             backend =
                 object : AuthenticatedWebProfileBackend {
                     override fun attachProfile(webView: WebView, profileName: String): Boolean =
@@ -104,6 +107,10 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
 
     private val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
     private val destination = "${BuildConfig.WEB_ORIGIN}/browsers/thread-1".toHttpUrl()
+
+    private fun AuthenticatedWebTestApplication.signIn(
+        initial: AuthenticationState = testAuthenticationState("user-a", "sess-a"),
+    ) = (authentication as TestAuthentication).apply { state.value = initial }
 
     private fun launchIntent(
         app: AuthenticatedWebTestApplication,
@@ -185,9 +192,8 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     @Test
     fun activityFinishesImmediatelyWhenProcessTokenOrSessionIsInvalid() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        app.signIn()
         val scope = app.authenticatedWebProfileStore.sessionScope(identity)
-        val auth = app.authentication as TestAuthentication
-        auth.state.value = testAuthenticationState("user-a", "sess-a")
 
         val invalidIntents =
             listOf(
@@ -479,7 +485,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     @Test
     fun chooserRefreshRevokesWebOnlyWhenTheSelectedRoleChanges() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val auth = app.signIn()
         val pending = launchIntent(app)
         check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
             expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
@@ -495,9 +501,13 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     }
 
     @Test
-    fun organizationAndChooserRevokeWebOncePerRoleChangeInEitherOrder() {
+    fun organizationChooserAndClerkRevokeWebOncePerRoleChange() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val access = MembershipAccess("org-a", "org:member", emptyList())
+        val admin = access.copy(role = "org:admin")
+        val initial =
+            testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(access))
+        val auth = app.signIn(initial)
         val member = auth.available.first()
         auth.available = listOf(member)
         var organization = testOrganization()
@@ -512,9 +522,14 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             runStep { model.foregroundChanged(true) }
             assertNull(extract(app, original))
             val adminLaunch = launchIntent(app)
+            auth.refreshedMembership = { admin }
+            val store = app.authenticatedWebProfileStore
+            assertTrue(store.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)))
             auth.available = listOf(member.copy(role = "org:admin"))
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
             assertEquals("org:admin", model.uiState.value.memberships.single().role)
+            runStep { auth.state.value = initial.copy(membershipAccess = listOf(admin)) }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertNotNull(extract(app, adminLaunch))
 
             auth.available = listOf(member)
@@ -525,8 +540,10 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
             organization = organization.copy(role = OrganizationRole.MEMBER)
             runStep { model.foregroundChanged(true) }
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
+            auth.refreshedMembership = { access }
+            runStep { auth.state.value = initial }
             assertNotNull(extract(app, memberLaunch))
-            assertEquals(2, app.cleared.size)
+            assertEquals(2, app.cleared.count { it.second })
 
             auth.available = listOf(member.copy(role = "org:viewer"))
             runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
@@ -535,9 +552,73 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     }
 
     @Test
+    fun reopenedWebWaitsForClerkAndSurvivesDelayedConfirmationUntilPermissionsChange() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val admin = MembershipAccess("org-a", "org:admin", listOf("org:manage"))
+        val member = admin.copy(role = "org:member", permissions = emptyList())
+        val initial =
+            testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin))
+        val auth = app.signIn(initial)
+        val store = app.authenticatedWebProfileStore
+        val pending = launchIntent(app)
+        store.roleChanged(OrganizationRole.MEMBER)
+        assertNull(extract(app, pending))
+
+        withLaunchedActivity(app) { activity ->
+            val retry = awaitTagNode("authenticated-web-retry")
+            assertTrue(app.transferCalls.isEmpty())
+            store.roleChanged(member.role)
+            auth.refreshedMembership = { member }
+            retry.performClick()
+            compose.waitUntil(5_000) { app.transferCalls.size == 1 }
+            auth.state.value = initial.copy(membershipAccess = listOf(member))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(activity.isFinishing)
+            assertEquals(1, app.cleared.count { it.second })
+
+            val changed = member.copy(permissions = listOf("org:read"))
+            auth.state.value = initial.copy(membershipAccess = listOf(changed))
+            waitMainIdle(5_000) { activity.isFinishing }
+            assertEquals(2, app.cleared.count { it.second })
+        }
+    }
+
+    @Test
+    fun clerkFirstNeedsNoExtraRefreshAndRevocationDuringALaterRefreshWins() = runTest {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val admin = MembershipAccess("org-a", "org:admin", emptyList())
+        val member = admin.copy(role = "org:member")
+        val initial =
+            testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin))
+        val auth = app.signIn(initial)
+        val store = app.authenticatedWebProfileStore
+        val old = store.sessionScope(identity)
+        auth.state.value = initial.copy(membershipAccess = listOf(member))
+        assertFalse(store.isCurrent(old))
+        val current = store.sessionScope(identity)
+        store.roleChanged(member.role)
+        store.roleChanged(OrganizationRole.MEMBER)
+        auth.refreshAction = { fail("Clerk already confirmed this role") }
+        assertTrue(store.prepareTransfer(current))
+        assertEquals(1, app.cleared.count { it.second })
+
+        store.roleChanged("org:viewer")
+        assertFalse(store.isCurrent(current))
+        val release = CompletableDeferred<Unit>()
+        auth.refreshAction = { release.await() }
+        auth.refreshedMembership = { member.copy(role = "org:viewer") }
+        val request = store.sessionScope(identity)
+        val transfer = async(start = CoroutineStart.UNDISPATCHED) { store.prepareTransfer(request) }
+        store.clearAllAsync()
+        release.complete(Unit)
+        assertFalse(transfer.await())
+        assertEquals(1, app.cleared.count { !it.second })
+    }
+
+    @Test
     fun removalConfirmedByTheMembershipListRevokesTheSameSession() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val auth = app.signIn()
         val pending = launchIntent(app)
         check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
             expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
@@ -554,7 +635,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val access = MembershipAccess("org-a", "org:member", listOf("org:manage"))
         val initial = testAuthenticationState().copy(membershipAccess = listOf(access))
-        val auth = TestAuthentication(initial)
+        val auth = app.signIn(initial)
         check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->
             expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
             runStep {
@@ -575,7 +656,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     @Test
     fun sessionModelSignOutAndAccountChangeClearIsolatedWebProfile() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val auth = app.signIn()
         auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }
         val cleared = app.cleared
         check(auth, authenticatedWebProfileStore = app.authenticatedWebProfileStore) { model, _ ->

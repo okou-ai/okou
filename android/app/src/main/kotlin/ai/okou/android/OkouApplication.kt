@@ -257,7 +257,7 @@ open class OkouApplication :
         AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
     }
     internal open val authenticatedWebProfileStore by lazy {
-        AuthenticatedWebProfileStore(scope = applicationScope)
+        AuthenticatedWebProfileStore(authentication = authentication, scope = applicationScope)
     }
     internal open val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer
         get() = ClerkAuthenticatedWebSessionTransfer

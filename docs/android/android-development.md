@@ -199,7 +199,12 @@ Custom Tabs.
   web storage before each fresh `Clerk.auth.loadInWebView` SSO handoff and on
   sign-out, account reset, active membership changes or loss of workspace
   access. Revoke the shared launch token before asynchronous cleanup so
-  pending launches and transfers cannot reuse the old authorization.
+  pending launches and transfers cannot reuse the old authorization. The
+  profile store reconciles the selected Clerk membership with role changes
+  from the organization and workspace chooser. If Clerk is behind, confirm
+  the role using the existing membership refresh before handing off to SSO.
+  A matching SDK update keeps the reopened page alive. A separate permission
+  change revokes it again.
 - Restrict top-level in-WebView navigation to `WEB_ORIGIN` (blocking `/sign-in*`
   and `/sign-up*` routes) and the configured Clerk Frontend API host during SSO
   handoff; route external links and popups to Custom Tabs and `mailto:` to email

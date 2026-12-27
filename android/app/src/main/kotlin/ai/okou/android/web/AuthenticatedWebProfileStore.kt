@@ -1,6 +1,12 @@
 package ai.okou.android.web
 
+import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.auth.Authentication
+import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.MembershipAccess
+import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.effectiveForSession
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.annotation.UiThread
@@ -12,9 +18,13 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -85,41 +95,142 @@ internal class AndroidAuthenticatedWebProfileBackend(
 
 class AuthenticatedWebProfileStore
 internal constructor(
+    private val authentication: Authentication,
     private val backend: AuthenticatedWebProfileBackend = AndroidAuthenticatedWebProfileBackend(),
     private val scope: CoroutineScope,
     private val profileName: String = AUTHENTICATED_WEB_PROFILE_NAME,
 ) {
+    // Organization only distinguishes admin from member. The chooser and Clerk know
+    // the exact role, including custom roles that share the same member classification.
+    private data class Role(val admin: Boolean, val exact: String? = null) {
+        constructor(role: String) : this(role == "org:admin", role)
+
+        fun agreesWith(other: Role): Boolean =
+            admin == other.admin && (exact == null || other.exact == null || exact == other.exact)
+    }
+
     private val mutex = Mutex()
     private val mutableLaunchToken = MutableStateFlow(UUID.randomUUID().toString())
     internal val launchToken = mutableLaunchToken.asStateFlow()
 
-    internal fun sessionScope(identity: WorkspaceIdentity) =
-        AuthenticatedWebSessionScope(
+    // A refresh can confirm access before Clerk publishes it to the SDK state flow.
+    private var observed: AuthenticationState? = null
+    private var confirmed: MembershipAccess? = null
+    private var pendingRole: Role? = null
+
+    private fun AuthenticationState.webSession() = session?.takeIf {
+        initialized && complete && !failed && it.active && it.workspaceId != null
+    }
+
+    @UiThread
+    internal fun syncAuthentication(): NativeSession? {
+        val current = authentication.state.value.effectiveForSession()
+        val session = current.webSession()
+        val previous = observed
+        if (current == previous) return session
+        observed = current
+        val selected = current.membershipAccess?.firstOrNull()
+        val previousSession = previous?.webSession()
+        if (session == null || session != previousSession) {
+            val signedOut = current.initialized && !current.failed && current.session == null
+            if (previousSession != null || signedOut) clearAllAsync()
+            confirmed = selected
+        } else if (previous?.membershipAccess != current.membershipAccess) {
+            confirmMembership(selected)
+        }
+        return session
+    }
+
+    @UiThread
+    internal fun confirmMembership(access: MembershipAccess?) {
+        val expected = pendingRole
+        if (expected != null) {
+            if (access == null || !expected.agreesWith(Role(access.role))) return
+            pendingRole = null
+        } else if (access == null || confirmed != access) {
+            clearAllAsync()
+        }
+        confirmed = access
+    }
+
+    @UiThread
+    internal fun roleChanged(role: OrganizationRole) =
+        roleChanged(Role(role == OrganizationRole.ADMIN))
+
+    @UiThread internal fun roleChanged(role: String) = roleChanged(Role(role))
+
+    private fun roleChanged(role: Role) {
+        val expected = pendingRole
+        if (expected != null && expected.agreesWith(role)) {
+            if (role.exact != null) pendingRole = role
+            return
+        }
+        if (confirmed?.let { role.agreesWith(Role(it.role)) } == true) return
+        revoke(role)
+    }
+
+    @UiThread
+    internal fun sessionScope(identity: WorkspaceIdentity): AuthenticatedWebSessionScope {
+        syncAuthentication()
+        return AuthenticatedWebSessionScope(
             identity.apiOrigin,
             identity.userId,
             identity.sessionId,
             identity.workspaceId,
             launchToken.value,
         )
+    }
+
+    private fun currentSession(request: AuthenticatedWebSessionScope) =
+        syncAuthentication()?.takeIf {
+            it.userId == request.userId &&
+                it.sessionId == request.sessionId &&
+                it.workspaceId == request.workspaceId &&
+                launchToken.value == request.launchToken
+        }
+
+    @UiThread
+    internal fun isCurrent(request: AuthenticatedWebSessionScope) = currentSession(request) != null
+
+    internal fun validity(request: AuthenticatedWebSessionScope) =
+        combine(authentication.state, launchToken) { _, _ -> isCurrent(request) }
 
     @UiThread
     internal fun attachProfile(webView: WebView): Boolean =
         backend.attachProfile(webView, profileName)
 
-    internal suspend fun clearForTransfer(token: String): Boolean = mutex.withLock {
-        if (token != launchToken.value) return@withLock false
-        backend.clearProfileStorage(profileName, deleteIfUnused = false)
-        token == launchToken.value
+    // The intent identifies a launch request. Only a confirmed role may proceed to SSO.
+    @UiThread
+    internal suspend fun prepareTransfer(request: AuthenticatedWebSessionScope): Boolean {
+        val session = currentSession(request) ?: return false
+        if (pendingRole != null) {
+            val refreshed = authentication.refresh(session)
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(request)) return false
+            // The SDK may have already confirmed this request while refresh was suspended.
+            if (pendingRole != null && refreshed?.workspaceId == request.workspaceId) {
+                confirmMembership(refreshed)
+            }
+        }
+        return mutex.withLock {
+            if (!isCurrent(request) || pendingRole != null) return@withLock false
+            backend.clearProfileStorage(profileName, deleteIfUnused = false)
+            isCurrent(request)
+        }
     }
 
     internal suspend fun clearAll() {
         mutex.withLock { backend.clearProfileStorage(profileName, deleteIfUnused = true) }
     }
 
-    internal fun clearAllAsync() {
+    @UiThread internal fun clearAllAsync() = revoke(null)
+
+    private fun revoke(role: Role?) {
+        confirmed = null
+        pendingRole = role
         // Revoke active and queued launches before scheduling the isolated storage wipe.
         mutableLaunchToken.value = UUID.randomUUID().toString()
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 clearAll()
             } catch (cancelled: CancellationException) {

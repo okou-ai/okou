@@ -5,8 +5,6 @@ import ai.okou.android.OkouActivityTheme
 import ai.okou.android.OkouApplication
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouThemeMode
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.effectiveForSession
 import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.findActivity
 import ai.okou.android.observeUpdateChecks
@@ -42,18 +40,6 @@ internal data class AuthenticatedWebLaunchRequest(
     val themeMode: OkouThemeMode,
     val colorPalette: OkouColorPalette,
 )
-
-internal fun AuthenticationState.matchesScope(
-    scope: AuthenticatedWebSessionScope,
-    launchToken: String,
-): Boolean {
-    if (!initialized || failed || !complete || launchToken != scope.launchToken) return false
-    val current = session ?: return false
-    return current.active &&
-        current.userId == scope.userId &&
-        current.sessionId == scope.sessionId &&
-        current.workspaceId == scope.workspaceId
-}
 
 @Composable
 internal fun rememberAuthenticatedWebOpener(
@@ -108,9 +94,8 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             finish()
             return
         }
-        val launchToken = app.authenticatedWebProfileStore.launchToken
-        val authAtLaunch = app.authentication.state.value.effectiveForSession()
-        if (!authAtLaunch.matchesScope(request.sessionScope, launchToken.value)) {
+        val store = app.authenticatedWebProfileStore
+        if (!store.isCurrent(request.sessionScope)) {
             finish()
             return
         }
@@ -123,7 +108,7 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                         initialTitle = request.title,
                         sessionScope = request.sessionScope,
                         policy = app.authenticatedWebPolicy,
-                        profileStore = app.authenticatedWebProfileStore,
+                        profileStore = store,
                         sessionTransfer = app.authenticatedWebSessionTransfer,
                         onClose = ::finish,
                         webViewFactory = app::createAuthenticatedWebView,
@@ -133,13 +118,8 @@ class AuthenticatedWebActivity : AppCompatActivity() {
         }
         // Revoke even while a file picker or another window covers the WebView.
         lifecycleScope.launch {
-            combine(app.authentication.state, app.updates.required, launchToken) {
-                    auth,
-                    required,
-                    token ->
-                    required == false &&
-                        token == request.sessionScope.launchToken &&
-                        auth.effectiveForSession() == authAtLaunch
+            combine(store.validity(request.sessionScope), app.updates.required) { valid, required ->
+                    valid && required == false
                 }
                 .first { valid -> !valid }
             // finish() can defer destruction. Detach the composition now so onRelease

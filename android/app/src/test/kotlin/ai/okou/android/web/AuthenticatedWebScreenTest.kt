@@ -251,7 +251,12 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 TransferResult.Success
             },
     ): RenderedWebScreen {
-        val store = AuthenticatedWebProfileStore(backend = backend, scope = testScope)
+        val store =
+            AuthenticatedWebProfileStore(
+                authentication = TestAuthentication(testAuthenticationState("user-1", "sess-1")),
+                backend = backend,
+                scope = testScope,
+            )
         val sessionScope =
             store.sessionScope(
                 WorkspaceIdentity("https://api.okou.ai", "user-1", "sess-1", "org-a"),
