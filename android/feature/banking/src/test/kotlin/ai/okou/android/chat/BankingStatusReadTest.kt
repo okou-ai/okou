@@ -266,6 +266,41 @@ internal class BankingStatusReadTest {
     }
 
     @Test
+    fun anOlderSaveCannotRevalidateAccessAfterTheLastCardUnmounts() = runTest {
+        val save = SuspendGate()
+        val refresh = SuspendGate()
+        val model =
+            model(
+                saveGrant = {
+                    save.hold()
+                    active
+                },
+            ) {
+                if (times.size == 1) return@model bankingStatusFixture()
+                refresh.hold()
+                revoked
+            }
+        model.activate(key)
+        runCurrent()
+        completeOnExit(save.release, refresh.release) {
+            model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
+            save.started.await()
+            model.onChatChanges(accessChanged)
+            model.deactivate(key)
+            save.release.complete(Unit)
+            runCurrent()
+            assertEquals(1, times.size)
+
+            model.activate(key)
+            refresh.started.await()
+            model.continueRequest(key, bankingRequest)
+        }
+        advanceUntilIdle()
+        assertEquals(0, continuation.attempts.get())
+        assertEquals(revoked, model.state.value.status)
+    }
+
+    @Test
     fun resyncDuringAnExclusiveWriteRefreshesOnceAfterSuccessAndStopsOnDenial() {
         for (denied in listOf(false, true)) {
             runTest {

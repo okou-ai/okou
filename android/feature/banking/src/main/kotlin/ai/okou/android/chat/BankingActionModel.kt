@@ -234,14 +234,11 @@ class BankingActionModel(
             }
             pruneContinuations()
         }
-        if (visible.isEmpty()) {
-            refreshAfterWrite = false
-            statusRead.cancel()
-        }
+        if (visible.isEmpty()) statusRead.cancel()
     }
 
     fun refresh() {
-        if (visible.isEmpty()) return
+        // A write can outlive the last card. The read itself checks visibility.
         if (mutable.value.busy) refreshAfterWrite = true else statusRead.refresh()
     }
 
