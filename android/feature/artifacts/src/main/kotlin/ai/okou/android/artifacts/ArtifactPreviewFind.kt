@@ -729,6 +729,33 @@ private data class SingleTextFindState(
     val matches: TextFindMatches,
 )
 
+// Plain text and code previews have only syntax spans. Markdown keeps its richer annotations
+// through applyTextFindHighlights.
+private class SingleTextFindHighlights(
+    private val text: String,
+    syntax: List<AnnotatedString.Range<SpanStyle>>,
+    matches: List<IntRange>,
+    matchStyle: SpanStyle,
+    private val activeStyle: SpanStyle,
+) {
+    private val firstMatch = syntax.size
+    private val spans =
+        ArrayList<AnnotatedString.Range<SpanStyle>>(syntax.size + matches.size).apply {
+            addAll(syntax)
+            for (range in matches) {
+                add(AnnotatedString.Range(matchStyle, range.first, range.last + 1))
+            }
+        }
+
+    fun withActiveMatch(index: Int): AnnotatedString {
+        // AnnotatedString retains this list, so earlier results must keep their own snapshot.
+        val result = ArrayList(spans)
+        val position = firstMatch + index
+        result[position] = spans[position].copy(item = activeStyle)
+        return AnnotatedString(text, spanStyles = result)
+    }
+}
+
 @Composable
 internal fun rememberSingleTextFind(
     searchText: String,
@@ -781,14 +808,32 @@ internal fun rememberSingleTextFind(
         }
     val activeMatchIndex = if (activeFind != null) activeFind.activeMatchIndex else -1
     val shownText =
-        remember(baseText, currentMatches, activeMatchIndex, colors, okou) {
-            if (currentMatches.isEmpty()) {
-                baseText
-            } else {
+        if (activeMatchIndex in currentMatches.indices) {
+            val highlights =
+                remember(baseText, findQuery, currentMatches, colors, okou) {
+                    SingleTextFindHighlights(
+                        text = baseText.text,
+                        syntax = baseText.spanStyles,
+                        matches = currentMatches,
+                        matchStyle =
+                            SpanStyle(
+                                background = colors.secondaryContainer,
+                                color = colors.onSecondaryContainer,
+                            ),
+                        activeStyle =
+                            SpanStyle(
+                                background = okou.primaryAction,
+                                color = okou.primaryActionLabel,
+                            ),
+                    )
+                }
+            remember(highlights, activeMatchIndex) { highlights.withActiveMatch(activeMatchIndex) }
+        } else {
+            remember(baseText, currentMatches, colors, okou) {
                 applyTextFindHighlights(
                     base = baseText,
                     matches = currentMatches,
-                    activeIndex = activeMatchIndex,
+                    activeIndex = -1,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
                     activeBackground = okou.primaryAction,
