@@ -41,6 +41,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     val supportChecks = AtomicInteger(0)
     var attachSucceeds: Boolean = true
     var onTransferClear: () -> Unit = {}
+    var onTransfer: suspend () -> Unit = {}
     var authenticatedWebSupportedValue: Boolean = true
 
     override val authenticatedWebSupported: Boolean
@@ -71,6 +72,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     override val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer =
         AuthenticatedWebSessionTransfer { _, _, destinationUrl ->
             transferCalls.add(destinationUrl)
+            onTransfer()
             AuthenticatedWebTransferResult.Success
         }
 
@@ -357,6 +359,14 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     @Test
     fun stoppedActivityClosesOnlyForChangesToTheSelectedMembership() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val cancelled = CompletableDeferred<Unit>()
+        app.onTransfer = {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
         val auth = app.authentication as TestAuthentication
         val admin = MembershipAccess("org-a", "org:admin", listOf("org:manage"))
         val member = admin.copy(role = "org:member", permissions = emptyList())
@@ -373,8 +383,9 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
                 initial.copy(membershipAccess = listOf(admin, member.copy(workspaceId = "org-b")))
             shadowOf(Looper.getMainLooper()).idle()
             assertFalse(controller.get().isFinishing)
+            assertFalse(cancelled.isCompleted)
             auth.state.value = initial.copy(membershipAccess = listOf(member))
-            waitMainIdle(5_000) { controller.get().isFinishing }
+            waitMainIdle(5_000) { controller.get().isFinishing && cancelled.isCompleted }
         } finally {
             controller.destroy()
         }

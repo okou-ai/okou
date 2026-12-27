@@ -15,6 +15,7 @@ import ai.okou.android.state.SavedStatePolicy
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
@@ -115,19 +116,6 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             finish()
             return
         }
-        // Revoke even while a file picker or another window covers the WebView.
-        lifecycleScope.launch {
-            combine(app.authentication.state, app.updates.required, launchToken) {
-                    auth,
-                    required,
-                    token ->
-                    required == false &&
-                        token == request.sessionScope.launchToken &&
-                        auth.effectiveForSession() == authAtLaunch
-                }
-                .first { valid -> !valid }
-            finish()
-        }
         app.observeUpdateChecks(lifecycle)
         setContent {
             OkouActivityTheme(request.themeMode, request.colorPalette) {
@@ -144,6 +132,22 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                     )
                 }
             }
+        }
+        // Revoke even while a file picker or another window covers the WebView.
+        lifecycleScope.launch {
+            combine(app.authentication.state, app.updates.required, launchToken) {
+                    auth,
+                    required,
+                    token ->
+                    required == false &&
+                        token == request.sessionScope.launchToken &&
+                        auth.effectiveForSession() == authAtLaunch
+                }
+                .first { valid -> !valid }
+            // finish() can defer destruction. Detach the composition now so onRelease
+            // cancels any pending SSO transfer and stops the WebView before we return.
+            requireViewById<ViewGroup>(android.R.id.content).removeAllViews()
+            finish()
         }
     }
 
