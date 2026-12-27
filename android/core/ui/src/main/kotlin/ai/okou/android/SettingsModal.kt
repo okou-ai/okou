@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -101,17 +102,24 @@ fun Modifier.restoreDetailFocusAfterModal(
     targetEnabled: Boolean,
     onConsumed: () -> Unit,
 ): Modifier {
-    if (!pending) return this
-    val input = LocalInputModeManager.current
-    val requester = if (LocalListPaneFocus.current?.value == true) null else target
-    LaunchedWhenInteractive(
-        requester,
-        enabled = requester == null || (targetEnabled && LocalWindowInfo.current.isWindowFocused),
-    ) {
-        requester?.restoreFocusIfKeyboard(input)
-        onConsumed()
+    val windowFocused = pending && LocalWindowInfo.current.isWindowFocused
+    // Attaching an observer at dismissal can report existing focus as a new user move.
+    val onMove by rememberUpdatedState(if (windowFocused && !targetEnabled) onConsumed else null)
+    val observeFocus: (FocusState) -> Unit = remember {
+        { focus -> if (focus.hasFocus) onMove?.invoke() }
     }
-    return onFocusChanged { if (!targetEnabled && it.hasFocus) onConsumed() }
+    if (pending) {
+        val input = LocalInputModeManager.current
+        val requester = if (LocalListPaneFocus.current?.value == true) null else target
+        LaunchedWhenInteractive(
+            requester,
+            enabled = requester == null || targetEnabled && windowFocused,
+        ) {
+            requester?.restoreFocusIfKeyboard(input)
+            onConsumed()
+        }
+    }
+    return onFocusChanged(observeFocus)
 }
 
 /**
