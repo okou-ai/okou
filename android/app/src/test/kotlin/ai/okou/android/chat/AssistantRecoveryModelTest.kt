@@ -975,7 +975,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = recoveryTest { f ->
         val peer =
             ChatComposerModel(
-                    f.api.service,
+                    f.api.service.composer,
                     f.journal,
                     f.api.identity,
                     f.auth::get,

@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import kotlinx.serialization.Serializable
@@ -379,12 +378,6 @@ private fun draftDocument(
             ),
     )
 }
-
-suspend fun ApiClient.saveComposerDraft(
-    target: ServerDraftTarget,
-    text: String,
-    attachments: List<ChatAttachmentReference> = emptyList(),
-) = saveComposerDocument(target, plainDraftDocument(text, attachments))
 
 internal fun ComposerJournal.compatibleDraftKey(target: ComposerTarget): String? =
     listOf(target.key, "draft:${target.key}").singleOrNull { it in legacyDrafts }

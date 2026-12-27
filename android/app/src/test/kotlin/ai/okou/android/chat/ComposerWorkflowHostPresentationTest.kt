@@ -282,7 +282,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
                 val workflows = compose.runOnUiThread {
                     owners.testModel {
                         WorkflowModel(
-                            fixture.service.workflowService,
+                            fixture.workspace.workflowService,
                             { true },
                             { throw it },
                             commandCache = file,

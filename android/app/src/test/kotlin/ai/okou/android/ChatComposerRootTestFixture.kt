@@ -39,10 +39,10 @@ open class ComposerRootApplication : TestOkouApplication() {
         fixture = ComposerApiFixture()
         fixture.beforeContextReturn = { contextGate.await() }
         fixture.beforeSendReturn = { sendGate.await() }
-        chatService = fixture.service
+        chatService = fixture.workspace
         composerService = fixture.service
-        workflows = fixture.service.workflowService
-        controlService = fixture.service
+        workflows = fixture.workspace.workflowService
+        controlService = fixture.workspace
         journalStore = createJournalStore()
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()
@@ -78,7 +78,7 @@ open class DraftModelRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
         modelFixture = DefaultModelApiFixture(fixture.chats)
-        recoveryService = fixture.service
+        recoveryService = fixture.workspace
     }
 }
 
@@ -316,8 +316,8 @@ class ReplyForkTestApplication : TestOkouApplication() {
         journalStore = ComposerJournalStore(this, dispatcher = disk)
         DefaultModelApiFixture(fixture.chats)
         SettingsApiFixture(fixture.chats)
-        chatService = fixture.service
-        recoveryService = fixture.service
+        chatService = fixture.workspace
+        recoveryService = fixture.workspace
         composerService = fixture.service
         super.onCreate()
     }

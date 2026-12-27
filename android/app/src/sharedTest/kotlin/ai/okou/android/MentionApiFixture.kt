@@ -11,7 +11,7 @@ internal const val MentionArtifactId = "eee10041-b45f-47fe-8ca1-ac72f3f67c90"
 internal const val MentionDevicesPath = "/api/remote-devices/directory"
 
 internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
-    WorkspaceSession by fixture.service {
+    WorkspaceSession by fixture.workspace {
     val work = ComputerChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
     val second = ComputerChromeProfile("44556600-0000-4000-8000-000000000002", "Work")
     var allowed = true

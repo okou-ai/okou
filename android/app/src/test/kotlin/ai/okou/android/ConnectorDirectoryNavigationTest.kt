@@ -22,7 +22,7 @@ class ConnectorDirectoryRootApplication : TestOkouApplication() {
         connectors = ConnectorApiFixture()
         chats = ComposerApiFixture()
         connectorService = connectors.service
-        chatService = chats.service
+        chatService = chats.workspace
         composerService = chats.service
         journalStore =
             ComposerJournalStore(

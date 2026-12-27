@@ -310,10 +310,10 @@ open class TestOkouApplication : OkouApplication() {
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
             TestHistoryBackend by history,
-            ai.okou.android.chat.WorkspaceSearchService by searchService,
-            ChatComposerService by composerService {
+            ai.okou.android.chat.WorkspaceSearchService by searchService {
 
             override val chatList = fixture?.chatList ?: testChats
+            override val composer = composerService
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage

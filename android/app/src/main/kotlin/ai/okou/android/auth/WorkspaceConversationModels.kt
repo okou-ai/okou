@@ -98,7 +98,7 @@ internal fun ViewModelStore.workspaceConversation(
     val changes = entries.realtime.changes
     val composer = workspaceModel {
         ChatComposerModel(
-                owner,
+                owner.composer,
                 composerJournal,
                 identity,
                 authorized,

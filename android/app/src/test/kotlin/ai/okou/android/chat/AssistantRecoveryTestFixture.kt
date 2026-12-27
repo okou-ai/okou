@@ -166,7 +166,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                     }
             val composer =
                 ChatComposerModel(
-                        api.service,
+                        api.service.composer,
                         journal,
                         api.identity,
                         auth::get,
