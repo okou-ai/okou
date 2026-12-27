@@ -88,7 +88,8 @@ with destructive `Sign out` last.
     grey outlines matching real row metrics with one shared shimmer (static
     under reduced motion). Keep the license search field and the feature
     switch search and maintainer controls in place and disabled until data
-    is available, including on a failed first read. Show icon and
+    is available, including on a failed first read. Reserve the first feature
+    switch section heading with the same spacing as a loaded section. Show icon and
     switch slots for data tools and total, bar and breakdown slots for
     credit balances. Empty child pages use the shared empty state (`24dp`
     `OnSurfaceVariant` glyph on a `52dp` `state-hover` circle, `bodyLarge`
@@ -310,7 +311,8 @@ ID is absent).
 ## Verification
 
 - On Android, check that search and filter controls stay in place through
-  loading, failure and success at large text sizes. Check data tools and
+  loading, failure and success at large text sizes. Check that the first group
+  stays in place when its feature switch heading appears. Check data tools and
   balance cards retain their row structure. The member balance placeholders
   stay visible when profiles arrive before the credit amounts.
 - Verify `Sign out` on both Android and iOS: destructive styling, `"Sign out of

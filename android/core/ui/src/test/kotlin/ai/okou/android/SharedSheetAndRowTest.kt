@@ -78,6 +78,23 @@ class SharedSheetAndRowTest : CoreUiActivityFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-390dpi")
+    fun pendingSectionTitleKeepsTheFirstRowInPlaceAtFractionalDensity() {
+        val title = mutableStateOf<String?>(null)
+        compose.setOkouContent {
+            SettingsSection(title.value) {
+                SettingsGroup { SettingsRowPlaceholder(Modifier.testTag("first-row")) }
+            }
+        }
+        compose.onAllNodes(isHeading()).assertCountEquals(0)
+        val row = compose.onNodeWithTag("first-row", useUnmergedTree = true)
+        val before = row.assertIsDisplayed().getUnclippedBoundsInRoot().top
+        compose.runOnIdle { title.value = "Preview" }
+        compose.onNode(isHeading() and hasText("Preview")).assertIsDisplayed()
+        assertEquals(before, row.getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
     fun placeholderValueFollowsTheLoadedRowsEdgeAtSmallWidthsAndLargeText() {
         val width = mutableStateOf(380.dp)
         val scale = mutableFloatStateOf(1f)

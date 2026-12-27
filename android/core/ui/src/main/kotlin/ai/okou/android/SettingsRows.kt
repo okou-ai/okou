@@ -76,11 +76,11 @@ import androidx.compose.ui.unit.dp
 /**
  * A titled block of grouped cards, as an iOS `Section`: the header (`okouSectionHeader`, 15 sp
  * medium in the text colour on the row text's edge), its cards, and an optional [footer] note
- * (`okouSectionNote`, 13 sp supporting text) under them.
+ * (`okouSectionNote`, 13 sp supporting text) under them. A pending [title] reserves its line.
  */
 @Composable
 fun SettingsSection(
-    title: String,
+    title: String?,
     leading: (@Composable () -> Unit)? = null,
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,

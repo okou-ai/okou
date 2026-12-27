@@ -11,7 +11,6 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -23,7 +22,6 @@ import ai.okou.android.searchClearAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
@@ -206,13 +204,7 @@ fun FeatureSwitchContent(
     if (catalog == null) {
         if (state.catalog.initialFailure) SettingsReadError()
         else if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
-            Column {
-                WorkspaceSearchGroupHeading(
-                    label = null,
-                    modifier = Modifier.padding(horizontal = OkouListDefaults.RowEdge),
-                    topPadding = 0.dp,
-                    bottomPadding = OkouListDefaults.HeaderSpacing,
-                )
+            SettingsSection(title = null) {
                 SettingsSwitchGroupPlaceholder(leading = false)
             }
         }
