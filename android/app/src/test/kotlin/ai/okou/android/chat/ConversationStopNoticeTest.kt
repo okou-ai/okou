@@ -92,11 +92,24 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
             val again = text("Detener de nuevo")
             for (action in listOf(check, again)) {
                 action.assertIsDisplayed().assertIsEnabled().assertWidthIsAtLeast(48.dp)
-                assertFalse(action.textLayoutResult().hasVisualOverflow)
+                val layout = action.textLayoutResult()
+                val label = layout.layoutInput.text.text
+                val visible = action.fetchSemanticsNode().boundsInRoot
+                assertFalse(label, layout.didOverflowHeight)
+                assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
+                // String semantics can rebuild the paragraph at the full available width.
+                for (line in 0 until layout.lineCount) {
+                    assertFalse(label, layout.isLineEllipsized(line))
+                    assertTrue(
+                        label,
+                        layout.getLineLeft(line) >= -1f &&
+                            layout.getLineRight(line) <= visible.width + 1f,
+                    )
+                }
             }
             val checkTouch = check.fetchSemanticsNode().touchBoundsInRoot
             val againTouch = again.fetchSemanticsNode().touchBoundsInRoot
-            assertTrue(checkTouch.bottom <= againTouch.top)
+            assertTrue("$checkTouch overlaps $againTouch", checkTouch.bottom <= againTouch.top)
 
             val gate = LatchGate()
             control.beforeHistoryResponse = { gate.hold() }
