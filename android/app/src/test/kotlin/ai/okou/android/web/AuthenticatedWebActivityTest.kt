@@ -8,6 +8,7 @@ import ai.okou.android.auth.*
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -28,6 +29,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.*
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 class AuthenticatedWebTestApplication : TestOkouApplication() {
@@ -94,8 +96,8 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = AuthenticatedWebTestApplication::class)
-class AuthenticatedWebActivityTest : SessionModelTestFixture() {
-    @get:Rule val compose = createEmptyComposeRule()
+internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), ComposeRuleFixture {
+    @get:Rule override val compose = createEmptyComposeRule()
 
     private val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
     private val destination = "${BuildConfig.WEB_ORIGIN}/browsers/thread-1".toHttpUrl()
@@ -225,7 +227,7 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
                 }
 
                 trigger()
-                compose.waitUntil(5_000) { activity.isFinishing }
+                waitMainIdle(5_000) { activity.isFinishing }
             }
         }
     }
@@ -353,7 +355,7 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun activityClosesOnlyForChangesToTheSelectedMembership() {
+    fun stoppedActivityClosesOnlyForChangesToTheSelectedMembership() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
         val admin = MembershipAccess("org-a", "org:admin", listOf("org:manage"))
@@ -361,14 +363,20 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
         val initial =
             testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin))
         auth.state.value = initial
-        withLaunchedActivity(app) { activity ->
+        val controller =
+            Robolectric.buildActivity(AuthenticatedWebActivity::class.java, launchIntent(app))
+        try {
+            controller.setup()
             compose.waitUntil(5_000) { app.transferCalls.isNotEmpty() }
+            controller.pause().stop()
             auth.state.value =
                 initial.copy(membershipAccess = listOf(admin, member.copy(workspaceId = "org-b")))
-            compose.waitForIdle()
-            assertFalse(activity.isFinishing)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(controller.get().isFinishing)
             auth.state.value = initial.copy(membershipAccess = listOf(member))
-            compose.waitUntil(5_000) { activity.isFinishing }
+            waitMainIdle(5_000) { controller.get().isFinishing }
+        } finally {
+            controller.destroy()
         }
     }
 
@@ -379,7 +387,7 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
         auth.state.value = testAuthenticationState("user-a", "sess-a")
         app.onTransferClear = { app.authenticatedWebProfileStore.clearAllAsync() }
         withLaunchedActivity(app) { activity ->
-            compose.waitUntil(5_000) { activity.isFinishing }
+            waitMainIdle(5_000) { activity.isFinishing }
             assertTrue(app.transferCalls.isEmpty())
             assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
         }
@@ -404,7 +412,7 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
                 }
                 assertEquals(signedIn, auth.state.value)
             }
-            compose.waitUntil(5_000) { activity.isFinishing }
+            waitMainIdle(5_000) { activity.isFinishing }
             assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
             assertNull(extract(app, pending))
         }
@@ -464,7 +472,8 @@ class AuthenticatedWebActivityTest : SessionModelTestFixture() {
 
             runStep { auth.state.value = testAuthenticationState("user-b", "sess-b", "org-b") }
             val clearCountBeforeReplace = cleared.size
-            runStep { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-c") }
+            runStep { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-b") }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertEquals(clearCountBeforeReplace + 1, cleared.size)
             assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, cleared.last())
 
