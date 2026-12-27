@@ -810,7 +810,14 @@ jobs:
   # maintenance is outside the Android validation gate.
   release-avd:
     needs: [release-smoke-apk, release-smoke-aab]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.release-smoke-apk.outputs.refresh-avd == 'true' || needs.release-smoke-aab.outputs.refresh-avd == 'true')
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.release-smoke-apk.result == 'success' &&
+      needs.release-smoke-aab.result == 'success' &&
+      (needs.release-smoke-apk.outputs.refresh-avd == 'true' ||
+        needs.release-smoke-aab.outputs.refresh-avd == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     continue-on-error: true
@@ -853,7 +860,12 @@ jobs:
   # maintenance is outside the Android validation gate.
   instrumentation-avd:
     needs: instrumentation
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.instrumentation.outputs.refresh-avd == 'true'
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.instrumentation.result == 'success' &&
+      needs.instrumentation.outputs.refresh-avd == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true

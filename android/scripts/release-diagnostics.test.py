@@ -401,6 +401,12 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
     def test_verify_all_classes_enforces_abort_flag_restores_prop_and_fails_closed(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
         verify = smoke["verify_all_classes"]
+        expected_filters = smoke["ART_VERIFY_LOGCAT_FILTERS"]
+        expected_timeout = smoke["LOGCAT_TIMEOUT"]
+        self.assertEqual(expected_filters[-1], "*:S")
+        self.assertIn("OkouReleaseSmoke:V", expected_filters)
+        self.assertIn("artd:V", expected_filters)
+        self.assertIn("dex2oat64:V", expected_filters)
         cases = [
             ("pass-empty-prev", ""),
             ("pass-multi-prev", "existing-flag --other"),
@@ -410,6 +416,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             ("wrong-package-proof", "existing-flag"),
             ("reused-input-vdex", "existing-flag"),
             ("missing-marker", "existing-flag"),
+            ("pre-marker-only", "existing-flag"),
+            ("logcat-nonzero", "existing-flag"),
+            ("logcat-timeout", "existing-flag"),
             ("setprop-ignored", "existing-flag"),
         ]
 
@@ -420,8 +429,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 setprop_history = []
                 marker_seen = []
                 commands = []
+                logcat_options = []
 
-                def device(*args, **_options):
+                def device(*args, **options):
                     nonlocal prop
                     commands.append(args)
                     if args == ("shell", "getprop", "dalvik.vm.dex2oat-flags"):
@@ -436,6 +446,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         return subprocess.CompletedProcess(args, 0, "", "")
                     if args == ("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"):
                         return subprocess.CompletedProcess(args, 0, "Freed 655152 bytes\n", "")
+                    if args == ("logcat", "-b", "main", "-b", "system", "-G", "2M"):
+                        self.assertEqual(options.get("check"), False)
+                        return subprocess.CompletedProcess(args, 0, "", "")
                     if args[:3] == ("shell", "log", "-t"):
                         marker_seen.append(args[4])
                         return subprocess.CompletedProcess(args, 0, "", "")
@@ -443,14 +456,33 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         if mode == "compile-fail":
                             return subprocess.CompletedProcess(args, 1, "Failure\n", "dex2oat exited 1\n")
                         return subprocess.CompletedProcess(args, 0, "Success\n", "")
-                    if args[:1] == ("logcat",):
+                    if args[:2] == ("logcat", "-d"):
+                        self.assertEqual(
+                            args,
+                            ("logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", *expected_filters),
+                        )
+                        self.assertEqual(options.get("check"), False)
+                        self.assertEqual(options.get("timeout"), expected_timeout)
+                        logcat_options.append(options)
                         marker = marker_seen[-1]
+                        if mode == "logcat-timeout":
+                            raise subprocess.TimeoutExpired(
+                                ["adb", *args],
+                                expected_timeout,
+                                output=b"12-24 10:00:00.000 100 100 I artd: partial\n",
+                                stderr=b"adb: logcat stalled\n",
+                            )
                         lines = [
                             "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
                             "--compiler-filter=verify --abort-on-hard-verifier-error "
                             "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
                         ]
-                        if mode != "missing-marker":
+                        if mode == "missing-marker":
+                            lines.extend(
+                                f"12-24 10:00:01.{i:03d} 100 100 I artd: noise-{i}"
+                                for i in range(80)
+                            )
+                        else:
                             lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
                         if mode == "missing-flag-proof":
                             lines.append(
@@ -469,7 +501,9 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                                 "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
                                 "--comments=app-name:ai.okou.android"
                             )
-                        else:
+                        elif mode == "pre-marker-only":
+                            pass
+                        elif mode != "missing-marker":
                             lines.append(
                                 "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
                                 "--compiler-filter=verify --abort-on-hard-verifier-error "
@@ -477,18 +511,53 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                             )
                         if mode == "rejected":
                             lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
+                        if mode == "logcat-nonzero":
+                            return subprocess.CompletedProcess(
+                                args, 1, "\n".join(lines) + "\n", "read: unexpected EOF!\n",
+                            )
                         return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
                     raise AssertionError(f"Unexpected adb call: {args}")
 
                 if mode.startswith("pass-"):
                     verify(device, artifacts)
-                    self.assertIn("--abort-on-hard-verifier-error", (artifacts / "art-verify.txt").read_text())
+                    report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
+                    self.assertIn("--abort-on-hard-verifier-error", report)
+                    self.assertIn("logcat exit: 0", report)
                     delete_idx = commands.index(("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"))
+                    resize_idx = commands.index(("logcat", "-b", "main", "-b", "system", "-G", "2M"))
+                    marker_idx = next(i for i, cmd in enumerate(commands) if cmd[:3] == ("shell", "log", "-t"))
                     compile_idx = commands.index(("shell", "cmd", "package", "compile", "-m", "verify", "-f", "ai.okou.android"))
-                    self.assertLess(delete_idx, compile_idx)
+                    self.assertLess(delete_idx, resize_idx)
+                    self.assertLess(resize_idx, marker_idx)
+                    self.assertLess(marker_idx, compile_idx)
                 else:
-                    with self.assertRaises(RuntimeError):
+                    with self.assertRaises(RuntimeError) as error_ctx:
                         verify(device, artifacts)
+                    message = str(error_ctx.exception)
+                    if mode != "setprop-ignored":
+                        report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
+                        self.assertIn("Freed 655152 bytes", report)
+                        self.assertIn("compile exit:", report)
+                    if mode == "missing-marker":
+                        self.assertIn("missing from logcat", message)
+                        self.assertIn("logcat exit: 0", report)
+                        self.assertIn("logcat filtered lines: 81", report)
+                        self.assertIn("lines omitted", report)
+                        self.assertIn("noise-0", report)
+                        self.assertIn("noise-79", report)
+                        self.assertNotIn("noise-40", report)
+                    elif mode == "logcat-nonzero":
+                        self.assertIn("logcat failed (exit 1)", message)
+                        self.assertIn("read: unexpected EOF!", message)
+                        self.assertIn("logcat exit: 1", report)
+                        self.assertIn("read: unexpected EOF!", report)
+                    elif mode == "logcat-timeout":
+                        self.assertIn("Timed out reading ART verification logcat", message)
+                        self.assertIn(f"logcat exit: timeout after {expected_timeout}s", report)
+                        self.assertIn("adb: logcat stalled", report)
+                        self.assertIn("artd: partial", report)
+                    elif mode == "pre-marker-only":
+                        self.assertIn("did not confirm --compiler-filter=verify", message)
                 expected_target = f"{initial_prop} --abort-on-hard-verifier-error".strip()
                 self.assertEqual(setprop_history[0], shlex.quote(expected_target))
                 self.assertEqual(setprop_history[-1], shlex.quote(initial_prop))
