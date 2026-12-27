@@ -647,7 +647,10 @@ Currently implemented on Android.
   share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
   Keep the current review visible while checking and retain a selection that
   still matches an eligible mailbox, including when a notification reopens
-  the current chat. A failed check can recover automatically.
+  the current chat. After a temporary refresh failure, keep approval disabled
+  until a successful check. Restore the choice only if the same mailbox is
+  still eligible. Discard the choice on access loss. A failed check can
+  recover automatically.
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel**, and leaving

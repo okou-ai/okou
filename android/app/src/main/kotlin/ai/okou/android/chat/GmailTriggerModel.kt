@@ -9,9 +9,11 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7Type
 import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerState.Created
+import ai.okou.android.chat.GmailTriggerState.RefreshFailed
 import ai.okou.android.chat.GmailTriggerState.Review
 import ai.okou.android.chat.GmailTriggerState.Unavailable
 import kotlinx.coroutines.CancellationException
@@ -57,6 +59,10 @@ internal sealed interface GmailTriggerState {
         val needsConnection
             get() = proposal.mailboxes.isEmpty() || selected?.needsConnection == true
     }
+
+    // Retain the choice for the next successful read without allowing a stale approval.
+    data class RefreshFailed(val previous: Review, val retrying: Boolean = false) :
+        GmailTriggerState
 
     data class Created(val proposal: GmailTriggerProposal?, val followup: FollowupState) :
         GmailTriggerState
@@ -181,13 +187,14 @@ internal class GmailTriggerModel(
 
     fun check(card: GmailTriggerRequest) {
         val state = entries.value[card]
-        if (state != null && state !is Unavailable) return
+        if (state != null && state !is Unavailable && state !is RefreshFailed) return
         read(card)
     }
 
     private fun refresh(card: GmailTriggerRequest) {
         when (val state = current(card)) {
             is Review -> if (!state.busy) read(card)
+            is RefreshFailed,
             GmailTriggerState.Checking,
             Unavailable.CheckFailed -> read(card)
             else -> Unit
@@ -196,7 +203,11 @@ internal class GmailTriggerModel(
 
     private fun read(card: GmailTriggerRequest) {
         if (!inConversation(card) || jobs.hasJob(card) || reconcileReceipt(card)) return
-        if (current(card) !is Review) set(card, GmailTriggerState.Checking)
+        when (val state = current(card)) {
+            is Review -> Unit
+            is RefreshFailed -> set(card, state.copy(retrying = true))
+            else -> set(card, GmailTriggerState.Checking)
+        }
         reads
             .getOrPut(card) {
                 CoalescedRead(
@@ -208,7 +219,10 @@ internal class GmailTriggerModel(
                     onSuccess = { proposal -> set(card, refreshedState(card, proposal)) },
                     onFailure = { error, _ ->
                         if (error !is ApiFailure) throw error
-                        set(card, Unavailable.CheckFailed)
+                        val previous = previousReview(card)
+                        if (previous != null && error.isTransientApiFailure())
+                            set(card, RefreshFailed(previous))
+                        else set(card, Unavailable.CheckFailed)
                         onSessionFailure(error)
                     },
                     isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
@@ -218,12 +232,19 @@ internal class GmailTriggerModel(
             .refresh()
     }
 
+    private fun previousReview(card: GmailTriggerRequest): Review? =
+        when (val state = current(card)) {
+            is Review -> state
+            is RefreshFailed -> state.previous
+            else -> null
+        }
+
     private fun refreshedState(
         card: GmailTriggerRequest,
         proposal: GmailTriggerProposal,
     ): GmailTriggerState {
         if (proposal.created) return Created(proposal, FollowupState.Idle)
-        val previous = current(card) as? Review ?: return Review(proposal)
+        val previous = previousReview(card) ?: return Review(proposal)
         val selected = previous.selected
         // A status read can finish just after Google sign-in timed out in the background.
         if (selected == null) {

@@ -47,6 +47,10 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
                 GmailTriggerState.Closed ->
                     ConversationActionNote(stringResource(UiR.string.conversation_action_cancelled))
                 is Unavailable -> GmailTriggerFailure(current) { model.check(card) }
+                is GmailTriggerState.RefreshFailed ->
+                    GmailTriggerFailure(Unavailable.CheckFailed, current.retrying) {
+                        model.check(card)
+                    }
                 is GmailTriggerState.Review ->
                     GmailTriggerReviewContent(card, model, current, prompt)
                 is GmailTriggerState.Created -> {
@@ -76,7 +80,11 @@ internal fun GmailTriggerCard(card: GmailTriggerRequest, modifier: Modifier) {
 }
 
 @Composable
-private fun GmailTriggerFailure(problem: Unavailable, onReview: () -> Unit) {
+private fun GmailTriggerFailure(
+    problem: Unavailable,
+    retrying: Boolean = false,
+    onReview: () -> Unit,
+) {
     val message =
         when (problem) {
             Unavailable.CheckFailed -> UiR.string.conversation_action_check_failed
@@ -93,7 +101,12 @@ private fun GmailTriggerFailure(problem: Unavailable, onReview: () -> Unit) {
         }
     ConversationActionNote(stringResource(message), error = true)
     ConversationActionButtons {
-        OkouActionButton(label = stringResource(action), onClick = onReview)
+        OkouActionButton(
+            label = stringResource(action),
+            onClick = onReview,
+            enabled = !retrying,
+            pending = retrying,
+        )
     }
 }
 

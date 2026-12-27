@@ -188,6 +188,43 @@ internal class GmailTriggerModelTest {
         }
 
     @Test
+    fun automaticRecoveryKeepsTheChoiceUntilAccessIsLost() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val home = """{"id":"$connection","email":"home@example.org","action":"use"}"""
+                val work = """{"id":"$inbox","email":"work@example.org","action":"reconnect"}"""
+                val model = model(transport) { GmailSignIn.Failed }
+                val reviews = model.observe(card).filterIsInstance<GmailTriggerState.Review>()
+                server.enqueue(review("$home,$work"))
+                model.activate(card)
+                model.select(card, reviews.first().proposal.mailboxes.last())
+                model.approve(card, reviews.first(), prompt)
+                val failed = reviews.first {
+                    it.phase == GmailTriggerState.Review.Phase.SignInFailed
+                }
+
+                repeat(3) { server.enqueue(GmailTriggerFixture.rejection(503, "UNAVAILABLE")) }
+                model.onChatChanges(ChatChanges(resync = true))
+                model.observe(card).filterIsInstance<GmailTriggerState.RefreshFailed>().first()
+                model.approve(card, failed, prompt)
+                server.enqueue(review("$work,$home"))
+                model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+                val recovered = reviews.first()
+                assertSame(recovered.proposal.mailboxes.first(), recovered.selected)
+                assertEquals(failed.phase, recovered.phase)
+
+                server.enqueue(GmailTriggerFixture.rejection(403, "FORBIDDEN"))
+                model.onChatChanges(ChatChanges(resync = true))
+                assertEquals(Unavailable.CheckFailed, model.awaitFailure())
+                server.enqueue(review("$work,$home"))
+                model.onChatChanges(ChatChanges(resync = true))
+                assertNull(reviews.first().selected)
+                assertEquals(7, server.requestCount)
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
+
+    @Test
     fun resumeKeepsBackgroundSignInFailureUntilTheMailboxIsUsable() =
         withMockApiTransport { server, transport ->
             runTest {

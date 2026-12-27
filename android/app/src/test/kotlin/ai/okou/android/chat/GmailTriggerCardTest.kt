@@ -90,6 +90,32 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun failedRefreshRequiresANewReviewBeforeUsingTheSelectedMailbox() =
+        withMockApiTransport { server, transport ->
+            val work = """{"id":"$inbox","email":"work@example.org","action":"use"}"""
+            val other = """{"id":"$event","email":"personal@example.org","action":"use"}"""
+            server.enqueue(review("$work,$other"))
+            repeat(3) {
+                server.enqueue(rejection(503, "UNAVAILABLE").setHeader("Retry-After", "0"))
+            }
+            server.enqueue(review("${other.replace("use", "reconnect")},$work"))
+            render(transport)
+            compose.waitForCardText("personal@example.org")
+            text("personal@example.org").performClick()
+            text("Create trigger").assertIsEnabled()
+
+            compose.reenterForeground()
+            compose.waitForCardText("Couldn’t check this request.")
+            assertMissing("Create trigger", "Connect and create trigger")
+            text("Try again").performClick()
+            compose.waitForCardText("Connect and create trigger")
+            text("Connect and create trigger").assertIsEnabled()
+            assertEquals(5, server.requestCount)
+            repeat(5) { assertEquals("GET", server.requireRequest().method) }
+            assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
     fun signInFailureKeepsTheChoiceAndASecondCancelledAttemptIsSilent() =
         withMockApiTransport { server, transport ->
             server.enqueue(
