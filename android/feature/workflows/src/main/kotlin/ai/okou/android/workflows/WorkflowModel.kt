@@ -1510,9 +1510,13 @@ class WorkflowModel(
         }
     }
 
-    internal fun share(id: String, request: UpdateWorkflowAccessRequest): Boolean {
+    internal fun share(
+        id: String,
+        reviewed: WorkflowSharing,
+        request: UpdateWorkflowAccessRequest,
+    ): Boolean {
         val state = mutable.value
-        if (selected != id || state.editing != null || state.sharing == null) return false
+        if (selected != id || state.editing != null || state.sharing != reviewed) return false
         return mutate { before ->
             // A lost response can mean the change took effect. Wait for the receipt or readback.
             mutable.value = mutable.value.copy(sharing = null)

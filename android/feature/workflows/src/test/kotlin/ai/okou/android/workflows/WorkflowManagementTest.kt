@@ -91,7 +91,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             assertEquals(request, it)
             shared
         }
-        act { model.share(workflowId, request) }
+        act { model.share(workflowId, WorkflowSharing.Private, request) }
         assertEquals(shared, ui.access)
         assertEquals(WorkflowVisibility.Public, ui.catalog?.single()?.visibility)
         assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
@@ -344,7 +344,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                 UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
                 UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
             )
-        model.share(workflowId, accessRequest)
+        model.share(workflowId, WorkflowSharing.Private, accessRequest)
         runCurrent()
         assertNull(ui.sharing)
         completeAndRun(readback, service.detail)
@@ -368,17 +368,20 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             throw networkError("Lost sharing response")
         }
         service.access = { throw networkError() }
-        act { model.share(workflowId, request) }
+        val reviewed = checkNotNull(ui.sharing)
+        act { model.share(workflowId, reviewed, request) }
         assertNull(ui.access)
         advance(6_000)
         assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
         assertNull(ui.access)
-        act { model.share(workflowId, request) }
+        act { model.share(workflowId, reviewed, request) }
         assertEquals(1, attempts)
         val confirmed = owner.copy(organizationRole = OrgRole.VIEWER)
         service.access = { confirmed }
         reforeground()
         assertEquals(confirmed, ui.access)
+        assertFalse(model.share(workflowId, reviewed, request))
+        assertEquals(1, attempts)
     }
 
     @Test
@@ -448,7 +451,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                 UpdateWorkflowAccessRequestVisibility.PRIVATE,
                 UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
             )
-        model.share(workflowId, accessRequest)
+        model.share(workflowId, checkNotNull(ui.sharing), accessRequest)
         runCurrent()
         assertEquals(0, ownerWrites)
         model.edit(checkNotNull(ui.detail).editableInstructions())

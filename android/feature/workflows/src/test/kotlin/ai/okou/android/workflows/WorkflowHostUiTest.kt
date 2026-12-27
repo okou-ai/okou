@@ -411,11 +411,18 @@ class WorkflowHostUiTest {
             onlyMe.assertIsSelected()
             revokeNote.assertIsDisplayed()
             save.assertIsEnabled()
-            canView.performClick()
+            // Both taps reach the handlers before the Save button can be disabled.
+            val saveClick =
+                checkNotNull(save.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            canView.performSemanticsAction(SemanticsActions.OnClick) { select ->
+                assertTrue(select())
+                assertTrue(saveClick())
+            }
             canView.assertIsSelected()
             sharingNote.assertIsDisplayed()
             revokeNote.assertDoesNotExist()
             save.assertIsNotEnabled()
+            assertTrue(shareWrites.isEmpty())
             deliverSharing(
                 WorkflowDetailVisibility.PUBLIC,
                 WorkflowSummaryVisibility.PUBLIC,

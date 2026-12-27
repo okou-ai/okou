@@ -141,7 +141,9 @@ Currently implemented on Android. The owner opens the detail overflow and
 selects `Sharing`. Present one choice among `Only me`, workspace viewers, and
 workspace editors. Explain that unsharing removes other members’ access. Keep
 the selection when the role refreshes and disable Save until the current role is
-known and the selection differs. If the save response is lost, keep the choice
+known and the selection differs. If the selection or confirmed access changes
+before a Save tap is handled, ignore that tap and keep the dialog open.
+If the save response is lost, keep the choice
 and wait for a fresh confirmation before allowing another change. The previous
 visibility alone cannot confirm that the workflow is still private.
 Confirmed sharing updates the detail and catalog together.
