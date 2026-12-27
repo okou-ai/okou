@@ -10,7 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/link-layout";
 import { hostedSites } from "@okouai/db/runtime/hosted-site";
 import { db$ } from "../external/db";
-import { env } from "../../lib/env";
+import { env, sitePreviewScope } from "../../lib/env";
 import { hostedSiteAddressCondition } from "../../lib/hosted-site-address";
 import { hostedSitePointerSchema } from "../../lib/hosted-site-pointer";
 import { storedObject } from "./hosted-site-publication-migration.service";
@@ -18,6 +18,13 @@ import { storedObject } from "./hosted-site-publication-migration.service";
 type Site = typeof hostedSites.$inferSelect;
 export const availableForSite$ = command(
   async ({ get }, site: Site, publicSlug: string, signal: AbortSignal) => {
+    const { suffix } = sitePreviewScope();
+    if (
+      suffix &&
+      (publicSlug === "files" || publicSlug.length + suffix.length > 63)
+    ) {
+      return false;
+    }
     if (site.publicSlug === publicSlug) {
       return true;
     }

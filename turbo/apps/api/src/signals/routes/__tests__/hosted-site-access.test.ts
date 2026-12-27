@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -732,6 +733,44 @@ describe("hosted site access", () => {
         }),
     ).toStrictEqual([200, 401]);
     await accept(exchange(correct), [401]);
+  });
+
+  it("issues restricted preview links only for this environment's hostname and storage", async () => {
+    mockEnv("ENV", "preview");
+    mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "sites.vm7.io");
+    mockOptionalEnv("OKOU_PREVIEW_JOB_REF", "pr-60216");
+    const storage = host.captureHostedSitesS3();
+    const owner = bdd.user();
+    const site = await publishSite(owner, {
+      site: "a".repeat(63),
+      visibility: "public",
+    });
+    await makePrivate(owner, site.siteId);
+    const preview = (ref: string) => {
+      return hostApi().sitePreview({
+        headers: signIn(owner),
+        params: { publicSlug: site.publicSlug },
+        query: { hostname: `${site.publicSlug}--${ref}.sites.vm7.io` },
+      });
+    };
+    expect(`${site.publicSlug}--pr-60216`.length).toBeLessThanOrEqual(63);
+    await accept(preview("staging"), [404]);
+    const result = await accept(preview("pr-60216"), [200]);
+    const grant =
+      /^https:\/\/pv-([a-f0-9]{48})--pr-60216\.sites\.vm7\.io\/$/u.exec(
+        result.body.url,
+      );
+    expect(grant).not.toBeNull();
+    expect(
+      storage.objects.has(
+        `previews/pr-60216/private-previews/okou/${grant?.[1]}.json`,
+      ),
+    ).toBeTruthy();
+    expect(
+      [...storage.objects.keys()].every((key) => {
+        return key.startsWith("previews/pr-60216/");
+      }),
+    ).toBeTruthy();
   });
 
   it("hosted-site-access-027 reuses a restricted preview until it nears expiry and only after current access checks", async () => {

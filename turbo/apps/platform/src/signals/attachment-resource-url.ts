@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import {
   command,
   computed,
@@ -174,7 +175,7 @@ function createAttachmentPresignedToken$(
         }
         const response = await accept(
           get(apiClient$)(hostContract).sitePreview({
-            params: { publicSlug: currentSource.hostname.split(".")[0]! },
+            params: { publicSlug: hostedSiteLabel(currentSource.hostname) },
             query: { hostname: currentSource.hostname },
             fetchOptions: { cache: "no-store" },
           }),
