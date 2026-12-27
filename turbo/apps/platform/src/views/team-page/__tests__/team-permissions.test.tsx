@@ -332,7 +332,7 @@ test("a direct permission link opens the saved rules and a failed bulk edit cann
     name: "Gmail permissions",
   });
   await within(dialog).findByRole("textbox", { name: "Find permissions" });
-  expect(dialog).toContainElement(document.activeElement);
+  expect(dialog.contains(document.activeElement)).toBeTruthy();
   click(policyButton(dialog, "Allow"));
   await chooseAllowDuration(
     permissionRow(dialog, "trash_message"),
