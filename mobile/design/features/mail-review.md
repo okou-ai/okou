@@ -148,7 +148,9 @@ confirmation. Uncertain sends stay locked until a status check resolves them.
 - **Android:** Renders the denial action (`Don't allow`) as a tonal destructive
   button (red label), the one-time approval (`Allow once`) as a filled primary
   button, and persistent scopes inside a text-labeled `More actions` menu
-  button.
+  button. If a refresh overlaps a Gmail read approval, wait for the latest
+  details before submitting the choice or displaying the approved message.
+  A matching refresh preserves access even for an already sent message.
 - **iOS:** Renders the denial action (`Don't allow`) as a neutral outline
   capsule button, the one-time approval (`Allow once`) as a filled primary
   capsule button, and persistent scopes inside an outline `chevron-down` icon
@@ -243,8 +245,8 @@ that stops being ready.
     Move to Trash and Review access until the check finishes. A conflicting
     summary or a change in send status closes a pending Gmail read approval.
     A late response cannot make the draft selectable again. Refreshing an
-    unchanged message keeps its approval open. If another
-    update arrives for that draft or account, wait for the latest details
+    unchanged message keeps its approval open. If another update arrives
+    for that draft or account, wait for the latest details
     before enabling the row. Other rows remain usable. A new confirmation
     uses the refreshed recipients and subject. If the check fails, keep the
     row unselectable until a successful refresh. A missing draft or loss of

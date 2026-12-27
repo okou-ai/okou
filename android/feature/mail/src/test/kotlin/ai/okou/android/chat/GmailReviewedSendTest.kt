@@ -23,6 +23,63 @@ internal fun gmailPrompt(id: String = "first") =
         persistent = listOf(GmailChoice("ALLOW_TOOL_ALWAYS", "Always allow this tool")),
     )
 
+class GmailReadRefreshTest {
+    @Test
+    fun unchangedRefreshPreservesTheChoiceAndTheOneTimeGrant() {
+        for (immediate in listOf(false, true)) {
+            verifyRefresh(immediate, answerFirst = false)
+            verifyRefresh(immediate, answerFirst = true)
+        }
+    }
+
+    @Test
+    fun changedRevisionRetiresTheChoiceBeforeSubmittingIt() {
+        verifyRefresh(immediate = false, answerFirst = false, changed = true)
+    }
+
+    private fun verifyRefresh(immediate: Boolean, answerFirst: Boolean, changed: Boolean = false) =
+        mailTest(immediate) {
+            val ready =
+                mailDraft("Sent")
+                    .copy(
+                        status = MailDraftStatus.SENT,
+                        gmailMessageId = "revision-1",
+                        gmailReview = GmailReviewState.READY,
+                    )
+            val pending =
+                ready.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+            val fresh = if (changed) pending.copy(gmailMessageId = "revision-2") else pending
+            fixture[firstMailId] = pending
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            val answer = SuspendGate()
+            fixture.onReviewed = { _, _, choice ->
+                if (choice == null) gmailPrompt()
+                else {
+                    answer.hold()
+                    GmailSendResult.Updated(ready)
+                }
+            }
+            activateReviewing(firstMailId)
+            idle { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            completeOnExit(answer.release) {
+                if (answerFirst) {
+                    step { model.chooseGmail(prompt, prompt.approval.allow) }
+                    answer.started.await()
+                }
+                fixture[firstMailId] = fresh
+                withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                    if (!answerFirst) step { model.chooseGmail(prompt, prompt.approval.allow) }
+                    step { answer.release.complete(Unit) }
+                }
+            }
+            assertEquals(if (changed) fresh else ready, entryOf(firstMailId).draft)
+            assertEquals(if (changed) 1 else 2, fixture.reviewActions.size)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertTrue(model.gmailReviews.value.isEmpty())
+        }
+}
+
 class GmailReviewedSendTest {
     private val reviewed =
         mailDraft()

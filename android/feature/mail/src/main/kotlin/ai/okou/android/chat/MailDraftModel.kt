@@ -13,6 +13,7 @@ import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -2087,6 +2088,7 @@ class MailDraftModel(
         val changedConnectorSlugs = mutableSetOf<String>()
         val batchesWithDraftHeaders = mutableSetOf<String>()
         private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
+        private var approvalWaiter: CompletableDeferred<Unit>? = null
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
@@ -2098,6 +2100,7 @@ class MailDraftModel(
                 },
                 onSuccess = ::accept,
                 onFailure = { error ->
+                    if (id in gmailReviews.value) cancelGmailRead(id)
                     readFailure(id, error, fromDetailRead = true)
                     if (needsBatchRecheck(id)) {
                         updateAllBatchMemberReviews(id) {
@@ -2111,8 +2114,14 @@ class MailDraftModel(
                         clearChecking(id)
                         clearRetrying(id)
                     }
+                    approvalWaiter?.cancel()
                 },
             )
+
+        suspend fun awaitForApproval() {
+            val waiter = approvalWaiter ?: CompletableDeferred<Unit>().also { approvalWaiter = it }
+            waiter.await()
+        }
 
         fun observeBatchStatus(previous: MailDraftStatus?, status: MailDraftStatus) {
             // Only a transition back from send progress is evidence of a rollback.
@@ -2135,6 +2144,7 @@ class MailDraftModel(
             if (!draft.status.isTerminal && request.pending && conflictsWithBatch(draft)) return
             if (recheckConflictingHeaders(draft)) return
             applyDraft(id, draft)
+            if (!request.pending) approvalWaiter?.complete(Unit)
         }
 
         // A header delivered during this GET can have newer recipients or account access
@@ -2900,7 +2910,14 @@ class MailDraftModel(
         answer: GmailAnswer?,
         action: GmailAction,
     ): GmailSendResult {
-        if (action == GmailAction.Read) return service.reviewGmail(id, messageId, answer, action)
+        if (action == GmailAction.Read) {
+            // A refresh can invalidate a choice or return the old prompt after a one-time grant.
+            // Let the same detail reader settle in either order.
+            if (answer != null) draftReads[id]?.awaitForApproval()
+            val result = service.reviewGmail(id, messageId, answer, action)
+            if (result is GmailSendResult.Updated) draftReads[id]?.awaitForApproval()
+            return result
+        }
         val write = trackPendingWrite(id)
         val result = service.reviewGmail(id, messageId, answer, action)
         // A prompt or decline did not write locally. Another device may already have acted.
