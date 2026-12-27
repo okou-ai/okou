@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -54,7 +55,8 @@ class ImageViewerAnimatedTest {
             override val scaleFactor: Float
                 get() = motionScale.floatValue
         }
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
+    @get:Rule
+    val compose = createComposeRule(ComposeUiTestConfig(motion, inputMode = InputMode.Keyboard))
     @get:Rule val temporary = TemporaryFolder()
 
     private class FakeAnimatableDrawable : ColorDrawable(Color.MAGENTA), Animatable {

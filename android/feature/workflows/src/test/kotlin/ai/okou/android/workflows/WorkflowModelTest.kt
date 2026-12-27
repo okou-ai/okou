@@ -1267,6 +1267,39 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun chatResyncKeepsTheOriginalRetryAfterAndLoadingDeadline() = workflowTest {
+        var reads = 0
+        val rule = service.boundRule()
+        service.chatRead = {
+            if (++reads == 1) throw httpError(429, retryAfter = 8)
+            listOf(rule)
+        }
+        showChat("one")
+        val started = checkNotNull(chatState.startedAt)
+        advance(1_000)
+        act { model.realtimeChanged(resync = true) }
+        advance(6_999)
+        assertSame(started, chatState.startedAt)
+        assertEquals(1, reads)
+        advance(1)
+        assertEquals(2, reads)
+        assertEquals(listOf(rule), chatState.rules)
+        assertNull(chatState.startedAt)
+    }
+
+    @Test
+    fun resumingChatStartsANewLoadingDeadline() = workflowTest {
+        service.chatRead = { awaitCancellation() }
+        showChat("one")
+        val first = checkNotNull(chatState.startedAt)
+        act { model.foregroundChanged(false) }
+        assertNull(chatState.startedAt)
+        advance(1_000)
+        act { model.foregroundChanged(true) }
+        assertNotSame(first, checkNotNull(chatState.startedAt))
+    }
+
+    @Test
     fun refreshRetainsConfirmedRulesUntilAccessIsLost() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }

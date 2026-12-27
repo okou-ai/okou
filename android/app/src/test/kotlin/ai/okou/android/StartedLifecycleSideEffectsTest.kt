@@ -20,7 +20,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
@@ -795,11 +794,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun pushDiagnosticsAndReturnFocusDeferWhileStarted() {
         val app = compose.activity.application as OkouApplication
         val checking = compose.activity.getString(UiR.string.chat_project_checking)
-        val returnFocus =
-            DirectoryReturnFocus().apply { returningFrom("row-1", InputMode.Keyboard) }
+        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row-1") }
         val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)
         val renameFocus = FocusRequester()
         var renameFinished: WorkspaceRenameTarget? = null

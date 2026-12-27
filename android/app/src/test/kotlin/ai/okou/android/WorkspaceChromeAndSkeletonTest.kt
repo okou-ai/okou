@@ -21,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
@@ -470,7 +469,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals("", findVisit.input.text.toString())
             assertEquals("", findVisit.savedQuery().text)
         }
-        compose.runOnIdle { findVisit.returnToResults(InputMode.Touch) }
+        compose.runOnIdle { findVisit.returnToResults() }
         waitExists(helloRow, 5_000)
         compose.runOnIdle {
             assertEquals("", findVisit.keyword)

@@ -287,7 +287,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val single = visit(first)
             fun show(v: ArtifactPreviewVisit?) = updateAndSettle { model.showArtifactVisit(v) }
             setVisitContent {
-                val holder = rememberArtifactPageHolder()
+                val holder = rememberPageStateHolder()
                 val v = model.previewVisit
                 if (v != null)
                     holder.SaveableStateProvider("chat-artifact-link") {

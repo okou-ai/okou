@@ -2890,6 +2890,8 @@
       "recordingSaved": "錄音已儲存。",
       "removeDraft": "刪除語音草稿",
       "restoreFailed": "無法載入你的語音草稿。",
+      "sendingRecording": "正在傳送錄音…",
+      "sendRecording": "傳送錄音",
       "starting": "正在啟動語音輸入",
       "startRecordingFailed": "無法開始錄音。",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",

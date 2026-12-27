@@ -11,21 +11,18 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberShortDate
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -450,15 +446,7 @@ private fun MemberCreditBalanceCard(
             }
         }
         if (additions.isNotEmpty()) {
-            val reducedMotion = rememberReducedMotion()
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
-            val chevronRotation by
-                animateFloatAsState(
-                    targetValue = if (expanded) 180f else 0f,
-                    // The rows below open on the same spring (`okouAnimateContentSize`).
-                    animationSpec = if (reducedMotion) snap() else OkouMotion.disclosure(),
-                    label = "MemberCreditAdditionsChevron",
-                )
             val expansionState =
                 stringResource(
                     if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
@@ -479,7 +467,7 @@ private fun MemberCreditBalanceCard(
                     color = colors.onSurface,
                 )
                 OkouRowChevron(
-                    Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    Modifier.okouFoldTurn(expanded, degrees = 180f),
                     icon = UiR.drawable.okou_ic_expand_more,
                 )
             }

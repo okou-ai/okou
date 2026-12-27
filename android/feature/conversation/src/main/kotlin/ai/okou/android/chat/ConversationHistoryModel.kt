@@ -2,11 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
@@ -218,7 +218,6 @@ class ConversationHistoryModel(
     private var revision = 0L
     private var readAttempt = 0L
     private var job: Job? = null
-    private var detailJob: Job? = null
     private var foregroundDetail: HistoryReadRequest? = null
     private var visit: ConversationReadSession? = null
     private val readQueues = mutableMapOf<String, AutomaticReadQueue>()
@@ -305,8 +304,6 @@ class ConversationHistoryModel(
         val liveVisit: ConversationReadSession?,
     )
 
-    private data class DetailInvalidation(val generation: Long, val epoch: Long)
-
     private var invalidationEpoch = 0L
     private var pendingHistory: HistoryInvalidation? = null
     private var pendingCatchUp: CompletableDeferred<Unit>? = null
@@ -333,17 +330,28 @@ class ConversationHistoryModel(
         pendingCatchUp = null
     }
 
-    private val detailInvalidations = Channel<DetailInvalidation>(Channel.CONFLATED)
-    private val detailInvalidationJob = scope.launch {
-        for (request in detailInvalidations) {
-            if (!current(request.generation) || request.epoch != invalidationEpoch) continue
-            detailJob?.join()
-            if (current(request.generation) && request.epoch == invalidationEpoch) {
-                refreshDetail()
-                detailJob?.join()
-            }
-        }
-    }
+    private val detailRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { !retired && authorized() && mutable.value.thread != null },
+            onStart = {
+                publish(
+                    mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null),
+                )
+            },
+            read = { mutable.value.thread?.let { readForegroundDetail(it.id) } },
+            onSuccess = ::publishDetail,
+            isAccessDenied = { it is ApiFailure.Http && (it.status == 403 || it.status == 404) },
+            onSessionFailure = ::reportAuthorization,
+            onFailure = { error, denied ->
+                val current = mutable.value
+                if (denied) {
+                    current.thread?.let { evictHistory(it.id, error) }
+                } else {
+                    publish(current.copy(detailPhase = ChatReadPhase.Failed, detailFailure = error))
+                }
+            },
+        )
 
     private fun current(ticket: Long) = !retired && authorized() && ticket == generation
 
@@ -376,7 +384,7 @@ class ConversationHistoryModel(
         generation++
         clearPendingCatchUp()
         job?.cancel()
-        detailJob?.cancel()
+        detailRead.cancel()
         visit?.close()
         visit = null
         output.visible(false)
@@ -469,7 +477,7 @@ class ConversationHistoryModel(
 
     fun refresh() {
         refreshHistory()
-        refreshDetail()
+        detailRead.join()
     }
 
     /** Reads now, even while a failing read waits for its next attempt. */
@@ -805,11 +813,13 @@ class ConversationHistoryModel(
             if (
                 pending != null &&
                     pending.order < request.order &&
-                    detailJob?.isActive == true &&
+                    detailRead.running &&
                     mutable.value.thread?.id == threadId
             ) {
-                detailJob?.cancel()
+                val invalidated = detailRead.pending
+                detailRead.cancel()
                 publishDetail(detail)
+                if (invalidated) invalidateDetail(threadId)
             }
             detail
         } catch (error: ApiFailure.Http) {
@@ -821,43 +831,12 @@ class ConversationHistoryModel(
         }
     }
 
-    private fun refreshDetail() {
-        val thread = mutable.value.thread ?: return
-        if (retired || !authorized() || detailJob?.isActive == true) return
-        val ticket = generation
-        publish(mutable.value.copy(detailPhase = ChatReadPhase.Loading, detailFailure = null))
-        detailJob = scope.launch {
-            try {
-                val detail =
-                    readWithBoundedRetry({ current(ticket) }) { readForegroundDetail(thread.id) }
-                requireCurrent(ticket)
-                publishDetail(detail)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent(ticket)
-                if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    evictHistory(thread.id, error)
-                } else {
-                    reportAuthorization(error)
-                    if (current(ticket))
-                        publish(
-                            mutable.value.copy(
-                                detailPhase = ChatReadPhase.Failed,
-                                detailFailure = error,
-                            ),
-                        )
-                }
-            }
-        }
-    }
-
     private fun showMissing(threadId: String, error: Exception?) {
         invalidationEpoch++
         readAttempt++
         clearPendingCatchUp()
         job?.cancel()
-        detailJob?.cancel()
+        detailRead.cancel()
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
         confirmed = null
@@ -963,8 +942,7 @@ class ConversationHistoryModel(
 
     fun invalidateDetail(threadId: String? = null) {
         val selected = mutable.value.thread ?: return
-        if (!retired && authorized() && (threadId == null || threadId == selected.id))
-            detailInvalidations.trySend(DetailInvalidation(generation, invalidationEpoch))
+        if (threadId == null || threadId == selected.id) detailRead.refresh()
     }
 
     private suspend fun catchUp(request: HistoryInvalidation) {
@@ -1063,11 +1041,9 @@ class ConversationHistoryModel(
         invalidationJob.cancel()
         invalidations.close()
         clearPendingCatchUp()
-        detailInvalidationJob.cancel()
-        detailInvalidations.close()
         generation++
         job?.cancel()
-        detailJob?.cancel()
+        detailRead.cancel()
         visit?.close()
         visit = null
         readQueues.values.toList().forEach { queue ->

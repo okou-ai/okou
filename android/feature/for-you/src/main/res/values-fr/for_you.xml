@@ -10,6 +10,7 @@
     <string name="for_you_enable">Activer</string>
     <string name="for_you_empty">Tout est à jour</string>
     <string name="for_you_read_failed">Impossible de charger Pour vous</string>
+    <string name="for_you_refresh_failed">Impossible d’actualiser Pour vous. Les dernières cartes chargées sont affichées.</string>
     <string name="for_you_chat_failed">Impossible d’ouvrir cette conversation</string>
     <string name="for_you_action_failed">Impossible de terminer cette action</string>
     <string name="for_you_pending_action">Réessayez la dernière action pour confirmer son résultat</string>

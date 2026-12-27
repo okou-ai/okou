@@ -118,7 +118,16 @@ and pane widths.
 
 ## Voice input
 
-The mic stays beside `Send` across Home New Chat, Project New Chat,
+With voice-only recording enabled, the recording tray keeps
+`Discard recording`, the live waveform and `Send recording`. Hide transcription
+for both new and restored recordings. Keep the mic out of For You directions,
+which only accept text. On Android, remove the `To text` slide target and chip
+action. Releasing outside `Send` still saves the draft. When a tap recording
+cannot be sent, replace the send arrow with an `audio-lines` icon button
+labelled `Save draft` for accessibility. Both actions use the same filled
+circle and show only the icon.
+
+With the switch off (default), the mic stays beside `Send` across Home New Chat, Project New Chat,
 conversation replies, reply forks, and For You so a draft with text can still
 take a recording. Request microphone permission only after an explicit tap or
 hold, linking to system app settings if denied.
@@ -828,7 +837,14 @@ syncs.
   excluding phones/unconnected devices, connected-folder
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
+- With voice-only recording enabled, verify the recording tray shows just
+  discard, waveform and a send arrow. Check the accessible name and verify no
+  transcription action appears, including when restoring a recording.
 - On Android:
+  - Compare both voice-only examples in the Chat catalog in light and dark
+    themes. Check the TalkBack labels `Send recording` and `Save draft`.
+    In a chat, verify the arrow sends a recording and the waveform icon
+    saves a draft when sending is unavailable.
   - Send a short message, type it again and edit it before the bubble lands.
     Verify the new draft stays visible and focused, including when an edit
     restores the original wording.

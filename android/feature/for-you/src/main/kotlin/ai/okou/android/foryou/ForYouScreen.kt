@@ -32,6 +32,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberShortDateTime
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberSavedNullableEnum
@@ -106,7 +107,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -281,7 +281,6 @@ fun ForYouScreen(
     val inset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
     val resumed = rememberDestinationResumed()
     val reduced = rememberReducedMotion()
-    val input = LocalInputModeManager.current
     val sourceIds =
         remember(card) {
             if (card is ForYouCard.Suggestion)
@@ -438,9 +437,7 @@ fun ForYouScreen(
                                                 val id = state.current?.id
                                                 if (id != null && direction == null) {
                                                     dockFocus.focusReturn?.value =
-                                                        ForYouFocusReturn.Direction.takeIf {
-                                                            input.inputMode == InputMode.Keyboard
-                                                        }
+                                                        ForYouFocusReturn.Direction
                                                     act(id, ForYouAction.OpenDirection)
                                                 }
                                             },
@@ -452,10 +449,7 @@ fun ForYouScreen(
                                                 ) {
                                                     if (show)
                                                         dockFocus.focusReturn?.value =
-                                                            ForYouFocusReturn.Feedback.takeIf {
-                                                                input.inputMode ==
-                                                                    InputMode.Keyboard
-                                                            }
+                                                            ForYouFocusReturn.Feedback
                                                     model.showFeedback(id, show)
                                                 }
                                             },
@@ -952,7 +946,6 @@ private fun ForYouCardBody(
     val titleFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
-    val keyboard = input.inputMode == InputMode.Keyboard
     val direction = state.direction?.cardId == card.id
     val sourceId = state.displayedSource(card)
     val returningSource =
@@ -962,15 +955,15 @@ private fun ForYouCardBody(
         LaunchedWhenInteractive(card.id, enabled = settled) {
             if (focusReturn.value == null) {
                 withFrameNanos {}
-                if (keyboard && !direction && slide.value == 0) titleFocus.requestFocus()
+                if (!direction && slide.value == 0) titleFocus.restoreFocusIfKeyboard(input)
             }
         }
         if (returningSource) {
             LaunchedWhenInteractive(card.id, enabled = settled) {
                 withFrameNanos {}
-                if (keyboard && !direction) {
-                    if (sourceId != null) sourceFocus.requestFocus()
-                    else if (slide.value == 0) titleFocus.requestFocus()
+                if (!direction) {
+                    if (sourceId != null) sourceFocus.restoreFocusIfKeyboard(input)
+                    else if (slide.value == 0) titleFocus.restoreFocusIfKeyboard(input)
                 }
                 focusReturn.value = null
             }
@@ -987,14 +980,14 @@ private fun ForYouCardBody(
                     focusReturn.value == ForYouFocusReturn.Feedback
             ) {
                 withFrameNanos {}
-                if (input.inputMode == InputMode.Keyboard) dockFocus.dismiss.requestFocus()
+                dockFocus.dismiss.restoreFocusIfKeyboard(input)
                 focusReturn.value = null
             }
         }
         LaunchedWhenInteractive(direction, state.busy, focusReturn.value, enabled = settled) {
             if (!direction && !state.busy && focusReturn.value == ForYouFocusReturn.Direction) {
                 withFrameNanos {}
-                if (input.inputMode == InputMode.Keyboard) dockFocus.direction.requestFocus()
+                dockFocus.direction.restoreFocusIfKeyboard(input)
                 focusReturn.value = null
             }
         }
@@ -1051,8 +1044,7 @@ private fun ForYouCardBody(
                                         enabled = !state.busy,
                                         onClick = {
                                             if (!direction) {
-                                                focusReturn.value =
-                                                    ForYouFocusReturn.Source.takeIf { keyboard }
+                                                focusReturn.value = ForYouFocusReturn.Source
                                                 onAction(ForYouAction.Source(sourceId))
                                             }
                                         },

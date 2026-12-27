@@ -20,6 +20,7 @@
     <string name="voice_release_draft">Loslassen zum Speichern</string>
     <string name="voice_release_send">Loslassen zum Senden</string>
     <string name="voice_release_text">Loslassen für Text</string>
+    <string name="voice_save_draft">Als Entwurf speichern</string>
     <string name="voice_send_recording">Aufnahme senden</string>
     <string name="voice_text">Als Text</string>
     <string name="voice_time">%1$02d / %2$d s</string>

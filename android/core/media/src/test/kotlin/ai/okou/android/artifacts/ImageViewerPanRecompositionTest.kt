@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.keyboardInputModeManager
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Color
 import androidx.compose.foundation.layout.Box
@@ -9,10 +10,12 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
@@ -22,6 +25,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -86,6 +90,7 @@ class ImageViewerPanRecompositionTest {
     private fun TestBitmaps.renderViewer(
         pageCount: Int,
         animationScale: Float = 1f,
+        keyboard: Boolean = false,
     ): ViewerHarness {
         motionScale.floatValue = 1f
         val pager = PagerState(currentPage = 0) { pageCount }
@@ -93,7 +98,13 @@ class ImageViewerPanRecompositionTest {
         lateinit var activeZoom: ZoomState
         compose.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
+                val input =
+                    if (keyboard) remember { keyboardInputModeManager() }
+                    else LocalInputModeManager.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalPlatformAnimationScale provides motionScale,
+                ) {
                     val settlement = rememberPagerSettlement(pager)
                     Box(Modifier.size(360.dp, 360.dp)) {
                         ImageViewerGroup(
@@ -264,7 +275,7 @@ class ImageViewerPanRecompositionTest {
             compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
             compose.waitForIdle()
             assertEquals(1, harness.pager.currentPage)
-            imageNode("Photo 2").assertIsDisplayed().assertIsFocused()
+            imageNode("Photo 2").assertIsDisplayed().assertIsNotFocused()
         }
 
     @Test
@@ -327,7 +338,7 @@ class ImageViewerPanRecompositionTest {
 
     @Test
     fun pinchDoubleTapAndKeyboardZoomUpdateScaleActionsAndLocks() = withTestBitmaps {
-        val harness = renderViewer(pageCount = 2)
+        val harness = renderViewer(pageCount = 2, keyboard = true)
         imageNode().assertIsFocused()
         assertEquals("Fitted to screen", stateDescription())
         assertTrue("Zoom in" in actionLabels())

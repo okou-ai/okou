@@ -56,6 +56,7 @@
     <string name="phone_files_overlap">Esta carpeta se solapa con otra. Quita primero la otra carpeta.</string>
     <string name="phone_files_different">Elige la carpeta original para recuperar el acceso.</string>
     <string name="phone_files_error">No se pudo acceder a la carpeta. Inténtalo de nuevo.</string>
+    <string name="phone_files_read_failed">No se pudieron cargar las carpetas</string>
     <string name="phone_slot">El dispositivo sigue ocupando 1 plaza. Pulsa «%1$s» para liberarla.</string>
     <string name="phone_unlink">Desvincular</string>
     <string name="phone_unlink_title">¿Desvincular %1$s?</string>

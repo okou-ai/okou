@@ -48,11 +48,16 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun actionButton(description: String) =
         node(hasContentDescription(description) and hasClickAction())
 
-    private fun assertUsageAboveFinishMark(promptBottom: Float? = null) {
+    private fun assertUsageAboveFinishMark(promptId: String? = null) {
+        // Credit usage can resolve before the conversation switches reveal the reply header.
+        waitMainTag("conversation_reply_header")
         val header = tag("conversation_reply_header").bounds()
         val actions = tag("conversation_reply_actions").bounds()
         val finishMark = tag("conversation_finish_mark").bounds()
-        if (promptBottom != null) assertEquals(24f, header.top.value - promptBottom, 1f)
+        if (promptId != null) {
+            val prompt = tag("message_$promptId").bounds()
+            assertEquals(24f, (header.top - prompt.bottom).value, 1f)
+        }
         assertEquals(8f, (actions.top - header.bottom).value, 1f)
         assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
     }
@@ -211,7 +216,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val promptId = "51385000-0000-4000-8000-000000000021"
         setSingleTurnHistory("Complete without reply", promptId = promptId)
         openPersonalChat()
-        assertUsageAboveFinishMark(tag("message_$promptId").bounds().bottom.value)
+        assertUsageAboveFinishMark(promptId)
         desc("Copy reply").assertDoesNotExist()
         openUsage()
     }
@@ -236,10 +241,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             terminalEvent(4, "run.completed"),
         )
         openPersonalChat()
-        compose.onAllNodes(hasTestTag("conversation_reply_header")).assertCountEquals(2)
+        val header = hasTestTag("conversation_reply_header")
+        waitMainIdle("Both steered reply headers appear") { nodeCount(header) == 2 }
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(2)
         val finalPrompt = tag("message_$finalPromptId").bounds()
-        val finalHeader = compose.onAllNodes(hasTestTag("conversation_reply_header"))[0].bounds()
+        val finalHeader = compose.onAllNodes(header)[0].bounds()
         val usageBounds = desc("Credit usage").bounds()
         val copyBounds = actionButton("Copy reply").bounds()
         assertEquals(24f, (finalHeader.top - finalPrompt.bottom).value, 1f)

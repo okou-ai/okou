@@ -56,6 +56,7 @@
     <string name="phone_files_overlap">Questa cartella si sovrappone a un’altra. Rimuovi prima l’altra cartella.</string>
     <string name="phone_files_different">Seleziona la cartella originale per ripristinare l’accesso.</string>
     <string name="phone_files_error">Impossibile accedere alla cartella. Riprova.</string>
+    <string name="phone_files_read_failed">Impossibile caricare le cartelle</string>
     <string name="phone_slot">Il dispositivo occupa ancora 1 posto. Tocca “%1$s” per liberarlo.</string>
     <string name="phone_unlink">Dissocia</string>
     <string name="phone_unlink_title">Dissociare %1$s?</string>

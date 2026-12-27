@@ -155,10 +155,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun returningBeyondTheAdjacentRangeReusesTheDecodedImageAndOriginal() =
         verifyReturningToImage(replaced = false)
 
     @Test
+    @KeyboardInput
     fun returningToAReplacedFileDropsItsCachedImage() = verifyReturningToImage(replaced = true)
 
     private fun verifyReturningToImage(replaced: Boolean) {
@@ -242,7 +244,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val heading = tag("artifact_preview_title")
         awaitImage(fixture.image.title)
         heading.assertTextEquals(fixture.image.title)
-        pageTo(fixture.galleryImages.last().title)
+        tag("image_viewer_pager").performTouchInput { swipeLeft() }
+        awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals(fixture.galleryImages.last().title)
         openSourceFromImageActions()
         desc("Back to artifact preview").performClick()
@@ -253,6 +256,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun imageDeniedOnSourceReturnKeepsKeyboardPagingAvailable() {
         val fixture = installGallery()
         val denied = fixture.galleryImages.last()
@@ -268,6 +272,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun authorizedImageKeepsDetailsAndPagingWhenSourceDisappears() {
         val fixture = installGallery()
         val remote = app.fixture.rowEventTail()
@@ -294,7 +299,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         setSourceHidden(25, false)
         awaitText("View source conversation")
         closeArtifactActions()
-        node(image).assertIsFocused()
+        node(actions).assertIsFocused()
+        node(image).focus().assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
 
@@ -313,8 +319,11 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val (first, last) = fixture.galleryImages
         openChatResources(fixture, first.title, awaitImg = true)
         val heading = tag("artifact_preview_title").assertTextEquals(first.title)
-        pageTo(fixture.slides.title, image = false)
-        pageTo(last.title)
+        val pager = tag("image_viewer_pager")
+        pager.performTouchInput { swipeLeft() }
+        waitExists(hasContentDescription(fixture.slides.title))
+        pager.performTouchInput { swipeLeft() }
+        awaitImage(last.title)
         heading.assertTextEquals(last.title)
         backToResources()
         text(first.title).assertIsDisplayed().assertIsNotFocused()
@@ -440,6 +449,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun searchKeepsTheQueryAndResultScopeAfterPaging() {
         val fixture = installGallery()
         desc("Search").performClick()
@@ -519,6 +529,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun returningToAnAuthorizedPreviewResumesPreparingItsNeighbor() {
         val fixture = installGallery()
         val releaseChecklist = CountDownLatch(1)

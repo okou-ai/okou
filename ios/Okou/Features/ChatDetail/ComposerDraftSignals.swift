@@ -56,7 +56,7 @@ final class ComposerDraftSignals {
       return ComposerDraftPresentation(
         draft: draft, editorBlocks: try get(blocks), status: state, attachments: files,
         voicePhase: recording?.phase, audioUpload: recording?.audioUpload,
-        voiceHasError: recording?.error != nil,
+        voiceHasError: recording?.error != nil, showsMicrophone: recording?.canRecord == true,
         hasContent: ComposerDraftRules.hasContent(draft, files),
         canSend: ComposerDraftRules.canSend(draft, state, files, recording),
         canEditVoice: ComposerDraftRules.canEditDocument(draft, state))

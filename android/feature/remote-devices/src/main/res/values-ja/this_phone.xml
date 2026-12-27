@@ -54,6 +54,7 @@
     <string name="phone_files_overlap">他のフォルダと範囲が重なっています。先にもう一方を外してください。</string>
     <string name="phone_files_different">元のフォルダを選び直してアクセスを復元してください。</string>
     <string name="phone_files_error">フォルダにアクセスできません。もう一度お試しください。</string>
+    <string name="phone_files_read_failed">フォルダを読み込めませんでした</string>
     <string name="phone_slot">引き続きデバイス枠を 1 つ使用しています。「%1$s」で枠を空けられます。</string>
     <string name="phone_unlink">リンクを解除</string>
     <string name="phone_unlink_title">「%1$s」のリンクを解除しますか？</string>

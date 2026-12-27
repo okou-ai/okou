@@ -209,8 +209,8 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val customConnectorsRead =
-        CoalescedRead<List<CustomConnectorDefinition>>(
+    private val customConnectorsRead: CoalescedRead<List<CustomConnectorDefinition>> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = { canLoad() && loadCustom },
             onStart = {
@@ -226,6 +226,7 @@ class ConnectorModel(
             },
             read = service::customConnectors,
             onSuccess = { list ->
+                if (customConnectorsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val editorSession = mutableState.value.customEditor?.session
                 val confirmedEditorUpdate =
@@ -271,8 +272,8 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val connectedRead =
-        CoalescedRead<Map<ConnectorTarget, ConnectedService>>(
+    private val connectedRead: CoalescedRead<Map<ConnectorTarget, ConnectedService>> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = { canLoad() && authorization.pendingTarget() == null },
             onStart = {
@@ -289,6 +290,7 @@ class ConnectorModel(
                 service.connected()
             },
             onSuccess = { incoming ->
+                if (connectedRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 // Keep any denial (or subsequent confirmation) newer than this request.
                 val denied = accountsDeniedDuringOverview
@@ -337,12 +339,13 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val inspectionRead =
-        CoalescedRead<Map<String, ConnectorAccountStatus>>(
+    private val inspectionRead: CoalescedRead<Map<String, ConnectorAccountStatus>> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = { canLoad() && pendingInspection != null },
             read = { pendingInspection?.let { service.inspect(it) } },
             onSuccess = { statuses ->
+                if (inspectionRead.pending) return@CoalescedRead
                 mutableState.update { state ->
                     val data =
                         state.connected.data?.mapValues { (_, service) ->
@@ -417,8 +420,8 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val detailRead =
-        CoalescedRead<ConnectorServiceDetail>(
+    private val detailRead: CoalescedRead<ConnectorServiceDetail> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = { canLoad() && mutableState.value.target != null },
             onStart = {
@@ -432,6 +435,7 @@ class ConnectorModel(
                 service.detail(target)
             },
             onSuccess = { data ->
+                if (detailRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val read = ConnectorRead(data, confirmedAt = confirmedAt)
@@ -517,8 +521,8 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val accountsRead =
-        CoalescedRead<List<ConnectorSavedAccount>>(
+    private val accountsRead: CoalescedRead<List<ConnectorSavedAccount>> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = {
                 val target = mutableState.value.target
@@ -538,6 +542,7 @@ class ConnectorModel(
                 readAccounts(target, fromAccountsRead = true)
             },
             onSuccess = { accounts ->
+                if (accountsRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
                 publishAccounts(target, accounts)
             },
@@ -598,7 +603,9 @@ class ConnectorModel(
         viewModelScope.launch {
             permissionInvalidations.collect {
                 if (it != ConnectorPermissionInvalidation.EditorSaved && authorized()) {
-                    permissions.invalidate()
+                    permissions.invalidate(
+                        confirmedWrite = it is ConnectorPermissionInvalidation.CardApplied,
+                    )
                 }
             }
         }
@@ -797,7 +804,7 @@ class ConnectorModel(
 
     private fun inspectConnected(connected: Map<ConnectorTarget, ConnectedService>) {
         pendingInspection = connected
-        inspectionRead.replace()
+        inspectionRead.refresh()
     }
 
     fun setFilter(next: ConnectorBrowseFilter?) {
@@ -1955,24 +1962,16 @@ class ConnectorModel(
                 authorization.invalidateReceiptAccountRead(target)
             }
         }
-        connectedRead.cancel()
-        inspectionRead.cancel()
-        if (resync || accountAccessChanged || hasCustomTarget) {
-            customConnectorsRead.cancel()
-        }
+        if (!canLoad()) return
+        refreshDirectory(
+            browse = resync,
+            accounts = true,
+            custom = resync || accountAccessChanged || hasCustomTarget,
+        )
         if (selectedAffected && selectedTarget != null) {
-            accountsRead.cancel()
-            if (resync || selectedTarget is ConnectorTarget.Custom) {
-                detailRead.cancel()
-            }
-        }
-        if (canLoad()) {
-            refreshDirectory(
-                browse = resync,
-                accounts = true,
-                custom = resync || accountAccessChanged || hasCustomTarget,
-            )
-            if (selectedAffected && selectedTarget != null) refreshDetail()
+            if (resync || selectedTarget is ConnectorTarget.Custom) detailRead.refresh()
+            else detailRead.join()
+            accountsRead.refresh()
         }
     }
 

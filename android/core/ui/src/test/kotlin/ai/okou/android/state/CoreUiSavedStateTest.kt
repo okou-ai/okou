@@ -4,7 +4,6 @@ import ai.okou.android.CoreUiContentFixture
 import ai.okou.android.DirectoryReturnFocus
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import org.junit.Assert.*
 import org.junit.Test
@@ -242,14 +241,12 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     fun directoryReturnFocusRestoresPendingRequestWithinLengthLimit() {
         val restoration = StateRestorationTester(compose)
         var restoredKey: String? = null
-        var restoredMode: InputMode? = null
         var restoredIndex: Int? = null
         var restoredOffset: Int? = null
         lateinit var focus: DirectoryReturnFocus
         restoration.setContent {
             focus = rememberDirectoryReturnFocus("scope-a")
             restoredKey = focus.pending?.rowKey
-            restoredMode = focus.pending?.inputMode
             restoredIndex = focus.pending?.previousIndex
             restoredOffset = focus.pending?.rowOffset
         }
@@ -257,8 +254,6 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
         compose.runOnIdle {
             focus.returningFrom(
                 rowKey = "row-42",
-                inputMode = InputMode.Keyboard,
-                keyboardOnly = false,
                 previousIndex = 7,
                 rowOffset = 12,
             )
@@ -268,7 +263,6 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
 
         compose.runOnIdle {
             assertEquals("row-42", restoredKey)
-            assertEquals(InputMode.Keyboard, restoredMode)
             assertEquals(7, restoredIndex)
             assertEquals(12, restoredOffset)
         }
@@ -282,7 +276,7 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
 
         compose.runOnIdle {
             val rowKey = "x".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)
-            focus.returningFrom(rowKey = rowKey, inputMode = InputMode.Touch, keyboardOnly = false)
+            focus.returningFrom(rowKey = rowKey)
         }
 
         restoration.emulateSavedInstanceStateRestore()

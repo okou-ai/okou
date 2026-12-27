@@ -54,6 +54,7 @@
     <string name="phone_files_overlap">与已添加的文件夹存在包含关系，请先移除已添加的文件夹。</string>
     <string name="phone_files_different">请重新选择原文件夹以恢复访问。</string>
     <string name="phone_files_error">无法访问文件夹，请重试。</string>
+    <string name="phone_files_read_failed">无法加载文件夹</string>
     <string name="phone_slot">设备仍占用 1 个名额。%1$s可释放名额。</string>
     <string name="phone_unlink">解除关联</string>
     <string name="phone_unlink_title">解除与“%1$s”的关联？</string>

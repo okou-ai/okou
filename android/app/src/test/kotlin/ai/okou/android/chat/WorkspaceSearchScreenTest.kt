@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -284,7 +283,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val search = ChatSearchState("Release")
         val hit = artifactHit("report", "Release report")
         var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
-        search.returnToResult("artifact:report", InputMode.Touch)
+        search.returnToResult("artifact:report")
         setSearchContent(
             search,
             remote = { remoteResults("Release", artifacts = artifacts) },
@@ -302,7 +301,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     fun draggingSearchResultsDiscardsThePendingAnchorAndLateArtifactReturn() {
         val anchor = SearchResultAnchor("artifact:report", offset = 0, index = 7)
         val search = ChatSearchState("Release", anchor = anchor)
-        search.returnToResult(anchor.key, InputMode.Touch)
+        search.returnToResult(anchor.key)
         val chats = (1..2).map { confirmedChat("chat-$it", "Release chat $it") }
         val messages = (1..2).map { messageHit("chat-$it", it.toLong(), "Release note $it", 0..6) }
         val hit = artifactHit("report", "Release report")

@@ -10,7 +10,6 @@ import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.remotedevices.ComputerDetailHost
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.state.WorkflowDraftAction
-import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.workflows.WorkflowDetailHost
@@ -107,11 +106,11 @@ internal fun WorkspaceDirectWorkflowHost(
                 },
                 onBack = { actions.closeWorkflows() },
                 onDeleted = chrome::disableWorkflowLink,
-                onUse = { detail, focused ->
+                onUse = { detail ->
                     actions.workflowDraft(
                         "/${detail.name} ",
                         detail.id,
-                        draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, focused),
+                        draftReturn = WorkflowDraftAction.Use,
                     )
                 },
                 onDraftFocusRestored = actions::clearWorkflowDraftFocus,
@@ -172,11 +171,11 @@ internal fun WorkspaceHubDetailHost(
                     },
                     onBack = actions::closeHubWorkflowDetail,
                     onDeleted = chrome::disableWorkflowLink,
-                    onUse = { detail, focused ->
+                    onUse = { detail ->
                         actions.workflowDraft(
                             "/${detail.name} ",
                             detail.id,
-                            draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, focused),
+                            draftReturn = WorkflowDraftAction.Use,
                         )
                     },
                     onDraftFocusRestored = actions::clearWorkflowDraftFocus,

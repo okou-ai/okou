@@ -27,7 +27,12 @@ overrides independent of the member default.
 | Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                              |
 | Model list      | Second page of the panel. One grouped card per provider under its mark and CLI heading. `Okou` comes first without a header. A trailing checkmark indicates the selection, with no selected fill. Choosing a model returns to the form. |
 | Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                              |
-| Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier, paired with the allowance cost explanation (`Fast mode uses X× your ChatGPT subscription allowance.`).                      |
+| Speed           | `Standard` or `Fast` for selectable subscription models whose catalog tiers include `priority`. Show the usage note for both speeds.                                                                                                    |
+
+When the catalog provides a positive Fast multiplier, show `Fast mode uses
+X× your ChatGPT subscription allowance.` Otherwise, show `Fast mode uses
+more of your subscription allowance.` A change to the multiplier alone keeps
+the selected speed and keyboard focus.
 
 Switching models resets `Speed` to `Standard` and restores the prior supported
 `Thinking effort` when returning to a previously chosen model.
@@ -69,8 +74,7 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
   - On a new chat whose drafted choice differs from the workspace default, shows
     `Set as default for new chats` in its own card below the form.
   - Built-in rows display `Okou credits` beside the model name; extra-high
-    effort renders `xHigh`; the Fast cost note heads the `Speed` menu
-    (fallback: `"Fast mode uses more of your subscription allowance."`).
+    effort renders `xHigh`; the Fast cost note heads the `Speed` menu.
   - When the drafted model cannot run, shows an inline availability notice below
     the form (`"Reconnect your subscription to use this model."` with direct
     `Reconnect` action for device-auth providers, `"This model is restricted by
@@ -261,7 +265,7 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
 ## Verification
 
 - Verify Model panel provider groups, `Okou` alone, effort picker, conditional
-  Speed with its allowance cost note, `Plan restricted` / `Reconnect required`
+  Speed with and without a usage multiplier, `Plan restricted` / `Reconnect required`
   states, and cross-surface default synchronization (including Android immediate
   save + focus fallback and iOS drafted sheet `Done` / `Set as default for new
   chats` / `✕` discard).

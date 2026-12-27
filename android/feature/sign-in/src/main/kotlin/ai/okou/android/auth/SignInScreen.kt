@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -216,7 +217,7 @@ private fun ColumnScope.SignInOptions(model: NativeAuthModel) {
             onDone = model::startEmail,
         )
         SignInAction(R.string.sign_in_continue, model, model.canSubmitEmail, model::startEmail)
-        SignInError(model)
+        SignInError(model.error)
     }
     SignInLegal(model, Modifier.padding(top = OkouSpace.xl))
 }
@@ -326,7 +327,7 @@ private fun SignInStep(model: NativeAuthModel, openClerkFlow: () -> Unit) {
             NativeAuthModel.Step.Profile -> SignInProfileForm(model)
             else -> SignInAction(R.string.sign_in_more_action, model, true, openClerkFlow)
         }
-        SignInError(model)
+        SignInError(model.error)
     }
 }
 
@@ -569,8 +570,8 @@ private fun SignInTextAction(
 }
 
 @Composable
-private fun SignInError(model: NativeAuthModel) {
-    val message = model.error ?: return
+private fun SignInError(message: String?) {
+    if (message == null) return
     Row(
         Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
@@ -597,16 +598,21 @@ private fun SignInLegal(model: NativeAuthModel, modifier: Modifier = Modifier) {
     val terms = model.service.termsUrl?.takeIf { it.startsWith("https://") } ?: return
     val privacy = model.service.privacyUrl?.takeIf { it.startsWith("https://") } ?: return
     val context = LocalContext.current
+    var launchFailed by remember(model) { mutableStateOf(false) }
+    fun openDocument(url: String) {
+        launchFailed = !openWebLink(context, url)
+    }
+
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.labelMedium
     val underlined = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
     val documents = buildAnnotatedString {
-        withLink(LinkAnnotation.Clickable("terms", underlined) { openWebLink(context, terms) }) {
+        withLink(LinkAnnotation.Clickable("terms", underlined) { openDocument(terms) }) {
             append(stringResource(R.string.sign_in_terms))
         }
         append(" ${stringResource(R.string.sign_in_and)} ")
         withLink(
-            LinkAnnotation.Clickable("privacy", underlined) { openWebLink(context, privacy) },
+            LinkAnnotation.Clickable("privacy", underlined) { openDocument(privacy) },
         ) {
             append(stringResource(R.string.sign_in_privacy))
         }
@@ -623,6 +629,7 @@ private fun SignInLegal(model: NativeAuthModel, modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
         )
         Text(documents, color = color, style = style, textAlign = TextAlign.Center)
+        if (launchFailed) SignInError(stringResource(UiR.string.browser_unavailable))
     }
 }
 

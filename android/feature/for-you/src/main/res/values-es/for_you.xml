@@ -10,6 +10,7 @@
     <string name="for_you_enable">Activar</string>
     <string name="for_you_empty">Todo al día</string>
     <string name="for_you_read_failed">No se pudo cargar Para ti</string>
+    <string name="for_you_refresh_failed">No se pudo actualizar Para ti. Se muestran las últimas tarjetas cargadas.</string>
     <string name="for_you_chat_failed">No se pudo abrir este chat</string>
     <string name="for_you_action_failed">No se pudo completar la acción</string>
     <string name="for_you_pending_action">Vuelve a intentar la acción anterior para confirmar su resultado</string>

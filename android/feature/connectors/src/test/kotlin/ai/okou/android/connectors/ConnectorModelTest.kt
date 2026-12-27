@@ -729,8 +729,9 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 it.rejectCustomConnectorsStatus = 403
             },
         ) { fixture, model, releaseGates ->
-            // Queue trailing refreshes on all three directory slots before 403 arrives.
+            // Resync must preserve all three in-flight denials and stop their queued reads.
             model.enterDirectoryTab(ConnectorDirectoryScope.All)
+            model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
             releaseGates()
 
             val settled = model.await {

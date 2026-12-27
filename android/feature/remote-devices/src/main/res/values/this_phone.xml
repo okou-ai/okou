@@ -55,6 +55,7 @@
     <string name="phone_files_overlap">This folder overlaps another folder. Remove the other folder first.</string>
     <string name="phone_files_different">Select the original folder to restore access.</string>
     <string name="phone_files_error">Couldn’t access this folder. Try again.</string>
+    <string name="phone_files_read_failed">Couldn’t load folders</string>
     <string name="phone_slot">This device still uses 1 slot. %1$s to free the slot.</string>
     <string name="phone_unlink">Unlink</string>
     <string name="phone_unlink_title">Unlink %1$s?</string>

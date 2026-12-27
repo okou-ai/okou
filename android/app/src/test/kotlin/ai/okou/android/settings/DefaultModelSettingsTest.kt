@@ -607,24 +607,19 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
     }
 
     @Test
-    fun anInvalidFastMultiplierKeepsASelectableModelOnStandard() =
-        withDefaultModel { api, fixture ->
-            fixture.gptFastMultiplier = 0.0
-            val m = model(api)
-            val state = m.openWithModels()
-            assertEquals(GPT, state.selected?.id)
-            assertNull(state.selected?.fastMultiplier)
-            m.fast(true)
-            assertFalse(m.ui.fast)
-            assertTrue(fixture.writes.isEmpty())
-            fixture.gptFastMultiplier = 2.75
-            m.foreground(false)
-            m.foreground(true)
-            assertFalse(m.await { it.selected?.fastMultiplier == 2.75 }.fast)
-            m.fast(true)
-            assertTrue(m.awaitSettled().fast)
-            assertEquals(jp("priority"), fixture.writes.single()["serviceTier"])
-        }
+    fun fastCanBeEnabledAndClearedWithoutAUsableMultiplier() = withDefaultModel { api, fixture ->
+        fixture.gptFastMultiplier = 0.0
+        val m = model(api)
+        val state = m.openWithModels()
+        assertEquals(GPT, state.selected?.id)
+        assertNull(state.selected?.fastMultiplier)
+        m.fast(true)
+        assertTrue(m.awaitSettled().fast)
+        assertEquals(jp("priority"), fixture.writes.single()["serviceTier"])
+        m.fast(false)
+        assertFalse(m.awaitSettled().fast)
+        assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
+    }
 
     @Test
     fun restoredEffortTracksTheMemberExecutionRouteWithoutOverwritingTheSavedChoice() =
@@ -1042,6 +1037,27 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
     }
 
     @Test
+    fun realtimeNoticesAreCoveredByTheNextDefaultModelAttempt() = withDefaultModel { api, _ ->
+        val catalog = api.service.userModels()
+        val attempts = mutableListOf<Long>()
+        val remote =
+            api.service.onModels {
+                attempts += currentTime
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+                catalog
+            }
+        val m = model(api, service = remote, onFailure = {})
+        runStep { m.openOverview() }
+        val started = checkNotNull(m.ui.catalogReadStartedAt)
+        advanceTimeBy(1_000)
+        runStep { repeat(2) { m.invalidateRealtime(preferenceChanged = true) } }
+        expectAfter(7_999) { assertEquals(listOf(0L), attempts) }
+        assertSame(started, m.ui.catalogReadStartedAt)
+        expectAfter(1) { assertEquals(listOf(0L, 9_000L), attempts) }
+        assertEquals(GPT, m.ui.selectedModel)
+    }
+
+    @Test
     fun aFailedReadCannotConsumeANewerAccountNotice() = withDefaultModel { api, fixture ->
         val connected = api.service.userModels()
         fixture.onlyAuto = true
@@ -1196,7 +1212,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals(CLAUDE, m.awaitSettled().selectedModel)
         requestGate.release.complete(Unit)
         val refreshed = m.await {
-            it.options?.choices?.any { it.id == GPT && it.fastMultiplier == null } == true
+            it.options?.choices?.any { it.id == GPT && !it.supportsFast } == true
         }
         assertEquals(CLAUDE, refreshed.selectedModel)
         assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
@@ -1325,10 +1341,12 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertEquals(Effort.ULTRA, m.ui.effort)
 
                 fixture.gptUltraAvailable = ultraAvailable
-                fixture.gptFastMultiplier = 3.0
+                fixture.gptFastMultiplier = null
                 m.foreground(false)
                 m.foreground(true)
-                val refreshed = m.await { it.selected?.fastMultiplier == 3.0 }
+                val refreshed = m.await {
+                    it.selected?.id == GPT && it.selected?.fastMultiplier == null
+                }
                 assertTrue(refreshed.fast)
                 assertEquals(if (ultraAvailable) Effort.ULTRA else Effort.MEDIUM, refreshed.effort)
             }
@@ -1431,13 +1449,43 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         fixture.gptFastAvailable = false
         m.foreground(false)
         m.foreground(true)
-        assertFalse(m.await { it.selected?.fastMultiplier == null }.fast)
+        assertFalse(m.await { it.selected?.supportsFast == false }.fast)
         requestGate.release.complete(Unit)
         val confirmed = m.awaitSettled()
         assertEquals(Effort.MEDIUM, confirmed.effort)
         assertNull(confirmed.record?.confirmed?.serviceTier)
         val expected = listOf(jp("priority"), jp("priority"), JsonNull)
         assertEquals(expected, fixture.writes.map { it["serviceTier"] })
+    }
+}
+
+internal class DefaultModelAccessTest : DefaultModelSettingsTestFixture() {
+    @Test
+    fun save403EvictsThePersistedRecordAndRetiresAnOverlappingRead() = withDefaultModel { api, _ ->
+        val store = temporary.modelStore(backgroundScope)
+        val gate = SuspendGate()
+        val catalog = api.service.userModels()
+        var hold = false
+        val service =
+            api.service
+                .onModels {
+                    if (hold) withContext(NonCancellable) { gate.hold() }
+                    catalog
+                }
+                .onUpdate { throw httpError(403) }
+        val m = model(api, store, service = service, onFailure = {})
+        assertEquals(GPT, m.openWithModels().selectedModel)
+        assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
+        completeOnExit(gate.release) {
+            hold = true
+            m.invalidateRealtime()
+            gate.started.await()
+            runStep { m.select(CLAUDE) }
+            assertTrue(m.ui.catalogUnavailable)
+            assertAllNull(m.ui.pending, m.ui.options, m.ui.record)
+        }
+        expectCurrent { assertAllNull(m.ui.options, m.ui.record) }
+        assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 
     @Test

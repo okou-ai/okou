@@ -7,7 +7,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.isAutoDefaultModel
@@ -34,6 +33,7 @@ data class DefaultModelChoice(
     val efforts: List<ModelEffort>,
     val defaultEffort: ModelEffort?,
     val fastMultiplier: Double?,
+    val supportsFast: Boolean = false,
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
     val provider: ModelProvider = ModelProvider.BUILT_IN,
@@ -57,17 +57,14 @@ private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
             val efforts = model.efforts.orEmpty()
             val defaultEffort = model.defaultEffort?.takeIf { it in efforts }
             val tiers = model.tiers.orEmpty()
-            val fastMultiplier =
-                model.fastMultiplier?.takeIf {
-                    canSelect && it.isFinite() && it > 0 && ModelTier.PRIORITY in tiers
-                }
             DefaultModelChoice(
                 model.id,
                 model.name,
                 canSelect,
                 efforts,
                 defaultEffort,
-                fastMultiplier,
+                fastMultiplier = model.fastMultiplier?.takeIf { it.isFinite() && it > 0 },
+                supportsFast = canSelect && ModelTier.PRIORITY in tiers,
                 supportsUltrafast = ModelTier.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
                 provider = model.provider,
@@ -96,7 +93,7 @@ internal constructor(
         )
 
     internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
-        val tier = request.serviceTier?.takeIf { choice?.fastMultiplier != null }
+        val tier = request.serviceTier?.takeIf { choice?.supportsFast == true }
         // Eviction can leave the catalog unknown while a replacement read is in flight.
         val unsupported =
             request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
@@ -148,7 +145,7 @@ data class DefaultModelState(
 
     val fast: Boolean
         get() =
-            selected?.fastMultiplier != null &&
+            selected?.supportsFast == true &&
                 if (save != null) save.request.serviceTier != null
                 else record?.confirmed?.serviceTier != null
 
@@ -185,7 +182,8 @@ class DefaultModelSettings(
     private var readJob: Job? = null
     private var readSource = ReadSource.Scheduled
     private var refreshPending = false
-    private var pendingPreference: Any? = null
+    private var reading = false
+    private var pendingNotice: Any? = null
     private var confirmedSaves = 0L
     private var presented = false
     private var foreground = false
@@ -253,7 +251,7 @@ class DefaultModelSettings(
     fun fast(enabled: Boolean) {
         val value = mutable.value
         val choice = value.selected ?: return
-        if (!choice.canSelect || choice.fastMultiplier == null || enabled == value.fast) return
+        if (!choice.supportsFast || enabled == value.fast) return
         submit(choice, enabled)
     }
 
@@ -298,19 +296,21 @@ class DefaultModelSettings(
 
     fun invalidateRealtime(preferenceChanged: Boolean = false) {
         // A combined notice may arrive while another settings page hides the default.
-        if (preferenceChanged) pendingPreference = Any()
+        if (preferenceChanged) pendingNotice = Any()
         if (!foreground || !authorized()) return
         when {
-            controlsVisible || conversationVisible || (presented && destination == null) ->
-                accountsChanged()
+            controlsVisible || conversationVisible || periodicEnabled -> {
+                // Wake an idle timer, but let the next active attempt cover this notice.
+                if (reading) pendingNotice = Any() else accountsChanged()
+            }
             // Discard the stale response. Leaving Model accounts will request a fresh one.
             destination == SettingsDestination.ModelAccounts -> replaceRead(null)
         }
     }
 
     internal fun invalidatePreference() {
-        pendingPreference = Any()
-        if (controlsVisible || conversationVisible) synchronizeReads()
+        pendingNotice = Any()
+        if (!reading && (controlsVisible || conversationVisible)) synchronizeReads()
     }
 
     private fun synchronizeReads(refreshPage: Boolean = false) {
@@ -330,7 +330,7 @@ class DefaultModelSettings(
                 destination == SettingsDestination.ModelAccounts -> null
                 refreshPage ||
                     (page &&
-                        (pendingPreference != null ||
+                        (pendingNotice != null ||
                             current.options == null && !current.catalogUnavailable)) ->
                     ReadSource.Page
                 periodicEnabled -> ReadSource.Scheduled
@@ -344,6 +344,7 @@ class DefaultModelSettings(
     private fun replaceRead(source: ReadSource?) {
         readJob?.cancel()
         readJob = null
+        reading = false
         if (mutable.value.catalogReadStartedAt != null) {
             mutable.value = mutable.value.copy(catalogReadStartedAt = null)
         }
@@ -371,10 +372,15 @@ class DefaultModelSettings(
         }
 
         while (authorized()) {
+            reading = true
             readModels()
             currentCoroutineContext().ensureActive()
+            reading = false
             if (readSource == ReadSource.AccountChange) refreshPending = false
-            if (pendingPreference != null && (controlsVisible || conversationVisible)) continue
+            if (
+                pendingNotice != null && (controlsVisible || conversationVisible || periodicEnabled)
+            )
+                continue
             if (!periodicEnabled) return
             readSource = ReadSource.Scheduled
             delay(ContentReadFreshnessMillis)
@@ -393,33 +399,27 @@ class DefaultModelSettings(
     }
 
     private suspend fun readModels() {
-        var requestedPreference: Any? = null
+        var requestedNotice: Any? = null
         val failure =
             retryBoundedRead(canRead = authorized) {
                 if (readSource == ReadSource.Scheduled) state.first { it.save == null }
                 val savesAtStart = confirmedSaves
-                requestedPreference = pendingPreference
+                requestedNotice = pendingNotice
                 try {
                     val response = service.userModels()
                     // Let the network start alongside cache restore, but only publish after it.
                     restore.join()
                     currentCoroutineContext().ensureActive()
-                    if (authorized()) applyModels(response, savesAtStart)
-                    else synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
+                    if (!authorized())
+                        synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
+                    else if (pendingNotice === requestedNotice) applyModels(response, savesAtStart)
                     null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     val job = currentCoroutineContext()[Job]
-                    if (error.isAccessDeniedFailure()) {
-                        evictCatalogOptions(
-                            unavailable = error is ApiFailure.Http && error.status == 403,
-                            callerJob = job,
-                            evictRecord = true,
-                        )
-                    }
-                    onFailure(error)
+                    reportCatalogError(error, job)
                     if (!authorized()) {
                         synchronizeAfterSessionFailure(job)
                         return@retryBoundedRead null
@@ -429,8 +429,8 @@ class DefaultModelSettings(
             }
         currentCoroutineContext().ensureActive()
         // Navigating away can cancel the read. Only settle notices covered by the last attempt.
-        if (pendingPreference === requestedPreference) pendingPreference = null
-        if (failure == null) return
+        if (pendingNotice === requestedNotice) pendingNotice = null
+        if (failure == null || pendingNotice != null) return
         val current = mutable.value
         mutable.value =
             current.copy(
@@ -498,12 +498,7 @@ class DefaultModelSettings(
                     canWrite = authorized,
                     isSuperseded = { mutable.value.save !== save },
                     awaitSuperseded = { state.first { it.save !== save } },
-                    onError = { error ->
-                        if (error.isUnauthenticatedFailure()) {
-                            evictCatalogOptions(callerJob = callerJob)
-                        }
-                        onFailure(error)
-                    },
+                    onError = { error -> reportCatalogError(error, callerJob) },
                 ) {
                     val current = mutable.value
                     if (!authorized() || current.save !== save) return@attemptCoalescedWrite
@@ -576,6 +571,17 @@ class DefaultModelSettings(
         if (updated != state.record) store.save(identity, updated)
     }
 
+    private fun reportCatalogError(error: Exception, callerJob: Job?) {
+        if (error.isAccessDeniedFailure()) {
+            evictCatalogOptions(
+                unavailable = error is ApiFailure.Http && error.status == 403,
+                callerJob = callerJob,
+                evictRecord = true,
+            )
+        }
+        onFailure(error)
+    }
+
     fun evictCatalogOptions(
         unavailable: Boolean = false,
         callerJob: Job? = null,
@@ -584,8 +590,8 @@ class DefaultModelSettings(
         if (evictRecord) {
             restore.cancel()
             refreshPending = false
-            pendingPreference = null
-            saving?.cancel()
+            pendingNotice = null
+            if (saving !== callerJob) saving?.cancel()
             store.clear(identity)
         }
         if (readJob !== callerJob) replaceRead(null)
@@ -594,6 +600,10 @@ class DefaultModelSettings(
             current.copy(
                 record = if (evictRecord) null else current.record,
                 save = if (evictRecord) null else current.save,
+                saveFeedback =
+                    if (unavailable && callerJob != null && callerJob === saving)
+                        FeedbackReceipt(DefaultModelNotice.SaveRolledBack)
+                    else current.saveFeedback,
                 options = null,
                 catalogUnavailable = unavailable || current.catalogUnavailable,
                 catalogReadStartedAt = null,

@@ -10,6 +10,7 @@
     <string name="for_you_enable">활성화</string>
     <string name="for_you_empty">모두 처리했어요</string>
     <string name="for_you_read_failed">추천 내용을 불러오지 못했어요</string>
+    <string name="for_you_refresh_failed">추천을 새로고침할 수 없어요. 마지막으로 불러온 카드를 표시해요.</string>
     <string name="for_you_chat_failed">이 채팅을 열지 못했어요</string>
     <string name="for_you_action_failed">작업을 완료하지 못했어요</string>
     <string name="for_you_pending_action">결과를 확인하려면 이전 작업을 다시 시도하세요</string>

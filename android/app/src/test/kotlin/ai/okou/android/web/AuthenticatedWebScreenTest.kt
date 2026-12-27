@@ -358,6 +358,19 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
+    fun failedExternalLaunchReturnsKeyboardFocusToTheMenuButton() {
+        renderScreen(allowExternalOpen = { false }).awaitView()
+        val more = tag("authenticated-web-more-actions")
+        more.focus(assertSuccess = false).assertIsFocused().performClick()
+        text("Open in browser").assertIsDisplayed()
+        more.assertIsNotFocused()
+        text("Open in browser").performClick()
+        waitText("Couldn’t open a browser.")
+        more.assertIsFocused()
+    }
+
+    @Test
     fun transferFailureAndAuthFormRedirectsFailClosedWithoutExposingWebSignIn() {
         val screen = renderScreen()
         val firstView = screen.awaitView()

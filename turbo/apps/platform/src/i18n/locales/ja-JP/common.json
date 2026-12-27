@@ -2890,6 +2890,8 @@
       "recordingSaved": "録音を保存しました。",
       "removeDraft": "音声の下書きを削除",
       "restoreFailed": "音声の下書きを読み込めませんでした。",
+      "sendingRecording": "録音を送信中…",
+      "sendRecording": "録音を送信",
       "starting": "音声入力を開始する",
       "startRecordingFailed": "録音を開始できませんでした。",
       "storageFailed": "音声を保存できませんでした。この端末に保存済みの音声のみ利用できます。",

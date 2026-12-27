@@ -95,9 +95,9 @@ with destructive `Sign out` last.
   - **Proactive services:** Opens from `My Okou` with workspace scope above one
     Settings group of switch rows (`20dp` icons): `Morning Brief` (`sunset`),
     `Suggestions` (`lightbulb`, when eligible), `What’s new` (`newspaper` —
-    `Get updates about new Okou features in For You.`), `Offers` (`tag` —
-    `Receive offer cards in For You.`), and `System updates` (`bell` —
-    `Receive system announcements in For You.`). Keep missing-zone repair and
+    `Get updates about new Okou features in For you.`), `Offers` (`tag` —
+    `Receive offer cards in For you.`), and `System updates` (`bell` —
+    `Receive system announcements in For you.`). Keep missing-zone repair and
     its failure inside the schedule's card right under its rows. When confirmed
     periodic checks and card delivery for `Suggestions` differ with no pending
     change, replace the switch with a navigable row showing `Partially enabled`
@@ -315,6 +315,8 @@ ID is absent).
   Verify that the workspace note, headings and cards stay vertically separated
   while loading and after data arrives, including at `320dp` with `200%` text.
   Scroll to the last group and check focus on return from Member balances.
+- Check that English source descriptions use `For you` and that the Personal
+  instructions title, loading label and failure messages use the same casing.
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify

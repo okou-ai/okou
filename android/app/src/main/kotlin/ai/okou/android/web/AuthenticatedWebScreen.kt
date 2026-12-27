@@ -2,11 +2,11 @@ package ai.okou.android.web
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
@@ -17,7 +17,6 @@ import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.share.isAllowedSharedUri
 import ai.okou.android.share.ownProviderAuthorities
 import ai.okou.android.showFeedbackFailure
@@ -66,11 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -135,11 +131,6 @@ internal fun AuthenticatedWebScreen(
         remember(destinationUrl, retryToken, sessionScope, policy) {
             mutableStateOf<WebView?>(null)
         }
-    var menuOpen by remember { mutableStateOf(false) }
-    var restoreMenuFocus by remember { mutableStateOf(false) }
-    val inputMode = LocalInputModeManager.current
-    val menuFocus = remember { FocusRequester() }
-
     val fileChooserState = remember { PendingFileChooserState() }
     val fileChooserLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
@@ -152,10 +143,10 @@ internal fun AuthenticatedWebScreen(
     val effectiveCanGoBack = webCanGoBack && loadStage != AuthenticatedWebLoadStage.Failed
     LiveDestinationBackHandler(enabled = effectiveCanGoBack) { activeWebView?.goBack() }
 
-    fun openExternally(url: HttpUrl) {
-        if (!latestOpenExternalLink(context, url)) {
-            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
-        }
+    fun openExternally(url: HttpUrl): Boolean {
+        if (latestOpenExternalLink(context, url)) return true
+        scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
+        return false
     }
 
     fun openMailto(uri: String) {
@@ -165,13 +156,6 @@ internal fun AuthenticatedWebScreen(
     }
 
     val active = rememberDestinationResumed()
-
-    LaunchedWhenInteractive(menuOpen, restoreMenuFocus) {
-        if (!menuOpen && restoreMenuFocus) {
-            restoreMenuFocus = false
-            menuFocus.restoreFocusIfKeyboard(inputMode)
-        }
-    }
 
     Column(
         modifier.fillMaxSize().pageGround(colors.background).testTag("authenticated-web-screen"),
@@ -184,47 +168,45 @@ internal fun AuthenticatedWebScreen(
             backLabel = stringResource(UiR.string.updates_close),
             actions = {
                 Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier =
-                            Modifier.focusRequester(menuFocus)
-                                .testTag("authenticated-web-more-actions"),
-                        colors =
-                            IconButtonDefaults.iconButtonColors(
-                                contentColor = colors.onSurface,
-                            ),
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_more_vert),
-                            stringResource(UiR.string.chat_more_actions),
-                        )
-                    }
-                    fun closeMenu(restoreFocus: Boolean) {
-                        menuOpen = false
-                        restoreMenuFocus = restoreFocus
-                    }
-                    WorkspaceMenu(
-                        expanded = menuOpen,
-                        items =
-                            if (menuOpen) {
-                                listOf(
-                                    WorkspaceMenuItem(
-                                        label =
-                                            stringResource(
-                                                UiR.string.okou_action_open_in_browser,
+                    SettingsMenuTrigger(
+                        menu = { expanded, dismiss ->
+                            WorkspaceMenu(
+                                expanded = expanded,
+                                items =
+                                    if (expanded)
+                                        listOf(
+                                            WorkspaceMenuItem(
+                                                label =
+                                                    stringResource(
+                                                        UiR.string.okou_action_open_in_browser,
+                                                    ),
+                                                icon = UiR.drawable.okou_ic_open_in_new,
+                                                onClick = {
+                                                    if (openExternally(currentBrowserUrl))
+                                                        dismiss.withoutFocusReturn()
+                                                    else dismiss()
+                                                },
                                             ),
-                                        icon = UiR.drawable.okou_ic_open_in_new,
-                                        onClick = {
-                                            closeMenu(restoreFocus = false)
-                                            openExternally(currentBrowserUrl)
-                                        },
-                                    ),
-                                )
-                            } else {
-                                emptyList()
-                            },
-                        close = { closeMenu(restoreFocus = true) },
-                    )
+                                        )
+                                    else emptyList(),
+                                close = dismiss,
+                            )
+                        },
+                    ) { trigger, open ->
+                        IconButton(
+                            onClick = open,
+                            modifier = trigger.testTag("authenticated-web-more-actions"),
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    contentColor = colors.onSurface,
+                                ),
+                        ) {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_more_vert),
+                                stringResource(UiR.string.chat_more_actions),
+                            )
+                        }
+                    }
                 }
             },
         )
@@ -261,7 +243,7 @@ internal fun AuthenticatedWebScreen(
                                 webCanGoBack = false
                                 loadStage = AuthenticatedWebLoadStage.Failed
                             },
-                            onOpenExternal = ::openExternally,
+                            onOpenExternal = { openExternally(it) },
                             onOpenMailto = ::openMailto,
                             onLaunchFileChooser = { callback, params ->
                                 val intent =

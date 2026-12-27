@@ -1082,9 +1082,13 @@ class ElicitationActionModel(
         service: ElicitationConfirmationClient,
         previous: MemberConfirmationState.Pending,
     ): MemberConfirmationState.Pending? {
-        if (reconcileRecorded(key)) return null
+        fun current() = !retired && !reconcileRecorded(key)
+        if (!current()) return null
         return try {
-            val form = service.readForm(key.threadId, key.requestId)
+            val form =
+                readWithBoundedRetry(::current) { service.readForm(key.threadId, key.requestId) }
+            currentCoroutineContext().ensureActive()
+            if (!current()) return null
             if (form.payload.grant != key.grant) {
                 setMemberConfirmation(key, MemberConfirmationState.Unavailable, closeEditor = true)
                 return null
@@ -1109,11 +1113,11 @@ class ElicitationActionModel(
                 }
                 is ElicitationConfirmationForm.Answered -> {
                     val receipt =
-                        readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
+                        readWithBoundedRetry(::current) {
                             continuation.observeInput(key.threadId, key.requestId)
                         }
                     currentCoroutineContext().ensureActive()
-                    if (!retired && !reconcileRecorded(key)) {
+                    if (current()) {
                         restoreMemberForm(key, form, receipt.disposition)
                     }
                     null

@@ -20,6 +20,7 @@
     <string name="voice_release_draft">松手存为语音草稿</string>
     <string name="voice_release_send">松手发送语音</string>
     <string name="voice_release_text">松手转文字</string>
+    <string name="voice_save_draft">存为草稿</string>
     <string name="voice_send_recording">发送录音</string>
     <string name="voice_text">转文字</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>

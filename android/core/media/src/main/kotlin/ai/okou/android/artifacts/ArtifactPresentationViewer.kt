@@ -6,6 +6,7 @@ import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
 import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.core.media.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
@@ -13,6 +14,7 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedInt
 import ai.okou.android.web.AuthenticatedWebOpener
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -47,6 +50,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +69,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -210,6 +216,7 @@ fun HostedWebViewerPage(
                             active = active && rememberDestinationResumed(),
                             onVisibilityChanged = { documentVisible = it },
                             recovery = chrome.recovery,
+                            snackbar = chrome.shareSnackbar,
                         )
                     }
                 problem != null ->
@@ -256,6 +263,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
     active: Boolean,
     onVisibilityChanged: (Boolean) -> Unit,
     recovery: ViewerRecovery,
+    snackbar: SnackbarHostState?,
 ) {
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
@@ -278,14 +286,23 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
             } else null
         when {
             failure == null && canMountDocument -> {
+                val currentSnackbar by rememberUpdatedState(snackbar)
+                val scope = rememberCoroutineScope()
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
-                    factory = {
+                    factory = { context ->
                         val initialScroll = scrollPosition.intValue
                         var scrolled = false
                         isolatedPreview(
-                                it,
+                                context,
                                 currentRead.url,
+                                onLinkFailure = { message ->
+                                    currentSnackbar?.let { host ->
+                                        scope.launch {
+                                            host.showFeedbackFailure(context.getString(message))
+                                        }
+                                    }
+                                },
                                 onFailure = {
                                     if (attempt.recordFailure(it)) onVisibilityChanged(false)
                                 },
@@ -514,6 +531,7 @@ open class HostedArtifactWebView(context: Context) : WebView(context) {
 private fun isolatedPreview(
     context: Context,
     url: HttpUrl,
+    onLinkFailure: (Int) -> Unit,
     onFailure: (HostedDocumentFailure) -> Unit,
     onVisible: (WebView) -> Unit,
     onLoaded: (WebView) -> Unit,
@@ -546,11 +564,17 @@ private fun isolatedPreview(
                     val parsed = raw.toHttpUrlOrNull()
                     if (parsed != null && parsed.hasNoCredentials()) {
                         if (parsed.isSameHttpsOrigin(url)) return false
-                        if (request.hasGesture()) openWebLink(context, parsed)
+                        if (request.hasGesture() && !openWebLink(context, parsed)) {
+                            onLinkFailure(UiR.string.browser_unavailable)
+                        }
                         return true
                     }
                     if (request.hasGesture()) {
-                        parseMailtoUri(raw)?.let { openMailLink(context, it) }
+                        parseMailtoUri(raw)?.let {
+                            if (!openMailLink(context, it)) {
+                                onLinkFailure(UiR.string.mail_app_unavailable)
+                            }
+                        }
                     }
                     return true
                 }

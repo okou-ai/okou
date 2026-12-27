@@ -38,6 +38,29 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
     private fun Color.sum(): Float = red + green + blue
 
     @Test
+    fun floatingPressShrinksTheContentOnlyWhenMotionIsEnabled() {
+        val scale = mutableFloatStateOf(1f)
+        compose.setAnimationContent(scale) {
+            OkouFloatingSurface(onClick = {}, modifier = Modifier.testTag("button")) {
+                Box(Modifier.size(80.dp).testTag("content"))
+            }
+        }
+        val button = compose.onNodeWithTag("button")
+        val content = compose.onNodeWithTag("content", useUnmergedTree = true)
+        fun width() = content.fetchSemanticsNode().boundsInRoot.width
+        val fullWidth = width()
+        button.performTouchInput { down(center) }
+        compose.waitForIdle()
+        assertEquals(fullWidth * OkouMotion.pressedScale, width(), 0.5f)
+        button.performTouchInput { up() }
+        compose.updateAndSettle { scale.floatValue = 0f }
+        button.performTouchInput { down(center) }
+        compose.waitForIdle()
+        assertEquals(fullWidth, width(), 0.5f)
+        button.performTouchInput { up() }
+    }
+
+    @Test
     fun floatingSurfaceDefersPressedFillAnimationToDrawPhase() {
         lateinit var okou: OkouColors
         var contentCompositions = 0

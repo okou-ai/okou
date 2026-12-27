@@ -150,6 +150,7 @@
     <string name="settings_auto_model_detail">Okou が利用可能なモデルを選択</string>
     <string name="settings_model_plan_restricted">プランによる制限</string>
     <string name="settings_model_fast_usage">Fast mode は ChatGPT サブスクリプションの上限を %1$s 倍消費します。</string>
+    <string name="settings_model_fast_usage_generic">Fast mode はサブスクリプションの上限をより多く消費します。</string>
     <string name="settings_model_save_failed">既定のモデルの変更を確認できませんでした。</string>
     <string name="settings_model_effort">推論の深さ</string>
     <string name="settings_model_effort_low">低</string>

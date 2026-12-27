@@ -70,24 +70,22 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     fun fastUsesCatalogMultiplierAndResetsWhenSelectingAnotherModelOrAuto() =
         withTouchMode(false) {
             withSettingFixture(
-                gptModel = "gpt-6.2-sol",
-                gptLabel = "GPT 6.2 Sol",
-                configureFixture = { gptFastMultiplier = null },
-                seedRecord = DefaultModelRecord(Preference("gpt-6.2-sol", null, emptyMap())),
+                gptModel = "gpt-6.3-astra",
+                gptLabel = "GPT 6.3 Astra",
+                configureFixture = {
+                    gptFastMultiplier = null
+                    gptUltrafastAvailable = true
+                },
+                seedRecord = DefaultModelRecord(Preference("gpt-6.3-astra", null, emptyMap())),
             ) {
                 awaitLoaded()
                 text("Default model").performClick()
                 val row = tag("chat-model-list")
                 val effort = tag("chat-model-effort")
                 val fast = tag("chat-model-speed")
-                row.assertTextContains("GPT 6.2 Sol")
-                fast.assertDoesNotExist()
-                reforeground { gptFastMultiplier = 3.12567 }
-                awaitState("Fast multiplier from the updated catalog is available") {
-                    selected?.fastMultiplier == 3.12567
-                }
-                text("Fast mode uses 3.12567× your ChatGPT subscription allowance.")
-                    .assertIsDisplayed()
+                row.assertTextContains("GPT 6.3 Astra")
+                val usage = text("Fast mode uses more of your subscription allowance.")
+                usage.assertIsDisplayed()
                 fast.assertTextContains("Standard")
                 chooseValue("chat-model-speed", "Fast")
                 fast.assertTextContains("Fast")
@@ -101,11 +99,19 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                     JsonPrimitive("high"),
                     fixture.writes.last()["modelSettingsPatch"]?.jsonObject?.get("effort"),
                 )
+                reforeground { gptFastMultiplier = 3.12567 }
+                awaitState("Fast multiplier from the updated catalog is available") {
+                    selected?.fastMultiplier == 3.12567
+                }
+                fast.assertTextContains("Fast")
+                usage.assertDoesNotExist()
+                text("Fast mode uses 3.12567× your ChatGPT subscription allowance.")
+                    .assertIsDisplayed()
                 chooseModel("Claude Sonnet 5")
                 awaitSave(3)
                 fast.assertDoesNotExist()
                 assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
-                chooseModel("GPT 6.2 Sol")
+                chooseModel("GPT 6.3 Astra")
                 awaitSave(4)
                 fast.assertTextContains("Standard")
                 effort.assertTextContains("High")
@@ -114,7 +120,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 fast.assertDoesNotExist()
                 assertEquals(JsonNull, fixture.writes.last()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
-                chooseModel("GPT 6.2 Sol")
+                chooseModel("GPT 6.3 Astra")
                 awaitSave(6)
                 fast.assertTextContains("Standard")
                 fast.focus().assertIsFocused()
@@ -122,16 +128,12 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 awaitState("Invalid Fast multiplier is ignored") {
                     selected?.fastMultiplier == null
                 }
-                fast.assertDoesNotExist()
-                row.assertIsFocused()
-                reforeground { gptFastMultiplier = 2.0 }
-                awaitState("Fast returns with a valid multiplier") {
-                    selected?.fastMultiplier == 2.0
-                }
-                fast.focus().assertIsFocused()
+                fast.assertIsFocused()
+                usage.assertIsDisplayed()
                 reforeground { planRestricted = true }
                 awaitState("Selected model becomes unavailable") { selected?.canSelect == false }
                 fast.assertDoesNotExist()
+                usage.assertDoesNotExist()
                 row.assertIsFocused().assertTextContains("Plan restricted")
                 assertEquals(6, fixture.writes.size)
             }

@@ -2950,6 +2950,8 @@
       "recordingSaved": "Votre enregistrement est sauvegardé.",
       "removeDraft": "Supprimer le brouillon vocal",
       "restoreFailed": "Impossible de charger votre brouillon vocal.",
+      "sendingRecording": "Envoi de l’enregistrement…",
+      "sendRecording": "Envoyer l’enregistrement",
       "starting": "Démarrage de l'entrée vocale",
       "startRecordingFailed": "Impossible de démarrer l’enregistrement.",
       "storageFailed": "Le son n’a pas pu être sauvegardé. Seul le son déjà enregistré sur cet appareil est disponible.",

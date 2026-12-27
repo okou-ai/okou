@@ -187,6 +187,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @KeyboardInput
     fun wideImageKeepsItsZoomWhenExpandedAndCollapsed() {
         val fixture = openImageFixture(openHub = true, click = true)
         // Exercise the wide-layout controls after the original has replaced the list thumbnail.
@@ -240,6 +241,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @KeyboardInput
     fun decodedOriginalKeepsZoomAndUsesTheFullViewportUntilFit() {
         val bytes = testPngBytes(512, 256, Color.rgb(20, 70, 220))
         val releaseOriginal = CountDownLatch(1)

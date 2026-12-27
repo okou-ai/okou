@@ -8,13 +8,11 @@ import ai.okou.android.OkouHaptic
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.composer.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
@@ -26,7 +24,6 @@ import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.supportsWorkspacePanes
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
@@ -1135,15 +1132,9 @@ private fun rememberComposerSurfaceMetrics(
                 tray == null && (anyEditorFocused || keepEditorOpen || hasSuggestionTarget))
     val surfaceMotion = OkouComposerSurfaceDefaults.motion(surfaceOpen, sendMotion)
     val textAlignment = remember(surfaceMotion) { composerTextAlignment(surfaceMotion.expansion) }
-    val reducedMotion = rememberReducedMotion()
-    val trayTarget = if (tray != null) 1f else 0f
-    val trayAnimated = animateFloatAsState(trayTarget, OkouMotion.composer(), label = "Voice tray")
-    val trayProgress = { if (reducedMotion) trayTarget else trayAnimated.value }
-    val trayGone by remember { derivedStateOf { trayAnimated.value == 0f } }
-    val shownTray =
-        retainLivePageContent(tray != null, tray).takeIf {
-            tray != null || !trayGone && !reducedMotion
-        }
+    val trayProgress = rememberComposerSlotProgress(tray != null, "Voice tray")
+    val trayGone by remember(trayProgress) { derivedStateOf { trayProgress.value == 0f } }
+    val shownTray = retainLivePageContent(tray != null, tray).takeIf { tray != null || !trayGone }
     // Open, the editor keeps at least two lines (iOS); at one line it fills the capsule. The
     // surface moves between the two on its own progress.
     val compactTextHeight =
@@ -1184,7 +1175,7 @@ private fun rememberComposerSurfaceMetrics(
         maximumTextHeight = maximumTextHeight,
         tray = tray,
         shownTray = shownTray,
-        trayProgress = trayProgress,
+        trayProgress = { trayProgress.value },
     )
 }
 
@@ -1491,6 +1482,7 @@ private fun ComposerInputCard(
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
                     onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
+                    onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
             }

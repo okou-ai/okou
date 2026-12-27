@@ -27,7 +27,14 @@ internal enum class VoiceMode {
 internal fun ComposerEntry.voiceKey(draftKey: String): String =
     if (draftKey == "new:" && pending != null) "thread:${pending.threadId}" else draftKey
 
-internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMode.Message) {
+internal class VoiceCapture(
+    val holding: Boolean,
+    val mode: VoiceMode = VoiceMode.Message,
+    private val voiceOnly: () -> Boolean = { false },
+) {
+    val canTranscribe
+        get() = !voiceOnly()
+
     val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
     var seconds by mutableIntStateOf(0)
     var levels by mutableStateOf(emptyList<Float>())
@@ -46,10 +53,12 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
         private set
 
     fun releaseAction(hit: VoiceAction): VoiceAction =
-        when (mode) {
-            VoiceMode.Message -> hit
-            VoiceMode.Draft -> if (hit == VoiceAction.Send) VoiceAction.Draft else hit
-            VoiceMode.Dictation -> VoiceAction.Text
+        when {
+            mode == VoiceMode.Dictation ->
+                if (canTranscribe) VoiceAction.Text else VoiceAction.Draft
+            hit == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
+            hit == VoiceAction.Send && mode == VoiceMode.Draft -> VoiceAction.Draft
+            else -> hit
         }
 
     suspend fun record(): VoiceResult? = recorder.record { elapsed, level ->
@@ -100,11 +109,15 @@ internal class VoiceInput(
     private val playback: ComposerVoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
     private val activeEditor: () -> ComposerTextController = { editor },
+    private val voiceOnly: () -> Boolean = { false },
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
     private val target
         get() = editor.target
+
+    val canTranscribe
+        get() = !voiceOnly()
 
     private val dictationOnly = target.suggestionId != null
     private val voiceService =
@@ -154,6 +167,7 @@ internal class VoiceInput(
     }
 
     fun start(holding: Boolean, sendAvailable: Boolean = true) {
+        if (dictationOnly && !canTranscribe) return
         if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
         val input = snapshot()
         val current = model.uiState.value
@@ -176,7 +190,7 @@ internal class VoiceInput(
                 sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
-        val session = VoiceCapture(holding, mode)
+        val session = VoiceCapture(holding, mode, voiceOnly)
         capture = session
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             model.draftInput(draftKey, target.key).use { draft ->
@@ -202,6 +216,7 @@ internal class VoiceInput(
                         session.interrupted ||
                             draft.editorTarget(model.uiState.value, target) == null ->
                             VoiceAction.Draft
+                        result.action == VoiceAction.Text && !canTranscribe -> VoiceAction.Draft
                         result.action == VoiceAction.Send && mode != VoiceMode.Message ->
                             VoiceAction.Draft
                         else -> result.action
@@ -282,6 +297,7 @@ internal class VoiceInput(
     }
 
     fun convert(clip: DraftChatAttachment) {
+        if (!canTranscribe) return
         if (busy || !activeEditor().editingEnabled || playback?.isRecording == true) return
         val input = snapshot()
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -321,6 +337,7 @@ internal class VoiceInput(
                 settled = true
                 return
             }
+            if (!canTranscribe) return
             val range = input.edit.selection
             val transcript =
                 voiceService.dictate(wav, input.edit.content.text, range.min, range.max)
@@ -328,6 +345,7 @@ internal class VoiceInput(
                 settled = true
                 return
             }
+            if (!canTranscribe) return
             if (transcript.isNullOrBlank()) {
                 error =
                     if (dictationOnly) R.string.dictation_no_speech else R.string.voice_no_speech

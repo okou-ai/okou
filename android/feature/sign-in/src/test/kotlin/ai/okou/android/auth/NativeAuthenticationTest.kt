@@ -2,9 +2,12 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.LinkAnnotation
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h900dp")
@@ -44,6 +47,35 @@ internal class NativeAuthenticationTest : ContentComposeFixture() {
         compose
             .onNodeWithText("Enter the verification code we sent to max@example.com.")
             .assertExists()
+    }
+
+    @Test
+    fun legalLinkFailuresStayInlineAndClearWhenTheBrowserOpens() {
+        show()
+        enterEmail()
+        val email = model.email.text.toString()
+        val links = compose.onNodeWithText("Terms of Service and Privacy Policy")
+        val error = compose.onNodeWithText("Couldn’t open a browser.")
+        val application = shadowOf(RuntimeEnvironment.getApplication())
+        fun openLink(tag: String) {
+            links.performScrollTo().performFirstLinkClick {
+                (it.item as? LinkAnnotation.Clickable)?.tag == tag
+            }
+        }
+        for (tag in listOf("terms", "privacy")) {
+            application.checkActivities(true)
+            try {
+                openLink(tag)
+                error.performScrollTo().assertIsDisplayed()
+            } finally {
+                application.checkActivities(false)
+            }
+            openLink(tag)
+            error.assertDoesNotExist()
+            assertEquals("https://okou.ai/$tag", application.nextStartedActivity.dataString)
+        }
+        assertEquals(email, model.email.text.toString())
+        assertNull(model.error)
     }
 
     @Test

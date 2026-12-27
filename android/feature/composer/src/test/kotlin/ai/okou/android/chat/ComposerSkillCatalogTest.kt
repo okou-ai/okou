@@ -76,6 +76,28 @@ internal class ComposerSkillCatalogTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun skillChangesDuringServerBackoffAreCoveredByTheRetry() = runTest {
+        val attempts = mutableListOf<Long>()
+        val catalog = catalog {
+            attempts += currentTime
+            if (attempts.size == 1) throw ApiFailure.Http(429, null, null, 7)
+            result
+        }
+        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
+        runCurrent()
+        advanceTimeBy(1_000)
+        changes.emit(ChatChanges(workspaceSkills = true))
+        changes.emit(ChatChanges(resync = true))
+        advanceTimeBy(6_000)
+        assertEquals(listOf(0L), attempts)
+        runCurrent()
+        assertEquals(listOf(0L, 7_000L), attempts)
+        assertTrue(catalog.contains(project, target))
+        visit.cancelAndJoin()
+    }
+
+    @Test
     fun invalidationSupersedesLateReadsAndDoesNotFetchForClosedProjects() = runTest {
         val stale = CompletableDeferred<ProjectSkills>()
         var reads = 0

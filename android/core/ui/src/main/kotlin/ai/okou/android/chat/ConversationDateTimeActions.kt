@@ -40,16 +40,17 @@ import java.util.TimeZone
 
 private val isoDatePattern = Regex("([0-9]{4,9})-([0-9]{2})-([0-9]{2})")
 private val isoTimePattern = Regex("([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]{1,3}))?)?")
-private const val MillisPerDay = 86_400_000L
-private const val MaxIsoYear = 275_760
-private const val MaxIsoEpochMillis = 100_000_000L * MillisPerDay
+const val IsoMillisPerDay = 86_400_000L
+// Chromium caps HTML temporal inputs at ECMAScript's Date ceiling: 275760-09-13T00:00:00.000Z.
+const val MaxIsoYear = 275_760
+const val MaxIsoEpochMillis = 100_000_000L * IsoMillisPerDay
 
 private enum class DateTimePickerKind {
     Date,
     Time,
 }
 
-private fun isoCalendar(): GregorianCalendar =
+fun isoCalendar(): GregorianCalendar =
     GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT).apply {
         gregorianChange = Date(Long.MIN_VALUE)
         firstDayOfWeek = Calendar.MONDAY

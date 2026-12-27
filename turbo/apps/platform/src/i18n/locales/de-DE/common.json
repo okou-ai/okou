@@ -2910,6 +2910,8 @@
       "recordingSaved": "Deine Aufnahme wurde gespeichert.",
       "removeDraft": "Sprachentwurf entfernen",
       "restoreFailed": "Ihr Sprachentwurf konnte nicht geladen werden.",
+      "sendingRecording": "Aufnahme wird gesendet…",
+      "sendRecording": "Aufnahme senden",
       "starting": "Spracheingabe starten",
       "startRecordingFailed": "Die Aufnahme konnte nicht gestartet werden.",
       "storageFailed": "Audio konnte nicht gespeichert werden. Nur bereits auf diesem Gerät gespeichertes Audio ist verfügbar.",

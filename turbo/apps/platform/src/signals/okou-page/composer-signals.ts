@@ -37,6 +37,7 @@ import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
+import { composerVoiceOnly$ } from "../external/feature-switch.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -233,6 +234,7 @@ interface ComposerSubmissionSignals extends ReturnType<
     Promise<boolean>,
     [ComposerPrimaryAction, string | undefined, AbortSignal]
   >;
+  readonly sendRecording$: Command<Promise<void>, [AbortSignal, AbortSignal]>;
   readonly activatePrimaryAction$: Command<
     Promise<boolean>,
     [ComposerPrimaryAction, AbortSignal]
@@ -1140,7 +1142,39 @@ function createComposerSubmissionSignals(
     },
   );
 
+  const sendRecording$ = command(
+    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
+      const owner = get(owner$);
+      if (!owner || !get(composerVoiceOnly$)) {
+        return;
+      }
+      // An empty recording must never send the text already in the editor.
+      const clipId = await set(voice.run$, "finish-voice", viewSignal);
+      if (!clipId) {
+        return;
+      }
+      // The recording must leave the tray before the normal composer can send.
+      const [action, modelAvailable] = await Promise.all([
+        get(primaryAction.primaryAction$),
+        get(options.selectedModelOauthAvailable$),
+      ]);
+      viewSignal.throwIfAborted();
+      if (
+        get(owner$) !== owner ||
+        !get(composerVoiceOnly$) ||
+        !modelAvailable ||
+        !get(options.draft.signals.voiceClipIds$).includes(clipId) ||
+        (action !== "send" && action !== "queue")
+      ) {
+        return;
+      }
+      // Sending a new chat navigates away from its composer.
+      await set(activatePrimaryAction$, action, rootSignal);
+    },
+  );
+
   return {
+    sendRecording$,
     currentInvocation$,
     ...primaryAction,
     submitCurrentInput$,

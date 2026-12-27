@@ -5,8 +5,10 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.workflows.ChatWorkflow
+import ai.okou.android.api.generated.workflows.ChatWorkflowAutomations
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAccess
@@ -25,7 +27,7 @@ import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.state.WorkflowDraftReturn
+import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowTab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -245,7 +247,7 @@ data class WorkflowDraftHandoff(
     val workflowId: String?,
     val origin: WorkflowDraftOrigin,
     val useOriginTab: WorkflowTab?,
-    val draftReturn: WorkflowDraftReturn?,
+    val draftReturn: WorkflowDraftAction?,
     val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
 )
 
@@ -385,7 +387,43 @@ class WorkflowModel(
     private val ruleStore = WorkflowRuleStore(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private val chat = MutableStateFlow(ChatAutomationState())
     internal val chatAutomations = chat.asStateFlow()
-    private var chatRead: Job? = null
+    private val chatRead =
+        CoalescedRead(
+            scope = viewModelScope,
+            canRead = {
+                foreground && authorized() && !mutable.value.writing && chat.value.threadId != null
+            },
+            onStart = {
+                chat.value =
+                    chat.value.copy(
+                        startedAt = chat.value.startedAt ?: markContentReadStart(readClock),
+                        failure = chat.value.failure.whileReading(chat.value.rules != null),
+                    )
+                // Visible rules still need current connection status if the rule read stalls.
+                if (chat.value.needsConnections) loadConnections()
+            },
+            read = {
+                val threadId = chat.value.threadId ?: return@CoalescedRead null
+                readRules { operations.chatAutomations(threadId) }
+            },
+            onSuccess = ::receiveChatAutomations,
+            isAccessDenied = {
+                it.isAccessDeniedFailure() || (it as? ApiFailure.Http)?.status == 404
+            },
+            onSessionFailure = { reportSessionFailure(it) },
+            onFailure = { _, denied ->
+                if (denied) chat.value.threadId?.let(::forgetChatAutomations)
+                else
+                    chat.value =
+                        chat.value.copy(
+                            failure = WorkflowReadFailure.Failed(repository.nextSequence()),
+                            startedAt = null,
+                        )
+            },
+            onFinish = {
+                if (chat.value.startedAt != null) chat.value = chat.value.copy(startedAt = null)
+            },
+        )
     private val pendingRuleReads = mutableSetOf<WorkflowRuleOwners>()
     private var detailLoad: Job? = null
     private var detailPendingRefresh = false
@@ -396,7 +434,7 @@ class WorkflowModel(
         workflowId: String?,
         origin: WorkflowDraftOrigin,
         useOriginTab: WorkflowTab?,
-        draftReturn: WorkflowDraftReturn?,
+        draftReturn: WorkflowDraftAction?,
         prefill: suspend () -> Boolean,
     ): Boolean {
         if (!authorized() || draftHandoff.value != null) return false
@@ -491,16 +529,16 @@ class WorkflowModel(
         // Foreground changes retain the current visit, including the active editor.
         if (resumed) {
             refresh()
-            loadChatAutomations()
+            chatRead.join()
         } else {
-            chatRead?.cancel()
+            chatRead.cancel()
             stopReads()
         }
     }
 
     fun showChatAutomations(threadId: String?) {
         if (chat.value.threadId == threadId) return
-        chatRead?.cancel()
+        chatRead.cancel()
         if (!visible) connectionsRead.cancel()
         chat.value =
             ChatAutomationState(
@@ -514,13 +552,13 @@ class WorkflowModel(
         if (threadId != null && !connectionsRead.isFresh) {
             mutable.value = mutable.value.copy(connections = null, connectionsFailure = null)
         }
-        loadChatAutomations()
+        chatRead.join()
     }
 
     fun forgetChatAutomations(threadId: String) {
         ruleStore.forgetChat(threadId)
         if (chat.value.threadId == threadId) {
-            chatRead?.cancel()
+            chatRead.cancel()
             chat.value =
                 ChatAutomationState(
                     threadId = threadId,
@@ -574,9 +612,7 @@ class WorkflowModel(
         if (catalogChanged) repository.refreshSuggestions(workflowThreads, memberCatalogChanged)
 
         val threadId = chat.value.threadId ?: return
-        if (
-            resync || threadId in affectedChats || connectionsChanged && chatRead?.isActive == true
-        ) {
+        if (resync || threadId in affectedChats || connectionsChanged && chatRead.running) {
             invalidateChatAutomations(threadId)
         } else if (connectionsChanged && !visible && chat.value.needsConnections) {
             loadConnections()
@@ -584,51 +620,17 @@ class WorkflowModel(
     }
 
     internal fun invalidateChatAutomations(threadId: String) {
-        if (chat.value.threadId != threadId) return
-        // A change published during an earlier read needs a newer snapshot.
-        chatRead?.cancel()
-        loadChatAutomations()
+        if (chat.value.threadId == threadId) chatRead.refresh()
     }
 
-    private fun loadChatAutomations() {
+    private fun receiveChatAutomations(result: Pair<ChatWorkflowAutomations, WorkflowRuleOwners>) {
+        if (chatRead.pending) return
         val threadId = chat.value.threadId ?: return
-        // Back can return here before a management write finishes. Start the read after
-        // that write so an earlier server snapshot cannot undo its receipt.
-        if (!foreground || !authorized() || mutable.value.writing || chatRead?.isActive == true)
-            return
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                chat.value =
-                    chat.value.copy(
-                        startedAt = markContentReadStart(readClock),
-                        failure = chat.value.failure.whileReading(chat.value.rules != null),
-                    )
-                // Visible rules still need current connection status if the rule read stalls.
-                val checkingConnections = chat.value.needsConnections
-                if (checkingConnections) loadConnections()
-                retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
-                    val result = read { readRules { operations.chatAutomations(threadId) } }
-                    if (!authorized() || chat.value.threadId != threadId) return@retryReads null
-                    val error = result.exceptionOrNull()
-                    when {
-                        error?.isAccessDeniedFailure() == true ||
-                            (error as? ApiFailure.Http)?.status == 404 -> {
-                            forgetChatAutomations(threadId)
-                        }
-                        error != null -> return@retryReads error
-                        else -> {
-                            val (rules, catalog) = result.getOrThrow()
-                            ruleStore.replaceChat(threadId, rules, catalog)
-                            publishRules(chatReceived = true)
-                            if (!checkingConnections && chat.value.needsConnections)
-                                loadConnections()
-                        }
-                    }
-                    null
-                }
-            }
-        chatRead = job
-        job.start()
+        val checkingConnections = chat.value.needsConnections
+        val (rules, catalog) = result
+        ruleStore.replaceChat(threadId, rules, catalog)
+        publishRules(chatReceived = true)
+        if (!checkingConnections && chat.value.needsConnections) loadConnections()
     }
 
     internal fun runChatAutomation(threadId: String, ruleId: String) {
@@ -698,7 +700,7 @@ class WorkflowModel(
         publishRules()
         // The user can leave the source chat while Run now is in flight. Reads started
         // on the next page can still contain the deleted rule or its old delivery.
-        chat.value.threadId?.let(::invalidateChatAutomations)
+        chatRead.replace()
         if (rulesRead.pending != null) {
             rulesRead.cancel()
             loadDirectoryRules()
@@ -1620,8 +1622,7 @@ class WorkflowModel(
         if (rulesRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Rules)
         if (detailLoad?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Detail)
         stopWorkflowReads()
-        chatRead?.cancel()
-        chatRead = null
+        chatRead.cancel()
         val toggles =
             when {
                 ruleId != null && toggleTo != null ->
@@ -1732,7 +1733,7 @@ class WorkflowModel(
                         val pending = readsAfterWrite.toSet()
                         readsAfterWrite.clear()
                         if (authorized() && pending.isNotEmpty()) refresh(pending)
-                        loadChatAutomations()
+                        chatRead.join()
                     }
                 }
             }
@@ -1882,7 +1883,7 @@ class WorkflowModel(
             cancelWriteUnlessCaller(callerJob)
             details.clear()
             ruleStore.clear()
-            chatRead?.cancel()
+            chatRead.cancel()
             chat.value = ChatAutomationState()
             mutable.value =
                 mutable.value.copy(

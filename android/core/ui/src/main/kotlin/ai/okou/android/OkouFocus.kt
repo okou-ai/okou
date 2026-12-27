@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -91,6 +92,20 @@ fun WithButtonFocusOutline(
 /** A touch return is complete once revealed. Only keyboard navigation needs a focus transfer. */
 fun FocusRequester.restoreFocusIfKeyboard(input: InputModeManager): Boolean =
     input.inputMode == InputMode.Touch || requestFocus()
+
+/** Clear only the returning control's own focus so a Touch dismissal preserves other editors. */
+fun FocusRequester.restoreOrClearFocus(
+    input: InputModeManager,
+    focusManager: FocusManager,
+    focused: Boolean,
+    enabled: Boolean = true,
+) {
+    if (input.inputMode == InputMode.Touch) {
+        if (focused) focusManager.clearFocus()
+    } else if (enabled) {
+        requestFocus()
+    }
+}
 
 /** Custom surfaces without Material focus indication can draw an inset 2dp focus outline. */
 @Composable

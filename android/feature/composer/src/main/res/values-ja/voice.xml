@@ -20,6 +20,7 @@
     <string name="voice_release_draft">離して下書きに保存</string>
     <string name="voice_release_send">離して音声を送信</string>
     <string name="voice_release_text">離して文字起こし</string>
+    <string name="voice_save_draft">下書きに保存</string>
     <string name="voice_send_recording">録音を送信</string>
     <string name="voice_text">文字起こし</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>

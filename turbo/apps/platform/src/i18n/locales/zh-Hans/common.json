@@ -2890,6 +2890,8 @@
       "recordingSaved": "录音已保存。",
       "removeDraft": "删除语音草稿",
       "restoreFailed": "无法加载你的语音草稿。",
+      "sendingRecording": "正在发送录音…",
+      "sendRecording": "发送录音",
       "starting": "正在启动语音输入",
       "startRecordingFailed": "无法开始录音。",
       "storageFailed": "音频未能保存。只能使用已保存在此设备上的音频。",

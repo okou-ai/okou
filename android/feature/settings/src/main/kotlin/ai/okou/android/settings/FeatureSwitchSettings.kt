@@ -132,13 +132,13 @@ class FeatureSwitchSettings(
         mutable.value = FeatureSwitchState()
     }
 
-    private fun refresh() {
+    internal fun refresh() {
         if (!authorized() || !visible || !foreground) return
         if (writeJob?.isActive == true) {
             refreshAfterWrite = true
             return
         }
-        catalogRead.join()
+        catalogRead.refresh()
     }
 
     fun toggle(key: String, enabled: Boolean) {
@@ -159,6 +159,7 @@ class FeatureSwitchSettings(
                 writeJob?.isActive == true
         )
             return
+        refreshAfterWrite = catalogRead.pending
         catalogRead.cancel()
         mutable.update {
             it.copy(

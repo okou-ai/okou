@@ -37,8 +37,8 @@ internal class ConnectorPermissionsController(
     private var permissionGrantsInvalidated = false
     private var permissionsRequested = false
 
-    private val catalogRead =
-        CoalescedRead<ConnectorPermissionCatalog>(
+    private val catalogRead: CoalescedRead<ConnectorPermissionCatalog> =
+        CoalescedRead(
             scope = scope,
             canRead = ::canReadCatalog,
             onStart = {
@@ -57,6 +57,7 @@ internal class ConnectorPermissionsController(
                 service.firewall.catalog(slug)
             },
             onSuccess = { catalog ->
+                if (catalogRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val read = ConnectorRead(catalog, confirmedAt = confirmedAt)
                 val wasUnavailable =
@@ -98,12 +99,11 @@ internal class ConnectorPermissionsController(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val grantsRead =
-        CoalescedRead<Map<String, ConnectorPermissionGrant>>(
+    private val grantsRead: CoalescedRead<Map<String, ConnectorPermissionGrant>> =
+        CoalescedRead(
             scope = scope,
             canRead = ::canReadGrants,
             onStart = {
-                permissionGrantsInvalidated = false
                 val startedAt = markContentReadStart(snapshotClock)
                 mutableState.update { current ->
                     current.copy(
@@ -116,9 +116,11 @@ internal class ConnectorPermissionsController(
             },
             read = {
                 val slug = mutableState.value.slug ?: return@CoalescedRead null
+                permissionGrantsInvalidated = false
                 service.firewall.grants(slug)
             },
             onSuccess = { grants ->
+                if (grantsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
                 val read = ConnectorRead(grants, confirmedAt = confirmedAt)
                 mutableState.update { current ->
@@ -201,12 +203,10 @@ internal class ConnectorPermissionsController(
         }
     }
 
-    fun refresh(forceCatalog: Boolean = false, replaceGrants: Boolean = false) {
-        if (!permissionsRequested || !canLoad()) return
-        val slug = mutableState.value.slug ?: return
+    fun refresh() {
         // Check the prior denial before a catalog read can complete and resume grants.
-        refreshGrants(slug, replace = replaceGrants)
-        refreshCatalog(slug, force = forceCatalog)
+        grantsRead.join()
+        catalogRead.join()
     }
 
     private fun canReadCatalog(): Boolean {
@@ -230,27 +230,7 @@ internal class ConnectorPermissionsController(
             permissionWriteJobs[slug]?.isActive != true
     }
 
-    private fun refreshCatalog(slug: String, force: Boolean = false) {
-        if (mutableState.value.slug != slug || !canReadCatalog()) return
-        if (force) catalogRead.replace() else catalogRead.join()
-    }
-
-    private fun refreshGrants(
-        slug: String,
-        onlyWhenStale: Boolean = false,
-        replace: Boolean = false,
-    ) {
-        val state = mutableState.value
-        if (
-            state.slug != slug ||
-                !canReadGrants() ||
-                (onlyWhenStale && state.permissionGrants.confirmedAt.isFreshMemorySnapshot())
-        )
-            return
-        if (replace) grantsRead.replace() else grantsRead.join()
-    }
-
-    fun invalidate() {
+    fun invalidate(confirmedWrite: Boolean) {
         // A member's grants can add personal tools to the catalog or remove them on reset.
         clearRecentPermissions()
         mutableState.update {
@@ -260,7 +240,13 @@ internal class ConnectorPermissionsController(
             )
         }
         permissionGrantsInvalidated = true
-        refresh(forceCatalog = true, replaceGrants = true)
+        if (confirmedWrite) {
+            grantsRead.replace()
+            catalogRead.replace()
+        } else {
+            grantsRead.refresh()
+            catalogRead.refresh()
+        }
     }
 
     fun forgetGrants(target: ConnectorTarget) {
@@ -290,7 +276,8 @@ internal class ConnectorPermissionsController(
         val state = mutableState.value
         val slug = state.slug ?: return
         when (state.permissionAccess) {
-            ConnectorPermissionAccess.Editable -> refreshGrants(slug, onlyWhenStale = true)
+            ConnectorPermissionAccess.Editable ->
+                if (!state.permissionGrants.confirmedAt.isFreshMemorySnapshot()) grantsRead.join()
             ConnectorPermissionAccess.Unconnected,
             ConnectorPermissionAccess.Pending -> forgetGrants(slug)
             ConnectorPermissionAccess.Denied ->
@@ -330,8 +317,8 @@ internal class ConnectorPermissionsController(
         if (!permissionsRequested || !canLoad() || permissionWriteJobs[slug]?.isActive == true)
             return
         val plan = state.permissionSavePlan(wallClock.now()) ?: return
+        permissionGrantsInvalidated = grantsRead.takePending()
         grantsRead.cancel()
-        permissionGrantsInvalidated = false
         mutableState.value = state.copy(permissionSave = ConnectorPermissionSave.Saving)
         val writeJob =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -467,7 +454,7 @@ internal class ConnectorPermissionsController(
                             current
                         else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                     }
-                    if (refreshCatalog) refreshCatalog(slug, force = true)
+                    if (refreshCatalog && mutableState.value.slug == slug) catalogRead.replace()
                     val current = mutableState.value
                     val needsInitialGrants =
                         current.slug == slug &&
@@ -476,7 +463,7 @@ internal class ConnectorPermissionsController(
                             current.permissionGrants.failure == null &&
                             current.permissionSave == ConnectorPermissionSave.Idle
                     if (permissionGrantsInvalidated || needsInitialGrants) {
-                        current.slug?.let(::refreshGrants)
+                        grantsRead.join()
                     }
                 }
             }

@@ -55,6 +55,7 @@
     <string name="phone_files_overlap">यह फ़ोल्डर किसी दूसरे फ़ोल्डर से ओवरलैप करता है। पहले दूसरा फ़ोल्डर हटाएँ।</string>
     <string name="phone_files_different">ऐक्सेस वापस पाने के लिए मूल फ़ोल्डर चुनें।</string>
     <string name="phone_files_error">फ़ोल्डर नहीं खुल सका। फिर कोशिश करें।</string>
+    <string name="phone_files_read_failed">फ़ोल्डर लोड नहीं हो सके</string>
     <string name="phone_slot">यह डिवाइस अब भी 1 स्लॉट इस्तेमाल कर रहा है। इसे खाली करने के लिए “%1$s” पर टैप करें।</string>
     <string name="phone_unlink">लिंक हटाएँ</string>
     <string name="phone_unlink_title">%1$s का लिंक हटाएँ?</string>

@@ -14,8 +14,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextRange
 
 private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
@@ -135,7 +133,6 @@ class ConversationFindHost(savedVisit: ConversationFindVisit? = null) {
 
 @Composable
 fun rememberConversationFindHost(): ConversationFindHost {
-    val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         saver =
             Saver<ConversationFindHost, Map<*, *>>(
@@ -172,8 +169,6 @@ fun rememberConversationFindHost(): ConversationFindHost {
                         "openingIndex" to visit.openingRow?.index,
                         "openingOffset" to visit.openingRow?.offset,
                         "returnKey" to pendingReturn?.rowKey,
-                        "returnByKeyboard" to
-                            pendingReturn?.let { it.inputMode == InputMode.Keyboard },
                         "returnPreviousIndex" to pendingReturn?.previousIndex,
                         "returnRowOffset" to pendingReturn?.rowOffset,
                         "restoreActionsFocus" to visit.restoreActionsFocus.takeIf { it },
@@ -211,12 +206,6 @@ fun rememberConversationFindHost(): ConversationFindHost {
                                 DirectoryOpeningRow(index, fields["openingOffset"] as? Int)
                             }
                         val returnKey = (fields["returnKey"] as? String)?.ifEmpty { null }
-                        val returnMode =
-                            when (fields["returnByKeyboard"] as? Boolean) {
-                                true -> InputMode.Keyboard
-                                false -> InputMode.Touch
-                                null -> inputMode.inputMode
-                            }
                         val returnPreviousIndex = fields["returnPreviousIndex"] as? Int
                         val returnRowOffset = fields["returnRowOffset"] as? Int
                         val restoreActionsFocus = fields["restoreActionsFocus"] as? Boolean ?: false
@@ -257,8 +246,6 @@ fun rememberConversationFindHost(): ConversationFindHost {
                                     if (returnKey != null) {
                                         visit.returnFocus.returningFrom(
                                             returnKey,
-                                            returnMode,
-                                            keyboardOnly = false,
                                             previousIndex = returnPreviousIndex,
                                             rowOffset = returnRowOffset,
                                         )

@@ -180,7 +180,10 @@ internal class ComposerTemplateCatalog(
         TemplateList(items.orEmpty(), loading = false, failed = items == null)
 
     private val builtinRead = source({ service.builtins().choices() }) { allBuiltins = result(it) }
-    private val workspaceRead = source({ service.workspace().choices() }) { workspace = result(it) }
+    private val workspaceRead: CoalescedRead<List<ComposerTemplate>> =
+        source({ service.workspace().choices() }) {
+            if (!workspaceRead.pending) workspace = result(it)
+        }
     private val categoryRead = source(readImageCategories) { imageCategories = it == true }
 
     fun show() {
@@ -193,7 +196,7 @@ internal class ComposerTemplateCatalog(
     fun refreshWorkspace() {
         if (!open) return
         workspace = workspace.copy(loading = true, failed = false)
-        workspaceRead.replace()
+        workspaceRead.refresh()
     }
 
     fun close() {

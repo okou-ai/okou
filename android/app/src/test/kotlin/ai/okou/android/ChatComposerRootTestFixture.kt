@@ -33,6 +33,8 @@ open class ComposerRootApplication : TestOkouApplication() {
     var preferencesResponse = CompletableDeferred(Unit)
     val journalDirectory by lazy { noBackupFilesDir.resolve("composer-root-${UUID.randomUUID()}") }
 
+    protected open fun createJournalStore() = ComposerJournalStore(this, journalDirectory)
+
     override fun onCreate() {
         fixture = ComposerApiFixture()
         fixture.beforeContextReturn = { contextGate.await() }
@@ -41,7 +43,7 @@ open class ComposerRootApplication : TestOkouApplication() {
         composerService = fixture.service
         workflows = fixture.service.workflowService
         controlService = fixture.service
-        journalStore = ComposerJournalStore(this, journalDirectory)
+        journalStore = createJournalStore()
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()
     }
@@ -57,6 +59,16 @@ open class ComposerRootApplication : TestOkouApplication() {
                 return service.preferences()
             }
         }
+    }
+}
+
+class HeldComposerJournalApplication : ComposerRootApplication() {
+    val readDrafts = CountDownLatch(1)
+
+    override fun createJournalStore(): ComposerJournalStore {
+        val disk = Dispatchers.IO.limitedParallelism(1)
+        disk.dispatch(EmptyCoroutineContext) { readDrafts.await(30, TimeUnit.SECONDS) }
+        return ComposerJournalStore(this, journalDirectory, disk)
     }
 }
 

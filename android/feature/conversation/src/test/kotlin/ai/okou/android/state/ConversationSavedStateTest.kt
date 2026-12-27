@@ -9,7 +9,6 @@ import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
@@ -201,7 +200,6 @@ internal class ConversationSavedStateTest : ActivityComposeFixture() {
                         .also {
                             it.returnFocus.returningFrom(
                                 "return",
-                                InputMode.Keyboard,
                                 previousIndex = 7,
                                 rowOffset = 13,
                             )
@@ -235,7 +233,6 @@ internal class ConversationSavedStateTest : ActivityComposeFixture() {
                     listOf(
                         "focusedResult",
                         "returnKey",
-                        "returnByKeyboard",
                         "restoreActionsFocus",
                         "focusOnEntry",
                         "hasTarget",
