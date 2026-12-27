@@ -273,7 +273,14 @@ opening target streams. On failure the node sends `error` and closes the link.
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
-  "fsFeatures": ["stat", "entries", "mkdir", "remove", "rename", "writeNoOverwrite"],
+  "fsFeatures": [
+    "stat",
+    "entries",
+    "mkdir",
+    "remove",
+    "rename",
+    "writeNoOverwrite"
+  ],
   "limits": {
     "maxStreams": 128
   },
@@ -725,8 +732,9 @@ moves into or out of it.
     returns `409`. Restart at the first page in that case.
   - `nextCursor: null` ends pagination. Only `incomplete: false` on a
     finished scan means all entries were returned. A scan can stop at 8,192
-    children or omit unrepresentable or ambiguous names. A partial Android
-    cursor cannot prove uniqueness, so it returns no entries and
+    children or omit unrepresentable or ambiguous names. Native hosts also
+    omit paths that exceed the system length limit after expanding `~`.
+    A partial Android cursor cannot prove uniqueness, so it returns no entries and
     `incomplete: true`. The phone also enforces its 32-component depth limit.
 - `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with stat metadata. Create
   exactly one named directory under an existing parent.

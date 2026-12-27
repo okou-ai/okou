@@ -70,6 +70,8 @@ fn scan(path: String, root: &Path) -> Result<Listing> {
     if !fs::symlink_metadata(root)?.is_dir() {
         return Err(Error::BadRequest("Expected a directory"));
     }
+    // stat uses the expanded local path. Count its parent and separator once.
+    let prefix_len = root.join("").as_os_str().len();
     let mut listing = Listing::default();
     for (i, item) in fs::read_dir(root)?.enumerate() {
         if i == SCAN_LIMIT {
@@ -82,6 +84,10 @@ fn scan(path: String, root: &Path) -> Result<Listing> {
             continue;
         };
         if staging(&name) {
+            continue;
+        }
+        if prefix_len + name.len() >= libc::PATH_MAX as usize {
+            listing.incomplete = true;
             continue;
         }
         listing.entries.push(Entry {
@@ -393,6 +399,39 @@ mod tests {
             ctx,
             labels: ActivityLabels::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn entries_omit_names_that_exceed_the_path_limit_after_home_expansion() {
+        use rustix::fs::{Mode, OFlags, openat};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut home = tmp.path().canonicalize().unwrap();
+        let limit = libc::PATH_MAX as usize;
+        while limit - home.as_os_str().len() > 240 {
+            home.push("d".repeat(199));
+        }
+        fs::create_dir_all(&home).unwrap();
+        // A directory can contain names that fit only when opened relative to it.
+        let dir = fs::File::open(&home).unwrap();
+        let fits = "a".repeat(limit - home.as_os_str().len() - 2);
+        for name in [&fits, &format!("{fits}b")] {
+            openat(
+                &dir,
+                name,
+                OFlags::CREATE | OFlags::WRONLY,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .unwrap();
+        }
+
+        let ctx = context(&home);
+        let listing = native(&ctx).entries("~".into()).await.unwrap();
+        assert!(listing.incomplete);
+        assert_eq!(listing.entries.len(), 1);
+        let entry = listing.entries.into_iter().next().unwrap();
+        assert_eq!(entry.path, format!("~/{fits}"));
+        assert_eq!(native(&ctx).stat(entry.path).await.unwrap().name, fits);
     }
 
     #[tokio::test]
