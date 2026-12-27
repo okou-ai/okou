@@ -37,6 +37,7 @@ const messageTime = "1710000000.000017";
 const threadTime = "1710000000.000012";
 
 interface DestinationOptions {
+  readonly stripeTransport?: "http";
   readonly installation?: "connected" | "unconnected" | "missing";
   readonly shared?: boolean;
   readonly readOnly?: boolean;
@@ -45,7 +46,9 @@ interface DestinationOptions {
 }
 
 async function slackSender(options: DestinationOptions = {}) {
-  const owner = await publicChatActor(context);
+  const owner = await publicChatActor(context, {
+    stripeTransport: options.stripeTransport,
+  });
   const workspace =
     options.installation === "missing"
       ? null
@@ -151,24 +154,21 @@ function send(
 }
 
 async function captureSlackDelivery(blockErrors?: string[]) {
-  const { token, workspace } = await slackSender();
+  context.mocks.slack.useRealClient.mockReturnValue(true);
+  const { token, workspace } = await slackSender({ stripeTransport: "http" });
   if (!workspace) {
     throw new Error("Expected a connected Slack workspace");
   }
-  context.mocks.slack.useRealClient.mockReturnValue(true);
+  // Start counting after the OAuth callback has sent its welcome messages.
   const posts: URLSearchParams[] = [];
   server.use(
-    http.post("https://slack.com/api/users.info", () => {
-      return HttpResponse.json({
-        ok: true,
-        user: {
-          id: workspace.slackUserId,
-          team_id: workspace.slackWorkspaceId,
-        },
-      });
-    }),
     http.post("https://slack.com/api/chat.postMessage", async ({ request }) => {
       posts.push(new URLSearchParams(await request.text()));
+      if (
+        request.headers.get("authorization") !== `Bearer ${workspace.botToken}`
+      ) {
+        return HttpResponse.json({ ok: false, error: "invalid_auth" });
+      }
       if (blockErrors) {
         return HttpResponse.json({
           ok: false,
