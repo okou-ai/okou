@@ -220,6 +220,52 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     }
 
     @Test
+    fun replacingAChatDuringMembershipLookupAndActivationOpensOnlyTheLatestThread() {
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = testAuthenticationState(workspace = null)
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val memberships = SuspendGate()
+        val activation = SuspendGate()
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            memberships.hold()
+            auth.available
+        }
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, workspaceId ->
+            selections += workspaceId
+            activation.hold()
+            select(session, workspaceId)
+        }
+        app.chatServicesByWorkspace =
+            mapOf("org-b" to workspaceChatService(listOf(defaultThreadA(), defaultThreadB())))
+        completeOnExit(memberships.release, activation.release) {
+            withMainController(forwardedOpenChat(THREAD_MISSING, "org-b")) { activity, sendNewIntent
+                ->
+                waitMainIdle { memberships.started.isCompleted }
+                sendNewIntent(forwardedOpenChat(THREAD_A, "org-b"))
+                assertTrue(selections.isEmpty())
+                memberships.release.complete(Unit)
+                waitMainIdle { activation.started.isCompleted }
+                sendNewIntent(forwardedOpenChat(THREAD_B, "org-b"))
+                assertEquals(
+                    SessionStage.LoadingWorkspace,
+                    activity.sessionModel().uiState.value.stage,
+                )
+                activation.release.complete(Unit)
+                waitMainText("Answer B", substring = true)
+                assertMissing("Answer A")
+                waitMainIdle { activity.readyWorkspaceId() == "org-b" }
+                assertNull(app.appEntries.pending.value)
+                assertEquals(1, reads)
+                assertEquals(listOf("org-b"), selections)
+            }
+        }
+    }
+
+    @Test
     fun missingThreadOpenChatShowsUnavailableFeedbackOnList() {
         seedSingleWorkspace(listOf(defaultThreadA("Existing Thread", "Existing reply")))
         val missingMessage = app.getString(UiR.string.history_missing)

@@ -88,6 +88,14 @@ otherwise auto-select a sole membership, or auto-create and activate the
 localized default workspace (`My Workspace`) when creation is permitted
 (converging cleanly if another device creates it concurrently).
 
+On Android, a chat opened from a notification, shortcut or widget takes
+precedence over automatic entry. Once access is confirmed, start switching
+without waiting for invitations. Keep the picker hidden during the switch.
+If the user picks another chat in that workspace, finish the switch once and
+open only the latest chat. If the initial switch fails, show the picker with
+one error and wait for the user's choice. A new system share cancels the
+pending chat and resumes normal workspace entry.
+
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show primary `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
@@ -278,6 +286,9 @@ this device.
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
+- On Android, open two different chats in the same workspace during startup.
+  Verify the latest chat opens without flashing the picker. Check failure
+  recovery and sharing while the switch is pending.
 - On Android: verify native Google One Tap sign-in (with automatic browser OAuth
   fallback on local unavailability and quiet cancellation) and browser OAuth for
   other providers, multi-account sign-out retention and account switching in
