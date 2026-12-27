@@ -1463,11 +1463,16 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         val recovering = gate()
         val cancelled = gate()
         val factory = WorkspaceSessionFactory { identity, tokens ->
-            val resource = Resource(identity, tokens, TestChatComposerService())
+            val chats =
+                object : TestChatService() {
+                    override suspend fun indicators() =
+                        Indicators(
+                            mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
+                            emptyMap(),
+                        )
+                }
+            val resource = Resource(identity, tokens, TestChatComposerService(), chats = chats)
             object : WorkspaceSession by resource {
-                override suspend fun indicators() =
-                    Indicators(mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE), emptyMap())
-
                 override suspend fun historyCatchUp(cursors: Map<String, Cursor>): HistoryBatch {
                     if (identity.workspaceId == "org-a")
                         return HistoryBatch(emptyMap(), cursors.keys.toList())
@@ -2399,15 +2404,17 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
         var preferenceReads = 0
         var listReads = 0
         val factory = WorkspaceSessionFactory { identity, tokens ->
-            val resource = Resource(identity, tokens, TestChatComposerService())
-            resource.loadPreferences = {
-                if (++preferenceReads == 1) throw httpError(400)
-                preferences.await()
-                testPreferences()
-            }
-            object : WorkspaceSession by resource {
-                override suspend fun chatEvents(since: Long?) =
-                    resource.chatEvents(since).also { listReads++ }
+            val chats =
+                object : TestChatService() {
+                    override suspend fun chatEvents(since: Long?) =
+                        super.chatEvents(since).also { listReads++ }
+                }
+            Resource(identity, tokens, TestChatComposerService(), chats = chats).apply {
+                loadPreferences = {
+                    if (++preferenceReads == 1) throw httpError(400)
+                    preferences.await()
+                    testPreferences()
+                }
             }
         }
         check(

@@ -28,7 +28,7 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
         cache = storage
         owners
             .workspaceChats(
-                fixture.service,
+                fixture.service.chatList,
                 fixture.service,
                 owners.openChatCache(storage, fixture.identity),
                 fixture.identity,

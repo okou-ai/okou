@@ -1043,8 +1043,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   from confirmed events in server order before grouping events by run for display.
 - `:feature:conversation` renders the timeline and schedules automatic mark-read
   requests.
-- `:feature:chat-list` manages chat and project lists and reconciles read receipts
-  with unread indicators.
+- `:feature:chat-list` owns chat and project list requests and reconciles read
+  receipts with unread indicators. The workspace supplies its API and signed transfer
+  clients. History shares the list's read writer and the `:core:chat` archive download
+  path.
 - `:core:ui` defines the shared native theme, `OkouTheme`.
 - `:feature:settings` holds member preference state in `MemberPreferencesModel`.
 - `:checks` enforces test source policies. The embedded Kotlin compiler stays on

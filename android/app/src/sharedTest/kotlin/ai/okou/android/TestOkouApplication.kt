@@ -299,9 +299,9 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService
-        val chats =
+        val history =
             if (fixture == null) testChats
-            else object : TestChatBackend, WorkspaceSession by fixture {}
+            else object : TestHistoryBackend, WorkspaceSession by fixture {}
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
@@ -309,15 +309,16 @@ open class TestOkouApplication : OkouApplication() {
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
-            TestChatBackend by chats,
+            TestHistoryBackend by history,
             ai.okou.android.chat.WorkspaceSearchService by searchService,
             ChatComposerService by composerService {
 
+            override val chatList = fixture?.chatList ?: testChats
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage
             override val responseFeedback =
-                if (fixture == null) chats.responseFeedback else createResponseFeedback(identity)
+                if (fixture == null) history.responseFeedback else createResponseFeedback(identity)
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService

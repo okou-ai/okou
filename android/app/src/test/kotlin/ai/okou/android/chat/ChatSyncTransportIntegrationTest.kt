@@ -39,7 +39,7 @@ class ChatSyncTransportIntegrationTest {
         fixture.archive = { MockResponse().setResponseCode(401) }
         val rejected =
             expectFailure<SignedTransferHttpException> {
-                fixture.service.chatArchive(fixture.server.url("/archive").toString())
+                fixture.service.chatList.chatArchive(fixture.server.url("/archive").toString())
             }
         assertEquals(401, rejected.status)
         assertFalse(rejected.isWorkspaceSessionFailure())
@@ -61,7 +61,7 @@ class ChatSyncTransportIntegrationTest {
                     renamedChatWire("77777777-7777-4777-8777-777777777777", 23, "Renamed chat")
                 eventsResponse(event)
             }
-            val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
+            val confirmed = ChatListSync(fixture.service.chatList).synchronize(null).checkpoint
             assertEquals(23L, confirmed.cursor.seqId)
             val row = replayChats(confirmed).single()
             assertEquals("Renamed chat", row.title)
@@ -80,7 +80,7 @@ class ChatSyncTransportIntegrationTest {
     @Test
     fun explicitEmptyScopeOmitsTheZeroCursor() = runChatApiTest { fixture ->
         fixture.events = { eventsResponse() }
-        val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
+        val confirmed = ChatListSync(fixture.service.chatList).synchronize(null).checkpoint
         assertTrue(replayChats(confirmed).isEmpty())
         assertEquals(ChatCursor(), confirmed.cursor)
         fixture.assertRequestPaths("/api/chat-threads/snapshot", "/api/chat-threads/events")
@@ -99,7 +99,8 @@ class ChatSyncTransportIntegrationTest {
             fixture.snapshot = { fixture.snapshotResponse(CHAT_EVENT, 17) }
             fixture.archive = { archiveResponse(ChatArchive(rows)) }
             fixture.events = { eventsResponse() }
-            val confirmed = ChatListSync(fixture.service).synchronize(emptyCheckpoint()).checkpoint
+            val confirmed =
+                ChatListSync(fixture.service.chatList).synchronize(emptyCheckpoint()).checkpoint
             assertEquals(10_001, replayChats(confirmed).size)
             assertEquals(rows.last().title, confirmed.archive.chatThreads.last().title)
             assertEquals(17L, confirmed.cursor.seqId)
@@ -120,7 +121,7 @@ class ChatSyncTransportIntegrationTest {
                 """{"events":[{"id":"77777777-7777-4777-8777-777777777777","seqId":23,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}"""
                     .toJsonResponse()
             }
-            val sync = ProjectSync(fixture.service)
+            val sync = ProjectSync(fixture.service.chatList)
             val confirmed = sync.synchronize(null).checkpoint
             assertEquals(23L, confirmed.cursor.seqId)
             val project = replayProjects(confirmed).single()

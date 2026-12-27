@@ -135,7 +135,7 @@ internal fun ViewModelStore.workspaceConversation(
                 workspaceFiles =
                     owner.workspaceFileSearch?.let { search ->
                         composerWorkspaceFiles(
-                            owner::projectDetail,
+                            owner.chatList::projectDetail,
                             search,
                             changes,
                             authorized = authorized,
