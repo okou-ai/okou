@@ -6492,7 +6492,8 @@
     "permissionHint": "Allow screen recording and accessibility",
     "setUp": "Set up",
     "title": "This Mac",
-    "updates": "Check for updates…"
+    "updates": "Check for updates…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

@@ -248,7 +248,14 @@ export function MacCard({
               <span className={cn("size-1.5 rounded-full", dot(mac))} />
               {status}
               <span>·</span>
-              <span>{`v${mac.version}`}</span>
+              <span>
+                {t(
+                  ($) => {
+                    return $.thisMac.version;
+                  },
+                  { version: mac.version },
+                )}
+              </span>
               {mac.access && (
                 <button
                   type="button"

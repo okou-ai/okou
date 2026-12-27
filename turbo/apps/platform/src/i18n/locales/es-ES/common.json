@@ -6549,7 +6549,8 @@
     "permissionHint": "Permitir la grabación de pantalla y la accesibilidad",
     "setUp": "Configurar",
     "title": "Este Mac",
-    "updates": "Buscar actualizaciones…"
+    "updates": "Buscar actualizaciones…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

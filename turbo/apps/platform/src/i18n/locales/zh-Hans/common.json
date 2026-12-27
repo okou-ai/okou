@@ -6462,7 +6462,8 @@
     "permissionHint": "允许录屏和辅助功能",
     "setUp": "设置",
     "title": "这台 Mac",
-    "updates": "检查更新…"
+    "updates": "检查更新…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

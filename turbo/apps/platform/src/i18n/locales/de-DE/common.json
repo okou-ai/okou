@@ -6492,7 +6492,8 @@
     "permissionHint": "Bildschirmaufnahme und Bedienungshilfen erlauben",
     "setUp": "Einrichten",
     "title": "Dieser Mac",
-    "updates": "Nach Updates suchen…"
+    "updates": "Nach Updates suchen…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

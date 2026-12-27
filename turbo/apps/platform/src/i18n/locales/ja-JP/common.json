@@ -6462,7 +6462,8 @@
     "permissionHint": "画面収録とアクセシビリティを許可",
     "setUp": "設定",
     "title": "この Mac",
-    "updates": "アップデートを確認…"
+    "updates": "アップデートを確認…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

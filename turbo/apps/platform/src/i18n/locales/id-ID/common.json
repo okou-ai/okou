@@ -6462,7 +6462,8 @@
     "permissionHint": "Izinkan perekaman layar dan aksesibilitas",
     "setUp": "Siapkan",
     "title": "Mac ini",
-    "updates": "Periksa pembaruan…"
+    "updates": "Periksa pembaruan…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

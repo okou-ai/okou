@@ -6549,7 +6549,8 @@
     "permissionHint": "Consenti registrazione dello schermo e accessibilità",
     "setUp": "Configura",
     "title": "Questo Mac",
-    "updates": "Verifica aggiornamenti…"
+    "updates": "Verifica aggiornamenti…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

@@ -6492,7 +6492,8 @@
     "permissionHint": "स्क्रीन रिकॉर्डिंग और ऐक्सेसिबिलिटी की अनुमति दें",
     "setUp": "सेट अप करें",
     "title": "यह Mac",
-    "updates": "अपडेट देखें…"
+    "updates": "अपडेट देखें…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

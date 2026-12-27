@@ -6549,7 +6549,8 @@
     "permissionHint": "Autoriser l’enregistrement de l’écran et l’accessibilité",
     "setUp": "Configurer",
     "title": "Ce Mac",
-    "updates": "Rechercher des mises à jour…"
+    "updates": "Rechercher des mises à jour…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

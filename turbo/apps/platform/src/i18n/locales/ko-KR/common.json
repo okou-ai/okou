@@ -6462,7 +6462,8 @@
     "permissionHint": "화면 기록 및 손쉬운 사용 허용",
     "setUp": "설정",
     "title": "이 Mac",
-    "updates": "업데이트 확인…"
+    "updates": "업데이트 확인…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {
