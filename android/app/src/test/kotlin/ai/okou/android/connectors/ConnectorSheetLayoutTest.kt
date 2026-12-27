@@ -491,6 +491,40 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         assertLongSheetFooter(expectedWidth = 640.dp, bottomGap = 22.dp, minHeight = 760.dp)
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun permissionsStayInPlaceWhenConnectAppears() =
+        assertPermissionsPositionAfterAccounts("gmail", "Connect")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun permissionsStayInPlaceWhenAddAccountAppears() =
+        assertPermissionsPositionAfterAccounts(CONNECTOR_CALENDAR, "Add account")
+
+    private fun assertPermissionsPositionAfterAccounts(slug: String, action: String) {
+        val release = CountDownLatch(1)
+        releaseLatches(release) {
+            compose.withConnectorHost(
+                configure = {
+                    it.overviewReplyGate = release
+                    it.accountsReplyGate = release
+                },
+                content = { DirectConnectorDetailScreen(it, slug) {} },
+            ) { _, _ ->
+                val permissions = compose.awaitNode(hasText("Permissions") and isEnabled())
+                compose.awaitNode(hasContentDescription("Loading accounts…"))
+                val before = permissions.displayedBounds()
+                assertMissing("Connect", "Add account")
+                val button = release.signalAndAwait { compose.awaitNode(hasText(action)) }
+                val bounds = button.displayedBounds()
+                assertTrue(bounds.bottom < permissions.bounds().top)
+                assertEquals(before, permissions.displayedBounds())
+            }
+        }
+    }
+
+    @Test
     fun firstAccountReadFailureStaysInTheSectionUntilRecovery() =
         compose.withConnectorHub({
             it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
