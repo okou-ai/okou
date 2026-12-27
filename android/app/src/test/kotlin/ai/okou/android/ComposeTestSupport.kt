@@ -695,24 +695,27 @@ internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
     val stopped = hasTestTag("conversation_stopped")
     val header = hasTestTag("conversation_reply_header") and inTag("message_$HISTORY_LAST_EVENT")
     val actions = hasTestTag("conversation_reply_actions")
-    // The header can enter semantics before the card moves down by the header and its inset.
-    // Wait for placement independently of the clearance under test.
-    waitMainIdle("The stopped turn's header is laid out above its card") {
-        val nodes = compose.onAllNodes(header or stopped).fetchSemanticsNodes()
-        onIdle {
-            val title = nodes.singleOrNull(header::matches) ?: return@onIdle false
-            val card = nodes.single(stopped::matches)
-            title.size.height > 0 &&
-                title.positionInRoot.y + title.size.height <= card.positionInRoot.y
-        }
-    }
-    val nodes = compose.onAllNodes(stopped or actions).fetchSemanticsNodes()
-    // Reading absolute bounds in separate test queries can span a reverse-list reposition.
+    val nodes = compose.onAllNodes(header or stopped or actions).fetchSemanticsNodes()
+    // boundsInRoot walks the placed layout. positionInRoot can reuse a cached offset from
+    // before the reply header appeared. Check the heights so clipping cannot hide a gap.
     val rowId = onIdle {
+        val title = nodes.single(header::matches)
         val card = nodes.single(stopped::matches)
-        val bottom = card.positionInRoot.y + card.size.height
-        val row = nodes.single { actions.matches(it) && it.positionInRoot.y >= bottom }
-        assertEquals(8.dp, with(compose.density) { (row.positionInRoot.y - bottom).toDp() })
+        val bounds = card.boundsInRoot
+        val row = nodes.single { actions.matches(it) && it.boundsInRoot.top >= bounds.bottom }
+        val bar = row.boundsInRoot
+        val gap = with(compose.density) { (bar.top - bounds.bottom).toDp() }
+        val offsetGap = row.positionInRoot.y - card.positionInRoot.y - card.size.height
+        println(
+            "Stopped turn placement gap=$gap offset gap=${with(compose.density) { offsetGap.toDp() }}",
+        )
+        assertEquals(card.size.height.toFloat(), bounds.height, 0f)
+        assertEquals(row.size.height.toFloat(), bar.height, 0f)
+        assertEquals(
+            8.dp,
+            with(compose.density) { (bounds.top - title.boundsInRoot.bottom).toDp() },
+        )
+        assertEquals(8.dp, gap)
         row.id
     }
     return Matcher("stopped turn reply actions") { it.id == rowId }
