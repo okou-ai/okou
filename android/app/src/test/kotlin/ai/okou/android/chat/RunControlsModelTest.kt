@@ -121,6 +121,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
         val retired: CompletableDeferred<Unit>,
         val dispatcher: CoroutineDispatcher,
         val cache: ChatCacheStore,
+        val lease: ChatCacheStore.Lease,
         val scopeJobs: MutableList<Job>,
     )
 
@@ -132,7 +133,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
 
     private suspend fun TestScope.withOwnerSession(
         api: ChatListApiFixture,
-        cache: ChatCacheStore,
+        lease: ChatCacheStore.Lease,
         registry: RunControlOwners,
         dispatcher: CoroutineDispatcher,
         authorized: () -> Boolean,
@@ -142,7 +143,6 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
         block:
             suspend TestScope.(ConversationHistoryModel, RunControlsModel, ViewModelStore) -> Unit,
     ) {
-        val lease = cache.open(api.identity, authorized)
         val owners = ViewModelStore()
         try {
             val activeHistory = owners.testModel {
@@ -178,11 +178,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
             runCurrent()
             block(activeHistory, controls, owners)
         } finally {
-            try {
-                owners.clear()
-            } finally {
-                lease.close()
-            }
+            owners.clear()
         }
     }
 
@@ -207,36 +203,40 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
                     val retired = CompletableDeferred<Unit>()
                     ChatListApiFixture().use { api ->
                         val remote = Remote(api).apply { set(*initial.toTypedArray()) }
-                        withOwnerSession(
-                            api,
-                            cache,
-                            registry,
-                            dispatcher,
-                            auth::get,
-                            { owners, e ->
-                                if (!retireOnFailure) throw e
-                                auth.set(false)
-                                owners.clear()
-                                retired.complete(Unit)
-                            },
-                            scopeJobs,
-                            beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
-                        ) { history, controls, owners ->
-                            block(
-                                Fixture(
-                                    api,
-                                    remote,
-                                    history,
-                                    controls,
-                                    registry,
-                                    owners,
-                                    auth,
-                                    retired,
-                                    dispatcher,
-                                    cache,
-                                    scopeJobs,
-                                ),
-                            )
+                        // Opening another lease would retire the first controller's cache.
+                        cache.open(api.identity, auth::get).use { lease ->
+                            withOwnerSession(
+                                api,
+                                lease,
+                                registry,
+                                dispatcher,
+                                auth::get,
+                                { owners, e ->
+                                    if (!retireOnFailure) throw e
+                                    auth.set(false)
+                                    owners.clear()
+                                    retired.complete(Unit)
+                                },
+                                scopeJobs,
+                                beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
+                            ) { history, controls, owners ->
+                                block(
+                                    Fixture(
+                                        api,
+                                        remote,
+                                        history,
+                                        controls,
+                                        registry,
+                                        owners,
+                                        auth,
+                                        retired,
+                                        dispatcher,
+                                        cache,
+                                        lease,
+                                        scopeJobs,
+                                    ),
+                                )
+                            }
                         }
                     }
                 } finally {
@@ -252,10 +252,10 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
     ) =
         withOwnerSession(
             fixture.api,
-            fixture.cache,
+            fixture.lease,
             fixture.registry,
             fixture.dispatcher,
-            { true },
+            fixture.authorized::get,
             { _, e -> throw e },
             fixture.scopeJobs,
         ) { history, controls, owners ->
