@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import android.content.Intent
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
+import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -220,6 +221,12 @@ internal abstract class PhoneFileFixture {
             },
         )
         ShadowContentResolver.registerProviderInternal(providerAuthority, provider)
+    }
+
+    protected suspend fun PhoneFolders.addReadOnly(uri: Uri): String {
+        val selected = inspectSelection(uri, flags, null)
+        add(selected, true)
+        return selected.entry.folder.mount
     }
 
     protected fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) = newTransfer(expiry) {}
