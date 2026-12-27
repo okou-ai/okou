@@ -200,9 +200,10 @@ internal class ServerDraftSynchronizer(
     private suspend fun DraftWork.fetch(): DraftRead {
         session(target.key).readable = false
         while (true) {
-            refresh = false
             val read =
                 ChatDependencyRetry().read(isCurrent = { current() }) {
+                    // Each attempt covers refreshes received during the preceding backoff.
+                    refresh = false
                     val order = ChatDraftOrder.next()
                     DraftRead(order, connection.service.composerDraft(target))
                 }
