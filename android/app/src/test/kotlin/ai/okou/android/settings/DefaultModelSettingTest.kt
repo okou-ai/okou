@@ -154,6 +154,8 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             content = { model, snackbar ->
                 val window = LocalWindowInfo.current
                 Column {
+                    // Keep the first keyboard target distinct from the requested fallback.
+                    SettingsRow("Credit usage", leading = {}, onClick = {})
                     CompositionLocalProvider(
                         LocalWindowInfo provides
                             object : WindowInfo by window {
@@ -184,10 +186,11 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
             row.assertTextContains("Okou").assertIsFocused()
             onIdle { hostFocused = false }
+            val subscriptions = text("Subscriptions").assertIsNotFocused()
             clickBackAndExpect { assertMissing(row, entry) }
-            text("Subscriptions").assertIsNotFocused()
+            subscriptions.assertIsNotFocused()
             onIdle { hostFocused = true }
-            text("Subscriptions").assertIsFocused()
+            subscriptions.assertIsFocused()
         }
     }
 
