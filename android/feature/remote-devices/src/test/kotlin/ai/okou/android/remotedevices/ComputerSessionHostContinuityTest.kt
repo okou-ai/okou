@@ -40,9 +40,11 @@ import org.robolectric.annotation.Config
 internal class ComputerSessionHostContinuityTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun awaitMainIdle(condition: () -> Boolean) =
-        compose.waitUntil(5_000) {
+    private fun awaitMainIdle(description: String, condition: () -> Boolean) =
+        compose.waitUntil(description, 5_000) {
             shadowOf(Looper.getMainLooper()).idle()
+            // The viewer connects from a LaunchedEffect in the newly mounted dialog.
+            compose.waitForIdle()
             condition()
         }
 
@@ -130,7 +132,7 @@ internal class ComputerSessionHostContinuityTest {
         try {
             compose.setContent { OkouTheme(dark = dark.value) { ComputerSessionHost(model) } }
             compose.runOnIdle { model.setOpen(open = true, catalogOpen = true) }
-            awaitMainIdle {
+            awaitMainIdle("desktop host available") {
                 val state = model.uiState.value
                 val ready = state.deviceById(device.id)
                 ready != null && state.sessionHost(ready, ComputerMode.Desktop) != null
@@ -138,7 +140,7 @@ internal class ComputerSessionHostContinuityTest {
             compose.runOnIdle {
                 model.openSession(device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             }
-            awaitMainIdle {
+            awaitMainIdle("first desktop session active") {
                 model.viewer.page.value is ComputerViewerState.Active && access.connects == 1
             }
             val initialAttempt = checkNotNull(model.viewer.page.value).attempt
@@ -170,13 +172,13 @@ internal class ComputerSessionHostContinuityTest {
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             val disconnected = hasText("Disconnected") and hasAnyAncestor(isDialog())
             val reconnect = hasText("Reconnect") and hasAnyAncestor(isDialog())
-            awaitMainIdle {
+            awaitMainIdle("paused session cancelled and reconnect action displayed") {
                 access.cancellations == 1 &&
                     compose.onAllNodes(reconnect).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNode(disconnected).assertIsDisplayed()
             compose.onNode(reconnect).performClick()
-            awaitMainIdle {
+            awaitMainIdle("reconnected desktop session active") {
                 model.viewer.page.value is ComputerViewerState.Active && access.connects == 2
             }
             assertEquals(1, access.cancellations)

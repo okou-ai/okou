@@ -629,18 +629,19 @@ class ConnectorConversationReceiptTest {
             env ->
             val model = env.auth
             fixture.denyAccountReads = true
-            fixture.onAccountListReply = { history.record(revokedInput(readId)) }
-            model.activate(readId, authorizeRequest("gmail", "Continue"))
-            val readSettled =
-                model.entries.awaitConnectorEntry(readId) {
-                    it.phase != Phase.Initial && it.phase != Phase.Reading
-                }
-            assertEquals(Phase.Applied, readSettled.phase)
-            assertEquals(Followup.Revoked, readSettled.followup)
+            // A denial observed first would hide the receipt until access returns.
+            fixture.withHeldAccountReply({
+                model.activate(readId, authorizeRequest("gmail", "Continue"))
+            }) {
+                assertEquals(Phase.Reading, model.entries.value[readId]?.phase)
+                runStep { history.record(revokedInput(readId)) }
+                val readSettled = checkNotNull(model.entries.value[readId])
+                assertEquals(Phase.Applied, readSettled.phase)
+                assertEquals(Followup.Revoked, readSettled.followup)
+            }
             assertEquals(Followup.Revoked, model.currentEntry(readId)?.followup)
 
             fixture.denyAccountReads = false
-            fixture.onAccountListReply = null
             history.value = UiState(thread = history.value.thread)
             val ready =
                 model.activateReady(authId, authorizeRequest(CONNECTOR_MANUAL_EXAMPLE, "Continue"))
@@ -649,9 +650,12 @@ class ConnectorConversationReceiptTest {
             model.authorization.uiState.first {
                 it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE && it.accounts.data != null
             }
-            fixture.onAccountListReply = { history.record(revokedInput(authId)) }
             val values = mapOf("workspace" to "Example workspace")
-            model.authorization.startAuthorization(null, "manual", values)
+            fixture.withHeldAccountReply({
+                model.authorization.startAuthorization(null, "manual", values)
+            }) {
+                runStep { history.record(revokedInput(authId)) }
+            }
             model.authorizing.first { it == null }
             val authSettled = model.entries.awaitConnectorFollowup(authId, Followup.Revoked)
             assertEquals(Phase.Applied, authSettled.phase)

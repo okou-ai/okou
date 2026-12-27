@@ -83,39 +83,44 @@ class StatusChatsWidgetAuthorizationTest {
             workingThreadIds = emptySet(),
         )
 
-    private suspend fun persistWithFailedClear(file: File, snapshot: StatusChatsWidgetSnapshot) {
+    private suspend fun withStoreScope(block: suspend (CoroutineScope) -> Unit) {
+        val dispatcher = Dispatchers.IO.limitedParallelism(1)
         val job = SupervisorJob()
-        val scope = CoroutineScope(Dispatchers.IO + job)
         try {
-            val raw =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = scope,
-                    produceFile = { file },
-                )
-            val faultStore = FaultInjectingDataStore(raw)
-            val store = DataStoreWidgetSnapshotStore(faultStore)
+            block(CoroutineScope(dispatcher + job))
+        } finally {
+            // DataStore closes the file in a completion handler. Join on the same serial
+            // dispatcher so a concurrent completion cannot still be closing it at the next open.
+            withContext(NonCancellable + dispatcher) { job.cancelAndJoin() }
+        }
+    }
+
+    private suspend fun withFaultStore(
+        file: File,
+        block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
+    ) = withStoreScope { scope ->
+        val raw =
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = scope,
+                produceFile = { file },
+            )
+        val faultStore = FaultInjectingDataStore(raw)
+        block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
+    }
+
+    private suspend fun persistWithFailedClear(file: File, snapshot: StatusChatsWidgetSnapshot) =
+        withFaultStore(file) { faultStore, store ->
             assertTrue(store.write(snapshot))
             faultStore.failWrites = true
             assertFalse(store.clear())
             assertNull(store.read())
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
         }
-    }
 
     private suspend fun withColdStore(
         file: File,
         block: suspend (DataStoreWidgetSnapshotStore) -> Unit,
-    ) {
-        val job = SupervisorJob()
-        val scope = CoroutineScope(Dispatchers.IO + job)
-        try {
-            block(DataStoreWidgetSnapshotStore.create(scope) { file })
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
-        }
-    }
+    ) = withStoreScope { scope -> block(DataStoreWidgetSnapshotStore.create(scope) { file }) }
 
     private fun View.assertSignedOutPlaceholder() {
         assertNotNull(findViewById<View>(R.id.widget_sc_signed_out_title))
@@ -388,37 +393,27 @@ class StatusChatsWidgetAuthorizationTest {
         persistWithFailedClear(file, privateSnapshot())
         auth.state.value = AuthenticationState(initialized = true)
 
-        val job = SupervisorJob()
-        val scope = CoroutineScope(Dispatchers.IO + job)
-        try {
-            val raw =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = scope,
-                    produceFile = { file },
-                )
-            val faultStore = FaultInjectingDataStore(raw)
-            val coldStore = DataStoreWidgetSnapshotStore(faultStore)
+        withFaultStore(file) { faultStore, coldStore ->
             app.widgetSnapshotPublisherOverride = publisher(coldStore)
+            try {
+                faultStore.failWrites = true
+                val factory = StatusChatsRemoteViewsFactory(app)
+                factory.onCreate()
+                factory.onDataSetChanged()
+                assertEquals(0, factory.count)
+                assertEquals(1, faultStore.updateCalls)
+                shadowManager.getViewFor(widgetId).assertSignedOutPlaceholder()
 
-            faultStore.failWrites = true
-            val factory = StatusChatsRemoteViewsFactory(app)
-            factory.onCreate()
-            factory.onDataSetChanged()
-            assertEquals(0, factory.count)
-            assertEquals(1, faultStore.updateCalls)
-            shadowManager.getViewFor(widgetId).assertSignedOutPlaceholder()
-
-            faultStore.failWrites = false
-            factory.onDataSetChanged()
-            assertEquals(0, factory.count)
-            assertEquals(2, faultStore.updateCalls)
-            factory.onDataSetChanged()
-            assertEquals(2, faultStore.updateCalls)
-            factory.onDestroy()
-        } finally {
-            app.widgetSnapshotPublisherOverride = null
-            withContext(NonCancellable) { job.cancelAndJoin() }
+                faultStore.failWrites = false
+                factory.onDataSetChanged()
+                assertEquals(0, factory.count)
+                assertEquals(2, faultStore.updateCalls)
+                factory.onDataSetChanged()
+                assertEquals(2, faultStore.updateCalls)
+                factory.onDestroy()
+            } finally {
+                app.widgetSnapshotPublisherOverride = null
+            }
         }
         withColdStore(file) { verified -> assertNull(verified.read()) }
     }
