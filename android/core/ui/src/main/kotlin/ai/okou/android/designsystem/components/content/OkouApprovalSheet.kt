@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -243,17 +242,16 @@ fun OkouApprovalDetailRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        SelectionContainer(Modifier.alignBy(FirstBaseline).weight(1f)) {
-            Text(
-                value,
-                style =
-                    if (monospaced) {
-                        MaterialTheme.typography.bodySmall.copy(fontFamily = OkouMonoFontFamily)
-                    } else body,
-                color = okou.trailingValue,
-                textAlign = TextAlign.End,
-            )
-        }
+        OkouSelectableText(
+            value,
+            Modifier.alignBy(FirstBaseline).weight(1f),
+            style =
+                if (monospaced) {
+                    MaterialTheme.typography.bodySmall.copy(fontFamily = OkouMonoFontFamily)
+                } else body,
+            color = okou.trailingValue,
+            textAlign = TextAlign.End,
+        )
     }
 }
 
@@ -332,6 +330,6 @@ fun OkouApprovalStatusRow(
             modifier = Modifier.size(OkouIconSize.inline),
             tint = color,
         )
-        SelectionContainer(Modifier.weight(1f)) { Text(message, style = style, color = color) }
+        OkouSelectableText(message, Modifier.weight(1f), style, color)
     }
 }

@@ -280,7 +280,10 @@ Android also uses the workspace accent for interactive states and text buttons.
     opacity in light mode and `22%` in dark mode. If selected text in the dark
     rename dialog field falls below `4.5:1` contrast, reduce the opacity to `16%`
     for that palette. Keep the same highlight across body text, inline references and
-    fields, with at least `4.5:1` contrast for selected text.
+    fields, with at least `4.5:1` contrast for selected text. While selecting an
+    approval detail value, approval status or load error message, use `OnSurface`
+    for that text. Restore its original color when selection clears. Keep the
+    status icon in its original color.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple

@@ -67,6 +67,8 @@ class PaletteColorsTest {
                             colors.surfaceContainerLow,
                             colors.surfaceContainerHigh,
                             colors.surfaceContainer,
+                            okou.groupedBackground,
+                            okou.groupedRow,
                         )) {
                         check(
                             "selected text on $ground",
