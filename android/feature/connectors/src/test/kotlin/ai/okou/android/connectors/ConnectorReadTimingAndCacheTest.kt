@@ -113,6 +113,35 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun aNewerOverviewCanRemoveAccountsWhileAnOlderDetailReadFinishes() =
+        withSingleThreadMainModel { fixture, model ->
+            model.setOpen(true)
+            model.await { it.connected.data != null }
+            val accounts = LatchGate()
+            val overview = LatchGate()
+            releaseLatches(accounts.release, overview.release) {
+                fixture.onAccountListReply = accounts::hold
+                model.select(calendarTarget)
+                accounts.started.awaitReady()
+
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+                fixture.overviewReplyStarted = overview.started
+                fixture.overviewReplyGate = overview.release
+                model.invalidateTarget(slackTarget)
+                overview.started.awaitReady()
+
+                accounts.release.countDown()
+                model.await { it.accounts.data?.size == 2 }
+                model.select(null)
+                overview.release.countDown()
+                val connected = model.await { it.connected.startedAt == null }.visibleConnected
+                assertNull(connected?.get(calendarTarget))
+                assertNotNull(connected?.get(slackTarget))
+            }
+        }
+
+    @Test
     fun firstOverviewSuppliesArtworkAndKeepsNewerAccountsAcrossServiceSwitches() =
         withSingleThreadMainModel { fixture, model ->
             fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
