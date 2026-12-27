@@ -1123,11 +1123,11 @@ export const finishBoundFeishuConnector$ = command(
   async (
     { set },
     state: StoredCustomConnectorOAuthState,
+    context: FeishuCustomConnectorOAuthContext,
     code: string,
     signal: AbortSignal,
   ) => {
-    const context = validCustomFeishuState(state);
-    if (!context || context.providerContext.completionTarget !== "custom") {
+    if (context.providerContext.completionTarget !== "custom") {
       throw new Error("Expected a managed connector authorization");
     }
     const result = await set(

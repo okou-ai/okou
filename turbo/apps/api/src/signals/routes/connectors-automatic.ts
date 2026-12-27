@@ -1,8 +1,4 @@
-import {
-  boundConnectorRedirect$,
-  type ConnectorProviderQuery,
-} from "../services/connector-oauth-return.service";
-import type { StoredBuiltinOAuthState } from "../services/connector-oauth-state.service";
+import { boundConnectorRedirect$ } from "../services/connector-oauth-return.service";
 import {
   connectorCallbackResultUrl,
   connectorNativeDirectCallbackUrl,
@@ -29,8 +25,10 @@ import {
 import { connectorOAuthRedirectResponse } from "../../lib/connector-oauth-state";
 import { readConnectorResolver$ } from "../services/connector-action-resolver.service";
 import {
+  claimLegacyAutomatic$,
   completeBuiltinConnectorAutomatic$,
   startBuiltinConnectorAutomatic$,
+  type AutomaticCallback,
 } from "../services/builtin-connector-automatic-oauth.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
 import { publishBuiltinConnectorInvalidationAfterCommit$ } from "../services/connector-client-invalidation.service";
@@ -183,43 +181,21 @@ const startBuiltinAutomaticInner$ = command(
 
 export const completeBuiltinAutomatic$ = command(
   async (
-    { get, set },
-    query: ConnectorProviderQuery,
-    boundState: StoredBuiltinOAuthState | undefined,
+    { set },
+    callback: AutomaticCallback,
     signal: AbortSignal,
-  ): Promise<{
-    readonly connectorSlug: string;
-    readonly result: ConnectorOauthCallbackResult;
-  }> => {
-    if (!query.state) {
-      return {
-        connectorSlug: "automatic",
-        result: { status: "error", message: "Missing authorization state" },
-      };
-    }
+  ): Promise<ConnectorOauthCallbackResult> => {
     const completed = await set(
       completeBuiltinConnectorAutomatic$,
-      {
-        state: query.state,
-        boundState,
-        code: query.code,
-        error: query.error,
-        issuer: query.iss,
-        redirectUri: builtinConnectorAutomaticOAuthRedirectUri(
-          get(request$).raw,
-        ),
-      },
+      callback,
       signal,
     );
     signal.throwIfAborted();
     if (completed.kind === "error") {
       return {
-        connectorSlug: completed.connectorSlug ?? "automatic",
-        result: {
-          status: "error",
-          message: failureMessage(completed.reason),
-          nativeAppReturn: completed.nativeAppReturn,
-        },
+        status: "error",
+        message: failureMessage(completed.reason),
+        nativeAppReturn: completed.nativeAppReturn,
       };
     }
     await set(
@@ -244,12 +220,9 @@ export const completeBuiltinAutomatic$ = command(
       signal,
     );
     return {
-      connectorSlug: completed.connectorSlug,
-      result: {
-        status: "success",
-        username: null,
-        nativeAppReturn: completed.nativeAppReturn,
-      },
+      status: "success",
+      username: null,
+      nativeAppReturn: completed.nativeAppReturn,
     };
   },
 );
@@ -265,21 +238,35 @@ const callbackBuiltinAutomatic$ = command(
     if (redirect) {
       return redirect;
     }
-    const completed = await set(
-      completeBuiltinAutomatic$,
+    const callback = await set(
+      claimLegacyAutomatic$,
       query,
-      undefined,
+      builtinConnectorAutomaticOAuthRedirectUri(get(request$).raw),
       signal,
     );
+    const result: ConnectorOauthCallbackResult =
+      callback?.kind === "automatic"
+        ? await set(completeBuiltinAutomatic$, callback, signal)
+        : {
+            status: "error",
+            message: callback
+              ? failureMessage(callback.reason)
+              : "Missing authorization state",
+            nativeAppReturn: callback?.nativeAppReturn,
+          };
     signal.throwIfAborted();
     if (query.responseMode === "json") {
       set(setResHeader$, "Cache-Control", "no-store");
       set(setResHeader$, "Referrer-Policy", "no-referrer");
-      return { status: 200 as const, body: completed.result };
+      return { status: 200 as const, body: result };
     }
+    const connectorSlug =
+      callback?.kind === "automatic"
+        ? callback.stored.connectorSlug
+        : (callback?.connectorSlug ?? "automatic");
     const response = connectorOAuthRedirectResponse(
-      connectorNativeDirectCallbackUrl(completed.result) ??
-        connectorCallbackResultUrl(completed.connectorSlug, completed.result),
+      connectorNativeDirectCallbackUrl(result) ??
+        connectorCallbackResultUrl(connectorSlug, result),
     );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");

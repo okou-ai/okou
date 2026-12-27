@@ -1,5 +1,8 @@
 import { object, string, enum as zEnum } from "zod";
-import type { ConnectorOpenIdVerifyArgs } from "../../provider-flow-types";
+import type {
+  ConnectorCallbackParams,
+  ConnectorOpenIdVerifyArgs,
+} from "../../provider-flow-types";
 
 const STEAM_OPENID_ENDPOINT = "https://steamcommunity.com/openid/login";
 const STEAM_OPENID_NS = "http://specs.openid.net/auth/2.0";
@@ -42,7 +45,7 @@ export function buildSteamOpenIdAuthorizationUrl(args: {
 }
 
 function requiredOpenIdParam(
-  params: Readonly<Record<string, string>>,
+  params: ConnectorCallbackParams,
   name: string,
 ): string {
   const value = params[name];
@@ -61,7 +64,7 @@ function parseSteamClaimedId(value: string): string {
   return steamId;
 }
 
-function validateSignedFields(params: Readonly<Record<string, string>>): void {
+function validateSignedFields(params: ConnectorCallbackParams): void {
   requiredOpenIdParam(params, "openid.sig");
   const signedFields = new Set(
     requiredOpenIdParam(params, "openid.signed")
@@ -79,11 +82,11 @@ function validateSignedFields(params: Readonly<Record<string, string>>): void {
   }
 }
 
-export function validateSteamOpenIdCallback({
+export function parseSteamOpenIdCallback({
   callbackParams: params,
   expectedReturnTo,
   expectedRealm,
-}: ConnectorOpenIdVerifyArgs): string {
+}: ConnectorOpenIdVerifyArgs) {
   if (requiredOpenIdParam(params, "openid.mode") !== "id_res") {
     throw new Error("Steam OpenID callback did not contain an assertion");
   }
@@ -114,7 +117,14 @@ export function validateSteamOpenIdCallback({
   if (claimedSteamId !== identitySteamId) {
     throw new Error("Steam OpenID callback identity did not match claimed ID");
   }
-  return claimedSteamId;
+  const body = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (name.startsWith("openid.") && value !== undefined) {
+      body.set(name, value);
+    }
+  }
+  body.set("openid.mode", "check_authentication");
+  return { claimedId: claimedSteamId, verificationBody: body.toString() };
 }
 
 function parseSteamOpenIdVerificationResponse(
@@ -132,25 +142,16 @@ function parseSteamOpenIdVerificationResponse(
 }
 
 export async function verifySteamOpenIdCallback(
-  args: ConnectorOpenIdVerifyArgs,
+  assertion: ReturnType<typeof parseSteamOpenIdCallback>,
   signal: AbortSignal,
 ): Promise<SteamOpenIdVerificationResult> {
-  const steamId = validateSteamOpenIdCallback(args);
-
-  const body = new URLSearchParams(
-    Object.entries(args.callbackParams).filter(([name]) => {
-      return name.startsWith("openid.");
-    }),
-  );
-  body.set("openid.mode", "check_authentication");
-
   const response = await fetch(STEAM_OPENID_ENDPOINT, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       Accept: "text/plain",
     },
-    body,
+    body: assertion.verificationBody,
     signal,
   });
   if (!response.ok) {
@@ -167,5 +168,5 @@ export async function verifySteamOpenIdCallback(
     throw new Error("Steam OpenID assertion was not valid");
   }
 
-  return { steamId };
+  return { steamId: assertion.claimedId };
 }

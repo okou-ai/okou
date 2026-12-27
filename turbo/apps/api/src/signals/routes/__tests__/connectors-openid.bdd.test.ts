@@ -222,14 +222,28 @@ describe("Steam OpenID connector", () => {
       client.submitReturn({ body: { target: STEAM_TARGET, query } }),
       [200],
     );
-    const verified = await accept(
-      client.complete({
-        headers,
-        body: { ...body, ticket: staged.body.ticket },
-      }),
-      [200],
-    );
-    expect(verified.body.status).toBe("success");
+    const complete = () => {
+      return accept(
+        client.complete({
+          headers,
+          body: { ...body, ticket: staged.body.ticket },
+        }),
+        [200, 400],
+      );
+    };
+    const results = await Promise.all([complete(), complete()]);
+    expect(
+      results
+        .map(({ status }) => {
+          return status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 400]);
+    expect(
+      results.find(({ status }) => {
+        return status === 200;
+      })?.body,
+    ).toMatchObject({ status: "success" });
     expect(verification.requests).toBe(1);
     await accept(completionRequest(actor, body.attemptId), [200]);
   });

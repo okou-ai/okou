@@ -56,29 +56,11 @@ function basicAuth(clientId: string, clientSecret: string): string {
   return Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
 }
 
-export function parseQuickBooksRealmId(
-  oauthContext: string | undefined,
-): string {
-  if (!oauthContext) {
+export function parseQuickBooksCallback(query: { readonly realmId?: string }) {
+  if (!query.realmId) {
     throw new Error("QuickBooks realmId missing from OAuth callback");
   }
-
-  let context: unknown;
-  try {
-    context = JSON.parse(oauthContext);
-  } catch {
-    throw new Error("QuickBooks realmId missing from OAuth callback");
-  }
-
-  const parsed = object({
-    realmId: string().min(1),
-  })
-    .passthrough()
-    .safeParse(context);
-  if (!parsed.success) {
-    throw new Error("QuickBooks realmId missing from OAuth callback");
-  }
-  return parsed.data.realmId;
+  return { realmId: query.realmId };
 }
 
 export async function exchangeQuickBooksCode(
@@ -87,9 +69,8 @@ export async function exchangeQuickBooksCode(
   clientSecret: string,
   code: string,
   redirectUri: string,
-  oauthContext: string | undefined,
+  { realmId }: ReturnType<typeof parseQuickBooksCallback>,
 ): Promise<QuickBooksTokenResult> {
-  const realmId = parseQuickBooksRealmId(oauthContext);
   const response = await fetch(QUICKBOOKS_TOKEN_URL, {
     method: "POST",
     headers: {

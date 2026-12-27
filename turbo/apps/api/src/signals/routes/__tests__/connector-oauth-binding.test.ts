@@ -118,6 +118,21 @@ async function finish(
   );
 }
 
+function expectOneCompletion(results: Awaited<ReturnType<typeof finish>>[]) {
+  expect(
+    results
+      .map(({ status }) => {
+        return status;
+      })
+      .sort(),
+  ).toStrictEqual([200, 400]);
+  const winner = results.find(({ status }) => {
+    return status === 200;
+  });
+  expect(winner?.body).toMatchObject({ status: "success" });
+  return winner;
+}
+
 async function receipt(
   actor: ApiTestUser,
   attemptId: string,
@@ -302,16 +317,7 @@ describe("Bound connector OAuth completion", () => {
       finish(actor, body, headers),
       finish(actor, body, headers),
     ]);
-    expect(
-      results
-        .map((result) => {
-          return result.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 400]);
-    const winner = results.find((result) => {
-      return result.status === 200;
-    });
+    const winner = expectOneCompletion(results);
     expect(winner?.headers.get("set-cookie")).toContain(
       `__Host-okou-oauth-${attemptId}=; Max-Age=0`,
     );
@@ -389,7 +395,7 @@ describe("Bound connector OAuth completion", () => {
     expect(codes).toStrictEqual([]);
   });
 
-  it.each([
+  describe.each([
     {
       connectorSlug: "quickbooks",
       tokenUrl: "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
@@ -398,9 +404,9 @@ describe("Bound connector OAuth completion", () => {
     },
     {
       connectorSlug: "datadog",
-      tokenUrl: "https://api.datadoghq.com/oauth2/v1/token",
+      tokenUrl: "https://api.us3.datadoghq.com/oauth2/v1/token",
       field: "domain",
-      value: "datadoghq.com",
+      value: "us3.datadoghq.com",
     },
     {
       connectorSlug: "strava",
@@ -409,71 +415,110 @@ describe("Bound connector OAuth completion", () => {
       value: "read,activity:read_all,profile:read_all",
     },
   ])(
-    "preserves the $connectorSlug attempt when $field is invalid",
-    async ({ connectorSlug, tokenUrl, field, value }) => {
-      const actor = owner();
-      const { binding, proof } = freshProof();
-      const target = { kind: "builtin", connectorSlug } as const;
-      const prefix = connectorSlug.toUpperCase();
-      mockOptionalEnv(`${prefix}_OAUTH_CLIENT_ID`, "test-client");
-      mockOptionalEnv(`${prefix}_OAUTH_CLIENT_SECRET`, "test-secret");
-      let exchanges = 0;
-      server.use(
-        http.post(tokenUrl, () => {
-          exchanges++;
-          return HttpResponse.json({
-            access_token: "test-access",
-            refresh_token: "test-refresh",
-            expires_in: 3600,
-            scope: connectorSlug === "strava" ? value : undefined,
-          });
-        }),
-        http.get(
-          "https://accounts.platform.intuit.com/v1/openid_connect/userinfo",
-          () => {
-            return HttpResponse.json({ sub: "quickbooks-user" });
-          },
-        ),
-        http.get("https://www.strava.com/api/v3/athlete", () => {
-          return HttpResponse.json({ id: 42, firstname: "Ada" });
-        }),
-      );
-      const started = await accept(
-        builtin.start({
-          headers: bdd.authenticate(actor),
-          params: { connectorSlug },
-          body: {
-            account: { intent: "add" },
-            authMethod: "oauth",
-            nativeCallback: "android-https",
-            nativeAppAuthorization: "android",
-            completion: binding,
-          },
-        }),
-        [200],
-      );
-      const attemptId = started.body.oauthAttemptId;
-      const query = {
-        state: stateOf(started.body.authorizationUrl),
-        code: randomUUID(),
-      };
-      const body = { kind: "return", attemptId, proof } as const;
-      const invalid = await stage(
-        target,
-        field === "domain" ? { ...query, domain: "other.example" } : query,
-      );
-      const rejected = await finish(actor, { ...body, ticket: invalid.ticket });
-      expect({ status: rejected.status, exchanges }).toStrictEqual({
-        status: 400,
-        exchanges: 0,
+    "$connectorSlug callback with $field",
+    ({ connectorSlug, tokenUrl, field, value }) => {
+      async function startAttempt() {
+        const actor = owner();
+        const { binding, proof } = freshProof();
+        const target = { kind: "builtin", connectorSlug } as const;
+        const prefix = connectorSlug.toUpperCase();
+        mockOptionalEnv(`${prefix}_OAUTH_CLIENT_ID`, "test-client");
+        mockOptionalEnv(`${prefix}_OAUTH_CLIENT_SECRET`, "test-secret");
+        const exchanges: (string | null)[] = [];
+        server.use(
+          http.post(tokenUrl, async ({ request }) => {
+            exchanges.push(
+              new URLSearchParams(await request.text()).get("code"),
+            );
+            return HttpResponse.json({
+              access_token: "test-access",
+              refresh_token: "test-refresh",
+              expires_in: 3600,
+              scope: connectorSlug === "strava" ? value : undefined,
+            });
+          }),
+          http.get(
+            "https://accounts.platform.intuit.com/v1/openid_connect/userinfo",
+            () => {
+              return HttpResponse.json({ sub: "quickbooks-user" });
+            },
+          ),
+          http.get("https://www.strava.com/api/v3/athlete", () => {
+            return HttpResponse.json({ id: 42, firstname: "Ada" });
+          }),
+        );
+        const started = await accept(
+          builtin.start({
+            headers: bdd.authenticate(actor),
+            params: { connectorSlug },
+            body: {
+              account: { intent: "add" },
+              authMethod: "oauth",
+              nativeCallback: "android-https",
+              nativeAppAuthorization: "android",
+              completion: binding,
+            },
+          }),
+          [200],
+        );
+        const attemptId = started.body.oauthAttemptId;
+        const query = {
+          state: stateOf(started.body.authorizationUrl),
+          code: randomUUID(),
+        };
+        const body = { kind: "return", attemptId, proof } as const;
+        return { actor, target, body, query, exchanges };
+      }
+
+      it("preserves the attempt after invalid input and exchanges only once on concurrent retry", async () => {
+        const { actor, target, body, query, exchanges } = await startAttempt();
+        const invalid = await stage(
+          target,
+          field === "domain" ? { ...query, domain: "other.example" } : query,
+        );
+        expect(
+          (await finish(actor, { ...body, ticket: invalid.ticket })).status,
+        ).toBe(400);
+        expect(exchanges).toHaveLength(0);
+        await expect(
+          receipt(actor, body.attemptId, target),
+        ).resolves.toBeUndefined();
+
+        const { ticket } = await stage(target, { ...query, [field]: value });
+        const results = await Promise.all([
+          finish(actor, { ...body, ticket }),
+          finish(actor, { ...body, ticket }),
+        ]);
+        expectOneCompletion(results);
+        expect(exchanges).toStrictEqual([query.code]);
+        await expect(
+          receipt(actor, body.attemptId, target),
+        ).resolves.toBeDefined();
       });
-      await expect(receipt(actor, attemptId, target)).resolves.toBeUndefined();
-      const { ticket } = await stage(target, { ...query, [field]: value });
-      expect((await finish(actor, { ...body, ticket })).body).toMatchObject({
-        status: "success",
+
+      it("cancels without success fields and retires the pending code", async () => {
+        const { actor, target, body, query, exchanges } = await startAttempt();
+        const valid = await stage(target, { ...query, [field]: value });
+        const denied = await stage(target, {
+          state: query.state,
+          error: "access_denied",
+        });
+        const cancelled = await finish(actor, {
+          ...body,
+          ticket: denied.ticket,
+        });
+        expect(cancelled.body).toStrictEqual({
+          status: "error",
+          message: "Connector authorization cancelled",
+        });
+        expect(
+          (await finish(actor, { ...body, ticket: valid.ticket })).status,
+        ).toBe(400);
+        expect(exchanges).toHaveLength(0);
+        await expect(
+          receipt(actor, body.attemptId, target),
+        ).resolves.toBeUndefined();
       });
-      expect(exchanges).toBe(1);
-      await expect(receipt(actor, attemptId, target)).resolves.toBeDefined();
     },
   );
 
@@ -759,18 +804,7 @@ describe.each(families)("Bound %s HTTPS return", (family) => {
       finish(actor, body),
       finish(actor, { ...body, ticket: duplicate.ticket }),
     ]);
-    expect(
-      results
-        .map((result) => {
-          return result.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 400]);
-    expect(
-      results.find((result) => {
-        return result.status === 200;
-      })?.body,
-    ).toMatchObject({ status: "success" });
+    expectOneCompletion(results);
     expect(exchanges).toHaveLength(1);
     await expect(receipt(actor, attemptId, account)).resolves.toBeDefined();
     expect((await finish(actor, body)).status).toBe(400);
@@ -792,6 +826,17 @@ describe.each(families)("Bound %s HTTPS return", (family) => {
     const denied = await stage(target, { ...fields, error: "access_denied" });
     const body = { kind: "return", attemptId, ticket: denied.ticket } as const;
     expect((await finish(actor, body)).status).toBe(400);
+    if (issuer) {
+      const mismatch = await stage(target, {
+        state,
+        iss: "https://other.example",
+        error: "access_denied",
+      });
+      expect(
+        (await finish(actor, { ...body, proof, ticket: mismatch.ticket }))
+          .status,
+      ).toBe(400);
+    }
     expect((await finish(actor, { ...body, proof })).body).toMatchObject({
       status: "error",
     });

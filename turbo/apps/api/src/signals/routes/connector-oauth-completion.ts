@@ -5,23 +5,28 @@ import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
-import { validBoundAutomaticReturn } from "../services/builtin-connector-automatic-oauth.service";
+import { parseBoundAutomaticReturn } from "../services/builtin-connector-automatic-oauth.service";
 import {
+  type ConnectorProviderQuery,
   stageConnectorReturn$,
   verifyConnectorReturn$,
 } from "../services/connector-oauth-return.service";
 import { clearConnectorProofCookie$ } from "../services/connector-oauth-binding.service";
-import { claimBoundOAuthAttempt$ } from "../services/connector-oauth-state.service";
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
+import {
+  claimBoundOAuthAttempt$,
+  type StoredBuiltinOAuthState,
+  type StoredCustomConnectorOAuthState,
+} from "../services/connector-oauth-state.service";
 import { builtinConnectorAutomaticOAuthRedirectUri } from "../services/mcp-oauth-client-metadata.service";
 import { completeBuiltinAutomatic$ } from "./connectors-automatic";
 import {
   finishBoundBuiltin$,
-  validBoundAuthCodeReturn,
-  validBoundOpenIdReturn,
+  parseBoundBuiltinReturn,
 } from "./connectors-slug-callback";
 import {
   finishBoundCustom$,
-  validBoundCustomReturn,
+  parseBoundCustomReturn,
 } from "./custom-connectors-oauth2";
 
 const privateResponse$ = command(({ set }) => {
@@ -46,6 +51,32 @@ const submitReturn$ = command(async ({ get, set }, signal: AbortSignal) => {
   return result ? { status: 200 as const, body: result } : invalidReturn();
 });
 
+// Prepare the entire grant locally. Only the winning request below may use
+// it to contact the provider or write a connection.
+function parseBoundReturn(
+  stored: StoredBuiltinOAuthState | StoredCustomConnectorOAuthState,
+  family: ConnectorOAuthBinding["family"],
+  query: ConnectorProviderQuery,
+  request: Request,
+) {
+  if (stored.connectorSlug === null) {
+    return family === "custom"
+      ? parseBoundCustomReturn(stored, query, request)
+      : null;
+  }
+  if (family === "custom") {
+    return null;
+  }
+  if (family === "automatic") {
+    return parseBoundAutomaticReturn(
+      stored,
+      builtinConnectorAutomaticOAuthRedirectUri(request),
+      query,
+    );
+  }
+  return parseBoundBuiltinReturn(stored, family, query);
+}
+
 const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(privateResponse$);
   const body = await get(
@@ -61,61 +92,47 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { query, claim } = verified;
   const { stored, binding } = claim;
-  if (stored.connectorSlug === null) {
-    if (
-      binding.family !== "custom" ||
-      !validBoundCustomReturn(stored, query, get(request$).raw)
-    ) {
-      return invalidReturn();
-    }
-  } else if (
-    binding.family === "custom" ||
-    (binding.family === "builtin" &&
-      !validBoundAuthCodeReturn(stored, query)) ||
-    (binding.family === "openid" && !validBoundOpenIdReturn(stored, query)) ||
-    (binding.family === "automatic" &&
-      !validBoundAutomaticReturn(
-        stored,
-        builtinConnectorAutomaticOAuthRedirectUri(get(request$).raw),
-        query.iss,
-      ))
-  ) {
-    return invalidReturn();
-  }
-  if (!(await set(claimBoundOAuthAttempt$, claim, signal))) {
+  const callback = parseBoundReturn(
+    stored,
+    binding.family,
+    query,
+    get(request$).raw,
+  );
+  if (!callback || !(await set(claimBoundOAuthAttempt$, claim, signal))) {
     return invalidReturn();
   }
   if (binding.mode === "web") {
     set(clearConnectorProofCookie$, stored.id);
   }
-  if (query.error || query["openid.mode"] === "cancel") {
-    return {
-      status: 200 as const,
-      body: {
-        status: "error" as const,
-        message: "Connector authorization cancelled",
-      },
-    };
+  switch (callback.kind) {
+    case "cancelled": {
+      return {
+        status: 200 as const,
+        body: {
+          status: "error" as const,
+          message: "Connector authorization cancelled",
+        },
+      };
+    }
+    case "custom": {
+      return {
+        status: 200 as const,
+        body: await set(finishBoundCustom$, callback, signal),
+      };
+    }
+    case "automatic": {
+      return {
+        status: 200 as const,
+        body: await set(completeBuiltinAutomatic$, callback, signal),
+      };
+    }
+    case "builtin": {
+      return {
+        status: 200 as const,
+        body: await set(finishBoundBuiltin$, callback, signal),
+      };
+    }
   }
-  if (stored.connectorSlug === null) {
-    return {
-      status: 200 as const,
-      body: await set(finishBoundCustom$, stored, query, signal),
-    };
-  }
-  if (binding.family === "automatic") {
-    const completed = await set(
-      completeBuiltinAutomatic$,
-      query,
-      stored,
-      signal,
-    );
-    return { status: 200 as const, body: completed.result };
-  }
-  return {
-    status: 200 as const,
-    body: await set(finishBoundBuiltin$, stored, query, signal),
-  };
 });
 
 const requestBodyPolicy = Object.freeze({

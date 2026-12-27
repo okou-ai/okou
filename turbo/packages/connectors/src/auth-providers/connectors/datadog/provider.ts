@@ -3,7 +3,7 @@ import { oauthRefreshResultToProviderResult } from "../../oauth/types";
 import {
   buildDatadogAuthorizationUrl,
   exchangeDatadogCode,
-  parseDatadogDomain,
+  parseDatadogCallback,
   refreshDatadogToken,
 } from "./oauth";
 
@@ -21,7 +21,7 @@ export const datadogProvider: AuthCodeConnectorAuthProvider<
         args.state,
       );
     },
-    validateCallback: parseDatadogDomain,
+    parseCallback: parseDatadogCallback,
     exchangeCode: async (args) => {
       const result = await exchangeDatadogCode({
         grant: args.authCodeGrant,

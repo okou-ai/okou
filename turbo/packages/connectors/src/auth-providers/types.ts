@@ -1,5 +1,7 @@
 import type { StaticConnectorAuthClient } from "../connector-auth-method";
 import type {
+  AuthCodeCallbackContexts,
+  ConnectorCallbackParams,
   AuthUrlResult,
   ConnectorAuthCodeAuthorizeArgs,
   ConnectorAuthCodeExchangeArgs,
@@ -9,6 +11,7 @@ import type {
   ConnectorExternalCodeAuthorizationCompleteArgs,
   ConnectorExternalCodeAuthorizationStartArgs,
   ConnectorOpenIdAuthorizeArgs,
+  ConnectorOpenIdAssertion,
   ConnectorOpenIdVerifyArgs,
   ExternalCodeAuthorizationStartResult,
   OAuthDeviceAuthPollResult,
@@ -32,25 +35,30 @@ interface NoneGrantProvider {
   readonly kind: "none";
 }
 
-export interface AuthCodeGrantProvider<
+export type AuthCodeGrantProvider<
   ConnectorSlug extends
     ConnectorAuthProviderConnectorSlugByGrantKind<"auth-code">,
   AuthMethodId extends ConnectorAuthProviderAuthMethodIdByGrantKind<
     ConnectorSlug,
     "auth-code"
   > = ConnectorAuthProviderAuthMethodIdByGrantKind<ConnectorSlug, "auth-code">,
-> {
+> = {
   readonly kind: "auth-code";
   buildAuthUrl(
     args: ConnectorAuthCodeAuthorizeArgs<ConnectorSlug, AuthMethodId>,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
-  validateCallback?(oauthContext: string | undefined): void;
   exchangeCode(
     args: ConnectorAuthCodeExchangeArgs<ConnectorSlug, AuthMethodId>,
   ): Promise<
     ConnectorAuthProviderGrantResultForMethod<ConnectorSlug, AuthMethodId>
   >;
-}
+} & (ConnectorSlug extends keyof AuthCodeCallbackContexts
+  ? {
+      parseCallback(
+        query: ConnectorCallbackParams,
+      ): AuthCodeCallbackContexts[ConnectorSlug];
+    }
+  : unknown);
 
 export interface OpenIdAuthGrantProvider<
   ConnectorSlug extends
@@ -67,9 +75,9 @@ export interface OpenIdAuthGrantProvider<
   buildAuthUrl(
     args: ConnectorOpenIdAuthorizeArgs,
   ): string | AuthUrlResult | Promise<string | AuthUrlResult>;
-  validateCallback(args: ConnectorOpenIdVerifyArgs): void;
+  parseCallback(args: ConnectorOpenIdVerifyArgs): ConnectorOpenIdAssertion;
   verifyCallback(
-    args: ConnectorOpenIdVerifyArgs,
+    args: ConnectorOpenIdAssertion,
     signal: AbortSignal,
   ): Promise<
     ConnectorAuthProviderGrantResultForMethod<ConnectorSlug, AuthMethodId>

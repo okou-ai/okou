@@ -1770,15 +1770,24 @@ export async function exchangeMcpAutomaticOAuthCode(
   };
 }
 
-export function validateMcpAutomaticOAuthCallbackIssuer(
+export function mcpAutomaticOAuthIssuerMatches(
   context: McpAutomaticOAuthContext,
   iss: string | undefined,
-): void {
-  validateAuthorizationResponseIssuer({
-    iss,
-    expectedIssuer: context.issuer,
-    issParameterSupported: context.authorizationResponseIssParameterSupported,
+): boolean {
+  const validation = safeSync(() => {
+    validateAuthorizationResponseIssuer({
+      iss,
+      expectedIssuer: context.issuer,
+      issParameterSupported: context.authorizationResponseIssParameterSupported,
+    });
   });
+  if ("ok" in validation) {
+    return true;
+  }
+  if (!(validation.error instanceof IssuerMismatchError)) {
+    throw validation.error;
+  }
+  return false;
 }
 
 function boundClientContext(
