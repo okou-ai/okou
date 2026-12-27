@@ -151,6 +151,8 @@ data class HistoryEventRecord(
     val payload: String,
 )
 
+data class HistoryEventRow(val id: String, val seqId: Long, val payload: String)
+
 @Entity(tableName = "chat_artifact_catalogs", primaryKeys = ["scope", "threadId"])
 data class ChatArtifactCatalogRecord(
     val scope: String,
@@ -236,14 +238,16 @@ interface ChatCacheDao {
     @Upsert suspend fun putHistoryScope(value: HistoryScopeRecord)
 
     @Query(
-        "SELECT * FROM history_events WHERE scope = :scope AND threadId = :threadId AND seqId >= :start ORDER BY seqId LIMIT :limit",
+        "SELECT id, seqId, payload FROM history_events " +
+            "WHERE scope = :scope AND threadId = :threadId AND seqId >= :start " +
+            "ORDER BY seqId LIMIT :limit",
     )
     suspend fun historyEventsPage(
         scope: String,
         threadId: String,
         start: Long,
         limit: Int,
-    ): List<HistoryEventRecord>
+    ): List<HistoryEventRow>
 
     @Insert suspend fun putHistoryEvents(rows: List<HistoryEventRecord>)
 
