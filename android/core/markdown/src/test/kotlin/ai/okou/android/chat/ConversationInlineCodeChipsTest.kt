@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.*
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
@@ -180,6 +181,61 @@ class ConversationInlineCodeChipsTest {
             val gapY = ((upper.bottom + lower.top) / 2f).toInt()
             val diagnostic = "Chip fill leaked into line gap at y=$gapY"
             assertFalse(diagnostic, pixels.hasColor(chipFill, 0 until pixels.width, gapY..gapY))
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun mixedDirectionChipsCoverCodeButLeaveInterveningProseClear() {
+        renderChips { style ->
+            @Composable
+            fun Sample(tag: String, source: String, modifier: Modifier = Modifier) {
+                ConversationLinkText(
+                    markdownParagraph(source),
+                    // Keep the glyphs from obscuring the background samples.
+                    style.copy(color = Color.Transparent),
+                    tag,
+                    actions = null,
+                    modifier = modifier.background(Color.White).testTag(tag),
+                )
+            }
+            Column {
+                Sample("ltr", "See `abc אבגדה` שלום")
+                Sample("rtl", "ראו `אבג abcde`")
+                Sample("wrapped", "See `abc مرحبا abc مرحبا abc مرحبا`", Modifier.width(120.dp))
+            }
+        }
+
+        for (tag in listOf("ltr", "rtl", "wrapped")) {
+            val node = compose.onNodeWithTag(tag)
+            val layout = node.textLayoutResult()
+            val pixels = node.captureToImage().toPixelMap()
+            val text = layout.layoutInput.text
+            val code =
+                text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length).single()
+            fun backgroundAt(offset: Int): Color {
+                val center = layout.getBoundingBox(offset).center
+                return pixels[center.x.toInt(), center.y.toInt()]
+            }
+            for (offset in code.start until code.end) {
+                if (text[offset].isWhitespace()) continue
+                assertEquals("$tag at offset $offset", chipFill, backgroundAt(offset))
+            }
+            when (tag) {
+                "ltr" -> {
+                    // The following Hebrew word appears between the Latin and Hebrew code.
+                    val prose = text.text.indexOf("שלום") + 1
+                    val x = layout.getBoundingBox(prose).center.x
+                    assertTrue(x > layout.getBoundingBox(code.start).right)
+                    assertTrue(x < layout.getBoundingBox(code.end - 1).left)
+                    assertEquals(Color.White, backgroundAt(prose))
+                }
+                "rtl" -> assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+                "wrapped" ->
+                    assertTrue(
+                        layout.getLineForOffset(code.end - 1) > layout.getLineForOffset(code.start),
+                    )
+            }
         }
     }
 

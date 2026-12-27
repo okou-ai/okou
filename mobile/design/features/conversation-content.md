@@ -45,7 +45,8 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
   - **CJK punctuation flanking:** Applies general CJK punctuation delimiter
     flanking repair matching Web (in addition to emphasized-autolink repair).
   - **Full-length inline code:** Renders every inline code span as a `gray-200`
-    chip with `4dp` corners regardless of length.
+    chip with `4dp` corners regardless of length. On each line, the background
+    follows the visible pieces of code and leaves any prose between them clear.
   - **Safe inline HTML (Android-only beyond `<time>`):** Renders
     attribute-free `<br>` as a line break in prose and table cells (including
     standalone leading `<br>`), paired `<b>`/`<strong>`, `<i>`/`<em>`,
@@ -352,6 +353,9 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
   Mermaid diagrams (`Diagram` header, `4:3` frame, zoomable viewer, `Diagram
   source` disclosure).
 - On Android:
+  - Verify that inline code mixing Latin and Hebrew or Arabic keeps its
+    background across line breaks in both paragraph directions. Check that
+    nearby prose stays outside the chip and links remain tappable.
   - Verify CJK punctuation delimiter flanking repair, footnotes (repeated
     references, long formatted notes, dismissal,
     return to exact occurrence, narrow screens, dark mode, large type, keyboard

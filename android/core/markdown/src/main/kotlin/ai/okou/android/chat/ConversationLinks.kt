@@ -711,7 +711,7 @@ fun Modifier.conversationLinkFocus(
             val outlines = buildList {
                 for (span in measured.layoutInput.text.spanStyles) {
                     if (span.item.background != focusFill) continue
-                    measured.forEachLinkFragment(span.start, span.end) { bounds ->
+                    measured.forEachVisualFragment(span.start, span.end) { _, bounds ->
                         add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
                     }
                 }
@@ -759,18 +759,9 @@ internal fun computeInlineCodeChipRects(
         for (range in ranges) {
             val end = minOf(range.end, length)
             if (range.start >= end) continue
-            val first = measured.getLineForOffset(range.start)
-            val last = measured.getLineForOffset(end - 1)
-            for (line in first..last) {
-                val from = maxOf(range.start, measured.getLineStart(line))
-                val to = minOf(end, measured.getLineEnd(line, visibleEnd = true))
-                if (from >= to) continue
-                val head = measured.getBoundingBox(from)
-                val tail = measured.getBoundingBox(to - 1)
-                val left = minOf(head.left, tail.left) - padding
-                val right = maxOf(head.right, tail.right) + padding
+            measured.forEachVisualFragment(range.start, end) { line, bounds ->
                 val top = measured.getLineBaseline(line) - topOffset
-                add(Rect(left, top, right, top + height))
+                add(Rect(bounds.left - padding, top, bounds.right + padding, top + height))
             }
         }
     }
@@ -807,10 +798,10 @@ private fun Rect.limitHeight(height: Float): Rect {
     return Rect(left, top + inset, right, bottom - inset)
 }
 
-private inline fun TextLayoutResult.forEachLinkFragment(
+private inline fun TextLayoutResult.forEachVisualFragment(
     start: Int,
     end: Int,
-    draw: (Rect) -> Unit,
+    draw: (line: Int, bounds: Rect) -> Unit,
 ) {
     val first = getLineForOffset(start)
     val last = getLineForOffset(end - 1)
@@ -818,7 +809,7 @@ private inline fun TextLayoutResult.forEachLinkFragment(
         val from = maxOf(start, getLineStart(line))
         val to = minOf(end, getLineEnd(line, visibleEnd = true))
         // A selection path ending at a soft wrap can include space on the following line.
-        // Combine only adjacent character bounds, including the inline placeholders.
+        // Bidi reordering can put unrelated text between pieces of the same logical range.
         val boxes =
             (from until to)
                 .mapNotNull { getBoundingBox(it).takeIf { box -> box.width > 0 } }
@@ -827,12 +818,12 @@ private inline fun TextLayoutResult.forEachLinkFragment(
         for (index in 1 until boxes.size) {
             val box = boxes[index]
             if (box.left > fragment.right) {
-                draw(fragment)
+                draw(line, fragment)
                 fragment = box
             } else {
                 fragment = fragment.copy(right = maxOf(fragment.right, box.right))
             }
         }
-        draw(fragment)
+        draw(line, fragment)
     }
 }
