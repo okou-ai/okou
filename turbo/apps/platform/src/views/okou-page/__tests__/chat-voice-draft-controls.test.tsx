@@ -734,7 +734,9 @@ test("voice-only recording attaches with the shortcut and offers only audio afte
   });
   await screen.findByText("Ready to attach audio.");
   click(await findEnabledButton("Voice input"));
-  await expect(findEnabledButton("Attach audio")).resolves.toHaveAttribute(
+  const attach = await findEnabledButton("Attach audio");
+  expect(attach).not.toHaveTextContent("Attach audio");
+  expect(attach).toHaveAttribute(
     "aria-keyshortcuts",
     "Meta+Shift+E Control+Shift+E",
   );
@@ -748,7 +750,9 @@ test("voice-only recording attaches with the shortcut and offers only audio afte
   await screen.findByText("Your recording is saved.");
   expect(uploads).toHaveLength(1);
   expect(queryAction("button", "Transcribe")).toBeNull();
-  click(await findEnabledButton("Attach audio"));
+  const retry = await findEnabledButton("Attach audio");
+  expect(retry).not.toHaveTextContent("Attach audio");
+  click(retry);
   await waitFor(() => {
     expect(uploads).toHaveLength(2);
   });

@@ -276,13 +276,21 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     }
 
     @Test
-    fun voiceOnlyOffersSaveDraftWhenSendingIsUnavailable() {
+    fun voiceOnlyActionSavesOrSendsWithoutDisplayingText() {
+        val canSend = mutableStateOf(false)
         var saved = false
+        var sent = false
         compose.setOkouContent {
             ComposerVoiceTray(
-                tray = VoiceTray(VoiceTrayPhase.Recording, canTranscribe = false, live = false),
+                tray =
+                    VoiceTray(
+                        VoiceTrayPhase.Recording,
+                        canSend = canSend.value,
+                        canTranscribe = false,
+                        live = false,
+                    ),
                 onDiscard = { error("Unexpected discard") },
-                onSend = { error("Unexpected send") },
+                onSend = { sent = true },
                 onText = { error("Unexpected transcription") },
                 onSaveDraft = { saved = true },
             )
@@ -290,8 +298,17 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         desc("Discard recording").assertIsDisplayed()
         desc("Transcribe recording").assertDoesNotExist()
         desc("Send recording").assertDoesNotExist()
-        text("Save draft").performClick()
-        onIdle { assertTrue(saved) }
+        text("Save draft").assertDoesNotExist()
+        desc("Save draft").assertIsDisplayed().performClick()
+        onIdle {
+            assertTrue(saved && !sent)
+            canSend.value = true
+        }
+        desc("Transcribe recording").assertDoesNotExist()
+        desc("Save draft").assertDoesNotExist()
+        text("Send recording").assertDoesNotExist()
+        desc("Send recording").assertIsDisplayed().performClick()
+        onIdle { assertTrue(sent) }
     }
 
     @Test

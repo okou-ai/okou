@@ -71,7 +71,6 @@ final class ComposerVoiceInputStore {
     set { update { $0.microphoneDenied = newValue } }
   }
   var isWorking: Bool { snapshot.isWorking }
-  var canUseRecording: Bool { snapshot.canUseRecording }
   weak var composer: ComposerDraftStore?
   private let store: CCState.Store
   private let content: CCState.State<Content>
@@ -412,6 +411,15 @@ final class ComposerVoiceInputStore {
     if generation == owner, phase == .idle { await send?() }
   }
 
+  private func prepareTextInsertion(in composer: ComposerDraftStore) -> Bool {
+    if phase == .saved { insertion = composer.editor.voiceInsertion() }
+    guard insertion != nil else {
+      error = "Finish editing and place the cursor where you want to insert the recording."
+      return false
+    }
+    return true
+  }
+
   func finish(
     asAudio: Bool? = nil,
     send: (@MainActor () async -> Void)? = nil
@@ -422,14 +430,8 @@ final class ComposerVoiceInputStore {
     let state = snapshot
     let uploadsAudio = state.canSendAudio && (asAudio ?? state.asVoiceMessage)
     guard uploadsAudio || !state.voiceOnly else { return }
+    guard uploadsAudio || prepareTextInsertion(in: composer) else { return }
     let usingSavedRecording = phase == .saved
-    if !uploadsAudio {
-      if usingSavedRecording { insertion = composer.editor.voiceInsertion() }
-      guard insertion != nil else {
-        error = "Finish editing and place the cursor where you want to insert the recording."
-        return
-      }
-    }
     let owner = generation
     update {
       $0.phase = .processing
@@ -466,9 +468,8 @@ final class ComposerVoiceInputStore {
           reportQuotaFailure(error)
           return
         }
-        guard generation == owner, composer.canEditVoice else { return }
+        guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       }
-      guard !snapshot.voiceOnly else { return }
       let preparation = Task { try await session.finish(recordingID: id) }
       preparationTask = preparation
       let text = try await preparation.value

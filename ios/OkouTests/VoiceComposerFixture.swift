@@ -81,6 +81,10 @@ final class VoiceComposerState: Sendable {
 
 final class VoiceComposerFixture: Sendable {
   static let voiceClipID = "73000000-0000-4000-8000-000000000002"
+  @MainActor private static let voiceOnlySwitches = Computed { _ in
+    WorkspaceFeatureSwitches.Confirmed(
+      switches: SidebarFeatureSwitches(enabled: ["composerVoiceOnly"]), revision: 1)
+  }
   let state: VoiceComposerState
   let http: ChatHTTPFixture
   init(clipRead: XCTestExpectation? = nil) {
@@ -189,11 +193,7 @@ final class VoiceComposerFixture: Sendable {
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
       storage: storage, allowsVoiceMessages: allowsVoiceMessages,
-      featureSwitches: Computed { _ in
-        WorkspaceFeatureSwitches.Confirmed(
-          switches: SidebarFeatureSwitches(enabled: voiceOnly ? ["composerVoiceOnly"] : []),
-          revision: 1)
-      },
+      featureSwitches: voiceOnly ? Self.voiceOnlySwitches : nil,
       didFail: didFail, voiceCapture: capture)
   }
 }

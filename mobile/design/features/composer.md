@@ -118,12 +118,14 @@ and pane widths.
 
 ## Voice input
 
-With the `composerVoiceOnly` Alpha switch on, the recording tray keeps
+With voice-only recording enabled, the recording tray keeps
 `Discard recording`, the live waveform and `Send recording`. Hide transcription
 for both new and restored recordings. Keep the mic out of For You directions,
 which only accept text. On Android, remove the `To text` slide target and chip
 action. Releasing outside `Send` still saves the draft. When a tap recording
-cannot be sent, show `Save draft` in place of the send action.
+cannot be sent, replace the send arrow with an `audio-lines` icon button
+labelled `Save draft` for accessibility. Both actions use the same filled
+circle and show only the icon.
 
 With the switch off (default), the mic stays beside `Send` across Home New Chat, Project New Chat,
 conversation replies, reply forks, and For You so a draft with text can still

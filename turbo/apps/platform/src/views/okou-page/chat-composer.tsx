@@ -2455,22 +2455,17 @@ function VoiceDraftActionButtons({
             <Button
               type="button"
               variant="default"
-              size="sm"
-              className={cn(
-                "shrink-0",
-                voiceOnly &&
-                  "gap-1.5 bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/80",
-              )}
+              size={voiceOnly ? "icon-sm" : "sm"}
+              iconSize={voiceOnly ? "md" : undefined}
+              className="shrink-0"
+              aria-label={voiceOnly ? voiceLabel : undefined}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
               disabled={voiceOnly ? voiceDisabled : textDisabled}
               onClick={voiceOnly ? onVoice : onText}
             >
               {voiceOnly ? (
-                <>
-                  <AudioLines size={14} aria-hidden="true" />
-                  {voiceLabel}
-                </>
+                <AudioLines aria-hidden="true" />
               ) : (
                 t(($) => {
                   return $.chat.voice.textOption;

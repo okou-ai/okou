@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
@@ -101,10 +100,10 @@ fun ComposerVoiceTray(
                 Modifier.weight(1f).height(OkouControl.waveformHeight),
                 isLive = tray.live,
             )
-            if (tray.canSend) {
+            if (tray.canSend || !tray.canTranscribe) {
                 WithButtonFocusOutline(okou.onPrimaryAction) {
                     FilledIconButton(
-                        onClick = onSend,
+                        onClick = if (tray.canSend) onSend else onSaveDraft,
                         enabled = enabled,
                         shape = CircleShape,
                         colors =
@@ -114,8 +113,14 @@ fun ComposerVoiceTray(
                             ),
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.okou_ic_arrow_upward),
-                            stringResource(R.string.voice_send_recording),
+                            painterResource(
+                                if (tray.canSend) UiR.drawable.okou_ic_arrow_upward
+                                else UiR.drawable.okou_ic_speech_to_text,
+                            ),
+                            stringResource(
+                                if (tray.canSend) R.string.voice_send_recording
+                                else R.string.voice_save_draft,
+                            ),
                             Modifier.size(OkouIconSize.toolbar),
                         )
                     }
@@ -127,12 +132,6 @@ fun ComposerVoiceTray(
                     stringResource(R.string.voice_transcribe),
                     onText,
                     Modifier.testTag("finish-voice-input"),
-                    enabled = enabled,
-                )
-            } else if (!tray.canSend) {
-                OkouActionButton(
-                    label = stringResource(R.string.voice_save_draft),
-                    onClick = onSaveDraft,
                     enabled = enabled,
                 )
             }
