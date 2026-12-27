@@ -26,7 +26,7 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
   literal (except iOS's streaming hold on unfinished trailing `**` bold spans
   and leading-`|` table paragraphs below).
 - **Task lists:** Render read-only GFM task lists (unordered, ordered, nested)
-  aligned to the first text line (`20dp` `square-check` in `Primary` ink and
+  aligned to the first text line (`20dp` `square-check` in `Primary` and
   `square` in `OnSurfaceVariant` on Android, shifting to `OnSecondaryContainer`
   under Find highlights, announcing `Completed` / `Not completed` and copying
   as `[x] ` / `[ ] `; Personal Instructions highlights markers in monospace at

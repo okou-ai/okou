@@ -200,9 +200,8 @@ Web owns the canonical `--color-*` palette and `sidebar-border` definitions,
 synced into independent sRGB light and dark tokens on both Android and iOS.
 Both mobile clients share the same default product look: a pure white page
 canvas in light mode (dark surface in dark mode), warm `gray-50` sidebar
-chrome, neutral fills with no warm pink cast on white cards, neutral ink for
-text actions/focus/caret, and amber reserved exclusively for filled primary
-commitments.
+chrome, neutral copy and controls, and amber fills for primary commitments.
+Android also uses the workspace accent for interactive states and text buttons.
 
 - **Contrast floors:** Verify actual composited contrast in light, dark,
   selected, and pressed states—at least **4.5:1** for body and enabled action
@@ -216,19 +215,15 @@ commitments.
     `GroupedSelected` for selected filter chips on grouped grounds, and
     `nested-fill` for quiet nested capsules, progress tracks, and detail strips
     on cards).
-  - **Default theme actions:** Text actions, focus indicators,
-    the caret, selection controls, tab indicators, uploads, and active progress
-    draw neutral ink (`Primary` on Android; neutral accent ink on iOS).
-    `PrimaryAction` amber with `OnPrimaryAction` ink is used for filled commits
-    (Send, primary buttons, sign-in `Continue`, voice hold), the checked track
-    of a switch under a white thumb, circular photo/message selection marks,
+  - **Default theme actions:** `PrimaryAction` amber with `OnPrimaryAction`
+    ink is used for filled commits (Send, primary buttons, sign-in `Continue`,
+    voice hold), circular photo/message selection marks,
     Android's built-in Okou composer model mark, iOS standalone sign-in field
     focus borders/rings, the For You corner brush texture and sending-option
     progress bar, the registered active Find match highlight in
     text/Markdown/code previews, and iOS Remote Computers/Sessions active
-    highlights (see [Color exceptions](#color-exceptions); outside those
-    registered exceptions, never draw white text on amber or amber text on the
-    page).
+    highlights (see [Color exceptions](#color-exceptions)). Keep ink on amber
+    and use a darker accent for text on light surfaces.
   - **Running & unread:** `Running` (`sky-600`, `#0084D1` in both appearances)
     for working spinners, unread dots, and Project badges. Conversation
     activity uses the filled, textured multi-palette four-petal Okou thinking
@@ -268,13 +263,19 @@ commitments.
     against the page, sidebar and grouped ground in every theme.
   - Uses `Outline` (`gray-600`, keeping `3:1` contrast on the page) only where
     a boundary is essential to recognize control state or focus (checkboxes,
-    off-state switches, focused text fields, latched terminal modifier keys),
+    off-state switches, latched terminal modifier keys),
     and `OutlineVariant` (Web `border`) for `0.5dp` decorative hairlines on
     dividers, tables, picture frames, and timelines.
   - All eight workspace palettes follow Web in light and dark mode. Switching
-    palettes updates the page, sidebar, neutral ramp, selection layers and
-    filled actions together. Keep grouped grounds and native status colors.
-    Apply the workspace display mode to both the app and system bars.
+    palettes updates the page, sidebar, neutral ramp, selection layers,
+    interactive accents and filled actions together. Keep grouped grounds and
+    native status colors. Apply the display mode to the app and system bars.
+  - Use Web `brand-text` as `Primary` for focused field labels and borders,
+    checked form boxes, selected radios, search carets and linear progress.
+    Use `OnPrimary` (page color) for the check. Text buttons use this accent
+    or its stronger `brand-text-hover` shade when the pressed label needs
+    more contrast on a dialog. Keep body text, tonal buttons, navigation and
+    standalone keyboard outlines neutral. Keep loading spinners muted.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple
@@ -294,6 +295,8 @@ commitments.
     hidden) and `0.5pt` hairline borders on general cards and resting inputs;
     grouped sheets present with an opaque system grouped ground from their root
     so partial detents stay opaque with white rows.
+  - Uses neutral ink for text actions, focus, carets, selection controls, tab
+    indicators, uploads and progress unless a color exception applies.
   - Follows the default Okou product palette and the local `Appearance` setting
     (`System` by default, `Light`, or `Dark`; optional workspace color palettes
     are not currently synced to iOS).
@@ -314,7 +317,7 @@ label colors for those controls and the active Find highlight.
 | [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps)                                                                                                                                                    | Read-only connector tags use `OnSurfaceVariant` on `state-hover`; output tags use `OnSurface` text and check marks on `state-selected`.                                                                                                                                                                                                                                                                                                                                                                                                          |
 | [Queue count](../features/composer.md#queue-and-stop)                                                                                                                                                                               | `OnSurface` (neutral ink) container with `Surface` numeral so the badge stays neutral across all workspace palettes.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | [Send](../features/composer.md#send-and-queue), [voice-hold reveal](../features/composer.md#voice-input), and primary commits                                                                                                      | `PrimaryAction` amber fill with `OnPrimaryAction` ink glyph or label; keyboard focus outline uses the ink foreground.                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Switches                                                                                                                                                                                                                                                 | `PrimaryAction` amber checked track with a white thumb; a disabled checked switch keeps a faded amber. Amber on white is below the `3:1` floor, so thumb position, size, and off-state outline carry the state too.                                                                                                                                                                                                                                                                                                                              |
+| Switches                                                                                                                                                                                                                                                 | Web `primary-400` checked track with a white thumb. Keep a faded track when disabled. Some fills fall below `3:1` against white, so thumb position, size and the off-state outline also convey state.                                                                                                                                                                                                                                                                                                                              |
 | [Stop](../features/composer.md#queue-and-stop)                                                                                                                                                                                      | Solid `Interrupt` coral circle with a white `16`-unit square glyph inside the platform minimum target (`48dp` Android / `44pt` iOS).                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Floating controls ([Inbox header and bottom bar](../features/inbox.md#home-toolbar), [conversation app bar](../features/conversation.md#transcript-and-app-bar))                                               | Android: flat `FloatingControl` circle or capsule, no edge or shadow, `OnSurface` glyph; `New Message` capsule uses `Placeholder`. iOS: clear Liquid Glass `44pt` circle or capsule (veiled `85%` over colored scenes).                                                                                                                                                                                                                                                                                                                          |
 | [Inbox rows](../features/inbox.md#chat-and-project-rows) and [For You entry](../features/for-you.md#inbox-entry)                                                                                               | Status glyphs, trailing marks, and the Project fold chevron use `QuietMark`; the unread dot and Project badges use `Running`. Marks stay `QuietMark` when selected and dim to the row's disabled content color only on disabled Android rows.                                                                                                                                                                                                                                                                                                      |

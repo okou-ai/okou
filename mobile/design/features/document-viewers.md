@@ -161,7 +161,8 @@ Currently implemented on Android.
 
 - For complete JSON (including HAR and GeoJSON), YAML, XML, and TOML, place
   equal-width Material 3 `Source` and `Structure` tabs inside the code card.
-  Start on Source. Keep the language and full-code copy action in both modes.
+  Keep the selected label and indicator in `OnSurface`. Start on Source.
+  Keep the language and full-code copy action in both modes.
   Keep Wrap lines, selection, and Quote in Source. Leave the existing preview
   unchanged for truncated files, invalid syntax, scalar roots, empty documents,
   unsupported constructs, and documents beyond 64 levels or 4,000 nodes.
@@ -203,7 +204,7 @@ Currently implemented on Android.
   (selection is neutral, never amber). Keep the ordinary code/text view without
   a change index for truncated or unrecognized patches.
 - Reserve a bottom bar below the scrolling reading area under a hairline
-  divider: a `TextButton` with an `OnSurface` label and `chevron-down` opens
+  divider: a `TextButton` with an accent label and `chevron-down` opens
   **Jump to change** (showing the selected filename where space allows and
   current position), paired with `Previous change` and `Next change`
   (`chevron-up` / `chevron-down`, disabled at the ends) stepping between hunks

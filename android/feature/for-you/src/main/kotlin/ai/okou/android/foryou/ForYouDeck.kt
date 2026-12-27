@@ -575,7 +575,7 @@ private const val ProgressMillis = 1100
 @Composable
 private fun ForYouOptionProgress(sends: Boolean, modifier: Modifier) {
     val okou = LocalOkouColors.current
-    // Amber is the commit's color (`primaryAction`), not Material's ink `primary`.
+    // The sending line shares the filled action color.
     val color = if (sends) okou.primaryAction else okou.tokens.controlBorder
     val line = Modifier.fillMaxWidth().height(OkouSpace.two).clearAndSetSemantics {}
     if (!rememberAnimationActive()) {

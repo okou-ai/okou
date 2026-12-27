@@ -45,11 +45,19 @@ class PaletteColorsTest {
                         check("text", colors.onSurface, surface, 4.5f)
                         check("supporting text", colors.onSurfaceVariant, surface, 4.5f)
                         check("action and focused field", colors.primary, surface, 4.5f)
+                        check(
+                            "focus border against field",
+                            colors.primary,
+                            okou.fieldFill.compositeOver(surface),
+                            3f,
+                        )
                         check("field outline", colors.outline, surface, 3f)
                         check("error", colors.error, surface, 4.5f)
                     }
                     assertEquals(okou.tokens.background, colors.surface)
-                    assertEquals(okou.tokens.foreground, colors.primary)
+                    assertEquals(okou.tokens.foreground, colors.onSurface)
+                    assertEquals(okou.tokens.brandText, colors.primary)
+                    assertEquals(okou.tokens.background, colors.onPrimary)
                     assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
                     check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
                     check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
@@ -124,14 +132,16 @@ class PaletteColorsTest {
                             )
                         }
                     }
-                    // A pressed primary action row composites a primary ripple over surface.
-                    val primaryRipple = colors.primary.copy(alpha = 0.10f)
-                    check(
-                        "primary action row",
-                        colors.primary,
-                        primaryRipple.compositeOver(colors.surface),
-                        4.5f,
-                    )
+                    val textRipple = okou.textAction.copy(alpha = 0.10f)
+                    for (ground in listOf(colors.surface, colors.surfaceContainer, okou.cardFill)) {
+                        check("text action on $ground", okou.textAction, ground, 4.5f)
+                        check(
+                            "pressed text action on $ground",
+                            okou.textAction,
+                            textRipple.compositeOver(ground),
+                            4.5f,
+                        )
+                    }
                     assertEquals(dark, colors.surface.luminance() < 0.5f)
                     okou.primaryAction
                 }

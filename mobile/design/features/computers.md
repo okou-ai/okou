@@ -291,7 +291,7 @@ search query is empty: a Material filled card at the large (`20dp`) radius in
   a `TonalFill` card at the `16dp` chat radius, a muted `16dp` `clock` glyph,
   and one `bodySmall` muted sentence, never a colored fill:
   `All cloud computers are busy. New messages wait until a slot opens.`
-- **Manage limit** is an ink (`OnSurface`) text action, never amber.
+- **Manage limit** uses the shared [text button](../shared/components.md#tool-directories-and-actions) style.
 - **My active chats:** List the current member’s locally synchronized running
   chats below the Cloud Computers card (staying visible even while cloud
   concurrency is loading or failed) with the count beside the heading. Each
@@ -574,7 +574,7 @@ iOS, outdated computers surface the Help card message
   pause cleanup), `New chat`, rotation while editing name or sharing audience,
   remote/manual software updates, `Sharing` expansion-only reverification,
   `Rename computer`, `Delete computer`, and `320dp` / `200%` / light & dark /
-  RTL layouts (no amber outside a primary commit, green online dot, centered
+  RTL layouts (accented `Manage limit`, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →
   `Computers` entry, offline `Check connection` /

@@ -234,7 +234,7 @@ centered spinner over the video and adjacent image-pager stages.
     card action area. Decorative placeholders have no actions. Allow real
     text to wrap and optional rows to appear or disappear. Refresh progress
     overlays a full-width indeterminate Material 3 `LinearProgressIndicator`
-    (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
+    (`4dp` height, `2dp` corners, `Primary` active / `SecondaryContainer`
     track, `>= 3:1` contrast) at the top content edge without consuming layout
     height or touches (below app bar or filter strip; below panel title in
     Mail), fading in and out over `150ms` (`press`, static at reduced motion)

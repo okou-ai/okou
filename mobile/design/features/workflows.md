@@ -108,10 +108,9 @@ visible and manageable with its existing permissions.
   text, and `Automations`, each preserving scroll position with
   [150ms tab body fade](../shared/motion.md#in-place-transitions)). The tab row
   keeps Material's tabs, drawn in ink: selected label and indicator
-  `OnSurface`, unselected labels `OnSurfaceVariant` (never amber, which is kept
-  for a commit). Section headings inside a tab (`Instructions`, `Automations`)
-  use the shared section header (`titleSmall`, `15sp` Medium `OnSurface`), with
-  their tonal action at the trailing edge.
+  `OnSurface`, unselected labels `OnSurfaceVariant`. Section headings inside a
+  tab (`Instructions`, `Automations`) use the shared section header (`titleSmall`,
+  `15sp` Medium `OnSurface`), with their tonal action at the trailing edge.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
@@ -378,7 +377,7 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
 - On Android: cancel, reject, and confirm deletion with sibling rules present.
   Check the detail, directory, and chat after each outcome and after a lost
   response.
-- On Android: verify no amber outside `Use in chat` and `Save`: ink tabs,
+- On Android: verify filled `Use in chat` and `Save` actions, neutral tabs,
   green / quiet status dots that always carry a label, and the warning
   `triangle-alert` attention label (with ink text), in light and dark themes.
 - On iOS: verify workflow invocation from the composer `/` menu and Workspace

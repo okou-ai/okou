@@ -476,7 +476,7 @@ that stops being ready.
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete
     checks).
-  - Verify amber only on `Send`, `Try again`, and the one-time Google approval:
+  - Verify filled `Send`, `Try again`, and one-time Google approval actions,
     tonal red `Discard` / `Move to Trash` / denial, muted card details and
     `Reconnect`, green `Sent` in the panel, the `16dp` card glyph and chevron,
     and the neutral logo tile, in light and dark themes.

@@ -345,7 +345,7 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            // The spinner keeps its muted status color.
             assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(

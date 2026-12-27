@@ -51,6 +51,9 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
         if (primaryActionLabel.contrastAgainst(tokens.primaryPressed) >= 4.5f) tokens.primaryPressed
         else primaryAction
 
+    /** Web's checked switch track is a shade deeper than the action fill on Default. */
+    val checkedSwitchTrack: Color = tokens.primary400
+
     /** Web `RunningIndicator`'s sky-600, in both appearances; also the unread dot. */
     val running: Color = Color(0xFF0084D1)
 
@@ -124,6 +127,13 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
 
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
+
+    /** Keep the label steady through the ripple, including on dark Daydream dialogs. */
+    val textAction: Color = run {
+        val accent = scheme.primary
+        val pressed = accent.copy(alpha = 0.10f).compositeOver(scheme.surfaceContainer)
+        if (accent.contrastAgainst(pressed) >= 4.5f) accent else tokens.brandTextHover
+    }
 }
 
 val OkouLightColors: OkouColors
@@ -144,16 +154,15 @@ private fun Color.contrastAgainst(background: Color): Float {
 }
 
 /**
- * Every palette uses ink for Material's `primary` (text, focus, selection and progress). Keep the
- * Web action fill on [OkouColors.primaryAction] because light accents lack contrast on the page.
- * The fixed Material tones use the same pale ramp and dark ink across themes.
+ * Web's accent text has enough contrast for Material text, field focus and form controls. Filled
+ * actions use [OkouColors.primaryAction] because their brighter colors can disappear on the page.
  */
 private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors): ColorScheme {
     val errorContainer = t.destructive.copy(alpha = 0.12f).compositeOver(t.background)
     val tertiaryContainer = t.link.copy(alpha = 0.12f).compositeOver(t.background)
     return if (dark) {
         darkColorScheme(
-            primary = t.foreground,
+            primary = t.brandText,
             onPrimary = t.background,
             primaryContainer = t.brandSubtle,
             onPrimaryContainer = t.foreground,
@@ -205,7 +214,7 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
         )
     } else {
         lightColorScheme(
-            primary = t.foreground,
+            primary = t.brandText,
             onPrimary = t.background,
             primaryContainer = t.brandSubtle,
             onPrimaryContainer = t.foreground,

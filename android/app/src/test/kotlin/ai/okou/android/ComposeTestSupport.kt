@@ -184,7 +184,7 @@ internal interface ComposeRuleFixture {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))
         unmergedNode(hasText(confirm) and action).assertTextColor(colors.error)
-        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.onSurface)
+        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.primary)
     }
 
     fun clickBack() {

@@ -415,9 +415,9 @@ conversation's [composer draft](composer.md#quoted-passages).
     tables on the neutral layers, preview empty states with their glyph circle,
     status banners for partial previews, hosted websites and presentations in
     the isolated full-viewport web viewer across chat and catalog entries, and
-    the floating edge loader. Confirm no amber appears outside the active Find
-    match and filled primary commits (tonal actions, sort arrows, the wrap
-    toggle, and diff selection remain ink or neutral), and viewer text follows
+    the floating edge loader. Verify the action fill on the active Find match
+    and primary commits, and the accent on text buttons. Tonal actions, sort
+    arrows, the wrap toggle and diff selection stay neutral. Viewer text follows
     the shared mobile type scale (Body `17sp`, Subheadline `15sp`, Footnote
     `13sp`).
   - Check favorite status and failure recovery across lists and previews, search
