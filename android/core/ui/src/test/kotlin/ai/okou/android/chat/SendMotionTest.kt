@@ -113,7 +113,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
         fun inkBounds(): IntRange {
             val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
             val center = pixels.width / 2
-            fun hasInk(x: Int) = (0 until pixels.height).any { y -> pixels[x, y] != Color.White }
+            fun hasInk(x: Int) = (0 until pixels.height).any { y -> pixels[x, y].red < 0.5f }
             val columns = 0 until pixels.width
             val first = columns.firstOrNull(::hasInk) ?: return IntRange.EMPTY
             return (first - center)..(columns.last(::hasInk) - center)
@@ -135,6 +135,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
             compose.drawFrame()
             assertNotNull(motion.flight?.bubble)
             assertEquals("after the bubble appears", before, inkBounds())
+            // The first wrapped lines must stay visible even at the end of a long editor scroll.
+            compose.runOnIdle { motion.begin(0f) { 0f } }
+            compose.mainClock.advanceTimeUntil { motion.fraction >= 0.4f }
+            assertFalse("empty bubble during reflow", inkBounds().isEmpty())
         }
     }
 

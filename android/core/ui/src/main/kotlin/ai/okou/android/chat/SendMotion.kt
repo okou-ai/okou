@@ -307,8 +307,7 @@ internal class Departure(
     /** The message before a single-line editor replaced its line breaks with spaces. */
     val multilineText: AnnotatedString? = null,
 ) {
-    val wrapWidth =
-        if (scrollX == null || multilineText != null) bounds.width else text.size.width.toFloat()
+    val unclippedWidth = if (scrollX == null) bounds.width else text.size.width.toFloat()
     private val sentRevision = revision.intValue
 
     // Clearing advances the editor revision even if the next draft has identical text.
@@ -421,6 +420,10 @@ private class FlightLanding(
     val reflows =
         text !== departure.text &&
             (!departure.text.matchesLayoutStyle(style) || !departure.text.hasSameLineBreaks(text))
+
+    // A clipped line opening into a wider bubble can reveal the final lines directly. Wrapping
+    // at the narrower intermediate widths would add rows that do not fit the bubble.
+    val animateWrap = reflows && (departure.scrollX == null || width < departure.bounds.width)
 }
 
 @Composable
@@ -452,7 +455,7 @@ fun SendFlightOverlay(motion: SendMotion) {
     val path = remember { Path() }
     Layout(
         content = {
-            if (measured?.reflows == true) {
+            if (measured?.animateWrap == true) {
                 Text(
                     text = measured.text.layoutInput.text.text,
                     modifier = Modifier.clearAndSetSemantics {},
@@ -497,14 +500,12 @@ fun SendFlightOverlay(motion: SendMotion) {
                     if (frame.isEmpty) return@drawWithContent
                     if (end != null) drawSendBubble(fill, frame, start, openCard, fraction, path)
 
-                    // Keep the editor pixels through the lift. Restored lines wrap in the visible
-                    // width and no longer share the single-line editor's horizontal scroll.
+                    // Keep the editor pixels through the lift. Once the text wraps to the visible
+                    // width, the single-line scroll would push the new lines out of the bubble.
                     val travel = if (end == null) 0f else sendWidthFraction(fraction, grows)
                     val target = landing?.takeUnless { it.reflows && travel == 0f }
-                    val scrollX =
-                        if (target != null && departure.multilineText != null) null
-                        else departure.scrollX
-                    val cropX = if (scrollX == null) 0f else inset
+                    val scrollX = if (target?.reflows == true) null else departure.scrollX
+                    val cropX = if (departure.scrollX == null) 0f else inset
                     val x = frame.left + inset - (scrollX ?: 0) * (1f - travel)
                     val scrollY = sendScroll(departure.scrollY, start, moving, end, fraction)
                     val y = frame.top + inset - scrollY
@@ -517,7 +518,7 @@ fun SendFlightOverlay(motion: SendMotion) {
                         frame.right - cropX,
                         clipBottom,
                     ) {
-                        if (target?.reflows == true) {
+                        if (target?.animateWrap == true) {
                             translate(x, y) { this@drawWithContent.drawContent() }
                         } else {
                             // Anchor cached lines to the reading edge. For a horizontally scrolled
@@ -541,10 +542,10 @@ fun SendFlightOverlay(motion: SendMotion) {
         // Cached glyphs only read progress during drawing. A changing wrap needs new constraints
         // only when the paragraph width changes, never for the moving fill or its height.
         val text =
-            if (measured?.reflows == true) {
+            if (measured?.animateWrap == true) {
                 val width =
                     lerp(
-                        measured.departure.wrapWidth,
+                        measured.departure.bounds.width,
                         measured.width.toFloat(),
                         sendWidthFraction(motion.fraction, measured.grows),
                     )
@@ -569,7 +570,7 @@ internal fun resolveFlightEndLayout(
         departure.multilineText == null &&
             sameStyle &&
             !startLayout.hasVisualOverflow &&
-            (startLayout.lineCount == 1 && departure.wrapWidth <= endTextWidthPx ||
+            (startLayout.lineCount == 1 && departure.unclippedWidth <= endTextWidthPx ||
                 startLayout.layoutInput.constraints.maxWidth == endTextWidthPx)
     ) {
         return startLayout
