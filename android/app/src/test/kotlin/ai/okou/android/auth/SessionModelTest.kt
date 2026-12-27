@@ -1998,17 +1998,17 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
         auth.available = beforeRemoval.filter { it.id == "org-a" }
         val taps = NotificationTapInbox()
         val tap = notificationTap()
-        val shares = IncomingShareInbox()
-        val share = IncomingShare(text = "For A")
         val lookup = gate()
         val invitations = gate()
         val selections = mutableListOf<String>()
         auth.selectAction = { _, id -> selections += id }
-        check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
+        check(auth, notificationTaps = taps) { model, resources ->
             try {
                 runCurrent()
                 val active = model.readyWorkspace()
-                shares.submit(share)
+                val target = ComposerTarget()
+                step { active.composer.open(target) }
+                step { active.composer.edit(target, "For A") }
                 var reads = 0
                 auth.membershipsAction = {
                     if (++reads == 1) {
@@ -2033,7 +2033,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertNull(model.notificationSwitchFailureId.value)
                 assertSame(active, model.state.ready)
                 assertFalse(resources.single().closed)
-                assertEquals(listOf(share), shares.pending.value)
+                assertEquals("For A", active.composer.uiState.value.entry(target).text)
             } finally {
                 lookup.complete(Unit)
             }
@@ -2171,6 +2171,8 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     fun chooserRefreshSupersedesALateStartupMembershipRemovalInTheSameSession() {
         val startup = gate()
         val auth = memberAuth()
+        val shares = IncomingShareInbox()
+        val share = IncomingShare(text = "For the active workspace")
         var reads = 0
         auth.membershipsAction = {
             if (++reads == 1) {
@@ -2178,14 +2180,16 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 emptyList()
             } else auth.available
         }
-        check(auth) { model, resources ->
+        check(auth, incomingShares = shares) { model, resources ->
             try {
                 runCurrent()
                 val workspace = model.readyWorkspace()
+                shares.submit(share)
                 step { model.refreshWorkspaceChooser(model.state.generation) }
                 assertEquals(auth.available, model.state.memberships)
                 open(startup)
                 assertSame(workspace, model.state.ready)
+                assertEquals(listOf(share), shares.pending.value)
                 assertEquals(auth.available, model.state.memberships)
                 assertFalse(resources.single().closed)
                 assertEquals(2, reads)
