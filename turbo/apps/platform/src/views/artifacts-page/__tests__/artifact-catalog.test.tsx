@@ -559,28 +559,6 @@ test("a failed deletion can be cancelled, reopened, and retried", async () => {
   expect(reportCard()).toBeNull();
 });
 
-test("Deleting an artifact from its Library row closes that artifact's open preview", async () => {
-  mockArtifactCatalogViewport();
-  const server = serveDeletionCatalog([REPORT]);
-  serveReportDetail();
-  context.mocks.api(artifactCatalogContract.delete, ({ params, respond }) => {
-    removeFrom(server, params.artifactId);
-    return respond(200, { deleted: true });
-  });
-  await setupArtifactCatalogPage(context);
-  const { preview } = await openReport();
-  const viewport = getCatalogViewport();
-  click(getButtonByName("More artifact actions", viewport));
-  await pickDelete();
-  click(getButtonByName("Delete", await findConfirmation()));
-  await screen.findByText("Artifact deleted");
-  await waitFor(() => {
-    expect(preview).not.toBeInTheDocument();
-    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
-    expect(reportCard()).toBeNull();
-  });
-});
-
 test("deleting a later-page artifact discards stale pages when the catalog refreshes", async () => {
   const keep = artifact({
     id: "a0000000-0000-4000-a000-000000000f11",

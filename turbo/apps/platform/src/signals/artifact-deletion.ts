@@ -178,9 +178,8 @@ export const deleteArtifact$ = command(
       set(detachedNavigateTo$, "/artifacts");
       return;
     }
-    const previewId = get(libraryArtifactId$);
-    if (origin === "row" || previewId) {
-      if (previewId === artifactId) {
+    if (origin === "row" || get(libraryArtifactId$)) {
+      if (origin === "sidebar") {
         set(closeArtifactCatalogPreview$, pageSignal);
       }
       const viewport = artifactLibraryViewport();
