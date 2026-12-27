@@ -151,6 +151,10 @@ internal constructor(
     val oauthConfirmPending: Boolean
         get() = pendingOAuthWrite != null
 
+    internal val editAccessLost: Boolean
+        get() =
+            session.baseline?.canEdit == false || problem == CustomConnectorSaveProblem.Unavailable
+
     val canExitWithoutConfirmation: Boolean
         get() = !saving && !session.isDirty
 }

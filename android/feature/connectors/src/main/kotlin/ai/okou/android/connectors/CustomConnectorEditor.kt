@@ -166,9 +166,7 @@ internal fun CustomConnectorEditorScreen(
         }
     }
 
-    val editRevoked = session.isEditing && session.baseline?.canEdit == false
-    val editUnavailable = editorState.problem == CustomConnectorSaveProblem.Unavailable
-    val editable = actionsEnabled && !editorState.saving && !editRevoked && !editUnavailable
+    val editable = actionsEnabled && !editorState.saving && !editorState.editAccessLost
     val inset = workspaceDetailHorizontalInset(wide)
     val topPadding = workspaceDetailTopPadding(wide)
     val redirectUrl = remember(webOrigin) { customConnectorOAuthRedirectUrl(webOrigin) }
@@ -257,10 +255,11 @@ internal fun CustomConnectorEditorScreen(
 
     val footerError =
         when {
-            editRevoked || editorState.problem == CustomConnectorSaveProblem.Forbidden ->
-                R.string.connector_custom_edit_forbidden
             editorState.problem == CustomConnectorSaveProblem.Unavailable ->
                 R.string.connector_custom_unavailable
+            editorState.editAccessLost ||
+                editorState.problem == CustomConnectorSaveProblem.Forbidden ->
+                R.string.connector_custom_edit_forbidden
             editorState.problem == CustomConnectorSaveProblem.Network ->
                 R.string.connector_network_failed
             editorState.problem == CustomConnectorSaveProblem.Failed ->

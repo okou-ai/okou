@@ -1240,6 +1240,7 @@ class ConnectorModel(
     fun clearCustomEditorProblem() {
         mutableState.update { state ->
             val current = state.customEditor?.takeIf { it.problem != null } ?: return@update state
+            if (current.session.isEditing && current.editAccessLost) return@update state
             state.copy(customEditor = current.copy(problem = null))
         }
     }
@@ -1247,9 +1248,7 @@ class ConnectorModel(
     fun requestCustomEditorSave(): Boolean {
         if (!authorized()) return false
         val editor = mutableState.value.customEditor ?: return false
-        if (editor.saving || editor.iconLoading) return false
-        if (editor.problem == CustomConnectorSaveProblem.Unavailable) return false
-        if (editor.session.isEditing && editor.session.baseline?.canEdit == false) return false
+        if (editor.saving || editor.iconLoading || editor.editAccessLost) return false
         if (!editor.session.canSubmit) return false
         val input = editor.session.buildWriteInput()
         val baseline = editor.session.baseline
@@ -1345,7 +1344,10 @@ class ConnectorModel(
                     refreshDirectory(browse = false, accounts = false, custom = true)
                 }
             } else {
-                applyUpdatedCustomConnector(saved)
+                // A successful PUT can arrive after a read has already revoked access.
+                if (mutableState.value.customEditor?.editAccessLost == true) {
+                    mutableState.update { it.copy(customEditor = null) }
+                } else applyUpdatedCustomConnector(saved)
                 if (canLoad()) {
                     refreshDirectory(browse = false, accounts = true, custom = true)
                     refreshDetail()
@@ -1387,7 +1389,7 @@ class ConnectorModel(
                         current.copy(
                             saving = false,
                             pendingOAuthWrite = null,
-                            problem = problem,
+                            problem = current.problem ?: problem,
                         ),
                 )
             }
@@ -1525,9 +1527,6 @@ class ConnectorModel(
             else null
         unsent?.cancel()
         if (definition != null) editor.session.receiveConfirmed(definition)
-        // A dispatched PUT owns the outcome even if a refresh already sees the submitted draft.
-        if (editor.saving && unsent == null) return editor
-
         val problem =
             when {
                 definition == null -> CustomConnectorSaveProblem.Unavailable
@@ -1537,6 +1536,8 @@ class ConnectorModel(
                     definition.canEdit -> null
                 else -> editor.problem
             }
+        // Keep the request pending until its receipt, but track loss and restoration of access.
+        if (editor.saving && unsent == null) return editor.copy(problem = problem)
         return editor.copy(
             saving = false,
             pendingOAuthWrite = editor.pendingOAuthWrite?.takeIf { it.baseline == definition },

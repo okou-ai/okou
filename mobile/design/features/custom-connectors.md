@@ -104,7 +104,10 @@ discard on Back and hub navigation; saving locks exit.
   any update still waiting for credentials, including a rename. Keep the
   draft and ask again if saving would still disconnect accounts. An identical
   refresh leaves the save in progress. Once the update has been sent, wait
-  for its response even if a refresh already shows the new values.
+  for its response even if a refresh already shows the new values. If
+  access is lost while waiting, a successful response closes the editor
+  without restoring access. A failed response keeps the draft read-only
+  until access returns.
   When the directory refreshes, use the updated route and access settings
   when reopening the editor from the current or a cached detail screen.
   If the detail request reports that the connector is unavailable, keep
