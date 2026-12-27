@@ -378,6 +378,24 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
         return skip
     }
 
+    private suspend fun Fixture.withHeldCheck(
+        start: RunControlsModel.() -> Unit,
+        fail: Boolean = false,
+        block: suspend (TestGate) -> Unit,
+    ) = withGate { gate ->
+        val rows = api.historyRows
+        api.historyRows = { request ->
+            // Freeze the reply before any later write can change the remote history.
+            val reply =
+                if (fail) errorResponse("UNAVAILABLE", "Old read failed", 503) else rows(request)
+            gate.hold { reply }
+        }
+        controls.start()
+        gate.awaitEntered()
+        api.historyRows = rows
+        block(gate)
+    }
+
     @Test
     fun stopStatusAndRecoveredSkipShareOneReadInEitherOrder() = runTest {
         for (stopFirst in listOf(true, false)) withControls(initial = runWithQueue) { f ->
@@ -413,16 +431,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     fun aSkipSubmittedDuringAStopCheckNeedsEvidenceAfterItsOwnWrite() = runTest {
         for (readFails in listOf(false, true)) withControls(initial = runWithQueue) { f ->
             val stop = f.retryableStop()
-            val held = AtomicReference<RecordedRequest>()
-            val rows = f.api.historyRows
-            f.api.historyRows = { request ->
-                if (readFails && request === held.get())
-                    errorResponse("UNAVAILABLE", "Old read failed", 503)
-                else rows(request)
-            }
-            f.withHeldEventRows(onHold = held::set) { gate ->
-                f.controls.checkStop(stop.id)
-                gate.awaitEntered()
+            f.withHeldCheck(start = { checkStop(stop.id) }, fail = readFails) { gate ->
                 val skip = f.acceptSkip()
                 f.controls.check(CHAT_PERSONAL)
                 assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
@@ -443,6 +452,70 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.assertPosts(2)
         }
     }
+
+    @Test
+    fun resumeRefreshesTheOriginalWindowWhenAPeerConfirmsTheQueuedSkip() =
+        controlsTest(initial = runWithQueue) { f ->
+            val stop = f.retryableStop()
+            f.withHeldCheck(start = { checkStop(stop.id) }) { gate ->
+                val skip = f.acceptSkip()
+                f.controls.check(CHAT_PERSONAL)
+                assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
+                f.remote.set(
+                    *runWithQueue.toTypedArray(),
+                    controlEvent(skip.id, 3, "control.revoke", run = null, revoke = automation),
+                )
+                withPeer(f) { peer ->
+                    peer.controls.uiState.first { it.pending == listOf(stop) }
+                    assertEquals(setOf(automation), f.history.state.transcript?.pendingInputIds)
+                    gate.open()
+                    f.history.uiState.first { it.transcript?.pendingInputIds?.isEmpty() == true }
+                    assertEquals(Phase.Retryable, f.controls.state.phases[stop.id])
+                    f.assertPosts(2)
+                }
+            }
+        }
+
+    @Test
+    fun retriedStopGetsAFreshStatusReadAfterAnOlderSkipCheckFails() =
+        controlsTest(initial = runWithQueue) { f ->
+            val stop = f.retryableStop()
+            val skip = f.acceptSkip()
+            // Keep the retry's timeline refresh from revealing the terminal event.
+            f.withHeldEventRows { timeline ->
+                f.history.invalidate(CHAT_PERSONAL)
+                timeline.awaitEntered()
+                f.withHeldCheck(start = { check(CHAT_PERSONAL) }, fail = true) { skipRead ->
+                    f.remote.write = { errorResponse("CONFLICT", "Stop not confirmed", 409) }
+                    val failed = f.controls.retryAndAwait(stop.id, Phase.Retryable)
+                    assertEquals(stop.id, f.lastPostEventId)
+                    f.controls.consumeActionFailure(failed.actionFailures.single())
+
+                    val reads = AtomicInteger()
+                    val rows = f.api.historyRows
+                    f.api.historyRows = { request ->
+                        reads.incrementAndGet()
+                        rows(request)
+                    }
+                    f.remote.set(
+                        *runWithQueue.toTypedArray(),
+                        controlEvent("end", 3, "run.completed"),
+                    )
+                    f.controls.checkStop(stop.id)
+                    assertEquals(Phase.RecheckingStop, f.controls.state.phases[stop.id])
+                    skipRead.open()
+                    val checked =
+                        f.controls.uiState.first {
+                            it.phases[stop.id] != Phase.RecheckingStop
+                        }
+                    assertEquals(listOf(skip), checked.pending)
+                    assertEquals(Phase.Unknown, checked.phases[skip.id])
+                    assertTrue(checked.actionFailures.isEmpty())
+                    assertEquals(1, reads.get())
+                    f.assertPosts(3)
+                }
+            }
+        }
 
     @Test
     fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =
