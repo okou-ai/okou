@@ -141,6 +141,45 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
+    fun aReplacementStreamCannotSettleARecheckAfterAnotherDraftChange() {
+        val edited = mailDraft("Edited again")
+        val delayed = MailReviewItem(firstMailId, edited.toReviewDraft())
+        val failed = MailReviewItem(firstMailId, draft = null, failed = true)
+        for (item in listOf(delayed, failed, null)) {
+            withDelayedSummary { release ->
+                val seen = visitDetail()
+                val sibling = MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft())
+                val replacement = SuspendGate()
+                completeOnExit(replacement.release) {
+                    withHeldRead({ release.complete(Unit) }) {
+                        fixture[firstMailId] = edited
+                        fixture.reviewStreamHandler = {
+                            flow {
+                                replacement.hold()
+                                if (item != null) emit(item)
+                                emit(sibling)
+                            }
+                        }
+                        step { fixture.emitDraftChange(firstMailId) }
+                        replacement.started.await()
+                        fixture.beforeBatch = { throw httpError(503) }
+                        fixture[firstMailId] = edited.asReconnect()
+                        step { fixture.emitDraftChange(firstMailId) }
+                        step { replacement.release.complete(Unit) }
+                        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                        assertTrue(review().selectedIds.isEmpty())
+                        assertEquals(seen, row().summary)
+                        assertTrue(row(secondMailId).canSend)
+                    }
+                }
+                assertEquals(edited.asReconnect().toReviewDraft(), row().summary)
+                assertFalse(row().canSend)
+                assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+            }
+        }
+    }
+
+    @Test
     fun refreshStartedBeforeTheConflictCannotReplaceItsVerifiedResult() =
         withDelayedSummary { release ->
             fixture[firstMailId] = mailDraft("Opened")
@@ -268,27 +307,12 @@ class MailBatchDetailFreshnessTest {
     @Test
     fun pausingWhileARecheckWaitsForDiscardPreflightLeavesTheRowRetryable() =
         withDelayedSummary { release ->
-            val seen = mailDraft("Changed")
-            fixture[firstMailId] = seen
-            model.selectBatchDraft(mailBatchId, firstMailId)
-            activateReviewing(firstMailId)
-            model.openDeleteConfirmation(firstMailId, seen)
-            val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
-            withHeldRead({
-                model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true)
-            }) {
-                step { release.complete(Unit) }
-                model.selectBatchDraft(mailBatchId, null)
-                deactivate(firstMailId)
-                step { model.pauseBatch(mailBatchId) }
-            }
-
+            val seen = pauseDuringDiscard(release)
             fixture.beforeBatch = { throw httpError(503) }
             idle { model.observeBatchResumed(mailBatchId, refresh = true) }
-            assertTrue(fixture.deletes.isEmpty())
             assertTrue(row().failed)
             assertFalse(row().canDelete)
-            assertEquals(seen.toReviewDraft(), row().summary)
+            assertEquals(seen, row().summary)
 
             fixture[firstMailId] = mailDraft("Refreshed")
             model.selectBatchDraft(mailBatchId, firstMailId)
@@ -296,6 +320,42 @@ class MailBatchDetailFreshnessTest {
             assertEquals("Refreshed", row().summary?.subject)
             assertTrue(row().canDelete)
         }
+
+    @Test
+    fun resumingBeforeDiscardPreflightEndsKeepsTheUpdatedRowButWaitsToEnableIt() =
+        withDelayedSummary { release ->
+            val updated = mailDraft("Updated")
+            pauseDuringDiscard(release) {
+                fixture.reviewStreamHandler = null
+                fixture[firstMailId] = updated
+                step { model.observeBatchResumed(mailBatchId, refresh = true) }
+                assertFalse(row().canDelete)
+            }
+            assertEquals(updated.toReviewDraft(), row().summary)
+            assertTrue(row().canDelete)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        }
+
+    private suspend fun MailTestScope.pauseDuringDiscard(
+        release: CompletableDeferred<Unit>,
+        whilePaused: suspend () -> Unit = {},
+    ): MailReviewDraft {
+        val seen = mailDraft("Changed")
+        fixture[firstMailId] = seen
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        activateReviewing(firstMailId)
+        model.openDeleteConfirmation(firstMailId, seen)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        withHeldRead({ model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }) {
+            step { release.complete(Unit) }
+            model.selectBatchDraft(mailBatchId, null)
+            deactivate(firstMailId)
+            step { model.pauseBatch(mailBatchId) }
+            whilePaused()
+        }
+        assertTrue(fixture.deletes.isEmpty())
+        return seen.toReviewDraft()
+    }
 
     @Test
     fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() =

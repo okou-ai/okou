@@ -1671,6 +1671,12 @@ class MailDraftModel(
             writing = activeWrites[id]?.action,
         )
 
+    // A missing or failed header must not retire a detail check from an earlier stream.
+    private val BatchMemberReview?.ignoreHeaderFailure: Boolean
+        get() =
+            this != null &&
+                (busy || rechecking || unavailable || summary?.status?.isTerminal == true)
+
     private fun acceptBatchReviewItem(
         batchId: String,
         memberId: String,
@@ -1679,12 +1685,7 @@ class MailDraftModel(
     ) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
         if (item.failed) {
-            if (
-                existing?.busy == true ||
-                    existing?.unavailable == true ||
-                    existing?.summary?.status?.isTerminal == true
-            )
-                return
+            if (existing.ignoreHeaderFailure) return
             putBatchMemberReview(
                 batchId,
                 memberId,
@@ -1730,15 +1731,18 @@ class MailDraftModel(
             } else {
                 incoming
             }
-        // Header reads can finish on either side of a detail GET. Back evicts the detail,
-        // so keep the verified row and resolve disagreements under the batch's lifetime.
+        // A cancelled preflight still holds its reservation. Keep the row busy, but let a
+        // fresh stream update it on resume. Only a submitted write needs its result protected.
+        val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
+        // A conflict starts a detail check for the batch. Back can evict the detail and
+        // another notification can replace the stream before that check has settled.
         val recheckDetail =
             summary.status == MailDraftStatus.DRAFT &&
-                memberId in stream.verifiedDetails &&
                 existing?.summary?.status == MailDraftStatus.DRAFT &&
-                (!existing.busy || !hasDispatchedWrite(memberId)) &&
-                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT &&
-                (existing.rechecking || existing.summary != summary)
+                (existing.rechecking ||
+                    memberId in stream.verifiedDetails && existing.summary != summary) &&
+                !dispatched &&
+                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT
         if (
             reconcileBatchWrite(
                 batchId,
@@ -1750,7 +1754,7 @@ class MailDraftModel(
             )
         )
             return
-        if (existing?.busy == true) return
+        if (dispatched) return
         putBatchMemberReview(
             batchId,
             memberId,
@@ -1790,12 +1794,7 @@ class MailDraftModel(
                 val memberId = member.mailDraftId
                 if (memberId.lowercase() in settledLowercase) continue
                 val existing = current[memberId]
-                if (
-                    existing?.busy == true ||
-                        mutable.value[memberId]?.busy == true ||
-                        existing?.unavailable == true ||
-                        existing?.summary?.status?.isTerminal == true
-                ) {
+                if (existing.ignoreHeaderFailure || mutable.value[memberId]?.busy == true) {
                     continue
                 }
                 val next =
