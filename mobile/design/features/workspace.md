@@ -98,6 +98,11 @@ user loses access mid-switch, show the picker with one error. Wait for the
 user to select or create a workspace. A new system share cancels the pending
 chat and resumes normal workspace entry.
 
+If a chat targets a workspace Android is already selecting on startup or
+through the picker or switcher, keep that selection in progress. Open the latest
+chat on success. On failure, keep the existing inline error and wait for a new
+user action before trying again.
+
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show primary `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |

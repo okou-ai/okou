@@ -1833,7 +1833,9 @@ class SessionModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 if (acceptsAction(expectedGeneration)) {
+                    externalSwitches.selectionFailed()
                     val current = mutable.value
                     val canCreate =
                         if (error is WorkspaceCreationForbiddenException) {
@@ -2037,6 +2039,7 @@ class SessionModel(
         picker: SessionUiState,
         failure: SessionEntryFailure = SessionEntryFailure.Selection,
     ) {
+        externalSwitches.selectionFailed()
         retire()
         publishSessionState(
             picker.copy(

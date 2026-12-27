@@ -76,6 +76,9 @@ internal class ExternalWorkspaceSwitches(
         Superseded,
     }
 
+    private fun Source.matching(session: NativeSession, workspaceId: String): Request? =
+        current()?.takeIf { it.workspaceId == workspaceId && accepts(it, session, state.value) }
+
     private inner class Activation(
         val session: NativeSession,
         val workspaceId: String,
@@ -84,11 +87,7 @@ internal class ExternalWorkspaceSwitches(
         // The collector can still be queued when a lookup or selection resumes.
         fun current(live: NativeSession? = auth.value.session): Request? {
             if (!live.sameSignIn(session)) return null
-            return sources.firstNotNullOfOrNull { source ->
-                source.current()?.takeIf {
-                    it.workspaceId == workspaceId && source.accepts(it, session, state.value)
-                }
-            }
+            return sources.firstNotNullOfOrNull { it.matching(session, workspaceId) }
         }
 
         val outcome = CompletableDeferred<Outcome>()
@@ -142,6 +141,19 @@ internal class ExternalWorkspaceSwitches(
         }
     }
 
+    private fun selectingWorkspace(): String? {
+        val switch = state.value.workspaceSwitch ?: return entryWorkspace()
+        if (switch.failed) return null
+        return if (switch.kind == WorkspaceSwitchKind.Switch) switch.target else switch.workspaceId
+    }
+
+    // The picker or switcher owns the error. A waiting chat must not retry its selection.
+    fun selectionFailed() {
+        val workspaceId = selectingWorkspace() ?: return
+        val session = auth.value.session ?: return
+        for (source in sources) source.matching(session, workspaceId)?.discard()
+    }
+
     private fun update() {
         val ui = state.value
         val snapshot = auth.value
@@ -168,10 +180,12 @@ internal class ExternalWorkspaceSwitches(
             }
             if (ui.stage == SessionStage.Restoring) continue
             val activeWorkspace =
-                ui.ready?.identity?.workspaceId
-                    ?: ui.opening?.identity?.workspaceId
-                    ?: entryWorkspace()
-            if (activeWorkspace == request.workspaceId) continue
+                ui.ready?.identity?.workspaceId ?: ui.opening?.identity?.workspaceId
+            if (
+                activeWorkspace == request.workspaceId ||
+                    selectingWorkspace() == request.workspaceId
+            )
+                continue
             source.trackedId = request.id
             if (request.workspaceId in activations) continue
             val initial =

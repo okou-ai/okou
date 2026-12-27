@@ -2199,6 +2199,104 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun replacingAChatDuringAManualSwitchKeepsTheSelectionInProgress() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        val entries = AppEntryInbox()
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-2"))
+        val activation = gate()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps, appEntries = entries) { model, _ ->
+            runCurrent()
+            step { model.chooseWorkspace("org-b") }
+            assertEquals(listOf("org-b"), selections)
+            step { taps.submit(notificationTap()) }
+            step {
+                taps.clear()
+                entries.submit(latest)
+            }
+            assertEquals(WorkspaceSwitch("org-b"), model.state.workspaceSwitch)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(latest, entries.pending.value)
+            assertEquals(listOf("org-b"), selections)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun failedManualSwitchConsumesOnlyTheWaitingChatAndAllowsANewTap() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        val activation = gate()
+        val select = auth.selectAction
+        var attempts = 0
+        auth.selectAction = { _, _ ->
+            attempts++
+            activation.await()
+            throw IOException("Selection failed")
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            step { model.chooseWorkspace("org-b") }
+            step {
+                activation.complete(Unit)
+                taps.submit(notificationTap())
+            }
+            assertEquals(1, attempts)
+            assertEquals("org-a", model.readyWorkspaceId)
+            assertEquals(WorkspaceSwitch("org-b", failed = true), model.state.workspaceSwitch)
+            assertNull(taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            auth.selectAction = select
+            val retry = notificationTap(notificationId = "retry")
+            step { taps.submit(retry) }
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(retry, taps.pending.value)
+        }
+    }
+
+    @Test
+    fun failedAutomaticSelectionDoesNotRetryForAWaitingChat() =
+        checkFailedSelectionWithWaitingChat(automatic = true)
+
+    @Test
+    fun failedPickerSelectionDoesNotRetryForAWaitingChat() =
+        checkFailedSelectionWithWaitingChat(automatic = false)
+
+    private fun checkFailedSelectionWithWaitingChat(automatic: Boolean) {
+        val auth = noWorkspaceAuth()
+        if (automatic) auth.available = auth.available.filter { it.id == "org-b" }
+        val entries = AppEntryInbox()
+        val chat = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-1"))
+        val activation = gate()
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id ->
+            selections += id
+            activation.await()
+            throw IOException("Selection failed")
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            if (!automatic) step { model.chooseWorkspace("org-b") }
+            assertEquals(listOf("org-b"), selections)
+            step { entries.submit(chat) }
+            open(activation)
+            model.assertPicker(auth.available, EntryFailure.Selection)
+            assertNull(entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertEquals(listOf("org-b"), selections)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
     fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() =
         checkSupersedingShare(invitationsFirst = false)
 
