@@ -208,19 +208,34 @@ fun ComputerDetailHost(
         var chatFailed by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
 
+        val presence = device?.let(displayedState::presenceFor)
+        val presenceChecking = presence?.state == RemoteDeviceHostLiveState.Checking
+        val controlPolicy = device?.controlPolicy(now)
+        val policyPending = device != null && device.id in displayedState.pendingPolicyDeviceIds
+        val sharingPending = device != null && device.id in displayedState.pendingSharingDeviceIds
+        val renamePending = device != null && device.id in displayedState.pendingRenameDeviceIds
+        val deletePending = device != null && device.id in displayedState.pendingDeleteDeviceIds
+        val mutating = policyPending || sharingPending || renamePending || deletePending
+        val deviceActionsEnabled = actionsEnabled && !mutating
+        val policyEnabled = actionsEnabled && !policyPending && !deletePending
+        val accessEnabled = policyEnabled && controlPolicy != null
+        val sharingEnabled = actionsEnabled && !sharingPending && !deletePending
+
         val latestRelease = device?.let(displayedState::latestReleaseFor)
-        val hasUpdate = device != null && displayedState.hasAvailableUpdate(device)
         val updating = device != null && displayedState.isUpdating(device)
-        val updateVisible =
-            updateDialogOpen &&
-                device != null &&
+        val showUpdateCard =
+            device != null &&
                 device.canManage &&
                 device.software != null &&
-                latestRelease != null &&
-                hasUpdate &&
-                !updating
+                (updating || displayedState.hasAvailableUpdate(device))
+        val showUpdateButton = showUpdateCard && !updating && latestRelease != null
+        val updateEnabled =
+            showUpdateButton &&
+                deviceActionsEnabled &&
+                (!device.software.supportsRemoteUpdate || !presenceChecking)
+        val updateVisible = updateDialogOpen && showUpdateButton
         val deleteVisible = deleteDialogOpen && device != null && device.canManage && canManagePhone
-        val accessVisible = accessOpen && device?.controlPolicy(now) != null
+        val accessVisible = accessOpen && controlPolicy != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
         val modalVisible =
@@ -250,22 +265,15 @@ fun ComputerDetailHost(
         if (editor != null && editor.result == RemoteDeviceMutationResult.Succeeded) {
             LaunchedWhenInteractive(editor) { closeEditor(editor) }
         }
-        val canFocusUpdate =
-            device != null &&
-                device.canManage &&
-                device.software != null &&
-                latestRelease != null &&
-                hasUpdate &&
-                !updating
-        val canFocusSharing = device != null && device.canShare && device.sharing != null
-        val policyPending = device != null && device.id in displayedState.pendingPolicyDeviceIds
-        val returnTarget =
+        val (returnTarget, targetEnabled) =
             when (restoreFocus) {
-                DetailFocusTarget.Update -> updateFocus.takeIf { canFocusUpdate }
-                DetailFocusTarget.Sharing -> sharingFocus.takeIf { canFocusSharing }
+                DetailFocusTarget.Update -> updateFocus.takeIf { showUpdateButton } to updateEnabled
+                DetailFocusTarget.Sharing ->
+                    sharingFocus.takeIf { phone == null && device?.canShare == true } to
+                        sharingEnabled
                 DetailFocusTarget.Access ->
-                    accessFocus.takeIf { device?.controlPolicy(now) != null }
-                null -> null
+                    accessFocus.takeIf { controlPolicy != null } to accessEnabled
+                null -> null to false
             }
 
         val refreshNotices =
@@ -304,13 +312,6 @@ fun ComputerDetailHost(
                 extraErrors = feedbackErrors,
             )
 
-        val changing =
-            device != null &&
-                (policyPending ||
-                    device.id in displayedState.pendingSharingDeviceIds ||
-                    device.id in displayedState.pendingRenameDeviceIds ||
-                    device.id in displayedState.pendingDeleteDeviceIds)
-
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
         val ground = LocalOkouColors.current.groupedBackground
@@ -318,7 +319,7 @@ fun ComputerDetailHost(
             modifier.fillMaxSize().pageGround(ground).restoreDetailFocusAfterModal(
                 pending = restoreFocus != null && !modalVisible,
                 target = returnTarget,
-                targetEnabled = restoreFocus != DetailFocusTarget.Access || !policyPending,
+                targetEnabled = targetEnabled,
             ) {
                 restoreFocus = null
             },
@@ -337,8 +338,7 @@ fun ComputerDetailHost(
                             device = device,
                             local = phone != null,
                             enabled =
-                                actionsEnabled &&
-                                    !changing &&
+                                deviceActionsEnabled &&
                                     (phone != null || link.canManageRemotely(device)) &&
                                     phone?.status != AndroidNodeHostStatus.Stopping,
                             busy = openingChat,
@@ -417,16 +417,9 @@ fun ComputerDetailHost(
                             )
                     }
                 } else {
-                    val presence = displayedState.presenceFor(device)
-                    val presenceChecking = presence?.state == RemoteDeviceHostLiveState.Checking
                     val canRemoteUpdate =
                         device.software?.supportsRemoteUpdate == true &&
                             presence?.state == RemoteDeviceHostLiveState.Online
-                    val sharingPending = device.id in displayedState.pendingSharingDeviceIds
-                    val renamePending = device.id in displayedState.pendingRenameDeviceIds
-                    val deletePending = device.id in displayedState.pendingDeleteDeviceIds
-                    val mutating = policyPending || sharingPending || renamePending || deletePending
-                    val controlPolicy = device.controlPolicy(now)
 
                     Column(
                         Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
@@ -449,7 +442,7 @@ fun ComputerDetailHost(
                                     PhoneActions(
                                         phone,
                                         model,
-                                        actionsEnabled && !mutating,
+                                        deviceActionsEnabled,
                                     )
                                 } else
                                     ComputerSessionActions(
@@ -463,10 +456,7 @@ fun ComputerDetailHost(
                                             )
                                         },
                                         enabled =
-                                            model != null &&
-                                                actionsEnabled &&
-                                                !mutating &&
-                                                !openingChat,
+                                            model != null && deviceActionsEnabled && !openingChat,
                                     )
                                 if (chatFailed) {
                                     Text(
@@ -483,7 +473,7 @@ fun ComputerDetailHost(
                         if (phone != null) {
                             PhoneConnection(
                                 phone,
-                                actionsEnabled && !mutating,
+                                deviceActionsEnabled,
                                 onUnlink = { deleteDialogOpen = true },
                                 onRetryUnlink = {
                                     model.unlinkPhone(phone.link) { onDeleted(selectedId) }
@@ -506,18 +496,12 @@ fun ComputerDetailHost(
                             )
                         }
 
-                        if (
-                            device.canManage && device.software != null && (updating || hasUpdate)
-                        ) {
+                        if (showUpdateCard) {
                             ComputerUpdateCard(
                                 software = device.software,
                                 latestRelease = latestRelease,
                                 updating = updating,
-                                canTriggerUpdate =
-                                    actionsEnabled &&
-                                        !mutating &&
-                                        (!device.software.supportsRemoteUpdate ||
-                                            !presenceChecking),
+                                canTriggerUpdate = updateEnabled,
                                 updateFocus = updateFocus,
                                 onRequestUpdate = {
                                     restoreFocus = null
@@ -528,7 +512,6 @@ fun ComputerDetailHost(
 
                         val networkOn = device.isForwardAccessAllowed(now)
                         if (controlPolicy != null || networkOn) {
-                            val canChange = actionsEnabled && !policyPending && !deletePending
                             ComputerAgentAccessSection(
                                 local = phone != null,
                                 files = folders,
@@ -541,8 +524,8 @@ fun ComputerDetailHost(
                                     ),
                                 networkOn = networkOn,
                                 pending = policyPending,
-                                accessEnabled = canChange && controlPolicy != null,
-                                networkEnabled = canChange,
+                                accessEnabled = accessEnabled,
+                                networkEnabled = policyEnabled,
                                 accessFocus = accessFocus,
                                 onOpenAccess = {
                                     restoreFocus = null
@@ -561,7 +544,7 @@ fun ComputerDetailHost(
                                 footer = stringResource(R.string.phone_handlers),
                             ) {
                                 SettingsGroup {
-                                    PhoneFilesRow(folders, actionsEnabled && !mutating) {
+                                    PhoneFilesRow(folders, deviceActionsEnabled) {
                                         filesOpen = true
                                     }
                                 }
@@ -573,8 +556,7 @@ fun ComputerDetailHost(
                                 device = device,
                                 presence = presence,
                                 dates = dates,
-                                sharingEnabled =
-                                    actionsEnabled && !sharingPending && !deletePending,
+                                sharingEnabled = sharingEnabled,
                                 sharingFocus = sharingFocus,
                                 onOpenSharing = {
                                     restoreFocus = null
@@ -589,14 +571,14 @@ fun ComputerDetailHost(
                         ComputerUsageMonitor(device, model) { usageOpen = false }
                     }
 
-                    if (accessVisible && controlPolicy != null) {
+                    if (accessVisible) {
                         ComputerAccessSheet(
                             device = device,
                             allowGrants = link.allowsGrants(device),
                             active =
                                 controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
-                            enabled = actionsEnabled && !policyPending && !deletePending,
+                            enabled = accessEnabled,
                             onChoose = { choice ->
                                 accessOpen = false
                                 restoreFocus = DetailFocusTarget.Access
@@ -615,7 +597,7 @@ fun ComputerDetailHost(
                             software = device.software,
                             latestVersion = latestRelease,
                             canRemoteUpdate = canRemoteUpdate,
-                            confirmEnabled = actionsEnabled && !mutating,
+                            confirmEnabled = deviceActionsEnabled,
                             onDismiss = {
                                 updateDialogOpen = false
                                 restoreFocus = DetailFocusTarget.Update
@@ -668,8 +650,7 @@ fun ComputerDetailHost(
                             confirm = stringResource(R.string.phone_unlink),
                             destructive = true,
                             confirmEnabled =
-                                actionsEnabled &&
-                                    !mutating &&
+                                deviceActionsEnabled &&
                                     phone.status != AndroidNodeHostStatus.Stopping,
                             onDismiss = { deleteDialogOpen = false },
                             onConfirm = {
@@ -1084,7 +1065,7 @@ private fun ComputerConnectionDetails(
                 OkouValueRow(stringResource(R.string.computers_client), client)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
             }
-            val editable = device.canShare && device.sharing != null
+            val editable = device.canShare
             OkouValueRow(
                 stringResource(R.string.computers_sharing),
                 when {

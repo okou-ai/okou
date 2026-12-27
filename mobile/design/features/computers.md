@@ -343,6 +343,10 @@ probes.
     `Running` spinner with `Updating…` in flight).
   - `Sharing` in `Connection details` opens the editable
     [Sharing panel](#sharing-rename-and-delete) when the member may change it.
+  - When returning to `Update`, `Sharing`, or the access row, wait until the
+    original control is enabled before restoring keyboard focus. Cancel the
+    return if the action disappears or the user focuses another control in
+    either pane.
   - `Manage computer` menu lists `New chat` and `System usage`, a separator,
     then `Rename computer` and destructive `Delete computer` for owned
     computers.
@@ -414,8 +418,7 @@ probes.
   `Confirm access` grants it; `Choose a different duration` and Back return to
   the choices. On Android, restore keyboard focus to the selected duration
   if it is still available. After applying a choice, return keyboard focus
-  to the access row when it becomes enabled again, unless the user has
-  already focused another control, including one in the adjacent list pane.
+  to the access row once the save finishes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
@@ -514,6 +517,9 @@ iOS, outdated computers surface the Help card message
   and verify that touch leaves it unfocused. Neither action grants access.
 - In a two-pane layout, focus the search field while access is being saved.
   Verify that the field keeps focus when the write finishes.
+- On Android, cancel an update while the action is temporarily disabled.
+  Check that focus returns when `Update` becomes available again. Repeat
+  after moving focus to Back and verify that Back keeps focus.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Cancel at the picker and at confirmation. Rename a
   shared folder without losing permission, return and check its name and access level.

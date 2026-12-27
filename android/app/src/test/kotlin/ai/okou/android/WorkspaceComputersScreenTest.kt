@@ -706,6 +706,61 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
     }
 
     @Test
+    @KeyboardInput
+    fun cancellingWhileUpdateIsDisabledWaitsForTheButtonUnlessFocusMoves() {
+        var enabled by mutableStateOf(true)
+        mountHub(
+            computers = buildModel(screenDirectoryService(listOf(ownedDevice()))),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { enabled },
+        )
+        val update = tag("computer-update-button")
+        fun cancelWhileDisabled() {
+            update.assertEnabledAndClick()
+            dialogText("Update").assertIsEnabled()
+            onIdle { enabled = false }
+            dialogText("Update").assertIsNotEnabled()
+            dialogText("Cancel").assertEnabledAndClick()
+            dialogText("Cancel").assertDoesNotExist()
+            update.assertIsNotEnabled().assert(!isFocused())
+        }
+
+        cancelWhileDisabled()
+        onIdle { enabled = true }
+        update.assertIsEnabled().assertIsFocused()
+
+        cancelWhileDisabled()
+        val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
+        onIdle { enabled = true }
+        update.assertIsEnabled().assertIsNotFocused()
+        back.assertIsFocused()
+    }
+
+    @Test
+    @KeyboardInput
+    fun dismissedAccessAndSharingSheetsWaitForTheirRowsToBeEnabled() {
+        var enabled by mutableStateOf(true)
+        mountHub(
+            computers = buildModel(screenDirectoryService(listOf(ownedDevice()))),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { enabled },
+        )
+        fun checkReturn(row: SemanticsNodeInteraction, sheet: SemanticsNodeInteraction) {
+            row.scrollAndClick()
+            sheet.assertIsDisplayed()
+            onIdle { enabled = false }
+            pressDialogBack()
+            sheet.assertDoesNotExist()
+            row.assertIsNotEnabled().assert(!isFocused())
+            onIdle { enabled = true }
+            row.assertIsEnabled().assertIsFocused()
+        }
+
+        checkReturn(tag("computer-agent-access-row"), tag("computer-access-sheet"))
+        checkReturn(tag("computer-sharing-row"), tag("computer-sharing-sheet"))
+    }
+
+    @Test
     fun missingComputerDetailShowsDedicatedUnavailableNotice() {
         mountHub(initialComputerId = "dev-missing")
 
