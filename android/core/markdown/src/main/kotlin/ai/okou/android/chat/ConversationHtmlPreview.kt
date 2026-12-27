@@ -45,6 +45,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val MaxPreviewHeight = 16_000
+// Each managed PNG data URI is serialized in full, even when its URL was already resolved.
+private const val MaxManagedImageChars = 4 * 1024 * 1024
 // Several cards can become eligible together. Bound their parsing and image compression.
 private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
@@ -303,13 +305,15 @@ suspend fun staticChatDocument(
             parsed to parsed.select("img[src],image[href],image[xlink:href]")
         }
     val replacements = mutableMapOf<String, String>()
+    var remainingImageChars = MaxManagedImageChars
     for (node in images) {
         for (attr in node.attributes().asList()) {
             if (attr.key != "src" && attr.key !in hrefAttributes) continue
             val url = attr.value
             if (url.startsWith("data:image/") || url.startsWith("#")) continue
-            val data = replacements[url] ?: image(url) ?: return null
-            replacements[url] = data
+            val data = replacements.getOrPut(url) { image(url) ?: return null }
+            if (data.length > remainingImageChars) return null
+            remainingImageChars -= data.length
             node.attr(attr.key, data)
         }
     }
