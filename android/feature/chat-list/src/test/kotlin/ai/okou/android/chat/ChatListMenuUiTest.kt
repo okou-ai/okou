@@ -650,19 +650,19 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("This path can’t be used for a project. Choose another folder.").assertIsDisplayed()
     }
 
-    private fun studioWithAtlasFolder(): ProjectComputers {
-        val computer =
-            ProjectComputer(
-                "studio",
-                "Studio",
-                false,
-                false,
-                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
-            )
-        return ProjectComputers(listOf(computer), false, false, {}) { _, _ ->
+    private val studio =
+        ProjectComputer(
+            "studio",
+            "Studio",
+            false,
+            false,
+            ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+        )
+
+    private fun studioWithAtlasFolder() =
+        ProjectComputers(listOf(studio), false, false, {}) { _, _ ->
             FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
         }
-    }
 
     @Test
     fun reselectingTheSameFolderOnARenamedComputerDismissesWithoutDiscardingEdits() {
@@ -677,6 +677,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 computers,
                 selectedName = "Field notes",
                 selectedFolder = folder,
+                onFolderAccessLost = { fail("A computer rename preserves access") },
                 select = { _, _ -> fail("Cancel must not replace the saved target") },
                 dismiss = { dismissed = true },
             )
@@ -691,6 +692,52 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun onlyLosingAccessToTheSavedComputerInvalidatesTheDraftFolder() {
+        val folder = ProjectFolder("studio", "/home/Atlas", "/home", "Studio")
+        val editor =
+            ProjectCreationEditor(false, initialName = "Field notes", initialFolder = folder)
+        val laptop = studio.copy(connectionId = "laptop", name = "Laptop")
+        var devices by mutableStateOf<List<ProjectComputer>?>(null)
+        var lost: ProjectFolder? = null
+        compose.setOkouContent {
+            val computers =
+                ProjectComputers(
+                    devices,
+                    failed = devices == null,
+                    denied = false,
+                    retry = { devices = listOf(studio, laptop) },
+                ) { _, path ->
+                    if (path == folder.path) FolderRead.Failure.Denied
+                    else FolderRead.Failure.Access
+                }
+            ProjectDestinationDialog(
+                editor,
+                computers,
+                selectedName = "Field notes",
+                selectedFolder = folder,
+                onFolderAccessLost = { lost = it },
+                select = { _, _ -> fail("Browsing must not confirm edits") },
+                dismiss = {},
+            )
+        }
+        text("~/Atlas").assertIsDisplayed()
+        text("Studio").performClick()
+        text("Couldn’t load computers.").assertIsDisplayed()
+        text("Try again").performClick()
+        text("You don’t have permission to open this folder.").assertIsDisplayed()
+        text("Back").performClick()
+        text("Laptop").performClick()
+        val accessLost =
+            "You no longer have access to this computer. Choose another or clear the folder."
+        text(accessLost).assertIsDisplayed()
+        onIdle { assertNull(lost) }
+        text("Back").performClick()
+        text("Studio").performClick()
+        text(accessLost).assertIsDisplayed()
+        onIdle { assertEquals(folder, lost) }
+    }
+
+    @Test
     fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
         val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
         val computers = studioWithAtlasFolder()
@@ -701,6 +748,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 computers,
                 selectedName = null,
                 selectedFolder = null,
+                onFolderAccessLost = {},
                 select = { name, folder -> selected = name to folder },
                 dismiss = {},
             )

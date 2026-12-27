@@ -52,6 +52,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     computers = null,
                     selectedName = null,
                     selectedFolder = null,
+                    onFolderAccessLost = {},
                     select = { _, _ -> },
                     dismiss = {},
                 )

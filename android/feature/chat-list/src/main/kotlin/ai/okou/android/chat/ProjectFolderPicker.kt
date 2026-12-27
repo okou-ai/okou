@@ -155,6 +155,7 @@ internal fun directoryPage(
     editor: ProjectCreationEditor,
     page: ProjectFolderBrowser.Page,
     source: ProjectComputers?,
+    onComputerAccessLost: (String) -> Unit,
     back: () -> Unit,
 ): EditorPage {
     val missing = source == null || source.removed(page.connectionId)
@@ -168,6 +169,7 @@ internal fun directoryPage(
             val result = source.list(page.connectionId, pending.path)
             ensureActive()
             page.complete(pending, result)
+            if (page.read == Read.Revoked) onComputerAccessLost(page.connectionId)
         }
         if (page.read == Read.Revoked && editor.folder?.connectionId == page.connectionId) {
             editor.revoked = true

@@ -385,8 +385,8 @@ deletion behavior.
   the composer frame aligned to frame start, following IME without shifting
   layout) displaying `No project` (no icon), `Send to <Project>` (`folder`), or
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
-  - Tapping opens the shared single-choice panel titled `Send to` (`Outside
-    projects`, `New project`, then active Projects in order). `New project`
+  - Tapping opens the shared single-choice panel titled `Send to`
+    (`Outside projects`, `New project`, then active Projects in order). `New project`
     opens the [Inbox project form](inbox.md#project-management) with the same optional
     computer folder picker. Keep the name bounded at `256` UTF-16 code units
     during editing and require 1–120 after trimming. Show
@@ -396,16 +396,19 @@ deletion behavior.
     and cancelling edits preserves the previous target. Reselecting the
     same connection and exact path after a computer rename or a change to its
     home directory does not count as an edit. No project is created before Send.
-  - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade
-    + `8dp` downward tuck + `1.0 → 0.94` scale around bottom-start,
+  - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade,
+    `8dp` downward tuck and `1.0 → 0.94` scale around bottom-start,
     RTL-mirrored, dropping interaction immediately; reversing over `200ms`
     decelerating on definitive rejection; immediate at reduced motion). Pending
     Projects create the Project with its optional folder, chat, and first
-    message as one submission. Reuse the original binding for retries. On
-    lost computer access, retain the name, hide the path and require a new
-    choice or clearing the folder before resubmitting. If the
-    selected Project becomes unavailable, disable `Send` until the user selects
-    another target.
+    message as one submission. Reuse the original binding for retries. If the
+    picker or first send confirms loss of access to the saved computer, keep
+    the name and message, hide the path and disable `Send`. Cancelling edits
+    or reopening the draft keeps this restriction. To send, clear the folder
+    or select one again and confirm the change, or choose another destination.
+    A temporary loading error or loss of access to a different computer leaves
+    the saved choice intact. If the selected Project becomes unavailable,
+    disable `Send` until the user selects another target.
 - **iOS:** Shows a dismissible Project banner (`folder` icon + project name +
   dismiss `×`) above the composer when composing inside a Project rather than a
   floating `Send to` picker chip.

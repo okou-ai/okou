@@ -546,6 +546,7 @@ fun ChatComposerField(
                 state.hasDraft &&
                 dismissOverlaysToken == 0 &&
                 !dismissChatOptions,
+        onFolderAccessLost = { model.revokeDestinationFolder(target, it) },
         onSelect = { model.selectDestination(target, it) },
     )
     val editorDescription =

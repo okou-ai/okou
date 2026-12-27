@@ -1415,20 +1415,34 @@ internal class ChatComposerOwner(
         )
     }
 
+    private fun Connection.editableDestination(target: ComposerTarget): ComposerEntry? {
+        if (!current() || target.threadId != null || target.suggestionId != null) return null
+        val state = mutable.value
+        if (state.journal == null || state.firstInputPending) return null
+        return state.entry(target).takeIf { it.pending == null && it.createdThreadId == null }
+    }
+
     fun selectDestination(
         connection: Connection,
         target: ComposerTarget,
         destination: DraftSendDestination,
     ) {
-        if (!connection.current() || target.threadId != null || target.suggestionId != null) return
-        val state = mutable.value
-        if (state.journal == null) return
-        val entry = state.entry(target)
-        if (!state.firstInputPending && entry.createdThreadId == null)
-            put(
-                target.key,
-                entry.copy(sendDestination = destination, destinationUnavailable = false),
-            )
+        val entry = connection.editableDestination(target) ?: return
+        put(target.key, entry.copy(sendDestination = destination, destinationUnavailable = false))
+    }
+
+    fun revokeDestinationFolder(
+        connection: Connection,
+        target: ComposerTarget,
+        folder: ProjectFolder,
+    ) {
+        val entry = connection.editableDestination(target) ?: return
+        if (
+            entry.destinationUnavailable ||
+                !entry.sendDestination?.folder.matchesBinding(folder.connectionId, folder.path)
+        )
+            return
+        put(target.key, entry.copy(destinationUnavailable = true))
     }
 
     fun recoverDeletedProjectNewChat(

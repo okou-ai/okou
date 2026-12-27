@@ -28,6 +28,10 @@ data class ProjectFolder(
     val computerName: String,
 )
 
+// A computer rename or a new home abbreviation only changes the displayed choice.
+fun ProjectFolder?.matchesBinding(connectionId: String?, path: String?): Boolean =
+    this?.connectionId == connectionId && this?.path == path
+
 fun newProjectOperationId(wallMillis: Long): String {
     val random = UUID.randomUUID()
     // The Project API uses the UUIDv7 timestamp to bound receipt retries.
