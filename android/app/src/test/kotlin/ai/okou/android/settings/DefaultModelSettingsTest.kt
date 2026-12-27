@@ -607,24 +607,19 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
     }
 
     @Test
-    fun anInvalidFastMultiplierKeepsASelectableModelOnStandard() =
-        withDefaultModel { api, fixture ->
-            fixture.gptFastMultiplier = 0.0
-            val m = model(api)
-            val state = m.openWithModels()
-            assertEquals(GPT, state.selected?.id)
-            assertNull(state.selected?.fastMultiplier)
-            m.fast(true)
-            assertFalse(m.ui.fast)
-            assertTrue(fixture.writes.isEmpty())
-            fixture.gptFastMultiplier = 2.75
-            m.foreground(false)
-            m.foreground(true)
-            assertFalse(m.await { it.selected?.fastMultiplier == 2.75 }.fast)
-            m.fast(true)
-            assertTrue(m.awaitSettled().fast)
-            assertEquals(jp("priority"), fixture.writes.single()["serviceTier"])
-        }
+    fun fastCanBeEnabledAndClearedWithoutAUsableMultiplier() = withDefaultModel { api, fixture ->
+        fixture.gptFastMultiplier = 0.0
+        val m = model(api)
+        val state = m.openWithModels()
+        assertEquals(GPT, state.selected?.id)
+        assertNull(state.selected?.fastMultiplier)
+        m.fast(true)
+        assertTrue(m.awaitSettled().fast)
+        assertEquals(jp("priority"), fixture.writes.single()["serviceTier"])
+        m.fast(false)
+        assertFalse(m.awaitSettled().fast)
+        assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
+    }
 
     @Test
     fun restoredEffortTracksTheMemberExecutionRouteWithoutOverwritingTheSavedChoice() =
@@ -1196,7 +1191,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals(CLAUDE, m.awaitSettled().selectedModel)
         requestGate.release.complete(Unit)
         val refreshed = m.await {
-            it.options?.choices?.any { it.id == GPT && it.fastMultiplier == null } == true
+            it.options?.choices?.any { it.id == GPT && !it.supportsFast } == true
         }
         assertEquals(CLAUDE, refreshed.selectedModel)
         assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
@@ -1325,10 +1320,12 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertEquals(Effort.ULTRA, m.ui.effort)
 
                 fixture.gptUltraAvailable = ultraAvailable
-                fixture.gptFastMultiplier = 3.0
+                fixture.gptFastMultiplier = null
                 m.foreground(false)
                 m.foreground(true)
-                val refreshed = m.await { it.selected?.fastMultiplier == 3.0 }
+                val refreshed = m.await {
+                    it.selected?.id == GPT && it.selected?.fastMultiplier == null
+                }
                 assertTrue(refreshed.fast)
                 assertEquals(if (ultraAvailable) Effort.ULTRA else Effort.MEDIUM, refreshed.effort)
             }
@@ -1431,7 +1428,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         fixture.gptFastAvailable = false
         m.foreground(false)
         m.foreground(true)
-        assertFalse(m.await { it.selected?.fastMultiplier == null }.fast)
+        assertFalse(m.await { it.selected?.supportsFast == false }.fast)
         requestGate.release.complete(Unit)
         val confirmed = m.awaitSettled()
         assertEquals(Effort.MEDIUM, confirmed.effort)

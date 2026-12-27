@@ -92,7 +92,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             }
             awaitConversation {
                 defaults.state.value.selected?.let {
-                    it.id == "gpt-test" && it.fastMultiplier == null
+                    it.id == "gpt-test" && !it.supportsFast
                 } == true
             }
             node(modelRow("Okou")).assertIsDisplayed()
@@ -451,6 +451,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         val app = startDraftApp {
             it.modelFixture.gptFastAvailable = true
             it.modelFixture.gptUltrafastAvailable = true
+            it.modelFixture.gptFastMultiplier = null
         }
         waitExists(hasText("Personal chat"))
         val ready = readySession()

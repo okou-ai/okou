@@ -150,6 +150,7 @@
     <string name="settings_auto_model_detail">由 Okou 選擇可用模型</string>
     <string name="settings_model_plan_restricted">受方案限制</string>
     <string name="settings_model_fast_usage">Fast mode 消耗 %1$s 倍的 ChatGPT 訂閱額度。</string>
+    <string name="settings_model_fast_usage_generic">Fast mode 會消耗更多訂閱額度。</string>
     <string name="settings_model_save_failed">未能確認預設模型是否儲存。</string>
     <string name="settings_model_effort">思考強度</string>
     <string name="settings_model_effort_low">低</string>

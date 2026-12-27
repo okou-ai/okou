@@ -114,6 +114,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
                 defaultEffort = ModelEffort.MEDIUM,
                 fastMultiplier = 2.5,
+                supportsFast = true,
                 supportsUltrafast = true,
                 provider = ModelProvider.CODEX,
             )

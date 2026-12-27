@@ -23,6 +23,7 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
             efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
             defaultEffort = ModelEffort.MEDIUM,
             fastMultiplier = 2.0,
+            supportsFast = true,
         )
 
     private var choice by mutableStateOf(model)
@@ -59,7 +60,7 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
         val speed = compose.onNodeWithTag("chat-model-speed")
         val effort = compose.onNodeWithTag("chat-model-effort")
         speed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        compose.runOnIdle { choice = model.copy(fastMultiplier = null) }
+        compose.runOnIdle { choice = model.copy(supportsFast = false) }
         speed.assertDoesNotExist()
         modelRow.assertIsFocused()
 
@@ -75,7 +76,7 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
         speed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         compose.runOnIdle {
             interactive = false
-            choice = model.copy(fastMultiplier = null)
+            choice = model.copy(supportsFast = false)
         }
         speed.assertDoesNotExist()
         compose.runOnIdle { choice = choice.copy(efforts = emptyList()) }
@@ -118,7 +119,7 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
     private fun checkPickerReturn(tag: String, openMenu: Boolean = false) = withModel {
         val reduced =
             if (tag == "chat-model-effort") model.copy(efforts = emptyList())
-            else model.copy(fastMultiplier = null)
+            else model.copy(supportsFast = false)
         val picker = compose.onNodeWithTag(tag)
         for ((replacement, returning) in focusReturnModes) {
             compose.runOnIdle { choice = model }

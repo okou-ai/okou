@@ -539,7 +539,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @Config(application = DraftModelRootApplication::class)
     fun newChatUsesItsDraftModelAndAdvancedOptionsOnFirstSend() {
         val app = draftApp
-        app.modelFixture.gptFastMultiplier = 2.75
+        app.modelFixture.gptFastMultiplier = null
         cleanupApplication = app
         app.contextGate.countDown()
         app.sendGate.countDown()
@@ -552,7 +552,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         openModelPicker()
         val fast = tag("chat-model-speed")
         assertModel("GPT 5.6 Sol")
-        partialText("2.75×").assertExists()
+        text("Fast mode uses more of your subscription allowance.").assertExists()
         assertSpeed("Standard")
         chooseSpeed("Fast")
         assertSpeed("Fast")
@@ -561,8 +561,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         fast.gone()
         chooseModel("GPT 5.6 Sol")
         assertSpeed("Standard")
-        chooseEffort("High")
         chooseSpeed("Fast")
+        chooseEffort("High")
+        assertSpeed("Fast")
         closeModelPicker()
         editor.assertIsFocused().assertTextContains("Use my draft model")
         node(modelMark("GPT 5.6 Sol")).shown()
