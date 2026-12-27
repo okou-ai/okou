@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,12 +34,6 @@ sealed interface GmailSendResult {
         val deny: GmailChoice,
         val persistent: List<GmailChoice>,
     ) : GmailSendResult
-}
-
-internal class GmailBatchSelection(val batchId: String, val ids: Set<String>) {
-    private val saved = TimeSource.Monotonic.markNow()
-    val valid: Boolean
-        get() = saved.elapsedNow() < 10.minutes
 }
 
 internal data class GmailReview(

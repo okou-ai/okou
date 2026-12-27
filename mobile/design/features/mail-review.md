@@ -468,6 +468,10 @@ that stops being ready.
   - For both Send and Discard, deliver a stale two-draft tap after a row
     fails and loses its selection. Verify that recovery cannot reopen the
     dialog and a fresh tap acts only on the remaining selection.
+  - While Gmail approval is pending, make a later draft unavailable. Advance
+    to the next approval, close the panel, then restore access and reopen.
+    Verify that the next Send preview excludes both the processed draft and
+    the recovered draft. Repeat with access lost while the panel is closed.
   - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete

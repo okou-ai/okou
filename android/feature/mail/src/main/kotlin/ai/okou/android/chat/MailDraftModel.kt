@@ -9,6 +9,9 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -335,9 +338,14 @@ class MailDraftModel(
         val completed: Int = 0,
         val total: Int = 0,
         val result: BatchActionResult? = null,
+        private val reviewedSendIds: List<String> = emptyList(),
+        internal val resumeUntil: TimeMark? = null,
     ) {
         val busy: Boolean
             get() = active != null
+
+        internal fun remainingSelection(selectedIds: Set<String>): Set<String> =
+            reviewedSendIds.asSequence().drop(completed).filter { it in selectedIds }.toSet()
     }
 
     data class BatchReviewState(
@@ -485,7 +493,17 @@ class MailDraftModel(
     private val activeWrites = mutableMapOf<String, WriteAttempt>()
     // Releasing a reservation does not end an uncertain write. Keep its identity for readback.
     private val unconfirmedWrites = mutableMapOf<String, WriteAttempt>()
-    private var checkpoint: GmailBatchSelection? = null
+
+    // Keep one interrupted review in the normal selection pruning path, without its dialog.
+    private class InterruptedReview(val batchId: String, val expires: TimeMark)
+
+    private var interruptedReview: InterruptedReview? = null
+
+    private fun forgetInterruptedReview() {
+        val saved = interruptedReview ?: return
+        interruptedReview = null
+        mutableBatchReviews.update { it - saved.batchId }
+    }
 
     internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
         reviewedSend.choose(review, choice)
@@ -522,7 +540,7 @@ class MailDraftModel(
                     if (it == false) {
                         cancelAllGmailReads()
                         reviewedSend.stop()
-                        checkpoint = null
+                        forgetInterruptedReview()
                     }
                 }
         }
@@ -666,16 +684,14 @@ class MailDraftModel(
 
     fun activateBatch(id: String, reviewing: Boolean = false) {
         if (reviewing) {
-            if (
-                reviewingBatches.add(id) &&
-                    featureSwitches.snapshot.value[GoogleRemediation] == true
-            ) {
-                checkpoint
-                    ?.takeIf { it.batchId == id && it.valid }
-                    ?.let { saved ->
-                        updateBatchReview(id) { it.copy(selectedIds = saved.ids) }
-                        checkpoint = null
-                    }
+            val saved = interruptedReview
+            if (reviewingBatches.add(id) && saved?.batchId == id) {
+                if (
+                    saved.expires.hasPassedNow() ||
+                        featureSwitches.snapshot.value[GoogleRemediation] != true
+                )
+                    forgetInterruptedReview()
+                else interruptedReview = null
             }
             if (batchEntries.value[id]?.batch != null) {
                 updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
@@ -782,7 +798,7 @@ class MailDraftModel(
         action: Write,
         displayed: List<Pair<String, MailReviewDraft>>,
     ) {
-        if (displayed.isEmpty()) return
+        if (batchId !in reviewingBatches || displayed.isEmpty()) return
         mutableBatchReviews.update { reviews ->
             val review = reviews[batchId] ?: return
             if (review.dialog != null) return
@@ -867,16 +883,32 @@ class MailDraftModel(
         }
     }
 
+    private fun retainRemainingSelection(batchId: String, selectedIds: Set<String>) {
+        val action = mutableBatchActions.value[batchId]
+        val expires = action?.resumeUntil
+        if (expires != null && featureSwitches.snapshot.value[GoogleRemediation] == true) {
+            val remaining = action.remainingSelection(selectedIds)
+            if (remaining.isNotEmpty()) {
+                forgetInterruptedReview()
+                interruptedReview = InterruptedReview(batchId, expires)
+                updateBatchReview(batchId) { BatchReviewState(selectedIds = remaining) }
+                return
+            }
+        }
+        mutableBatchReviews.update { it - batchId }
+    }
+
     fun closeBatchReview(batchId: String) {
+        if (interruptedReview?.batchId == batchId) return
+        val previous = mutableBatchReviews.value[batchId]
         // Completing a pending choice can immediately resume the batch on the main thread.
         batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
-        reviewedSend.close(batchId = batchId)
         reviewingBatches.remove(batchId)
+        retainRemainingSelection(batchId, previous?.selectedIds.orEmpty())
+        reviewedSend.close(batchId = batchId)
         batchReviewNeedsRefresh.remove(batchId)
         cancelBatchReviewStream(batchId)
-        val previous = mutableBatchReviews.value[batchId]
         previous?.selectedDraftId?.let(::closeDraftReview)
-        mutableBatchReviews.update { it - batchId }
         if (mutableBatchActions.value[batchId]?.busy != true) {
             mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
         }
@@ -2478,10 +2510,15 @@ class MailDraftModel(
         val confirmed = activeIds.associateWith {
             reviewed[it] ?: batchRowReview(batchId, it)?.summary
         }
+        if (sequential) forgetInterruptedReview()
         mutableBatchActions.update {
             it +
                 (batchId to
-                    BatchActionState(active = Write.Send, completed = 0, total = activeIds.size))
+                    BatchActionState(
+                        active = Write.Send,
+                        total = activeIds.size,
+                        reviewedSendIds = if (sequential) activeIds else emptyList(),
+                    ))
         }
         scope.launch {
             var rateLimited = false
@@ -2510,8 +2547,9 @@ class MailDraftModel(
                             ) {
                                 break
                             }
-                            updateBatchProgress(batchId, index, activeIds.size)
-                            checkpoint = GmailBatchSelection(batchId, activeIds.drop(index).toSet())
+                            // Closing the panel must not extend the current step's resume window.
+                            val resumeUntil = TimeSource.Monotonic.markNow() + 10.minutes
+                            updateBatchProgress(batchId, index, resumeUntil)
                             try {
                                 sendMember(reservation, id, confirmed[id], generation)
                             } catch (error: ApiFailure) {
@@ -2645,12 +2683,6 @@ class MailDraftModel(
                 }
             } finally {
                 val allowRefresh = !rateLimited && !reservation.authorizationLost
-                if (
-                    sequential &&
-                        batchReviewGeneration(batchId) == generation &&
-                        checkpoint?.batchId == batchId
-                )
-                    checkpoint = null
                 for (id in activeIds) {
                     finishWrite(
                         id,
@@ -2835,7 +2867,7 @@ class MailDraftModel(
                     ) {
                         write.receipt = BatchOutcome.Skipped
                         finishWrite(id)
-                        updateBatchProgress(batchId, index, activeIds.size)
+                        updateBatchProgress(batchId, index)
                         continue
                     }
                     var stopLoop = false
@@ -2954,7 +2986,7 @@ class MailDraftModel(
                         )
                     }
                     if (stopLoop) break
-                    updateBatchProgress(batchId, index, activeIds.size)
+                    updateBatchProgress(batchId, index)
                 }
             } finally {
                 val allowRefresh = !rateLimited && !reservation.authorizationLost
@@ -2981,11 +3013,15 @@ class MailDraftModel(
         }
     }
 
-    private fun updateBatchProgress(batchId: String, completed: Int, total: Int) {
+    private fun updateBatchProgress(
+        batchId: String,
+        completed: Int,
+        resumeUntil: TimeMark? = null,
+    ) {
         mutableBatchActions.update { actions ->
             val current = actions[batchId] ?: return@update actions
             if (!current.busy) return@update actions
-            actions + (batchId to current.copy(completed = completed, total = total))
+            actions + (batchId to current.copy(completed = completed, resumeUntil = resumeUntil))
         }
     }
 
