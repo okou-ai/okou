@@ -866,7 +866,7 @@ private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject, canExport: Boo
     val colors = MaterialTheme.colorScheme
     val okou = LocalOkouColors.current
     // Estimate the notice from the overview. Only the page can confirm the final projection.
-    val storedColumns = table.columns.count { !it.isVirtual }.coerceAtLeast(1)
+    val storedColumns = table.storedColumnCount.coerceIn(1, MAX_SQLITE_COLUMNS)
     val rowLimit = sqlitePreviewRowLimit(storedColumns)
     Column(
         Modifier.fillMaxSize()
@@ -878,7 +878,8 @@ private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject, canExport: Boo
     ) {
         SqliteTableTruncationNotice(
             rowLimit = rowLimit.takeIf { (table.rowCount ?: 0) > it },
-            columnLimit = storedColumns.takeIf { table.hasMoreColumns && table.rowCount != 0 },
+            columnLimit =
+                storedColumns.takeIf { table.storedColumnCount > it && table.rowCount != 0 },
             canExport = canExport,
             loading = true,
         )

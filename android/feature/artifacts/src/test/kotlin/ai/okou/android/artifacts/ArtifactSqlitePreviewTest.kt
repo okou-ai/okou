@@ -279,14 +279,16 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     private fun assertGridPositionAcrossRead(rowCount: Int, truncated: Boolean) {
-        // Ten stored columns fit 400 rows. The virtual column only appears in the schema.
+        // Ten stored columns fit 400 rows, even when virtual columns fill the schema.
         val columns = List(10) { col("c$it") }
         val schema =
             SqliteSchemaObject(
                 "items",
                 SqliteObjectKind.Table,
-                columns + col("computed").copy(isVirtual = true),
+                columns + List(MAX_SQLITE_COLUMNS - columns.size) { col("computed$it") },
                 rowCount = rowCount,
+                hasMoreColumns = true,
+                storedColumnCount = columns.size,
             )
         val result = CompletableDeferred<SqliteTableReadResult>()
         renderTableDetail(

@@ -322,8 +322,9 @@ queries.
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
   action with Snackbar confirmation). Show a header and rows of cell
-  placeholders while reading the table. When the overview indicates that the
-  preview will be truncated, reserve the height of the localized notice above
+  placeholders while reading the table. Use the stored column count, excluding
+  virtual generated columns, to predict whether the preview will be truncated.
+  If so, reserve the height of the localized notice above
   the grid. Only display and announce the notice once the page confirms it.
   Follow the shared
   [tabular data preview rules](#tabular-data-previews) (plus italic

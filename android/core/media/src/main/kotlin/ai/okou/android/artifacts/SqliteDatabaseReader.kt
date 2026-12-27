@@ -72,7 +72,6 @@ data class SqliteColumn(
     val name: String,
     val declaredType: String,
     val isPrimaryKey: Boolean,
-    val isVirtual: Boolean = false,
 )
 
 @Immutable
@@ -83,6 +82,8 @@ data class SqliteSchemaObject(
     val rowCount: Int? = null,
     val rowCountCapped: Boolean = false,
     val hasMoreColumns: Boolean = false,
+    /** Excludes virtual columns and stops one past the preview limit to detect overflow. */
+    val storedColumnCount: Int = columns.size,
 ) {
     val key: String = "${kind.name}:$name"
 }
@@ -252,7 +253,7 @@ object SqliteDatabaseReader {
                             )
                         }
                         SqliteObjectKind.Table -> {
-                            val (columns, hasMoreColumns) =
+                            val (columns, hasMoreColumns, storedColumnCount) =
                                 readColumnsQuietly(conn, raw.name, MAX_SQLITE_COLUMNS)
                             val (count, capped) =
                                 readBoundedRowCountQuietly(conn, raw.name, checkActive)
@@ -263,6 +264,7 @@ object SqliteDatabaseReader {
                                 rowCount = count,
                                 rowCountCapped = capped,
                                 hasMoreColumns = hasMoreColumns,
+                                storedColumnCount = storedColumnCount,
                             )
                         }
                     }
@@ -470,56 +472,56 @@ object SqliteDatabaseReader {
         return objects
     }
 
+    private data class ColumnRead(
+        val columns: List<SqliteColumn>,
+        val hasMore: Boolean,
+        val storedCount: Int,
+    )
+
     private fun readColumns(
         conn: SQLiteConnection,
         objectName: String,
         maxColumns: Int,
         storedOnly: Boolean,
-    ): Pair<List<SqliteColumn>, Boolean> {
+    ): ColumnRead {
         val quoted = quoteSqliteIdentifier(objectName)
         val columns = mutableListOf<SqliteColumn>()
         var hasMore = false
+        var storedCount = 0
         conn.prepare("PRAGMA main.table_xinfo($quoted)").use { stmt ->
             while (stmt.step()) {
-                val isVirtual =
-                    when (stmt.getLong(6)) {
-                        0L,
-                        3L -> false // Ordinary and STORED generated columns.
-                        2L -> true // VIRTUAL generated columns are schema-only.
-                        else -> continue
-                    }
-                if (storedOnly && isVirtual) continue
+                when (stmt.getLong(6)) {
+                    0L,
+                    3L -> storedCount++ // Ordinary and STORED generated columns.
+                    2L -> if (storedOnly) continue // VIRTUAL generated columns are schema-only.
+                    else -> continue
+                }
                 if (columns.size >= maxColumns) {
                     hasMore = true
-                    break
+                    // The schema can fill up before the preview. Count only column kinds beyond it.
+                    if (storedCount > maxColumns) break
+                    continue
                 }
                 val name = if (stmt.isNull(1)) "" else stmt.getText(1)
                 val type = if (stmt.isNull(2)) "" else stmt.getText(2).trim()
                 val isPk = !stmt.isNull(5) && stmt.getLong(5) > 0L
-                columns.add(
-                    SqliteColumn(
-                        name = name,
-                        declaredType = type,
-                        isPrimaryKey = isPk,
-                        isVirtual = isVirtual,
-                    ),
-                )
+                columns.add(SqliteColumn(name = name, declaredType = type, isPrimaryKey = isPk))
             }
         }
-        return columns to hasMore
+        return ColumnRead(columns, hasMore, storedCount)
     }
 
     private fun readColumnsQuietly(
         conn: SQLiteConnection,
         objectName: String,
         maxColumns: Int,
-    ): Pair<List<SqliteColumn>, Boolean> =
+    ): ColumnRead =
         try {
             readColumns(conn, objectName, maxColumns, storedOnly = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SQLiteException) {
-            emptyList<SqliteColumn>() to false
+            ColumnRead(emptyList(), hasMore = false, storedCount = 0)
         }
 
     private fun readBoundedRowCountQuietly(
