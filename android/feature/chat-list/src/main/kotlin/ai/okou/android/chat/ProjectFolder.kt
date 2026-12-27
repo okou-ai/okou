@@ -94,8 +94,10 @@ internal class ProjectFolderBrowser(initial: ProjectFolder?) {
 
         val read: Read?
             get() {
-                val current = editor
-                return if (current == null) browse else current.attempt
+                val current = editor ?: return browse
+                return current.attempt?.takeUnless {
+                    it is Read.Failed && it.path != current.input.text.toString()
+                }
             }
 
         val request

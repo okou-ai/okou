@@ -42,6 +42,27 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(folder.path, "/home/Atlas")
   }
 
+  func testEditingAFailedPathRemovesItsErrorAndRetryTarget() throws {
+    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
+    var browser = ProjectFolderBrowser(target: target)
+    let initial = try XCTUnwrap(browser.request)
+    browser.complete(initial, with: .failure(FolderReadError.denied))
+    browser.edit()
+    browser.address = "/é"
+    browser.open(browser.address)
+    let attempt = try XCTUnwrap(browser.request)
+    browser.complete(attempt, with: .failure(FolderReadError.missing))
+    XCTAssertNotNil(browser.read)
+
+    browser.address = "/e\u{301}"
+    XCTAssertNil(browser.read)
+    browser.retry()
+    XCTAssertNil(browser.request)
+    browser.cancelEdit()
+    browser.retry()
+    XCTAssertEqual(browser.request?.path, "/saved")
+  }
+
   func testCancelledReadCannotReplaceAFailedReopenAndRevocationDiscardsTheEdit() throws {
     let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
     var browser = ProjectFolderBrowser(target: target)
@@ -115,6 +136,11 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertNotEqual(
       try XCTUnwrap(ChatProjectFolder(connectionID: host, path: first.path)),
       try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path)))
+
+    var draft = ProjectCreationDraft()
+    let sibling = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path + "/Notes"))
+    draft.select(sibling, on: "Studio", home: first.path)
+    XCTAssertEqual(draft.displayPath, sibling.path)
   }
 
   func testBrowseRequestsHomeAndEncodesOnePath() throws {

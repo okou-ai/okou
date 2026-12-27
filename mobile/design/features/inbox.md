@@ -469,7 +469,10 @@ silent while preserving in-memory state.
     folder. Send a typed path as entered, preserving spaces. Only a successful
     read can make the returned path selectable. The absolute path must fit
     the API limit of 1,024 Unicode code points and survive trimming unchanged.
-  - Cancelling path entry restores the previous directory, error and retry
+  - Show a typed path's read error and retry action only while the input
+    still matches that path. Use `~` only for the computer's exact home
+    directory and its descendants, comparing paths by UTF-8 bytes.
+    Cancelling path entry restores the previous directory, error and retry
     target without another read. Ignore late results from the cancelled entry.
     Losing computer access clears both the listing and the edit.
   - Entering a folder only browses. Select the current folder explicitly to

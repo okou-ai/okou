@@ -145,8 +145,13 @@ struct ProjectFolderBrowser {
   }
 
   var read: Read? {
-    if let editor { return editor.attempt }
-    return browse
+    guard let editor else { return browse }
+    if case .failed(let path?, _, _) = editor.attempt,
+      !path.utf8.elementsEqual(editor.address.utf8)
+    {
+      return nil
+    }
+    return editor.attempt
   }
 
   var request: Request? {
@@ -315,7 +320,7 @@ struct ProjectDirectoryPicker: View {
           HStack(spacing: OkouSpace.xs) {
             ForEach(components, id: \.self) { path in
               let label =
-                path == listing?.homePath ? "~" : String(path.split(separator: "/").last ?? "/")
+                isHome(path) ? "~" : String(path.split(separator: "/").last ?? "/")
               if path == listing?.path || listing == nil {
                 Text(verbatim: label)
               } else {
@@ -343,11 +348,16 @@ struct ProjectDirectoryPicker: View {
     }
   }
 
+  private func isHome(_ path: String) -> Bool {
+    guard let listing = browser.listing else { return false }
+    return path.utf8.elementsEqual(listing.homePath.utf8)
+  }
+
   private var components: [String] {
     guard let listing = browser.listing else { return ["~"] }
     var path = listing.path
     var paths = [path]
-    while path != listing.homePath && path != "/" {
+    while !isHome(path) && path != "/" {
       guard let slash = path.lastIndex(of: "/") else { break }
       path = slash == path.startIndex ? "/" : String(path[..<slash])
       paths.append(path)

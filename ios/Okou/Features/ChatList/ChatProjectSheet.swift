@@ -25,8 +25,8 @@ struct ProjectCreationDraft {
     computerName = computer
     revoked = false
     let path = choice.path
-    displayPath =
-      path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    let inHome = path.utf8.elementsEqual(home.utf8) || path.utf8.starts(with: (home + "/").utf8)
+    displayPath = inHome ? "~" + path.dropFirst(home.count) : path
     guard trimmed.isEmpty, let component = path.split(separator: "/").last else { return }
     name = ""
     for character in component {

@@ -530,6 +530,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 reads += path
                 when {
                     firstAtlasRead -> FolderRead.Failure.Disconnected
+                    path == "/other" -> FolderRead.Failure.Missing
                     path == null || path == "/home" ->
                         FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
                     else -> FolderRead.Listing(path, "/home", "/home", emptyList(), false)
@@ -545,6 +546,10 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Select “home”").assertIsNotEnabled()
         desc("Folder path").performClick()
         desc("Folder path").performTextReplacement("/other")
+        text("Open folder").performClick()
+        text("Folder not found. Check the path.").assertIsDisplayed()
+        desc("Folder path").performTextReplacement("/corrected")
+        text("Folder not found. Check the path.").assertDoesNotExist()
         text("Back").performClick()
         text("Select “home”").assertIsNotEnabled()
         text("Try again").performClick()
@@ -562,7 +567,10 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         desc("Project name").assertTextContains("Atlas")
         onIdle {
             assertNull(editor.folder)
-            assertEquals(listOf(null, "/home/Atlas", "/home/Atlas", "/home", "/home/Atlas"), reads)
+            assertEquals(
+                listOf(null, "/home/Atlas", "/other", "/home/Atlas", "/home", "/home/Atlas"),
+                reads,
+            )
         }
     }
 
