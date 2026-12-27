@@ -541,6 +541,36 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         }
 
     @Test
+    @Config(qualifiers = "en-rUS-w900dp-h720dp")
+    fun matchingReadbackCancelsThePendingSwitchEvenBeforeDiscardRecomposes() =
+        compose.withConnectorHub(listWidth = 360, configure = ::seedOwnerPairFixture) {
+            fixture,
+            model ->
+            val edited = "Updated Billing API"
+            openCustomEdit(MGMT_OWNER_HTTP_ID)
+            replaceEditorField("custom-connector-name", edited)
+            clickTag(Target.Custom(MGMT_OWNER_MCP_ID).rowKey, scroll = true)
+            val discard = compose.dialogButton("Discard").clickAction()
+
+            fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) { it.copy(displayName = edited) }
+            compose.runWithManualClock {
+                onIdle {
+                    model.invalidateRealtime(
+                        setOf(Target.Custom(MGMT_OWNER_HTTP_ID)),
+                        accountAccessChanged = false,
+                        resync = false,
+                    )
+                }
+                waitMainIdle { model.uiState.value.customEditor?.session?.isDirty == false }
+                onIdle { assertTrue(discard()) }
+            }
+
+            assertMissing("Discard unsaved changes?")
+            editorField("custom-connector-name").assertTextContains(edited)
+            editorButton("Save").assertIsNotEnabled()
+        }
+
+    @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun compactWidthAt200PercentFontScaleAndDarkThemeKeepsEditorActionsAndDirtyBackUsable() =
         compose.withConnectorHub(dark = true, fontScale = 2f) { _, _ ->

@@ -614,6 +614,10 @@ internal fun CustomConnectorEditorScreen(
                 val followUp = pendingExit
                 confirmDiscard = false
                 onDismissPendingExit()
+                val current = model.uiState.value.customEditor ?: return@OkouConfirmationDialog
+                if (current.session !== session || current.saving || !session.isDirty) {
+                    return@OkouConfirmationDialog
+                }
                 if (followUp != null) {
                     model.closeCustomEditor()
                     followUp()
