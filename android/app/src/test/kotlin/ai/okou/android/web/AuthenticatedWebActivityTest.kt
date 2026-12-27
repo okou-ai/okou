@@ -651,7 +651,7 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     }
 
     @Test
-    fun clerkFirstNeedsNoExtraRefreshAndRevocationDuringALaterRefreshWins() = runTest {
+    fun clerkConfirmationSkipsRefreshAndFurtherMembershipChangesFencePendingTransfers() = runTest {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val admin = MembershipAccess("org-a", "org:admin", emptyList())
         val member = admin.copy(role = "org:member")
@@ -671,14 +671,21 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
 
         store.observeRole("org:viewer")
         assertFalse(store.isCurrent(current))
-        val release = CompletableDeferred<Unit>()
-        auth.refreshAction = { release.await() }
         auth.refreshedMembership = { member.copy(role = "org:viewer") }
-        val request = store.sessionScope(identity)
-        val transfer = async(start = CoroutineStart.UNDISPATCHED) { store.prepareTransfer(request) }
-        store.clearAllAsync()
-        release.complete(Unit)
-        assertFalse(transfer.await())
+        val changed = member.copy(permissions = listOf("org:read"))
+        for (memberships in listOf(listOf(changed), emptyList())) {
+            val release = CompletableDeferred<Unit>()
+            auth.refreshAction = { release.await() }
+            val request = store.sessionScope(identity)
+            val transfer =
+                async(start = CoroutineStart.UNDISPATCHED) { store.prepareTransfer(request) }
+            assertFalse(transfer.isCompleted)
+            auth.state.value = initial.copy(membershipAccess = memberships)
+            release.complete(Unit)
+            assertFalse(transfer.await())
+            assertFalse(store.isCurrent(request))
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME to true, app.cleared.last())
+        }
         assertEquals(1, app.cleared.count { !it.second })
     }
 

@@ -140,19 +140,25 @@ internal constructor(
             if (previousSession != null || signedOut) clearAllAsync()
             confirmed = selected
         } else if (previous.membershipAccess != current.membershipAccess) {
-            confirmMembership(selected)
+            observeMembership(selected)
         }
         return session
     }
 
     @UiThread
     internal fun confirmMembership(access: MembershipAccess?) {
-        val expected = pendingRole
-        if (expected != null) {
-            if (access == null || !expected.agreesWith(Role(access.role))) return
+        // A refresh may still return the old role. Leave the retry on screen in that case.
+        if (access != null && pendingRole?.agreesWith(Role(access.role)) == false) return
+        observeMembership(access)
+    }
+
+    private fun observeMembership(access: MembershipAccess?) {
+        if (access != null && pendingRole?.agreesWith(Role(access.role)) == true) {
             pendingRole = null
         } else if (access == null || confirmed != access) {
-            revoke(null)
+            // A distinct SDK change invalidates even a launch waiting on a role refresh.
+            // Keep the role requirement for the next launch until it is confirmed.
+            revoke(pendingRole)
         }
         confirmed = access
     }
@@ -177,14 +183,18 @@ internal constructor(
         if (expected != null) {
             if (expected.agreesWith(role)) {
                 if (role.exact != null) pendingRole = role
-            } else if (previous != null) {
-                // A new change can supersede an intermediate role Clerk never published.
-                revoke(role)
+                return
             }
-            return
+            if (previous == null) return
         }
-        val known = confirmed?.let { Role(it.role) } ?: previous ?: chooserRole ?: organizationRole
-        if (known != null && !known.agreesWith(role)) revoke(role)
+        // Clerk may have already invalidated the intermediate role this read supersedes.
+        val known =
+            confirmed?.let { Role(it.role) }
+                ?: previous
+                ?: chooserRole
+                ?: organizationRole
+                ?: return
+        if (known.agreesWith(role)) pendingRole = null else revoke(role)
     }
 
     @UiThread
