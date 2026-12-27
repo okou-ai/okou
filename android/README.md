@@ -1863,8 +1863,12 @@ the signed snapshot and keeps only the ID and local edit revision. A legacy
 draft write discards the receipt.
 
 After a conflict or lost response, Android includes the pending ID in the
-next draft GET. Only a matching request returns the receipt alongside the
-current draft. If the acknowledged edit is still the last local edit, Android
+next draft GET. It also makes this read if the user edits the draft while
+the conditional save is in flight. Another device may already have sent the
+draft by the time the response arrives.
+
+Only a matching ID returns the receipt alongside the current draft.
+If the acknowledged edit is still the last local edit, Android
 adopts the current draft, including a later deletion. Newer typing or an
 explicit erase merges from the signed snapshot in the receipt, even after
 a restart. If another device already sent the draft, the ID and revision

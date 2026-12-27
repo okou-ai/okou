@@ -283,16 +283,19 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         // An autosave already in flight at submission can advance the clear by one revision.
         // Identical concurrent edits merge with refresh=false but still consume a revision.
         val savingSubmission = isThread && current.editBase == null
-        val superseded =
+        val edited = current.revision != sent.revision
+        val reread =
             when {
-                write == Write.Reset ||
-                    write is Write.ReplaceIfUnchanged ||
-                    snapshot["epoch"] != base["epoch"] -> confirmed.refresh
+                // Another device may have sent the replacement before its response arrived.
+                // Resolve the pending ID before attaching newer input to that epoch.
+                write is Write.ReplaceIfUnchanged ->
+                    confirmed.refresh || (edited && !savingSubmission)
+                write == Write.Reset || snapshot["epoch"] != base["epoch"] -> confirmed.refresh
                 savingSubmission ->
                     confirmed.sync.revision > base.getValue("revision").jsonPrimitive.long + 1
                 else -> false
             }
-        if (superseded) {
+        if (reread) {
             readable = false
             // A retry or clear may have lost to our own replacement. Check the winner first.
             if (current.replacementId != null || submission?.replacementId != null) return current
@@ -302,11 +305,10 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             advanceSubmission(snapshot)
             return current
         }
-        val edited = current.revision != sent.revision
         return current.copy(
-            sync = snapshot.takeUnless { superseded },
+            sync = snapshot.takeUnless { reread },
             replacementId = null,
-            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
+            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !reread,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }

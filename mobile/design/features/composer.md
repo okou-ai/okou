@@ -780,8 +780,9 @@ syncs.
     save. If another device already sent that input, reopening keeps the
     editor empty or shows the next draft without restoring the sent input.
     Keep any newer local input after the next draft, separated by a blank
-    line. Sending the input successfully must leave the other device's later
-    edits intact. A different device's independently saved identical text
+    line. Apply this rule whether the save response arrives late or is lost.
+    Sending the input successfully must leave the other device's later edits
+    intact. A different device's independently saved identical text
     remains a separate draft.
     If Android exits before confirming the send, reopen the saved draft with
     the new input in the same order, even when the saved draft is still the

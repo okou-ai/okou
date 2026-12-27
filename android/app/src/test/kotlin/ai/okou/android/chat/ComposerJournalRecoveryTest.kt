@@ -1606,6 +1606,22 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun aDelayedSaveResponseKeepsTypingAfterAnotherDeviceSentTheDraft() = check { f ->
+        f.recoverAfterEdit(
+            remote = "B",
+            local = "D",
+            expected = "B\n\nD",
+            delivered = true,
+            lostResponse = false,
+        )
+    }
+
+    @Test
+    fun aDelayedSaveResponseStillMergesTypingWithinTheSameEpoch() = check { f ->
+        f.recoverAfterEdit(remote = "CX", local = "CD", expected = "CXD", lostResponse = false)
+    }
+
+    @Test
     fun laterTypingMergesAgainstTheAcknowledgedVersion() = check { f ->
         f.recoverAfterEdit(remote = "CX", local = "CD", expected = "CXD")
     }
@@ -1626,6 +1642,7 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
         expected: String = remote,
         send: Boolean = false,
         delivered: Boolean = false,
+        lostResponse: Boolean = true,
     ) {
         val (model, _) = rejectOriginal(this, "ABC")
         val saved = syncSnapshot(5)
@@ -1644,7 +1661,14 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
                     plainDraftDocument(remote) + ("sync" to newer) + ("replacement" to receipt),
                 )
             saving.hold()
-            """{"sync":$saved,"refresh":""".toJsonResponse()
+            if (lostResponse) """{"sync":$saved,"refresh":""".toJsonResponse()
+            else """{"sync":$saved,"refresh":false}""".toJsonResponse()
+        }
+        val merged = syncSnapshot(revision + 1, epoch)
+        api.chats.interceptCommandPath(path, "PUT") { request ->
+            api.requests += request
+            api.drafts[path] = JsonObject(plainDraftDocument(expected) + ("sync" to merged))
+            """{"sync":$merged,"refresh":true}""".toJsonResponse()
         }
         saving.run {
             model.edit(target, "C")
@@ -1657,16 +1681,18 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
                 }
             } else if (local != "C") model.editDurable(local)
         }
-        model.awaitSync(ComposerSync.Failed, durable = true)
-        val attempt = api.requests.single { it.method == "PUT" }.jsonBody()
+        if (lostResponse) {
+            model.awaitSync(ComposerSync.Failed, durable = true)
+            assertEquals(1, api.requests.count { it.method == "PUT" })
+        } else assertEquals(expected, model.awaitSync(durable = true).entry(target).text)
+        val attempt =
+            api.requests
+                .single {
+                    it.method == "PUT" && it.requestUrl?.encodedPath == conditionalPath
+                }
+                .jsonBody()
         val id = attempt.getValue("replacement").jsonObject.getValue("id").jsonPrimitive.content
         reopen()
-        val merged = syncSnapshot(revision + 1, epoch)
-        api.chats.interceptCommandPath(path, "PUT") { request ->
-            api.requests += request
-            api.drafts[path] = JsonObject(plainDraftDocument(expected) + ("sync" to merged))
-            """{"sync":$merged,"refresh":true}""".toJsonResponse()
-        }
         val restored = open().awaitSync(durable = true)
         val reads = api.requests.filter { it.method == "GET" && it.requestUrl?.encodedPath == path }
         assertEquals(
