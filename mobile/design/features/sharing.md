@@ -241,6 +241,8 @@ revoked access.
     package handoff (`Open app package?` cancel vs. confirm, non-package direct
     bypass, and `Preview only` / unsafe suppression), and clipboard failure
     handling on Android 12L and Android 13+.
+  - After an uncertain artifact access change, verify a rejected retry shows
+    red feedback but keeps link actions hidden until access is confirmed.
   - Verify keyboard focus on selected audience, wrapping copy, and action
     reachability at `320dp` / `200%` font scale and compact height in light and
     dark themes.

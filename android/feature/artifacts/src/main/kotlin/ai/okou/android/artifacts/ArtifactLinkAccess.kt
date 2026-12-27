@@ -470,7 +470,8 @@ enum class ArtifactLinkPhase {
     Unavailable,
     ReadFailed,
     PrecheckFailed,
-    SaveFailed,
+    SaveRejected,
+    SaveUnconfirmed,
     AccessChanged,
 }
 
@@ -483,10 +484,11 @@ data class ArtifactLinkState(
 ) {
     internal fun statusIsError(actionFailed: Boolean): Boolean =
         when (phase) {
-            ArtifactLinkPhase.SaveFailed -> !accessUnconfirmed
+            ArtifactLinkPhase.SaveRejected -> true
             ArtifactLinkPhase.Unavailable,
             ArtifactLinkPhase.ReadFailed,
             ArtifactLinkPhase.PrecheckFailed,
+            ArtifactLinkPhase.SaveUnconfirmed,
             ArtifactLinkPhase.AccessChanged -> false
             else -> actionFailed
         }
@@ -498,7 +500,10 @@ data class ArtifactLinkState(
         get() = confirmed.takeIf { hasAccessData && !accessUnconfirmed }
 
     internal val saveFailed: Boolean
-        get() = phase == ArtifactLinkPhase.SaveFailed || phase == ArtifactLinkPhase.PrecheckFailed
+        get() =
+            phase == ArtifactLinkPhase.PrecheckFailed ||
+                phase == ArtifactLinkPhase.SaveRejected ||
+                phase == ArtifactLinkPhase.SaveUnconfirmed
 
     private val hasAccessData: Boolean
         get() =
@@ -585,7 +590,7 @@ internal constructor(
             when {
                 usable != null -> phase
                 artifactProblem(error) != ArtifactProblem.Temporary -> ArtifactLinkPhase.ReadFailed
-                accessUnconfirmed -> ArtifactLinkPhase.SaveFailed
+                accessUnconfirmed -> ArtifactLinkPhase.SaveUnconfirmed
                 else -> ArtifactLinkPhase.Ready
             }
         return copy(phase = nextPhase, refreshing = false)
@@ -685,17 +690,19 @@ internal constructor(
                 ArtifactLinkState(phase, saved, nextDraft)
             }
             is ArtifactLinkUpdate.Failed ->
-                if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                else if (result.rechecked != null)
-                    ArtifactLinkState(ArtifactLinkPhase.SaveFailed, result.rechecked, draft)
-                // A role PATCH always leaves a rechecked policy or an uncertain result.
-                else if (requested.audience == confirmed?.audience && !result.accessUnconfirmed)
-                    copy(phase = ArtifactLinkPhase.PrecheckFailed)
-                else
-                    copy(
-                        phase = ArtifactLinkPhase.SaveFailed,
-                        accessUnconfirmed = accessUnconfirmed || result.accessUnconfirmed,
-                    )
+                when {
+                    result.error.linkUnavailable() ->
+                        ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                    result.accessUnconfirmed ->
+                        copy(phase = ArtifactLinkPhase.SaveUnconfirmed, accessUnconfirmed = true)
+                    result.rechecked != null ->
+                        ArtifactLinkState(ArtifactLinkPhase.SaveRejected, result.rechecked, draft)
+                    // Only role edits require a precheck. A rejected scope change has no fresh
+                    // policy and cannot resolve a previous write's unknown outcome.
+                    requested.audience == confirmed?.audience ->
+                        copy(phase = ArtifactLinkPhase.PrecheckFailed)
+                    else -> copy(phase = ArtifactLinkPhase.SaveRejected)
+                }
         }
 
     internal fun applySiteUpdate(key: ArtifactPolicyKey, policy: SitePolicy) {
@@ -709,7 +716,8 @@ internal constructor(
                 SitePolicy.Unconfirmed ->
                     current.copy(
                         phase =
-                            if (current.canEdit) ArtifactLinkPhase.SaveFailed else current.phase,
+                            if (current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
+                            else current.phase,
                         accessUnconfirmed = true,
                     )
                 is SitePolicy.Confirmed ->

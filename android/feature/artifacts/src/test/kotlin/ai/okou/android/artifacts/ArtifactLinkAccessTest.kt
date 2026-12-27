@@ -133,7 +133,7 @@ class ArtifactLinkAccessTest {
             editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
             editor.save()
-            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
+            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveUnconfirmed }
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
 
@@ -452,7 +452,7 @@ class ArtifactLinkAccessTest {
             favorite.select(ArtifactAudience.PUBLIC)
             favorite.save()
             val failed = favorite.state.first { !it.busy }
-            assertEquals(ArtifactLinkPhase.SaveFailed, failed.phase)
+            assertEquals(ArtifactLinkPhase.SaveUnconfirmed, failed.phase)
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
 
@@ -580,10 +580,12 @@ class ArtifactLinkAccessTest {
             editor.select(ArtifactAudience.PUBLIC)
             editor.save()
             assertTrue(
-                editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }.accessUnconfirmed,
+                editor.state
+                    .first { it.phase == ArtifactLinkPhase.SaveUnconfirmed }
+                    .accessUnconfirmed,
             )
             editor.resetDraft()
-            assertEquals(ArtifactLinkPhase.SaveFailed, editor.state.value.phase)
+            assertEquals(ArtifactLinkPhase.SaveUnconfirmed, editor.state.value.phase)
             assertTrue(editor.state.value.accessUnconfirmed)
             assertEquals(ArtifactAudience.PUBLIC, editor.state.value.draft?.audience)
             assertNotNull(editor.state.value.confirmed)
@@ -672,7 +674,7 @@ class ArtifactLinkAccessTest {
             val initial = editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
             editor.save()
-            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
+            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveRejected }
             assertEquals(3, patches.get())
             assertFalse(failed.accessUnconfirmed)
             assertEquals(initial.confirmed, failed.usable)
@@ -777,12 +779,13 @@ class ArtifactLinkStatusTest {
             listOf(
                 ArtifactLinkPhase.ReadFailed,
                 ArtifactLinkPhase.Unavailable,
+                ArtifactLinkPhase.PrecheckFailed,
+                ArtifactLinkPhase.SaveUnconfirmed,
                 ArtifactLinkPhase.AccessChanged,
             )) {
             assertFalse(ready.copy(phase = phase).statusIsError(actionFailed = true))
         }
-        val failed = ready.copy(phase = ArtifactLinkPhase.SaveFailed)
-        assertTrue(failed.statusIsError(actionFailed = false))
-        assertFalse(failed.copy(accessUnconfirmed = true).statusIsError(actionFailed = true))
+        val rejected = ready.copy(phase = ArtifactLinkPhase.SaveRejected)
+        assertTrue(rejected.statusIsError(actionFailed = false))
     }
 }
