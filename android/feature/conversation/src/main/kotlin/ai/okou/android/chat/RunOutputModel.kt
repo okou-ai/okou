@@ -65,6 +65,7 @@ class RunOutputModel(
     private var closed = false
     private var epoch = 0L
     private var ownerGeneration = -1L
+    private var reconciledTranscript: HistoryTranscript? = null
     private var flush: Job? = null
 
     fun visible(value: Boolean) {
@@ -101,6 +102,7 @@ class RunOutputModel(
             if (visible && authorized() && thread != null && run != null) thread to run else null
         val previous = demand.value
         if (previous?.let { it.threadId to it.runId } != selected) epoch++
+        reconciledTranscript = transcript
         demand.value = selected?.let { (threadId, runId) ->
             RunOutputTarget(threadId, runId, epoch)
         }
@@ -119,10 +121,12 @@ class RunOutputModel(
                 !authorized() ||
                 !visible ||
                 demand.value != target ||
-                current.thread?.id != target.threadId ||
-                activeRun(current) != target.runId
+                current.thread?.id != target.threadId
         )
             return
+        // New blocks can only repeat the selected run, leaving distinct run order unchanged.
+        // History publishes before reconcile, so recheck selection if the transcript has changed.
+        if (transcript !== reconciledTranscript && activeRun(current) != target.runId) return
         if (signal is RunOutputSignal.Discontinuity) {
             discontinuity()
             return
@@ -190,6 +194,7 @@ class RunOutputModel(
     fun close() {
         closed = true
         flush?.cancel()
+        reconciledTranscript = null
         demand.value = null
         buffers.clear()
         mutable.value = RunOutputState()

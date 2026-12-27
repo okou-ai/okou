@@ -57,6 +57,7 @@ class ChangeSelectionTest(unittest.TestCase):
             commit()
             expect(first, "true")
             for path in (
+                ".node-version",
                 "turbo/packages/ui/src/styles/globals.css",
                 "turbo/apps/platform/src/views/css/index.css",
                 "turbo/packages/api-contracts/src/contracts/billing.ts",
@@ -92,7 +93,6 @@ class ChangeSelectionTest(unittest.TestCase):
                 "crates/ably-subscriber/src/connection/transport.rs",
                 ".github/workflows/android-node.yml",
                 ".github/workflows/android-release-apk.yml",
-                ".node-version",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
                 ".github/scripts/artifacts/build-okou-android-aab.sh",
                 ".github/scripts/artifacts/sign-okou-android-aab.sh",

@@ -5944,7 +5944,6 @@
         "disconnectTitle": "Déconnecter {{account}} ?",
         "loadError": "Impossible de charger vos comptes.",
         "loadingAccounts": "Chargement des comptes…",
-        "managePlans": "Gérer les forfaits",
         "noAccounts": "Aucun compte connecté.",
         "ownPlan": "Utiliser votre propre forfait",
         "reconnectAccount": "Reconnecter",

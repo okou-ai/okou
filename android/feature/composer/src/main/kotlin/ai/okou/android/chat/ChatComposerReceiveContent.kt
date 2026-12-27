@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.share.isAllowedSharedUri
-import ai.okou.android.share.ownProviderAuthorities
+import ai.okou.android.share.SharedContentUriPolicy
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Context
@@ -32,14 +31,12 @@ internal data class ReceivedContentPartition(
 internal fun partitionReceivedContent(
     context: Context,
     content: TransferableContent,
-    ownAuthorities: Set<String> = ownProviderAuthorities(context),
 ): ReceivedContentPartition {
     val partition =
         partitionReceivedClipData(
             context = context,
             clipData = content.clipEntry.clipData,
             permissionRetainer = content.platformTransferableContent,
-            ownAuthorities = ownAuthorities,
         )
     if (partition.attachments.isEmpty()) return ReceivedContentPartition(emptyList(), content)
     var index = 0
@@ -51,12 +48,12 @@ internal fun partitionReceivedClipData(
     context: Context,
     clipData: ClipData,
     permissionRetainer: Any? = null,
-    ownAuthorities: Set<String> = ownProviderAuthorities(context),
 ): ClipDataPartition {
     val itemCount = clipData.itemCount
     if (itemCount <= 0) return ClipDataPartition(emptyList(), emptySet())
 
     val resolver = context.contentResolver
+    val uriPolicy = SharedContentUriPolicy(context)
     val accepted = mutableListOf<Pair<Uri, ProviderMimeProbe>>()
     val consumedItemIndices = mutableSetOf<Int>()
     var hasClipText = false
@@ -66,9 +63,7 @@ internal fun partitionReceivedClipData(
         val item = clipData.getItemAt(index)
         if (item.hasAnyClipText()) hasClipText = true
         val uri = item.uri
-        if (
-            uri == null || item.intent != null || !isAllowedSharedUri(context, uri, ownAuthorities)
-        ) {
+        if (uri == null || item.intent != null || !uriPolicy.allows(uri)) {
             if (uri != null || item.intent != null) hasOtherNonTextItem = true
             continue
         }

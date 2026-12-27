@@ -301,6 +301,9 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
     expand/collapse to full window), scrolls on both axes with native
     selection, follows streamed lines only when at the end without selection,
     and restores horizontal scroll and action focus on Back.
+  - **HTML preview images:** If authorized images together exceed the preview
+    limit, show the original code card. Count each occurrence, including
+    repeated images and images inside SVGs.
   - **HTML preview text extraction (Android-only):** Copy reply and Find
     messages extract default body text in reading order even before the preview
     is on screen, omitting markup, attributes, scripts, styles, hidden content,
@@ -367,6 +370,9 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
     `Save image` export, and `html-preview` default text extraction for Copy
     reply and Find (no CSS names or hidden labels, default breakpoint wording
     after resize, separate words for flex/grid items).
+  - Verify that repeated images in HTML previews keep their sizes, labels,
+    colors, layout and reading position when scrolling away and back. Oversized
+    previews show source without a partial image set.
 - On iOS:
   - Verify inline code attachment chips (`<= 40` chars in prose, `<= 17` chars
     in tables, plain monospace fallback for longer spans and under VoiceOver),

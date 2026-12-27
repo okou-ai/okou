@@ -41,7 +41,6 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # Keep aligned with android/scripts/ci-changed.sh (verified by android/scripts/ci-reuse.test.py).
 LS_TREE_PATHS = (
     "android",
-    ".node-version",
     "rust-toolchain.toml",
     ".cargo",
     "crates/.cargo",
@@ -86,6 +85,7 @@ NODE_MATRIX_STEPS = ("Validate immutable source",)
 REQUIRED_SINGLETON_JOBS = {
     "detect": (
         "Verify change detection and scripts",
+        "Verify generated Android palette",
         "Select Android checks",
         "Verify Android CI reuse script",
     ),
@@ -93,10 +93,7 @@ REQUIRED_SINGLETON_JOBS = {
         "Run Spotless and module tests",
         "Check core JVM test class size",
     ),
-    "lint": (
-        "Verify generated Android palette",
-        "Run source checks and Debug lint",
-    ),
+    "lint": ("Run source checks and Debug lint",),
     "release-smoke-apk": ("Smoke-test the optimized Release APK",),
     "release-smoke-aab": ("Smoke-test the optimized Play AAB",),
     "ci-gate-android": (
