@@ -495,6 +495,46 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     }
 
     @Test
+    fun organizationAndChooserRevokeWebOncePerRoleChangeInEitherOrder() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
+        val member = auth.available.first()
+        auth.available = listOf(member)
+        var organization = testOrganization()
+        check(
+            auth,
+            configure = { it.verifyOrganization = { organization } },
+            authenticatedWebProfileStore = app.authenticatedWebProfileStore,
+        ) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            val original = launchIntent(app)
+            organization = organization.copy(role = OrganizationRole.ADMIN)
+            runStep { model.foregroundChanged(true) }
+            assertNull(extract(app, original))
+            val adminLaunch = launchIntent(app)
+            auth.available = listOf(member.copy(role = "org:admin"))
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertEquals("org:admin", model.uiState.value.memberships.single().role)
+            assertNotNull(extract(app, adminLaunch))
+
+            auth.available = listOf(member)
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertNull(extract(app, adminLaunch))
+            val memberLaunch = launchIntent(app)
+            model.foregroundChanged(false)
+            organization = organization.copy(role = OrganizationRole.MEMBER)
+            runStep { model.foregroundChanged(true) }
+            assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
+            assertNotNull(extract(app, memberLaunch))
+            assertEquals(2, app.cleared.size)
+
+            auth.available = listOf(member.copy(role = "org:viewer"))
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            assertNull(extract(app, memberLaunch))
+        }
+    }
+
+    @Test
     fun removalConfirmedByTheMembershipListRevokesTheSameSession() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))

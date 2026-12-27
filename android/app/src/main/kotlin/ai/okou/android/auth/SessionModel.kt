@@ -5,6 +5,7 @@ import ai.okou.android.WorkspaceForYouResponses
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
+import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.auth.ExternalWorkspaceSwitches.Activation
@@ -323,6 +324,7 @@ class SessionModel(
     private var membershipLoad: Job? = null
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
+    private var lastWebAdmin: Boolean? = null
     private var workspace: WorkspaceSession? = null
     internal var workspaceCache: ChatCacheStore.Lease? = null
         private set
@@ -419,6 +421,7 @@ class SessionModel(
         organizationRefreshRequests = null
         cancelMembershipLoad()
         membershipsComplete = false
+        lastWebAdmin = null
         val retiredWorkspace = workspace
         val retiredPresentation = presentation
         workspace = null
@@ -1421,6 +1424,13 @@ class SessionModel(
         membershipLoadIncludesInvitations = false
     }
 
+    // The organization and chooser can report the same transition on either side of a new launch.
+    private fun webRoleChanged(isAdmin: Boolean, distinctMemberRole: Boolean = false) {
+        if (lastWebAdmin == isAdmin && !distinctMemberRole) return
+        lastWebAdmin = isAdmin
+        authenticatedWebProfileStore?.clearAllAsync()
+    }
+
     private fun refreshMemberships(
         ticket: Long,
         snapshot: AuthenticationState,
@@ -1457,7 +1467,11 @@ class SessionModel(
                     }
                     val previous = mutable.value.memberships.firstOrNull { it.id == selected.id }
                     if (previous != null && previous.role != selected.role) {
-                        authenticatedWebProfileStore?.clearAllAsync()
+                        val isAdmin = selected.role == "org:admin"
+                        webRoleChanged(
+                            isAdmin,
+                            distinctMemberRole = !isAdmin && previous.role != "org:admin",
+                        )
                     }
                     confirmMemberships(session.userId, memberships)
                     setUiState(
@@ -1584,7 +1598,7 @@ class SessionModel(
                         val ready = state.ready ?: continue
                         if (ready.organization != updated) {
                             if (ready.organization.role != updated.role) {
-                                authenticatedWebProfileStore?.clearAllAsync()
+                                webRoleChanged(updated.role == OrganizationRole.ADMIN)
                             }
                             setUiState(state.copy(ready = ready.copy(organization = updated)))
                         }
