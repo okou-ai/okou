@@ -171,7 +171,6 @@ import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAcco
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant2Intent
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestValuesItem
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestValuesItemKind
-import ai.okou.android.api.generated.connectors.completeConnectorOauth
 import ai.okou.android.api.generated.connectors.connectorAccount
 import ai.okou.android.api.generated.connectors.connectorAccountImpact
 import ai.okou.android.api.generated.connectors.connectorAccountInspect
@@ -686,7 +685,7 @@ class ConnectorService(
                     transport.read(service) {
                         connectorAccountInspect(
                             it,
-                            ConnectorAccountInspectionRequest(batch),
+                            ConnectorAccountInspectionRequest(selections = batch),
                             ConnectorAccountInspectQuery(),
                         )
                     }
