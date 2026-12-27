@@ -40,6 +40,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.boolean
@@ -48,6 +49,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Rule
@@ -169,6 +171,7 @@ internal class PhoneFilesTest {
                             Document.COLUMN_SIZE,
                             if (id == "file") listedSize ?: note.length() else null,
                         )
+                        .add(Document.COLUMN_LAST_MODIFIED, if (id == "file") 0L else null)
                 }
 
                 override fun queryDocument(
@@ -684,8 +687,10 @@ internal class PhoneFilesTest {
             val item = entries.getValue("entries").jsonArray.single().jsonObject
             assertEquals("$path/note.txt", item.getValue("path").jsonPrimitive.content)
             assertEquals(0, item.getValue("size").jsonPrimitive.int)
+            assertEquals(0L, item.getValue("modifiedAt").jsonPrimitive.long)
             assertTrue(item.getValue("readOnly").jsonPrimitive.boolean)
             assertEquals(item, session.transfer().open("stat", "$path/note.txt").body)
+            assertEquals(JsonNull, session.transfer().open("stat", path).body["modifiedAt"])
             for (op in listOf("mkdir", "remove")) {
                 assertEquals(403, session.transfer().open(op, "$path/note.txt").status)
             }

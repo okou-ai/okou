@@ -4,7 +4,7 @@ use bytes::Bytes;
 use serde_json::Value;
 use std::{
     fs, io,
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -45,6 +45,8 @@ fn kind(file_type: fs::FileType) -> Kind {
 
 fn metadata(path: String, local: &Path) -> Result<Entry> {
     let meta = fs::symlink_metadata(local)?;
+    // Unix seconds are signed, with a nonnegative fraction even before 1970.
+    let modified_ms = i128::from(meta.mtime()) * 1000 + i128::from(meta.mtime_nsec()) / 1_000_000;
     let name = path
         .trim_end_matches('/')
         .rsplit('/')
@@ -57,11 +59,7 @@ fn metadata(path: String, local: &Path) -> Result<Entry> {
         name,
         kind: kind(meta.file_type()),
         size: meta.is_file().then_some(meta.len()),
-        modified_at: meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .and_then(|d| d.as_millis().try_into().ok()),
+        modified_at: modified_ms.try_into().ok(),
         read_only: meta.permissions().readonly(),
     })
 }

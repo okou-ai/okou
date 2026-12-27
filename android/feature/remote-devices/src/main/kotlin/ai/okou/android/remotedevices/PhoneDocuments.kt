@@ -125,7 +125,7 @@ internal class DocumentTree(
                     directory,
                     getInt(3),
                     optionalLong(sizeColumn)?.takeIf { !directory && it >= 0 },
-                    optionalLong(modifiedColumn)?.takeIf { it > 0 },
+                    optionalLong(modifiedColumn),
                 ),
             )
         }

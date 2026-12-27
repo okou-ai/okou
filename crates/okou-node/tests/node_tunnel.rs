@@ -1384,6 +1384,22 @@ async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filt
 }
 
 #[tokio::test]
+async fn fs_stat_preserves_modification_times_before_the_unix_epoch() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH - Duration::from_millis(1234))
+        .unwrap();
+
+    let route = format!("stat?path={}", encoded_path(&path));
+    let stat = file_request(&mut client, "GET", &route, 200).await;
+    assert_eq!(stat["modifiedAt"], -1234);
+}
+
+#[tokio::test]
 async fn fs_entries_rechecks_directory_search_permission_on_each_page() {
     use std::os::unix::fs::PermissionsExt;
 
