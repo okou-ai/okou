@@ -192,10 +192,10 @@ test("members at the Free limit see admin guidance", async () => {
 
 test("a shared standalone Node leaves the Free member's slot available", async () => {
   const connect = await openComputers("member", true);
-  await screen.findByText("0 of 1 registered");
-  click(await findFastControl("tab", /Devices shared with me/));
+  click(await findFastControl("tab", /Shared with me/));
   await expect(screen.findByText("Shared Node")).resolves.toBeVisible();
   click(connect);
+  await screen.findByText("0 of 1 registered");
   await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
 });
 

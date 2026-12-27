@@ -73,8 +73,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Separate remote devices from cloud computer usage and manage capacity in workspace settings.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.WorkspacePanelShortcut]: {
     maintainer: "ethan@okou.ai",
