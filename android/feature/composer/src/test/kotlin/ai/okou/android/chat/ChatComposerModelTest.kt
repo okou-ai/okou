@@ -2059,6 +2059,7 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
         BeforeDetach,
         DuringCleanup,
         AfterCleanup,
+        AfterCopy,
         ReplaceSuccessor,
         RemoveFile,
     }
@@ -2074,6 +2075,10 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
     @Test
     fun attachingAfterCleanupResumesPendingFilesOnceAndEnablesSend() =
         verifyUploadHandoff(UploadHandoff.AfterCleanup)
+
+    @Test
+    fun reopeningAfterTheCopyFinishesUploadsTheSiblingWhileTheFirstFileCleansUp() =
+        verifyUploadHandoff(UploadHandoff.AfterCopy)
 
     @Test
     fun replacingTheSuccessorDuringCleanupResumesOnTheRemainingPresentation() =
@@ -2099,8 +2104,9 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
             textAttachmentRef(attachment.filename)
         })
         val uploaded = mutableListOf<String>()
+        var overlap = false
         service.enableAttachments {
-            assertTrue(finished)
+            if (it.key == key && !finished) overlap = true
             uploaded += it.filename
         }
 
@@ -2118,9 +2124,9 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
             val other = create(false, identity.copy(workspaceId = "org-b"))
             other.uiState.first { it.journal != null }
             val input = PipedInputStream()
-            val active =
+            val attached =
                 PipedOutputStream(input).use { output ->
-                    // Keep the shared editor alive with the second file still copying.
+                    // Local copying keeps the editor alive until this pipe closes.
                     val second = store.registerAttachment("second.txt", input)
                     old.addAttachments(existing.key, existing.key, listOf(second))
                     old.uiState.first { it.attachments(existing).size == 2 }
@@ -2132,6 +2138,8 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
                         }
                     owner.clear()
                     runCurrent()
+                    output.write("second".toByteArray())
+                    if (handoff == UploadHandoff.AfterCopy) return@use null
                     if (handoff == UploadHandoff.AfterCleanup) finishCleanup()
                     val next =
                         if (handoff == UploadHandoff.ReplaceSuccessor) create(true, identity)
@@ -2139,10 +2147,23 @@ internal class ChatComposerUploadHandoffTest : ChatComposerModelTestFixture() {
                     if (handoff == UploadHandoff.RemoveFile) next.removeAttachment(key)
                     assertFalse(next.canSend())
                     if (handoff != UploadHandoff.AfterCleanup) finishCleanup()
-                    output.write("second".toByteArray())
                     next
                 }
+            val active =
+                attached
+                    ?: run {
+                        old.uiState.first { it.attachments(existing).last().staged }
+                        val reopened = create(false, identity)
+                        reopened.uiState.first {
+                            it.attachments(existing).lastOrNull()?.reference != null
+                        }
+                        assertEquals(listOf("second.txt"), uploaded)
+                        assertFalse(reopened.canSend())
+                        finishCleanup()
+                        reopened
+                    }
             val ready = active.uiState.first { it.canSend(existing) }
+            assertFalse(overlap)
             val expected =
                 if (handoff == UploadHandoff.RemoveFile) listOf("second.txt")
                 else listOf("first.txt", "second.txt")

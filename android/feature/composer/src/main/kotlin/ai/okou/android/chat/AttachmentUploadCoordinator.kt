@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceStorageKey
 import android.net.Uri
 import java.io.File
 import java.util.UUID
@@ -36,7 +37,8 @@ internal class AttachmentUploadCoordinator(
     private val setProgress: (String, Int?) -> Unit,
     private val report: (ChatComposerOwner.Connection, Exception) -> Unit,
 ) {
-    private val jobs = mutableMapOf<String, Job>()
+    private val workspaceKey = identity.workspaceStorageKey()
+    private val jobs = store.attachmentJobs
     private val activeRetainers = mutableMapOf<String, Any>()
     private val slots = Semaphore(2)
 
@@ -45,14 +47,14 @@ internal class AttachmentUploadCoordinator(
 
     fun retry(connection: ChatComposerOwner.Connection, attachment: DraftChatAttachment) {
         val key = attachment.key
-        if (!connection.canUseRemote() || key in jobs) return
+        if (!connection.canUseRemote() || (workspaceKey to key) in jobs) return
         if (!attachment.canRetryUpload) return
         val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
         start(connection, reset)
     }
 
     fun discard(key: String) {
-        val work = jobs.remove(key)
+        val work = jobs.remove(workspaceKey to key)
         work?.cancel()
         setProgress(key, null)
         localScope.launch {
@@ -88,11 +90,12 @@ internal class AttachmentUploadCoordinator(
         copy: suspend (File) -> Long,
     ) {
         val key = attachment.key
-        if (attachment.reference != null || attachment.failure != null || key in jobs) return
+        val jobKey = workspaceKey to key
+        if (attachment.reference != null || attachment.failure != null || jobKey in jobs) return
         val job =
             localScope.launch(start = CoroutineStart.LAZY) {
                 val self = checkNotNull(currentCoroutineContext()[Job])
-                fun active() = jobs[key] === self
+                fun active() = jobs[jobKey] === self
                 // Keep platform URI grant objects (such as IME InputContentInfo) strongly
                 // reachable until the bounded local copy completes.
                 if (permissionRetainer != null) activeRetainers[key] = permissionRetainer
@@ -143,7 +146,7 @@ internal class AttachmentUploadCoordinator(
                         }
                     } finally {
                         activeRetainers.remove(key)
-                        jobs.remove(key, self)
+                        jobs.remove(jobKey, self)
                     }
                     val ready = stagedForUpload ?: return@launch
                     uploadConnection()?.let { start(it, ready) }
@@ -151,7 +154,7 @@ internal class AttachmentUploadCoordinator(
                     releaseLocalWork(self)
                 }
             }
-        jobs[key] = job
+        jobs[jobKey] = job
         retainLocalWork(job)
         job.start()
     }
@@ -169,12 +172,14 @@ internal class AttachmentUploadCoordinator(
         }
         val service = connection.service.attachmentService ?: return
         val key = attachment.key
-        if (attachment.reference != null || attachment.failure != null || key in jobs) return
+        if (attachment.reference != null || attachment.failure != null) return
+        val jobKey = workspaceKey to key
+        if (jobKey in jobs) return
         // Register the key and enter its cleanup before cancellation can skip the body.
         connection.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val self = checkNotNull(currentCoroutineContext()[Job])
-            jobs[key] = self
-            fun current() = jobs[key] === self && connection.current()
+            jobs[jobKey] = self
+            fun current() = jobs[jobKey] === self && connection.current()
             try {
                 val file = file(key)
                 if (!current()) return@launch
@@ -246,10 +251,9 @@ internal class AttachmentUploadCoordinator(
                     report(connection, error)
                 }
             } finally {
-                if (jobs.remove(key, self)) {
+                if (jobs.remove(jobKey, self)) {
                     setProgress(key, null)
-                    // A successor may have attached while this upload was still cleaning up.
-                    if (!connection.current()) uploadConnection()?.let(::resume)
+                    if (!connection.current()) store.resumeAttachment(workspaceKey, key)
                 }
             }
         }

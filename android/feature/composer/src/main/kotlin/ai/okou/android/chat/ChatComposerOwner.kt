@@ -149,11 +149,7 @@ internal class ChatComposerOwner(
             identity,
             uiState,
             localScope,
-            uploadConnection = {
-                connections.firstOrNull {
-                    it.canUseRemote() && it.service.attachmentService != null
-                }
-            },
+            uploadConnection = ::uploadConnection,
             retainLocalWork = ::retainLocalWork,
             releaseLocalWork = ::releaseLocalWork,
             updateAttachment = ::updateAttachment,
@@ -195,6 +191,10 @@ internal class ChatComposerOwner(
     }
 
     fun attachmentFile(key: String): File = attachmentUploads.file(key)
+
+    private fun uploadConnection() = connections.firstOrNull {
+        it.canUseRemote() && it.service.attachmentService != null
+    }
 
     fun draftChanged(connection: Connection, id: String) {
         val target = ServerDraftTarget(id.takeUnless { it == "new" })
@@ -457,9 +457,7 @@ internal class ChatComposerOwner(
             }
             synchronizeOpeningThreadDrafts()
             connections.firstOrNull { it.canUseRemote() }?.let(::resumeSends)
-            connections
-                .firstOrNull { it.canUseRemote() && it.service.attachmentService != null }
-                ?.let(attachmentUploads::resume)
+            uploadConnection()?.let(attachmentUploads::resume)
         }
     }
 
@@ -935,9 +933,7 @@ internal class ChatComposerOwner(
                     val mergedAttachments = draft.attachments + freshAttachments
                     val updatedDraft = draft.withAppendedShareText(sharedText, mergedAttachments)
                     replace(journal.copy(drafts = journal.drafts + (draftKey to updatedDraft)))
-                    val remote = connections.firstOrNull {
-                        it.canUseRemote() && it.service.attachmentService != null
-                    }
+                    val remote = uploadConnection()
                     if (mergedAttachments.all { it.reference != null }) {
                         connections
                             .firstOrNull { it.canUseRemote() }
@@ -1206,9 +1202,7 @@ internal class ChatComposerOwner(
                     val latestKey = input.key
                     if (latestJournal.forkLocked(latestKey)) return@launch
                     val draft = latestJournal.drafts[latestKey] ?: EditableComposerDraft()
-                    val remote = connections.firstOrNull {
-                        it.canUseRemote() && it.service.attachmentService != null
-                    }
+                    val remote = uploadConnection()
                     putAttachments(remote, latestKey, draft, draft.attachments + attachment, input)
                     stagedKey = null
                     if (attachment.failure == null && remote != null) {
@@ -1247,10 +1241,16 @@ internal class ChatComposerOwner(
         attachmentUploads.discard(key)
     }
 
+    private fun attachment(key: String) =
+        attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key }
+
+    fun resumeAttachment(key: String) {
+        val connection = uploadConnection() ?: return
+        attachmentUploads.start(connection, attachment(key) ?: return)
+    }
+
     fun retryAttachment(connection: Connection, key: String) {
-        val attachment =
-            attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key } ?: return
-        attachmentUploads.retry(connection, attachment)
+        attachmentUploads.retry(connection, attachment(key) ?: return)
     }
 
     // The journal survives cache eviction. Only retire sources that still match the failed rows
