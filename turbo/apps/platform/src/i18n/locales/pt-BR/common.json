@@ -4520,6 +4520,26 @@
       "title": "Instalar {{assistantName}}"
     }
   },
+  "localAgent": {
+    "blocked": "Aguardando resposta",
+    "confirm": "Encerrar {{name}} neste computador? As tarefas em andamento serão interrompidas.",
+    "create": "Nova sessão",
+    "cwd": "Pasta de trabalho",
+    "done": "Pronto",
+    "empty": "Inicie uma sessão ou retome uma pelo menu Agente.",
+    "end": "Encerrar sessão",
+    "error": "Erro",
+    "format": "Comece com uma letra minúscula. Use a-z, números, - ou _. Nomes como t1 são reservados.",
+    "history": "Sessões encerradas",
+    "idle": "Ocioso",
+    "install": "Instale o Codex, Claude Code ou Antigravity neste computador e faça login.",
+    "name": "Nome da sessão",
+    "resume": "Retomar {{name}}",
+    "start": "Iniciar sessão",
+    "title": "Agente",
+    "unavailable": "Não foi possível abrir a sessão. Confira o menu Agente antes de tentar novamente.",
+    "working": "Trabalhando"
+  },
   "markdown": {
     "tableExport": {
       "columns_one": "{{formattedCount}} coluna",

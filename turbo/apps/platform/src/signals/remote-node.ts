@@ -5,6 +5,7 @@ import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
+import { createAgentSignals } from "./remote-agent.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 import { rootVersion$ } from "./root-signal.ts";
 
@@ -13,11 +14,14 @@ export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   const type = params.get("pnl_type");
   const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
   return connectionId &&
-    (type === "dashboard" || type === "desktop" || type === "terminal")
+    (type === "dashboard" ||
+      type === "desktop" ||
+      type === "terminal" ||
+      type === "agent")
     ? { type, connectionId }
     : null;
 });
-export type NodeTab = "dashboard" | "terminal" | "desktop";
+export type NodeTab = "dashboard" | "terminal" | "desktop" | "agent";
 
 interface RemotePanelTarget {
   readonly connectionId: string;
@@ -76,12 +80,16 @@ function createNodePanel(connectionId: string) {
   });
   return {
     connectionId,
+    agent: createAgentSignals(connectionId),
     dashboard,
     terminal,
     desktop,
     select$,
     cwd$,
     tab$,
+    agentOpen$: computed((get) => {
+      return get(tab$) === "agent" && !get(panelCollapsed$);
+    }),
     terminalOpen$: computed((get) => {
       // A folded deep link must not start a shell. Keep an existing session alive.
       return (
@@ -101,7 +109,7 @@ function createNodePanel(connectionId: string) {
 
 export type NodeSidebarSignals = ReturnType<typeof createNodePanel>;
 
-// The three device tabs share one connection for the selected computer.
+// The device tabs share one connection for the selected computer.
 const selectedConnectionId$ = computed((get) => {
   return get(remotePanel$)?.connectionId;
 });

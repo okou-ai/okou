@@ -33,6 +33,19 @@ impl ShellEnv {
         let vars = resolve_vars(&program).await;
         #[cfg(target_os = "macos")]
         let vars = with_node_tools(vars, crate::doctor::mac::helpers().ok());
+        let mut vars = vars;
+        if let Some(tools) = super::agent_tools::tools() {
+            let env = vars.get_or_insert_with(|| std::env::vars().collect());
+            let path = env.entry("PATH".into()).or_default();
+            if let Some(dir) = tools.to_str().filter(|dir| !dir.contains(':')) {
+                if path.is_empty() {
+                    path.push_str(dir);
+                } else if !path.split(':').any(|item| item == dir) {
+                    *path = format!("{dir}:{path}");
+                }
+                env.insert("KANTUTANI_HC".into(), format!("{dir}/herdr-core"));
+            }
+        }
         if vars.is_none() {
             tracing::warn!(
                 shell = %program.display(),

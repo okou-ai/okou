@@ -4451,6 +4451,26 @@
       "title": "{{assistantName}} 설치"
     }
   },
+  "localAgent": {
+    "blocked": "입력 대기",
+    "confirm": "이 컴퓨터에서 {{name}} 세션을 종료할까요? 진행 중인 작업이 중단됩니다.",
+    "create": "새 세션",
+    "cwd": "작업 폴더",
+    "done": "준비됨",
+    "empty": "새 세션을 시작하거나 에이전트 메뉴에서 이전 세션을 재개하세요.",
+    "end": "세션 종료",
+    "error": "오류",
+    "format": "영문 소문자로 시작하고 소문자, 숫자, -, _만 사용하세요. t1 등은 예약된 이름입니다.",
+    "history": "종료된 세션",
+    "idle": "유휴",
+    "install": "이 컴퓨터에 Codex, Claude Code 또는 Antigravity를 설치하고 로그인하세요.",
+    "name": "세션 이름",
+    "resume": "{{name}} 재개",
+    "start": "세션 시작",
+    "title": "에이전트",
+    "unavailable": "세션을 열 수 없습니다. 다시 시도하기 전에 에이전트 메뉴를 확인하세요.",
+    "working": "작업 중"
+  },
   "markdown": {
     "tableExport": {
       "columns_other": "{{formattedCount}}열",

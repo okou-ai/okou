@@ -819,6 +819,26 @@ login shell. Sessions survive transport loss, not process restart, unbinding
 or full local revocation. There is no SSH configuration, transcript store,
 input history replay or chat metadata in the terminal protocol.
 
+#### Local Agent sessions
+
+A browser with `localCodingAgents` enabled can request a signed `agent`
+operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
+The same Control session, exec access, and terminal reverification apply.
+The transport still opens `terminal`. The host selects the Agent protocol
+only from the verified, single-use grant. An ordinary terminal grant
+cannot select it by sending a different first frame.
+
+Use the same length and JSON framing. Send `list` for an `agents` response
+with installed agent names and managed sessions. Send `start` (agent, name,
+cwd), `attach` (name), or `resume` (name) to open a native viewer. A
+`snapshot` includes the name, a fresh viewer id, cols, and rows. Input is
+enabled directly, subject to the native exclusive attachment. Use that id
+for `input` and `resize`. The host discards requests for previous viewers.
+Output and sizes use the terminal encoding. Detaching or losing the stream
+leaves the underlying agent running. Only `stop` (name) requests termination.
+On `unavailable`, `detached`, or a lost reply, inspect the catalog before
+issuing any further mutation. Never replay keystrokes on reconnect.
+
 ### `svc:exec`
 
 `POST /v1/exec` with `Upgrade: okou-exec/1`, `Connection: Upgrade`,

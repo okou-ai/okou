@@ -46,6 +46,8 @@ vi.mock("ghostty-web", () => {
       loadAddon() {}
       open() {}
       onData() {}
+      focus() {}
+      write() {}
       reset() {}
       resize() {}
       clear() {}
@@ -113,6 +115,7 @@ async function serveScreen(
 interface TerminalPeer {
   ids: string[];
   requests: unknown[];
+  agent?: boolean;
   exitOnAttach?: boolean;
   listBeforeDetach?: boolean;
 }
@@ -143,6 +146,43 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     const request: unknown = JSON.parse(frame.subarray(4).toString());
     if (!request || typeof request !== "object" || !("type" in request)) {
       throw new Error("Invalid terminal request");
+    }
+    if (peer.agent) {
+      peer.requests.push(request);
+      if (request.type === "list") {
+        await publish({
+          type: "agents",
+          agents: ["codex", "claude"],
+          sessions: [
+            {
+              name: "one",
+              agent: "codex",
+              cwd: "~/code",
+              state: "blocked",
+              resumable: true,
+            },
+            {
+              name: "two",
+              agent: "claude",
+              cwd: "~/other",
+              state: "idle",
+              resumable: true,
+            },
+          ],
+        });
+      } else if (
+        (request.type === "attach" || request.type === "start") &&
+        "name" in request
+      ) {
+        await publish({
+          type: "snapshot",
+          id: crypto.randomUUID(),
+          name: request.name,
+          cols: 80,
+          rows: 24,
+        });
+      }
+      continue;
     }
     if (request.type === "list") {
       await snapshot("Idle");
@@ -236,7 +276,7 @@ function arrangeDesktop(
   );
   context.mocks.api(nodeTunnelContract.authorizeStream, ({ body, respond }) => {
     expect(body).toMatchObject({
-      operation: terminal ? "terminal" : "desktop",
+      operation: terminal?.agent ? "agent" : terminal ? "terminal" : "desktop",
       sessionId,
     });
     activeId = crypto.randomUUID();
@@ -1396,7 +1436,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string, shared = false) {
+function mockDevice(connectionId: string, shared = false, agent = false) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1415,6 +1455,7 @@ function mockDevice(connectionId: string, shared = false) {
               kind: "desktop",
               supportsRemoteDesktop: true,
               supportsTerminal: true,
+              supportsAgent: agent,
               displayName: "Build Mac",
               lastSeenAt: null,
             },
@@ -1586,6 +1627,72 @@ test.each(["project", "chat"])(
     });
   },
 );
+
+test.each([true, false])(
+  "Agent deep links stay on the dashboard without both gates (capable: %s)",
+  async (capable) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, capable);
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids: [], requests, agent: true });
+    await setupPage({
+      context,
+      path: `/computers?scope=remote-control&pnl_type=agent&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
+    });
+    await expect(findFastControl("tab", "Dashboard")).resolves.toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(queryFastControl("tab", "Agent")).toBeNull();
+    expect(requests).toStrictEqual([]);
+  },
+);
+
+test("the Agent tab takes input on attach and switches sessions from the active tab", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("link", /Build Mac/));
+  const tab = await findFastControl("tab", "Agent");
+  expect(tab).not.toHaveAttribute("aria-haspopup");
+  expect(requests).toStrictEqual([]);
+  click(tab);
+  await screen.findByText("Codex");
+  expect(screen.queryByText("Take control")).toBeNull();
+  expect(requests).toContainEqual({ type: "attach", name: "one" });
+  click(await findFastControl("tab", /^Agent/));
+  click(await findFastControl("menuitem", /two/));
+  await screen.findByText("Claude Code");
+  expect(requests).toContainEqual({ type: "attach", name: "two" });
+  click(await findFastControl("tab", "Dashboard"));
+  click(await findFastControl("tab", "Agent"));
+  await screen.findByText("Claude Code");
+  expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
+  click(await findFastControl("tab", /^Agent/));
+  click(await findFastControl("menuitem", "New session"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText(/Session name/), {
+    target: { value: "bug-fix" },
+  });
+  click(within(dialog).getByText("Start session"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({
+      type: "start",
+      agent: "codex",
+      name: "bug-fix",
+      cwd: "~",
+    });
+  });
+});
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
   const connectionId = crypto.randomUUID();

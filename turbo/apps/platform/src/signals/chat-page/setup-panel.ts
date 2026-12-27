@@ -46,7 +46,10 @@ const setupThreadPanel$ = command(
 );
 
 function panelKind(id: keyof typeof panelOwnerKeys) {
-  return id === "dashboard" || id === "desktop" || id === "terminal"
+  return id === "dashboard" ||
+    id === "desktop" ||
+    id === "terminal" ||
+    id === "agent"
     ? "node"
     : id;
 }

@@ -131,7 +131,7 @@ const resolveNodeAccess$ = command(
     services: readonly RemoteService[],
     options:
       | { kind: "dial" | "renew"; service: ComputerService; chrome: boolean }
-      | { kind: "grant"; terminal: boolean },
+      | { kind: "grant"; operation: "terminal" | "agent" | "desktop" },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     const runId = auth.tokenType === "agent" ? auth.runId : null;
@@ -151,7 +151,10 @@ const resolveNodeAccess$ = command(
             {
               ...params,
               targetHostId: connectionId,
-              terminal: "terminal" in options && options.terminal,
+              terminal:
+                options.kind === "grant" && options.operation !== "desktop",
+              localAgent:
+                options.kind === "grant" && options.operation === "agent",
             },
             signal,
           )
@@ -533,7 +536,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const { connectionId, operation, sessionId } = body.data;
-  const terminal = operation === "terminal";
+  const terminal = operation !== "desktop";
   const auth = get(organizationAuthContext$);
   // Audit each interactive grant at issuance.
   const recordAccess = async (
@@ -562,6 +565,15 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(writeDb$).execute(sql`SELECT ${event}`);
     signal.throwIfAborted();
   };
+  if (operation === "agent") {
+    const flags = await get(features$);
+    signal.throwIfAborted();
+    if (!isFeatureEnabled(FeatureSwitchKey.LocalCodingAgents, flags)) {
+      await recordAccess(409, null);
+      signal.throwIfAborted();
+      return hostUnsupported;
+    }
+  }
   const denied = await set(
     checkReverification$,
     terminal ? "terminal" : "remoteDesktop",
@@ -577,7 +589,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     connectionId,
     signal,
     [terminal ? "exec" : "desktop"],
-    { kind: "grant", terminal },
+    { kind: "grant", operation },
   );
   signal.throwIfAborted();
   if (access.status === "denied") {

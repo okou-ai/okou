@@ -78,6 +78,22 @@ pub async fn run_node_service(
     let iroh_runtime = IrohHost::start(node.clone(), shutdown.child_token()).await?;
 
     let mut capabilities = supported_capabilities();
+    #[cfg(bundled_agent_tools)]
+    let installed = match tokio::task::spawn_blocking(crate::node::agent_tools::install).await {
+        Ok(Ok(())) => true,
+        failure => {
+            tracing::warn!(
+                ?failure,
+                "Could not install agent tools, disabling local agents"
+            );
+            false
+        }
+    };
+    #[cfg(not(bundled_agent_tools))]
+    let installed = true;
+    if installed && crate::node::agent_tools::tools().is_some() {
+        capabilities.push("node.agent.v1".into());
+    }
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {

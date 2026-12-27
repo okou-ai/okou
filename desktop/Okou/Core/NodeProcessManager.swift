@@ -195,6 +195,7 @@ public actor NodeProcessManager {
   private static let stopTimeout: Duration = .seconds(5)
 
   public let isAvailable: Bool
+  private let hasAgentTools: Bool
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
   private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
@@ -331,6 +332,7 @@ public actor NodeProcessManager {
   public func supportedCapabilities() -> [String] {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
+    if hasAgentTools { capabilities.append("node.agent.v1") }
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
@@ -347,6 +349,11 @@ public actor NodeProcessManager {
     launcher: NodeLauncher? = nil,
     restartPolicy: NodeRestartPolicy = NodeRestartPolicy()
   ) {
+    self.hasAgentTools = helpersDirectory.map { directory in
+      ["kantutani", "herdr-core"].allSatisfy { name in
+        FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent(name).path)
+      }
+    } ?? false
     self.restartPolicy = restartPolicy
     if let launcher {
       self.isAvailable = true

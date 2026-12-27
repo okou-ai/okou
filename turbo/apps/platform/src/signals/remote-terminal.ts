@@ -7,6 +7,7 @@ import { reverify$ } from "./reverification.ts";
 import {
   terminalChannel,
   type TerminalAction,
+  type TerminalInput,
 } from "@okouai/core/node-tunnel/terminal";
 import {
   command,
@@ -29,7 +30,7 @@ async function loadTerminalRuntime() {
 }
 
 // Share initialization (including failures) until the page is reloaded.
-const terminalRuntime$ = computed(loadTerminalRuntime);
+export const terminalRuntime$ = computed(loadTerminalRuntime);
 
 export const terminalConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("terminal")).data;
@@ -121,9 +122,16 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const channel = terminalChannel(response.body.stream);
-          const { send, done } = serialWriter(channel, element, owner, close);
+          const writer = serialWriter(channel, owner, close);
+          const send = (request: Request) => {
+            writer.send(
+              request.type === "create"
+                ? { ...request, cwd: element.dataset.cwd }
+                : request,
+            );
+          };
           await Promise.all([
-            done,
+            writer.done,
             runView(
               {
                 element,
@@ -186,16 +194,15 @@ export const standaloneTerminal = createTerminalSignals();
 type Channel = ReturnType<typeof terminalChannel>;
 type Request = Parameters<Channel["send"]>[0];
 
-function serialWriter(
-  channel: Channel,
-  element: HTMLDivElement,
+export function serialWriter<T extends { type: string }>(
+  channel: { send: (message: T) => Promise<void> },
   signal: AbortSignal,
   close: () => void,
 ) {
   let queued = 0;
   let stopped = false;
   const writer = createStreamWriter(
-    async ({ request, cost }: { request: Request; cost: number }) => {
+    async ({ request, cost }: { request: T; cost: number }) => {
       signal.throwIfAborted();
       if (!stopped) {
         await channel.send(request);
@@ -204,19 +211,18 @@ function serialWriter(
     },
     signal,
   );
-  function send(request: Request) {
-    const cost = request.type === "input" ? request.data.length : 1;
+  function send(request: T) {
+    const cost =
+      "data" in request && typeof request.data === "string"
+        ? request.data.length
+        : 1;
     queued += cost;
     if (queued > 262_144) {
       stopped = true;
       close();
       return;
     }
-    const message =
-      request.type === "create"
-        ? { ...request, cwd: element.dataset.cwd }
-        : request;
-    writer.enqueue({ request: message, cost });
+    writer.enqueue({ request, cost });
   }
   return { send, done: writer.done };
 }
@@ -225,10 +231,10 @@ interface SidebarSession {
   active: () => boolean;
   empty: () => void;
 }
-function mountScreen(
+export function mountScreen(
   { Terminal, FitAddon }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
   element: HTMLDivElement,
-  send: (request: Request) => void,
+  send: (request: TerminalInput) => void,
   {
     controlledId,
     active,

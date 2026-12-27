@@ -1,5 +1,7 @@
 //! Persistent PTYs belong to this node, never to a transport or a chat.
 //! The screen, subscription point and input owner change under one lock.
+pub(super) mod agent;
+
 use super::frame::{read_json, write_json};
 use super::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 use crate::directories::DirectoryBrowser;
@@ -167,6 +169,46 @@ fn dimensions(cols: NonZeroU16, rows: NonZeroU16) -> Winsize {
     }
 }
 
+fn spawn_pty(
+    mut cmd: std::process::Command,
+    cols: NonZeroU16,
+    rows: NonZeroU16,
+) -> io::Result<(Arc<AsyncFd<File>>, ManagedProcessGroup)> {
+    let pair = openpty(Some(&dimensions(cols, rows)), None)?;
+    for fd in [&pair.master, &pair.slave] {
+        fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
+    }
+    fcntl(&pair.master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
+    // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
+    let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
+    let slave = File::from(pair.slave);
+    cmd.env("TERM", "xterm-256color")
+        .stdin(Stdio::from(slave.try_clone()?))
+        .stdout(Stdio::from(slave.try_clone()?))
+        .stderr(Stdio::from(slave));
+    let group = ManagedProcessGroup::spawn(
+        cmd,
+        SessionSetup::ControllingTerminal,
+        DropPolicy::KillGroup,
+    )?;
+    Ok((master, group))
+}
+
+fn resize_pty(master: &AsyncFd<File>, cols: NonZeroU16, rows: NonZeroU16) -> io::Result<()> {
+    // SAFETY: master stays open and dimensions lives through the ioctl.
+    if unsafe {
+        libc::ioctl(
+            master.get_ref().as_raw_fd(),
+            libc::TIOCSWINSZ,
+            &dimensions(cols, rows),
+        )
+    } < 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 impl Session {
     fn start(id: Uuid, controller: Uuid, cwd: Option<PathBuf>, hub: &Hub) -> io::Result<Self> {
         let activity = hub
@@ -177,23 +219,10 @@ impl Session {
         let changes = hub.changes.clone();
         let cols = vt100::Parser::DEFAULT_COLS;
         let rows = vt100::Parser::DEFAULT_ROWS;
-        let pair = openpty(Some(&dimensions(cols, rows)), None)?;
-        for fd in [&pair.master, &pair.slave] {
-            fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
-        }
-        fcntl(&pair.master, FcntlArg::F_SETFL(OFlag::O_NONBLOCK))?;
-        // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
-        let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
-        let slave = File::from(pair.slave);
         let shell = super::shell::terminal_shell();
         let mut cmd = std::process::Command::new(&shell);
         configure_titles(&mut cmd, &shell);
-        cmd.args(["-l", "-i"])
-            .env("SHELL", &shell)
-            .env("TERM", "xterm-256color")
-            .stdin(Stdio::from(slave.try_clone()?))
-            .stdout(Stdio::from(slave.try_clone()?))
-            .stderr(Stdio::from(slave));
+        cmd.args(["-l", "-i"]).env("SHELL", &shell);
         if let Some(path) = cwd {
             let resolved = match path.to_str() {
                 Some(raw) if raw == "~" || raw.starts_with("~/") => hub
@@ -209,11 +238,7 @@ impl Session {
         } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
-        let mut group = ManagedProcessGroup::spawn(
-            cmd,
-            SessionSetup::ControllingTerminal,
-            DropPolicy::KillGroup,
-        )?;
+        let (master, mut group) = spawn_pty(cmd, cols, rows)?;
         let state = Arc::new(Mutex::new(Screen {
             parser: vt100::Parser::new_with_callbacks(
                 rows,
@@ -289,15 +314,7 @@ impl Session {
         ) else {
             return;
         };
-        // SAFETY: master stays open and dimensions lives through the ioctl.
-        if unsafe {
-            libc::ioctl(
-                self.master.get_ref().as_raw_fd(),
-                libc::TIOCSWINSZ,
-                &dimensions(cols, rows),
-            )
-        } < 0
-        {
+        if resize_pty(&self.master, cols, rows).is_err() {
             return;
         }
         screen.parser.set_size(rows, cols);

@@ -509,6 +509,30 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
+  func testAgentCapabilityNeedsBothHelpersAndAReadyNode() async throws {
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: directory) }
+
+    for name in ["kantutani", "herdr-core"] {
+      let helper = directory.appendingPathComponent(name)
+      XCTAssertTrue(files.createFile(atPath: helper.path, contents: nil, attributes: [.posixPermissions: 0o755]))
+      let recorder = NodeLaunchRecorder()
+      let manager = NodeProcessManager(
+        helpersDirectory: directory,
+        launcher: { onOutputLine, onExit in
+          recorder.launch(onOutputLine: onOutputLine, onExit: onExit)
+        })
+      let pending = await manager.supportedCapabilities()
+      XCTAssertFalse(pending.contains("node.agent.v1"))
+      _ = await manager.start()
+      let ready = await manager.supportedCapabilities()
+      XCTAssertEqual(ready.contains("node.agent.v1"), name == "herdr-core")
+      await manager.stop()
+    }
+  }
+
   func testUnavailableNodeAdvertisesNothing() async {
     let manager = NodeProcessManager()
     let capabilities = await manager.supportedCapabilities()
