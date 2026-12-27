@@ -1,3 +1,4 @@
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
   computerRowRadius,
@@ -82,6 +83,7 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Pencil,
+  User,
   Users,
   Trash2,
 } from "lucide-react";
@@ -1242,31 +1244,81 @@ function DeviceChatButton({
   ) : null;
 }
 
-function ComputerIdentityWithVersion({
+function ComputerIdentityAndScope({
   children,
   device,
   host,
 }: {
   readonly children: ReactNode;
   readonly device: RemoteDirectoryDevice;
-
   readonly host: ReturnType<typeof useDeviceHost>;
 }) {
-  if (!device.software) {
-    return children;
+  const { t } = useTranslation();
+  const separate = useGet(workspaceComputers$);
+  const scope = !device.sharedWithMe && device.sharing?.scope;
+  const version = device.software && (
+    <ComputerVersion device={device} online={host?.status === "online"} />
+  );
+  const sharing = scope && (
+    <span
+      className={cn(
+        "text-xs text-muted-foreground @3xl:col-start-3 @3xl:row-start-1 @3xl:px-3 @3xl:text-sm",
+        separate
+          ? "inline-flex items-center gap-1"
+          : "col-span-full mb-2 pl-13 @3xl:col-span-1 @3xl:mb-0",
+      )}
+    >
+      {separate &&
+        (scope === "private" ? (
+          <User aria-hidden className="size-3 shrink-0 @3xl:hidden" />
+        ) : (
+          <Users aria-hidden className="size-3 shrink-0 @3xl:hidden" />
+        ))}
+      <span className={separate ? "sr-only" : "@3xl:sr-only"}>
+        {t(($) => {
+          return $.remoteDevices.sharingScope;
+        })}{" "}
+      </span>
+      <SharingScope scope={scope} />
+    </span>
+  );
+  if (separate) {
+    // On narrow cards, keep both properties under the name, above the actions.
+    // On wide cards they participate in the same column grid as the header.
+    return (
+      <>
+        {children}
+        {(sharing || version) && (
+          <div className="col-span-full row-start-2 -mt-2 mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-13 @3xl:contents">
+            {sharing}
+            {version && (
+              <div className="flex min-w-0 flex-wrap items-center gap-1 @3xl:col-start-2 @3xl:row-start-1">
+                {version}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
   }
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
-      {children}
-      <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
-        <ComputerVersion device={device} online={host?.status === "online"} />
-      </div>
-    </div>
+    <>
+      {version ? (
+        <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
+          {children}
+          <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
+            {version}
+          </div>
+        </div>
+      ) : (
+        children
+      )}
+      {sharing}
+    </>
   );
 }
 
 function DeviceCardContent({ device, row }: DeviceOptionsProps) {
-  const { t } = useTranslation();
   const selected = useGet(remotePanel$);
   const paired = device.connections[0];
   const keywords = useGet(connectorsSearch$);
@@ -1287,7 +1339,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
 
   return (
     <>
-      <ComputerIdentityWithVersion device={device} host={host}>
+      <ComputerIdentityAndScope device={device} host={host}>
         {!(panelSupported && paired) ? (
           identity
         ) : host?.status === "offline" ? (
@@ -1310,17 +1362,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
             {identity}
           </Link>
         )}
-      </ComputerIdentityWithVersion>
-      {!device.sharedWithMe && device.sharing && (
-        <span className="col-span-full mb-2 pl-13 text-xs text-muted-foreground @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1 @3xl:mb-0 @3xl:px-3 @3xl:text-sm">
-          <span className="@3xl:sr-only">
-            {t(($) => {
-              return $.remoteDevices.sharingScope;
-            })}{" "}
-          </span>
-          <SharingScope scope={device.sharing.scope} />
-        </span>
-      )}
+      </ComputerIdentityAndScope>
       <ComputerRowActions
         device={device}
         row={row}
@@ -1350,12 +1392,18 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
+  const separate = useGet(workspaceComputers$);
   return (
     <>
       {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
-        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
+        <div
+          className={cn(
+            "col-span-full -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-4",
+            separate ? "row-start-3" : "row-start-2",
+          )}
+        >
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
             {paired && !offline && (
@@ -1409,7 +1457,7 @@ function ComputerRowActions({
           )}
         </div>
       )}
-      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-4">
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8 @3xl:col-start-5">
         <DeviceMenuTrigger device={device} />
       </div>
     </>
@@ -1518,7 +1566,7 @@ function DeviceGroupList({
     );
   }
   return (
-    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+    <div className="min-w-0 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]">
       {!received &&
         items.some((item) => {
           return !!item.sharing;
@@ -1529,7 +1577,7 @@ function DeviceGroupList({
                 return $.remoteDevices.name;
               })}
             </span>
-            <span className="px-3">
+            <span className="col-start-3 px-3">
               {t(($) => {
                 return $.remoteDevices.sharingScope;
               })}
@@ -1537,6 +1585,23 @@ function DeviceGroupList({
           </div>
         )}
       {items.map(children)}
+    </div>
+  );
+}
+
+export function DeviceDirectoryActions() {
+  const catalog = useLastLoadable(computerCatalog$);
+  if (catalog.state === "hasData" && !catalog.data.length) {
+    return null;
+  }
+  return <DeviceActions />;
+}
+
+function DeviceActions() {
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <RemoteGuideButton variant="neutral" />
+      <AddNodeDialog />
     </div>
   );
 }
@@ -1577,6 +1642,7 @@ export function ComputerGroups({
   readonly searching?: boolean;
 }) {
   const allowance = useLastResolved(computerAllowance$);
+  const separate = useGet(workspaceComputers$) && add;
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1596,7 +1662,7 @@ export function ComputerGroups({
       value: "shared",
       items: shared,
       title: t(($) => {
-        return $.computers.team;
+        return separate ? $.remoteDevices.sharedWithMe : $.computers.team;
       }),
     },
   ];
@@ -1632,8 +1698,10 @@ export function ComputerGroups({
       defaultValue={initial}
       className={computerSectionClassName}
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className="group/tabs flex min-w-0 flex-wrap items-center justify-between gap-2">
         <TabsList
+          variant={separate ? "plain" : "default"}
+          indicator={separate}
           activateOnFocus
           aria-label={t(($) => {
             return $.remoteDevices.title;
@@ -1645,8 +1713,12 @@ export function ComputerGroups({
               <TabsTrigger
                 key={value}
                 value={value}
+                data-ownership={value}
                 disabled={searching && !items.length}
-                className="h-auto min-h-8 min-w-0 shrink whitespace-normal py-1"
+                className={cn(
+                  "h-auto min-h-8 min-w-0 shrink whitespace-normal py-1",
+                  separate && "px-2 text-[13px] sm:px-3 sm:text-sm",
+                )}
               >
                 {title}
                 <span className="text-xs tabular-nums">{items.length}</span>
@@ -1654,16 +1726,23 @@ export function ComputerGroups({
             );
           })}
         </TabsList>
-        <div className="flex shrink-0 items-center gap-2">
-          <RemoteGuideButton variant="neutral" />
-          <AddNodeDialog />
-        </div>
+        {!separate && <DeviceActions />}
+        {separate && allowance && !searching && mine.length > 0 && (
+          <span className="hidden text-xs text-muted-foreground tabular-nums sm:group-has-[[data-ownership=mine][data-active]]/tabs:block">
+            {t(
+              ($) => {
+                return $.computers.registered;
+              },
+              { used: allowance.used, limit: allowance.limit },
+            )}
+          </span>
+        )}
       </div>
       {groups.map(({ value, items }) => {
         const received = value === "shared";
         return (
           <TabsContent key={value} value={value} className="min-w-0">
-            {!searching && <DeviceGroupHint received={received} />}
+            {!separate && !searching && <DeviceGroupHint received={received} />}
             <DeviceGroupList
               items={items}
               received={received}
@@ -1679,7 +1758,35 @@ export function ComputerGroups({
   );
 }
 
+function ConnectFirstDevice() {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={cn(
+        computerSectionClassName,
+        "justify-items-center gap-3 py-12 text-center sm:py-12",
+      )}
+    >
+      <span className="grid size-10 place-items-center rounded-xl bg-gray-50 text-muted-foreground">
+        <Laptop size={20} aria-hidden />
+      </span>
+      <h2 className="text-base font-medium">
+        {t(($) => {
+          return $.computers.firstDevice;
+        })}
+      </h2>
+      <p className="text-sm text-muted-foreground md:hidden">
+        {t(($) => {
+          return $.computers.deviceDescription;
+        })}
+      </p>
+      <DeviceActions />
+    </div>
+  );
+}
+
 export function RemoteDeviceDirectory() {
+  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
@@ -1708,6 +1815,8 @@ export function RemoteDeviceDirectory() {
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
+      ) : separate && devices?.length === 0 ? (
+        <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (
         <ComputerGroups devices={visible} add searching={!!term}>
           {(device) => {

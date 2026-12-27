@@ -93,7 +93,9 @@ fun BankingAccessSheet(
                             if (showEditor) model.saveEditorGrant(key)
                             else model.continueRequest(key, request)
                         },
-                        enabled = enabled && (!showEditor || ids.isNotEmpty()),
+                        enabled =
+                            enabled &&
+                                (if (showEditor) ids.isNotEmpty() else !state.grantInvalidated),
                         layoutLabels = listOf(allowLabel, savingLabel, sendingLabel, continueLabel),
                         pending =
                             state.activeWrite == BankingWrite.Save ||

@@ -59,6 +59,8 @@ internal class ConnectorPermissionsController(
             onSuccess = { catalog ->
                 val confirmedAt = snapshotClock.markNow()
                 val read = ConnectorRead(catalog, confirmedAt = confirmedAt)
+                val wasUnavailable =
+                    mutableState.value.permissions.failure == ConnectorReadFailure.Unavailable
                 mutableState.update { current ->
                     current.copy(
                         permissions = read,
@@ -70,6 +72,8 @@ internal class ConnectorPermissionsController(
                             ),
                     )
                 }
+                // The previous denial blocked the grants read when this refresh started.
+                if (wasUnavailable) grantsRead.join()
             },
             onFailure = { error, denied ->
                 val slug = mutableState.value.slug ?: return@CoalescedRead
@@ -200,8 +204,9 @@ internal class ConnectorPermissionsController(
     fun refresh(forceCatalog: Boolean = false, replaceGrants: Boolean = false) {
         if (!permissionsRequested || !canLoad()) return
         val slug = mutableState.value.slug ?: return
-        refreshCatalog(slug, force = forceCatalog)
+        // Check the prior denial before a catalog read can complete and resume grants.
         refreshGrants(slug, replace = replaceGrants)
+        refreshCatalog(slug, force = forceCatalog)
     }
 
     private fun canReadCatalog(): Boolean {

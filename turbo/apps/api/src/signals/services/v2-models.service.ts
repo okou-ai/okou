@@ -23,6 +23,7 @@ import {
   type OrderedModelCatalog,
 } from "./model-catalog.service";
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
+import { SUBSCRIPTION_CLIS } from "./subscription-usage-cli-requests";
 import { userModelPreference } from "./user-data.service";
 
 type MemberSubscription = MemberModelRouteContext["subscriptions"][number];
@@ -176,14 +177,17 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
         provider: "built-in",
       };
       const { updatedAt, ...memberPreference } = preference;
-      const preferencePayload = {
-        ...memberPreference,
-        ...(updatedAt !== null ? { updatedAt } : {}),
+      const payload = {
+        preference: {
+          ...memberPreference,
+          ...(updatedAt !== null ? { updatedAt } : {}),
+        },
+        providerClis: SUBSCRIPTION_CLIS,
       };
 
       if (member.subscriptions.length === 0) {
         return {
-          preference: preferencePayload,
+          ...payload,
           models: [auto],
         };
       }
@@ -200,7 +204,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
       );
 
       return {
-        preference: preferencePayload,
+        ...payload,
         models: [auto, ...subscriptionModels],
       };
     },

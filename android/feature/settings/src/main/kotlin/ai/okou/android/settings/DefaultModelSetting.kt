@@ -433,7 +433,7 @@ private fun ModelList(
                 key(provider) {
                     if (!builtIn)
                         OkouSectionHeader(
-                            stringResource(provider.sectionTitle),
+                            models.first().providerLabel ?: stringResource(provider.sectionTitle),
                             Modifier.padding(
                                 top = OkouSpace.xl,
                                 bottom = OkouListDefaults.HeaderSpacing,

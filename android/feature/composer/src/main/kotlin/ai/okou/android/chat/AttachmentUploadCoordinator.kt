@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.workspaceStorageKey
 import android.net.Uri
 import java.io.File
 import java.util.UUID
@@ -36,36 +37,24 @@ internal class AttachmentUploadCoordinator(
     private val setProgress: (String, Int?) -> Unit,
     private val report: (ChatComposerOwner.Connection, Exception) -> Unit,
 ) {
-    private class Work(val connection: ChatComposerOwner.Connection?, val job: Job)
-
-    private val jobs = mutableMapOf<String, Work>()
+    private val workspaceKey = identity.workspaceStorageKey()
+    private val jobs = store.attachmentJobs
     private val activeRetainers = mutableMapOf<String, Any>()
     private val slots = Semaphore(2)
 
     fun file(key: String): File =
         store.attachmentDirectory(identity).resolve(UUID.fromString(key).toString())
 
-    fun retire(connection: ChatComposerOwner.Connection): List<Job> =
-        jobs.values.filter { it.connection === connection }.map { it.job }.onEach { it.cancel() }
-
-    fun resumeAfter(connection: ChatComposerOwner.Connection, retired: List<Job>) {
-        if (retired.isEmpty()) return
-        connection.scope.launch {
-            retired.forEach { it.join() }
-            resume(connection)
-        }
-    }
-
     fun retry(connection: ChatComposerOwner.Connection, attachment: DraftChatAttachment) {
         val key = attachment.key
-        if (!connection.canUseRemote() || key in jobs) return
+        if (!connection.canUseRemote() || (workspaceKey to key) in jobs) return
         if (!attachment.canRetryUpload) return
         val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
         start(connection, reset)
     }
 
     fun discard(key: String) {
-        val work = jobs.remove(key)?.job
+        val work = jobs.remove(workspaceKey to key)
         work?.cancel()
         setProgress(key, null)
         localScope.launch {
@@ -101,11 +90,12 @@ internal class AttachmentUploadCoordinator(
         copy: suspend (File) -> Long,
     ) {
         val key = attachment.key
-        if (attachment.reference != null || attachment.failure != null || key in jobs) return
+        val jobKey = workspaceKey to key
+        if (attachment.reference != null || attachment.failure != null || jobKey in jobs) return
         val job =
             localScope.launch(start = CoroutineStart.LAZY) {
                 val self = checkNotNull(currentCoroutineContext()[Job])
-                fun active() = jobs[key]?.job === self
+                fun active() = jobs[jobKey] === self
                 // Keep platform URI grant objects (such as IME InputContentInfo) strongly
                 // reachable until the bounded local copy completes.
                 if (permissionRetainer != null) activeRetainers[key] = permissionRetainer
@@ -156,9 +146,7 @@ internal class AttachmentUploadCoordinator(
                         }
                     } finally {
                         activeRetainers.remove(key)
-                        if (jobs[key]?.job === self) {
-                            jobs.remove(key)
-                        }
+                        jobs.remove(jobKey, self)
                     }
                     val ready = stagedForUpload ?: return@launch
                     uploadConnection()?.let { start(it, ready) }
@@ -166,7 +154,7 @@ internal class AttachmentUploadCoordinator(
                     releaseLocalWork(self)
                 }
             }
-        jobs[key] = Work(null, job)
+        jobs[jobKey] = job
         retainLocalWork(job)
         job.start()
     }
@@ -184,89 +172,90 @@ internal class AttachmentUploadCoordinator(
         }
         val service = connection.service.attachmentService ?: return
         val key = attachment.key
-        if (attachment.reference != null || attachment.failure != null || key in jobs) return
-        val job =
-            connection.scope.launch(start = CoroutineStart.LAZY) {
-                val self = checkNotNull(currentCoroutineContext()[Job])
-                fun current() = jobs[key]?.job === self && connection.current()
-                try {
-                    val file = file(key)
-                    if (!current()) return@launch
-                    val size =
-                        withContext(Dispatchers.IO) {
-                            if (!file.isFile) throw AttachmentSourceUnavailable()
-                            file.length()
-                        }
-                    if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
-                    if (!current()) return@launch
-                    val staged =
-                        if (attachment.staged && attachment.size == size) attachment
-                        else {
-                            val finalized =
-                                withContext(Dispatchers.IO) {
-                                    finalizeStagedAttachment(attachment, file, size)
-                                }
-                            if (!current()) return@launch
-                            updateAttachment(connection, key) {
-                                it.copy(
-                                    staged = true,
-                                    size = finalized.size,
-                                    contentType = finalized.contentType,
-                                    filename = finalized.filename,
-                                )
-                            } ?: return@launch
-                        }
-                    val progress = MutableStateFlow<Int?>(null)
-                    val observer = launch {
-                        progress.collect { if (current()) setProgress(key, it) }
+        if (attachment.reference != null || attachment.failure != null) return
+        val jobKey = workspaceKey to key
+        if (jobKey in jobs) return
+        // Register the key and enter its cleanup before cancellation can skip the body.
+        connection.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val self = checkNotNull(currentCoroutineContext()[Job])
+            jobs[jobKey] = self
+            fun current() = jobs[jobKey] === self && connection.current()
+            try {
+                val file = file(key)
+                if (!current()) return@launch
+                val size =
+                    withContext(Dispatchers.IO) {
+                        if (!file.isFile) throw AttachmentSourceUnavailable()
+                        file.length()
                     }
-                    try {
-                        val reference = slots.withPermit {
-                            if (!current()) return@launch
-                            progress.value = 0
-                            service.uploadChatAttachment(file, staged) { percent ->
-                                progress.value = percent.coerceIn(0, 100)
+                if (size > MaxChatAttachmentBytes) throw AttachmentTooLarge()
+                if (!current()) return@launch
+                val staged =
+                    if (attachment.staged && attachment.size == size) attachment
+                    else {
+                        val finalized =
+                            withContext(Dispatchers.IO) {
+                                finalizeStagedAttachment(attachment, file, size)
                             }
-                        }
-                        if (current()) {
-                            val _ =
-                                updateAttachment(connection, key) {
-                                    it.copy(
-                                        reference =
-                                            if (staged.voice) voiceReference(reference.id)
-                                            else reference,
-                                    )
-                                }
-                        }
-                    } finally {
-                        observer.cancel()
+                        if (!current()) return@launch
+                        updateAttachment(connection, key) {
+                            it.copy(
+                                staged = true,
+                                size = finalized.size,
+                                contentType = finalized.contentType,
+                                filename = finalized.filename,
+                            )
+                        } ?: return@launch
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
+                val progress = MutableStateFlow<Int?>(null)
+                val observer = launch {
+                    progress.collect { if (current()) setProgress(key, it) }
+                }
+                try {
+                    val reference = slots.withPermit {
+                        if (!current()) return@launch
+                        progress.value = 0
+                        service.uploadChatAttachment(file, staged) { percent ->
+                            progress.value = percent.coerceIn(0, 100)
+                        }
+                    }
                     if (current()) {
                         val _ =
                             updateAttachment(connection, key) {
                                 it.copy(
-                                    failure =
-                                        when (error) {
-                                            is AttachmentTooLarge -> AttachmentFailure.TooLarge
-                                            is AttachmentSourceUnavailable ->
-                                                AttachmentFailure.SourceUnavailable
-                                            else -> AttachmentFailure.UploadFailed
-                                        },
+                                    reference =
+                                        if (staged.voice) voiceReference(reference.id)
+                                        else reference,
                                 )
                             }
-                        report(connection, error)
                     }
                 } finally {
-                    if (jobs[key]?.job === self) {
-                        jobs.remove(key)
-                        setProgress(key, null)
-                    }
+                    observer.cancel()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (current()) {
+                    val _ =
+                        updateAttachment(connection, key) {
+                            it.copy(
+                                failure =
+                                    when (error) {
+                                        is AttachmentTooLarge -> AttachmentFailure.TooLarge
+                                        is AttachmentSourceUnavailable ->
+                                            AttachmentFailure.SourceUnavailable
+                                        else -> AttachmentFailure.UploadFailed
+                                    },
+                            )
+                        }
+                    report(connection, error)
+                }
+            } finally {
+                if (jobs.remove(jobKey, self)) {
+                    setProgress(key, null)
+                    if (!connection.current()) store.resumeAttachment(workspaceKey, key)
                 }
             }
-        jobs[key] = Work(connection, job)
-        job.start()
+        }
     }
 }

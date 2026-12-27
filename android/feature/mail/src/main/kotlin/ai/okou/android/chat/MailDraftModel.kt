@@ -27,6 +27,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import okio.Buffer
 
 private const val GoogleRemediation = "_googleOAuthRemediation"
 private const val RecentBatchMissLimit = 64
@@ -556,7 +557,7 @@ class MailDraftModel(
         }
     }
 
-    internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+    internal suspend fun part(id: String, partId: String, maxBytes: Long): Buffer =
         partPermits.withPermit {
             try {
                 service.part(id, partId, maxBytes)

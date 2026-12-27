@@ -136,9 +136,6 @@ async function stripe(request: Request, url: URL) {
     });
   }
 
-  // Fetch sets this when it sends the encoded body. A length passed in by
-  // the SDK collides with the one added by Node before network dispatch.
-  assert.equal(request.headers.has("content-length"), false);
   const body = new URLSearchParams(await request.text());
   const id = body.get("customer")?.slice(-1);
   assert.ok(id);
@@ -365,14 +362,20 @@ const http = new BatchInterceptor({
 });
 http.apply();
 process.once("exit", () => http.dispose());
-http.on("request", async ({ request, controller }) => {
+http.on("request", async ({ request, initiator, controller }) => {
   const url = new URL(request.url);
   console.log(request.method, url.pathname);
   try {
-    assert.equal(request.redirect, "error");
+    // The Node interceptor now exposes the wire request. Check fetch options
+    // on the original Request, before Node adds the encoded body length.
+    assert.ok(initiator instanceof Request);
+    assert.equal(initiator.redirect, "error");
     if (url.origin === "https://api.clerk.com") {
       controller.respondWith(await clerk(request, url.pathname));
     } else if (url.origin === "https://api.stripe.com") {
+      if (request.method !== "GET") {
+        assert.equal(initiator.headers.has("content-length"), false);
+      }
       controller.respondWith(await stripe(request, url));
     } else {
       assert.equal(url.origin, process.env.OKOU_API_BACKEND_URL);

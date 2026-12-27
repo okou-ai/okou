@@ -8,6 +8,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   let content: Content
   /// Only the footer carries the terminal represented by this window. It has no layout cost.
   var readEventID: String?
+  var showsAvatar = false
   var animatesAvatar = false
   var isStreaming = false
   var htmlPreviewEnabled = false
@@ -21,6 +22,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   /// Avatar motion switches between `.animated` and `.still` inside the same fixed avatar frame.
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
+      && showsAvatar == other.showsAvatar
       && isStreaming == other.isStreaming
       && htmlPreviewEnabled == other.htmlPreviewEnabled
       && mediaGalleryEnabled == other.mediaGalleryEnabled
@@ -39,14 +41,14 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case earlier
     case share(ChatShareGroup, topSpacing: CGFloat)
     case message(
-      ChatMessage, showsAvatar: Bool, topSpacing: CGFloat, pendingRetry: Bool?, isSending: Bool,
+      ChatMessage, startsGroup: Bool, topSpacing: CGFloat, pendingRetry: Bool?, isSending: Bool,
       isWorkHistory: Bool = false, actions: ActionPlacement = .none,
       collapsedWorkSources: [String] = [])
-    case work(ChatWorkSection, expanded: Bool, showsAvatar: Bool, topSpacing: CGFloat)
-    case footer(ChatExecutionState, showsAvatar: Bool)
-    case failure(ChatMessage, AssistantFailureState, showsAvatar: Bool, topSpacing: CGFloat)
+    case work(ChatWorkSection, expanded: Bool, topSpacing: CGFloat)
+    case footer(ChatExecutionState, startsGroup: Bool)
+    case failure(ChatMessage, AssistantFailureState, startsGroup: Bool, topSpacing: CGFloat)
     case question(ChatElicitation)
-    case finished(label: String, showsAvatar: Bool)
+    case finished(label: String, startsGroup: Bool)
     case usage(runID: String, actionsFor: ChatMessage?)
   }
 
@@ -65,7 +67,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case .dateDivider(let id, _): "date:\(id)"
     case .earlier: "conversation-earlier"
     case .message(let message, _, _, _, _, _, _, _): message.id
-    case .work(let section, _, _, _): section.id
+    case .work(let section, _, _): section.id
     case .footer: "conversation-bottom"
     case .failure(let message, _, _, _): message.id
     case .question(let form): "question:\(form.requestID)"
@@ -90,7 +92,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
 
   var readingContentTopSpacing: CGFloat? {
     switch content {
-    case .message(_, _, let spacing, _, _, _, _, _), .work(_, _, _, let spacing),
+    case .message(_, _, let spacing, _, _, _, _, _), .work(_, _, let spacing),
       .failure(_, _, _, let spacing), .share(_, let spacing):
       spacing
     case .usage: 0
@@ -98,16 +100,10 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     }
   }
 
-  /// Sharing replaces a work header with a selection mark above the answer.
-  /// Keep the body, rather than that changing header, at the reader's offset.
+  /// Keep the answer at the reader's offset as selection changes the header.
   var sharingBodyInset: CGFloat {
-    switch content {
-    case .share(let group, _) where group.messages.first?.role == .assistant:
-      OkouAvatarSize.message + OkouSpace.sm
-    case .message(let message, true, _, _, _, _, _, _) where message.role == .assistant:
-      OkouAvatarSize.message + OkouSpace.sm
-    default: 0
-    }
+    guard showsAvatar, message?.role == .assistant else { return 0 }
+    return OkouAvatarSize.message + OkouSpace.sm
   }
 
   var isShareSelection: Bool {

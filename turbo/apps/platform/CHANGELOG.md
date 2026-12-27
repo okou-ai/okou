@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1370.0](https://github.com/okou-ai/okou/compare/app-v0.1369.0...app-v0.1370.0) (2026-12-27)
+
+
+### Features
+
+* **desktop:** open a signed-in web window from the mac status page ([#59648](https://github.com/okou-ai/okou/issues/59648)) ([3e6fac8](https://github.com/okou-ai/okou/commit/3e6fac8b80c286f9df3cab94668e508f4ca83da2))
+* show sandbox cli versions in the model picker on web, ios and android ([#60217](https://github.com/okou-ai/okou/issues/60217)) ([8c1cfcd](https://github.com/okou-ai/okou/commit/8c1cfcd2a2d807fb2dd1fc5ee5943fc66d7a36df))
+
+
+### Refactoring
+
+* **android:** read ordered for you reminders directly on android and web ([#60165](https://github.com/okou-ai/okou/issues/60165)) ([cc4069c](https://github.com/okou-ai/okou/commit/cc4069c3904a9635ff4c7d7636df8095bfda6e26))
+* **platform:** remove the demand reader queue from all lazy reads ([#60121](https://github.com/okou-ai/okou/issues/60121)) ([0b116a3](https://github.com/okou-ai/okou/commit/0b116a3fd1c5f7fc9e5de4ee2cf27cf3adfef862))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.112.0
+    * @okouai/core bumped to 8.1040.0
+    * @okouai/ui bumped to 1.38.6
+
 ## [0.1369.0](https://github.com/okou-ai/okou/compare/app-v0.1368.1...app-v0.1369.0) (2026-12-26)
 
 

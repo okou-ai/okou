@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
+import { readBuildTemplateCliVersions } from "../../../../scripts/subscription-usage-cli-capture.mjs";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -29,14 +30,20 @@ function listV2() {
 }
 
 describe("GET /api/v2/models", () => {
-  it("returns Auto and empty preferences for a member without subscriptions", async () => {
+  it("returns sandbox CLI versions alongside Auto before any subscriptions are linked", async () => {
     const member = identity();
     mocks.clerk.session(member.userId, member.orgId);
 
     const response = await accept(listV2(), [200]);
 
     expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const pinned = await readBuildTemplateCliVersions();
     expect(response.body).toStrictEqual({
+      providerClis: {
+        codex: { name: "Codex", version: pinned.codexCliVersion },
+        claude: { name: "Claude Code", version: pinned.claudeCodeVersion },
+        antigravity: { name: "Antigravity", version: pinned.agyVersion },
+      },
       preference: {
         selectedModel: null,
         serviceTier: null,
@@ -75,6 +82,10 @@ describe("GET /api/v2/models", () => {
     if (!claudeModel) {
       throw new Error("Expected a connected Claude subscription model");
     }
+    expect(first.body.providerClis?.[claudeModel.provider]).toStrictEqual({
+      name: "Claude Code",
+      version: (await readBuildTemplateCliVersions()).claudeCodeVersion,
+    });
     expect(claudeModel.availability).toBe("plan_restricted");
     expect(claudeModel.shortName).toBe(
       claudeModel.name.replace(/^Claude /u, ""),

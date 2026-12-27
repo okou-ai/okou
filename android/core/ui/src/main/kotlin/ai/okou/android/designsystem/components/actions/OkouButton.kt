@@ -59,8 +59,8 @@ import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The theming of Material's Button, FilledTonalButton and TextButton for iOS `OkouButtonStyle`:
- * amber with an ink label for the primary commit, a neutral tonal fill under an ink label for the
+ * The theming of Material's Button, FilledTonalButton and TextButton for iOS `OkouButtonStyle`: the
+ * palette's action fill and label for the primary commit, a neutral fill and ink label for the
  * rest, and an ink text action. Material keeps its ripple, focus ring and touch target; Okou sets
  * the colors, shape, type, heights and paddings. Buttons are flat: no elevation.
  */
@@ -105,9 +105,9 @@ object OkouButtonDefaults {
         val okou = LocalOkouColors.current
         return ButtonColors(
             containerColor = okou.primaryAction,
-            contentColor = okou.onPrimaryAction,
+            contentColor = okou.primaryActionLabel,
             disabledContainerColor = okou.primaryAction.copy(alpha = DisabledAlpha),
-            disabledContentColor = okou.onPrimaryAction.copy(alpha = DisabledAlpha),
+            disabledContentColor = okou.primaryActionLabel.copy(alpha = DisabledAlpha),
         )
     }
 
@@ -153,8 +153,9 @@ internal enum class OkouButtonKind {
 
 /**
  * A control's fill as iOS presses it: over 150 ms it deepens from [container] to [pressedContainer]
- * (`primary-pressed` on amber, the `state-pressed` layer on a neutral fill), under Material's own
- * ripple. Interpolation stays in the draw phase so animation frames do not recompose the control.
+ * (`primary-pressed` on the action fill, the `state-pressed` layer on a neutral fill), under
+ * Material's own ripple. Interpolation stays in the draw phase so animation frames do not recompose
+ * the control.
  */
 @Composable
 internal fun Modifier.okouPressedBackground(
@@ -282,9 +283,7 @@ internal fun OkouButtonFrame(
             OkouButtonKind.Tonal -> okou.tokens.statePressed.compositeOver(colors.containerColor)
             OkouButtonKind.Text -> colors.containerColor
         }
-    val focusRing =
-        if (active && kind == OkouButtonKind.Primary) okou.onPrimaryAction
-        else MaterialTheme.colorScheme.onSurface
+    val primary = active && kind == OkouButtonKind.Primary
     val frameModifier =
         modifier
             .heightIn(min = minHeight)
@@ -297,7 +296,10 @@ internal fun OkouButtonFrame(
                 } else Modifier,
             )
     val activate = if (active) onClick else NoOpClick
-    WithButtonFocusOutline(focusRing) {
+    WithButtonFocusOutline(
+        if (primary) okou.primaryActionLabel else MaterialTheme.colorScheme.onSurface,
+        rippleColor = if (primary) okou.primaryActionRipple else Color.Unspecified,
+    ) {
         OkouButtonContainer(
             onClick = activate,
             modifier = frameModifier,

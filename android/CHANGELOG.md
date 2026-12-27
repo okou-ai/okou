@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.220.0](https://github.com/okou-ai/okou/compare/android-v0.219.0...android-v0.220.0) (2026-12-27)
+
+
+### Features
+
+* show sandbox cli versions in the model picker on web, ios and android ([#60217](https://github.com/okou-ai/okou/issues/60217)) ([8c1cfcd](https://github.com/okou-ai/okou/commit/8c1cfcd2a2d807fb2dd1fc5ee5943fc66d7a36df))
+
+
+### Bug Fixes
+
+* **android:** coalesce handoff, proactive and recovery reads across retry delays ([#60071](https://github.com/okou-ai/okou/issues/60071)) ([e9e0355](https://github.com/okou-ai/okou/commit/e9e03559cb8aeee52b93eec555fe62e0a666ddf1))
+* **android:** coalesce mail draft refreshes across retries and stop on access loss ([#60069](https://github.com/okou-ai/okou/issues/60069)) ([c3326cf](https://github.com/okou-ai/okou/commit/c3326cf4df94552c80ede1e4789cdfb688420894))
+* **android:** derive the debug catalog avatar initial from the displayed account ([#60167](https://github.com/okou-ai/okou/issues/60167)) ([2ee28d6](https://github.com/okou-ai/okou/commit/2ee28d613ccaa1c1d6b2c4752bd31cdc8a02b0e4))
+* **android:** isolate quick actions from the exported launcher ([#60171](https://github.com/okou-ai/okou/issues/60171)) ([db6955a](https://github.com/okou-ai/okou/commit/db6955a43522739541612ee39fc42a49f1682cd5))
+* **android:** keep retyped drafts visible during send motion ([#60173](https://github.com/okou-ai/okou/issues/60173)) ([f4d91bf](https://github.com/okou-ai/okou/commit/f4d91bfa3ac5cf8ffb50b4183ce233c6830b0216))
+* **android:** keep site sharing permissions current across link sources ([#60100](https://github.com/okou-ai/okou/issues/60100)) ([12a5d7b](https://github.com/okou-ai/okou/commit/12a5d7bf37ca5d98178da6e81f25b7180d6db664)) [#60041](https://github.com/okou-ai/okou/issues/60041)
+* **android:** mark codex usage reset confirmations as destructive ([#60174](https://github.com/okou-ai/okou/issues/60174)) ([a9342cb](https://github.com/okou-ai/okou/commit/a9342cbfc70cda3d894ab0d0de2a06f1d85f6ce8))
+* **android:** preserve newer thread drafts when retrying rejected messages ([#60146](https://github.com/okou-ai/okou/issues/60146)) ([a396d8e](https://github.com/okou-ai/okou/commit/a396d8e58f69aa40fa3d152914dca61085c1ca97))
+* **android:** preserve replenished codex credits on reset replay ([#60169](https://github.com/okou-ai/okou/issues/60169)) ([d6b28e0](https://github.com/okou-ai/okou/commit/d6b28e03457672db3dab4f534a5cf2e39d0dc15d))
+* **android:** stabilize cold optimized apk and aab builds in ci ([#60172](https://github.com/okou-ai/okou/issues/60172)) ([2ffb74a](https://github.com/okou-ai/okou/commit/2ffb74a9b5fa45984a67930175e204eb07767a7d))
+* **android:** validate native file and media picker results before reading ([#60170](https://github.com/okou-ai/okou/issues/60170)) ([5db2c14](https://github.com/okou-ai/okou/commit/5db2c14368b11abae546caaa92fa28957c9f285c))
+
+
+### Refactoring
+
+* **android:** extract for you into :feature:for-you ([#60162](https://github.com/okou-ai/okou/issues/60162)) ([5f7efaa](https://github.com/okou-ai/okou/commit/5f7efaa02bae72a15cc3eb5ebb7419faf77742d9))
+* **android:** isolate for you actions and model tests from workspace services ([#60158](https://github.com/okou-ai/okou/issues/60158)) ([2f2c6b9](https://github.com/okou-ai/okou/commit/2f2c6b9d21d2948c5ffa80d6ef500cd3f0669b67))
+* **android:** read ordered for you reminders directly on android and web ([#60165](https://github.com/okou-ai/okou/issues/60165)) ([cc4069c](https://github.com/okou-ai/okou/commit/cc4069c3904a9635ff4c7d7636df8095bfda6e26))
+* **android:** remove unused ConversationCardTracker.launchCoalesced ([#60182](https://github.com/okou-ai/okou/issues/60182)) ([9fc1dbf](https://github.com/okou-ai/okou/commit/9fc1dbf75dceee48a63c5d08163faa6ca939c2f8))
+* **android:** separate workspace model assembly from session transitions ([#60181](https://github.com/okou-ai/okou/issues/60181)) ([699bbae](https://github.com/okou-ai/okou/commit/699bbae1ec7e1ba79d761096382208e98c5cc298))
+* **node:** unify file service behavior across desktop and android ([#60116](https://github.com/okou-ai/okou/issues/60116)) ([6091b5a](https://github.com/okou-ai/okou/commit/6091b5a4fdf642ad7de0e56d12814f716f882a03))
+
+
+### Performance Improvements
+
+* **android:** compose archive directory rows on demand ([#60144](https://github.com/okou-ai/okou/issues/60144)) ([f4a678e](https://github.com/okou-ai/okou/commit/f4a678ea8d9d51a550424059e2d08c12de4cbbe0))
+* **android:** fold the composer on the send animation clock ([#60147](https://github.com/okou-ai/okou/issues/60147)) ([be9d8a7](https://github.com/okou-ai/okou/commit/be9d8a7d510316f856aaafde5190b6424c060dc1))
+* **android:** tune ci gradle heap and expand app-jvm-tests to 8 shards ([#60161](https://github.com/okou-ai/okou/issues/60161)) ([37cf86c](https://github.com/okou-ai/okou/commit/37cf86ccde1ef7e6b99833a3b828170b1049c0b1))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.219.0](https://github.com/okou-ai/okou/compare/android-v0.218.1...android-v0.219.0) (2026-12-26)
 
 

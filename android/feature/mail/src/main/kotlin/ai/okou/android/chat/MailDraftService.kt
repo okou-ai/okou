@@ -36,6 +36,7 @@ import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItemOutco
 import ai.okou.android.api.parseHttpsUrl
 import android.net.Uri
 import java.io.File
+import java.io.IOException
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -49,6 +50,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.ResponseBody
+import okio.Buffer
 import retrofit2.Response
 
 enum class MailDraftProvider {
@@ -312,7 +314,8 @@ interface MailDraftService {
 
     suspend fun delete(id: String)
 
-    suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray
+    /** Returns a complete inline part in a fresh buffer owned by the caller. */
+    suspend fun part(id: String, partId: String, maxBytes: Long): Buffer
 
     /**
      * Returns the SHA-256 of the downloaded bytes. The part route does not pin a message revision.
@@ -398,8 +401,16 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
         transport.writeNoContent(service) { deleteMailDraft(it, id) }
     }
 
-    override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
-        readPart(id, partId, maxBytes) { it.bytes() }
+    override suspend fun part(id: String, partId: String, maxBytes: Long): Buffer =
+        readPart(id, partId, maxBytes) { body ->
+            val buffer = Buffer()
+            val expected = body.contentLength()
+            val read = body.source().readAll(buffer)
+            if (expected != -1L && read != expected) {
+                throw IOException("Expected $expected bytes for mail part but received $read")
+            }
+            buffer
+        }
 
     override suspend fun downloadPart(
         id: String,

@@ -1116,8 +1116,8 @@
       "title": "Restaurar o plano {{plan}}?"
     },
     "sidebar": {
-      "description": "Mais créditos e computadores na nuvem",
       "getPlan": "Fazer upgrade para {{plan}}",
+      "proDescription": "Mais créditos todo mês",
       "topUpFrom": "Recarregar a partir de {{amount}}"
     },
     "toasts": {
@@ -3170,26 +3170,33 @@
   },
   "computers": {
     "active": "Minhas conversas ativas",
+    "available": "Disponíveis",
     "busy": "Todos os computadores Okou estão ocupados",
     "buy": "Aumentar limite · {{price}} / mês",
     "capacityDescription": "Os computadores Okou podem navegar na web e executar código na nuvem. Apenas tarefas em andamento ocupam um computador. Quando a tarefa termina, o computador é liberado automaticamente.",
     "cloud": "Computadores do Okou",
     "connect": "Conectar dispositivo",
     "description": "O Okou pode trabalhar na nuvem ou usar os aplicativos e arquivos de um dispositivo conectado.",
+    "deviceDescription": "Conecte um dispositivo para usar os apps e arquivos dele no chat.",
+    "devices": "Dispositivos",
     "empty": "Nenhuma conversa ativa. Inicie uma conversa para dar uma tarefa ao Okou.",
+    "firstDevice": "Conecte seu primeiro dispositivo",
     "fullAdmin": "Peça a um administrador do espaço de trabalho para fazer o upgrade.",
     "fullRemove": "Você pode conectar até {{limit}} dispositivos. Remova um antes de conectar outro.",
     "fullTitle": "Limite de dispositivos atingido",
     "fullUpgrade": "Seu limite é {{limit}}. Faça upgrade para o plano {{plan}} e conecte até {{next}} dispositivos por pessoa.",
     "increase": "Aumentar limite",
+    "inUse": "{{active}} de {{limit}} em uso",
     "limit": "Limite de computadores Okou ativos",
     "manage": "Gerenciar limite",
+    "manageComputers": "Gerenciar computadores",
     "members": "Ver uso",
     "mine": "Meus dispositivos",
     "myHint": "Inicie uma conversa em um dispositivo conectado para usar aplicativos e arquivos locais.",
     "noneShared": "Nenhum dispositivo compartilhado com você",
     "okou": "Computadores Okou",
     "one": "Cada tarefa ativa requer um computador Okou. Tarefas concluídas não contam para o limite.",
+    "other": "Outros",
     "others": "Outros membros",
     "plan": "Até {{slots}} computadores Okou ativos",
     "privacy": "Todos na sua organização compartilham o Okou Cloud Computer, mas os dados de cada usuário ficam totalmente isolados. Compartilhar computadores na nuvem não permite que outros membros vejam seus dados ou conversas.",
@@ -3202,9 +3209,12 @@
     "registered": "{{used}} de {{limit}} registrados",
     "rule": "Cada tarefa usa um computador na nuvem até terminar.",
     "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
+    "settings": "Computadores",
+    "sharedPrivacy": "Os computadores na nuvem são compartilhados. Seus chats e arquivos continuam privados.",
     "team": "Compartilhados comigo",
     "teamHint": "Use os dispositivos compartilhados com você conforme as permissões concedidas.",
     "title": "Computador",
+    "unlimited": "{{active}} em uso · Sem limite",
     "usage": "{{active}} / {{limit}} ativos no espaço de trabalho",
     "view": "Ver computadores e dispositivos",
     "waitHint": "Todos os computadores na nuvem estão ocupados. As novas tarefas começam automaticamente quando um fica livre.",
@@ -5434,12 +5444,9 @@
     "upgrade": {
       "action": "Fazer upgrade para {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} créditos por mês",
-        "emailSupport": "Suporte por e-mail",
         "keepUsagePacks": "Mantenha os pacotes de uso atuais dos membros",
         "prioritySupport": "Suporte prioritário"
       },
-      "proDescription": "Plano Pro com um pacote de uso por membro de {{price}}.",
       "recommended": "Recomendado",
       "teamDescription": "Execute mais tarefas em paralelo com o Team."
     }
@@ -5943,7 +5950,6 @@
         "disconnectTitle": "Desconectar {{account}}?",
         "loadError": "Não foi possível carregar suas contas.",
         "loadingAccounts": "Carregando contas…",
-        "managePlans": "Gerenciar planos",
         "noAccounts": "Nenhuma conta conectada.",
         "ownPlan": "Usar seu próprio plano",
         "reconnectAccount": "Reconectar",

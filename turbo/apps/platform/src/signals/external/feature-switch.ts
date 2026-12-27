@@ -45,8 +45,18 @@ const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
 export const chatExternalLinkCopy$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
 });
+// Pick the transcript layout on the first render, including loading skeletons.
+export const chatReplyLayout$ = computed((get) => {
+  const switches = get(loadedFeatureSwitches$);
+  const nameLine = switches[FeatureSwitchKey.ChatReplyNameLine];
+  const hideAvatar = switches[FeatureSwitchKey.HideChatReplyAvatar];
+  return { nameLine, hideAvatar, avatarColumn: !nameLine && !hideAvatar };
+});
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
+});
+export const workspaceComputers$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceComputers];
 });
 export const workspacePanelShortcut$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelShortcut];

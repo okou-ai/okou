@@ -37,6 +37,7 @@ data class DefaultModelChoice(
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
     val provider: ModelProvider = ModelProvider.BUILT_IN,
+    val providerLabel: String? = null,
 )
 
 data class DefaultModelOptions(
@@ -70,6 +71,7 @@ private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
                 supportsUltrafast = ModelTier.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
                 provider = model.provider,
+                providerLabel = response.providerLabels[model.provider.key],
             )
         }
     return DefaultModelOptions(choices)
@@ -82,38 +84,43 @@ enum class DefaultModelNotice {
 /** The current workspace owner keeps optimistic writes in memory until they are confirmed. */
 class DefaultModelSave
 internal constructor(
-    val request: DefaultModelPreferenceUpdate,
+    selectedModel: String?,
+    serviceTier: ModelServiceTier?,
     internal val pendingEfforts: Map<String, ModelEffort>,
 ) {
-    constructor(request: DefaultModelPreferenceUpdate) : this(request, pendingEfforts(request))
+    val request =
+        DefaultModelPreferenceUpdate(
+            selectedModel,
+            serviceTier,
+            selectedModel?.let { id -> pendingEfforts[id]?.let { ModelSettingsPatch(id, it) } },
+        )
+
+    internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
+        val tier = request.serviceTier?.takeIf { choice?.fastMultiplier != null }
+        // Eviction can leave the catalog unknown while a replacement read is in flight.
+        val unsupported =
+            request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
+        if (tier == request.serviceTier && unsupported == null) return this
+        return DefaultModelSave(
+            request.selectedModel,
+            tier,
+            if (unsupported == null) pendingEfforts else pendingEfforts - unsupported.model,
+        )
+    }
 
     internal fun afterConfirmed(
         confirmedPatch: ModelSettingsPatch?,
         accepted: Boolean,
     ): DefaultModelSave {
-        val remainingEfforts =
-            if (
-                accepted &&
-                    confirmedPatch != null &&
-                    pendingEfforts[confirmedPatch.model] == confirmedPatch.effort
-            ) {
-                pendingEfforts - confirmedPatch.model
-            } else {
-                pendingEfforts
-            }
-        val patch = request.modelSettingsPatch
-        val nextRequest =
-            if (patch != null && patch.model !in remainingEfforts) {
-                request.copy(modelSettingsPatch = null)
-            } else {
-                request
-            }
-        return DefaultModelSave(nextRequest, remainingEfforts)
+        if (!accepted || confirmedPatch == null) return this
+        if (pendingEfforts[confirmedPatch.model] != confirmedPatch.effort) return this
+        return DefaultModelSave(
+            request.selectedModel,
+            request.serviceTier,
+            pendingEfforts - confirmedPatch.model,
+        )
     }
 }
-
-private fun pendingEfforts(request: DefaultModelPreferenceUpdate): Map<String, ModelEffort> =
-    request.modelSettingsPatch?.let { mapOf(it.model to it.effort) }.orEmpty()
 
 data class DefaultModelState(
     val record: DefaultModelRecord? = null,
@@ -233,56 +240,37 @@ class DefaultModelSettings(
         } else if (value.selected?.id == id || choice?.canSelect != true) {
             return
         }
-        submit(id, fast = false, choice = choice)
+        submit(choice, fast = false)
     }
 
     fun effort(effort: ModelEffort) {
         val value = mutable.value
         val choice = value.selected ?: return
         if (!choice.canSelect || effort !in choice.efforts || effort == value.effort) return
-        submit(choice.id, value.fast, choice, effort)
+        submit(choice, value.fast, effort)
     }
 
     fun fast(enabled: Boolean) {
         val value = mutable.value
         val choice = value.selected ?: return
         if (!choice.canSelect || choice.fastMultiplier == null || enabled == value.fast) return
-        submit(choice.id, enabled, choice)
+        submit(choice, enabled)
     }
 
     private fun submit(
-        id: String?,
-        fast: Boolean,
         choice: DefaultModelChoice?,
+        fast: Boolean,
         effort: ModelEffort? = null,
     ) {
         val current = mutable.value
         if (current.record == null || !authorized()) return
         val existingEfforts = current.save?.pendingEfforts.orEmpty()
         val nextEfforts =
-            when {
-                choice == null -> existingEfforts
-                effort != null -> existingEfforts + (choice.id to effort)
-                else -> {
-                    val queued = existingEfforts[choice.id]
-                    if (queued != null && queued !in choice.efforts) existingEfforts - choice.id
-                    else existingEfforts
-                }
-            }
-        val patch = choice?.let { model ->
-            nextEfforts[model.id]?.let { ModelSettingsPatch(model.id, it) }
-        }
-        val request =
-            DefaultModelPreferenceUpdate(
-                id,
-                if (fast) ModelServiceTier.PRIORITY else null,
-                patch,
-            )
-        mutable.value =
-            current.copy(
-                save = DefaultModelSave(request, nextEfforts),
-                saveFeedback = null,
-            )
+            if (choice != null && effort != null) existingEfforts + (choice.id to effort)
+            else existingEfforts
+        val tier = if (fast) ModelServiceTier.PRIORITY else null
+        val save = DefaultModelSave(choice?.id, tier, nextEfforts).withSupportedOptions(choice)
+        mutable.value = current.copy(save = save, saveFeedback = null)
         synchronizeSaves()
     }
 
@@ -519,15 +507,10 @@ class DefaultModelSettings(
                 ) {
                     val current = mutable.value
                     if (!authorized() || current.save !== save) return@attemptCoalescedWrite
-                    if (
-                        save.request.serviceTier != null && current.selected?.fastMultiplier == null
-                    ) {
-                        // Capability can change while a save waits for its turn or retries.
-                        save =
-                            DefaultModelSave(
-                                save.request.copy(serviceTier = null),
-                                save.pendingEfforts,
-                            )
+                    // The catalog can change while this save is queued or waiting to retry.
+                    val supported = save.withSupportedOptions(current.selected)
+                    if (supported !== save) {
+                        save = supported
                         mutable.value = current.copy(save = save)
                     }
                     val request = save.request

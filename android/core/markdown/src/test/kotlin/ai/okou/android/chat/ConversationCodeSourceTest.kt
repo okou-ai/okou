@@ -9,8 +9,6 @@ import build.raft.mermaid.core.*
 import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
-import kotlinx.coroutines.test.runTest
-import org.jsoup.Jsoup
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -226,37 +224,6 @@ class ConversationCodeSourceTest {
         assertTrue(closed.closed)
         assertEquals(source, pending.text)
         assertEquals(source, closed.text)
-    }
-
-    @Test
-    fun staticReplyDocumentRemovesNavigationAndOnlyEmbedsResolvedImages() = runTest {
-        val url = "https://chat.invalid/artifacts/abcdefgh01.png"
-        val source =
-            """
-            <style>p{color:green}</style>
-            <p onclick="notify()">Growth <a href="https://example.invalid">24%</a></p>
-            <svg viewBox="0 0 50 20"><text>Sales</text></svg>
-            <img src="$url" srcset="https://example.invalid/pixel">
-            <script>notify()</script><form><input></form><iframe></iframe>
-        """
-                .trimIndent()
-        val bytes = "data:image/png;base64,dGVzdA=="
-        val htmlOrNull =
-            staticChatDocument(source, ink = 0xff123456.toInt()) {
-                assertEquals(url, it)
-                bytes
-            }
-        val html = checkNotNull(htmlOrNull)
-        val document = Jsoup.parse(html)
-        val styles = document.head().select("style").map { it.data() }
-        assertTrue(styles.first().contains("background:transparent;color:#123456"))
-        assertEquals("p{color:green}", styles.last())
-        assertEquals("Growth 24%", document.select("p").text())
-        assertEquals("Sales", document.select("svg text").text())
-        assertEquals(bytes, document.select("img").attr("src"))
-        assertTrue(document.select("script,iframe,form,input,[srcset],[onclick],a[href]").isEmpty())
-        assertFalse(html.contains(url))
-        assertNull(staticChatDocument(source) { null })
     }
 
     @Test

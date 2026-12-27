@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.58.0](https://github.com/okou-ai/okou/compare/desktop-v1.57.4...desktop-v1.58.0) (2026-12-27)
+
+
+### Features
+
+* **desktop:** open a signed-in web window from the mac status page ([#59648](https://github.com/okou-ai/okou/issues/59648)) ([3e6fac8](https://github.com/okou-ai/okou/commit/3e6fac8b80c286f9df3cab94668e508f4ca83da2))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.57.4](https://github.com/okou-ai/okou/compare/desktop-v1.57.3...desktop-v1.57.4) (2026-12-26)
 
 ### Release Dependencies

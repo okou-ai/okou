@@ -1105,8 +1105,8 @@
       "title": "{{plan}} 플랜을 복원하시겠습니까?"
     },
     "sidebar": {
-      "description": "더 많은 크레딧과 클라우드 컴퓨터",
       "getPlan": "{{plan}} 플랜으로 업그레이드",
+      "proDescription": "매월 더 많은 크레딧 제공",
       "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
@@ -3110,26 +3110,33 @@
   },
   "computers": {
     "active": "내 활성 채팅",
+    "available": "사용 가능",
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
     "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
     "cloud": "Okou 클라우드 컴퓨터",
     "connect": "기기 연결",
     "description": "Okou는 클라우드에서 작업하거나 연결한 기기의 앱과 파일을 사용할 수 있습니다.",
+    "deviceDescription": "기기를 연결하면 채팅에서 해당 기기의 앱과 파일을 사용할 수 있습니다.",
+    "devices": "기기",
     "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
+    "firstDevice": "첫 기기 연결",
     "fullAdmin": "워크스페이스 관리자에게 업그레이드를 요청하세요.",
     "fullRemove": "최대 {{limit}}대까지 연결할 수 있습니다. 새 기기를 연결하려면 먼저 한 대를 삭제하세요.",
     "fullTitle": "기기 연결 한도에 도달했습니다",
     "fullUpgrade": "현재 1인당 최대 {{limit}}대까지 연결할 수 있습니다. {{plan}} 요금제로 업그레이드하면 1인당 최대 {{next}}대까지 연결할 수 있습니다.",
     "increase": "동시 사용 한도 늘리기",
+    "inUse": "{{limit}}대 중 {{active}}대 사용 중",
     "limit": "Okou 컴퓨터 동시 사용 한도",
     "manage": "동시 사용 한도 관리",
+    "manageComputers": "컴퓨터 관리",
     "members": "사용량 보기",
     "mine": "내 기기",
     "myHint": "연결된 기기에서 채팅을 시작해 로컬 앱과 파일을 사용하세요.",
     "noneShared": "나에게 공유된 기기가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
+    "other": "다른 사람",
     "others": "다른 멤버",
     "plan": "Okou 컴퓨터 최대 {{slots}}대 동시 사용",
     "privacy": "조직의 모든 구성원이 Okou Cloud Computer를 함께 사용하지만 사용자별 데이터는 완전히 분리됩니다. 클라우드 컴퓨터를 공유해도 다른 구성원은 내 데이터나 채팅 내용을 볼 수 없습니다.",
@@ -3140,9 +3147,12 @@
     "registered": "{{limit}}대 중 {{used}}대 등록",
     "rule": "각 작업은 완료될 때까지 클라우드 컴퓨터 한 대를 사용합니다.",
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
+    "settings": "컴퓨터",
+    "sharedPrivacy": "클라우드 컴퓨터는 공유되지만 채팅과 파일은 비공개로 유지됩니다.",
     "team": "나에게 공유된 기기",
     "teamHint": "소유자가 허용한 범위에서 공유받은 기기를 사용하세요.",
     "title": "컴퓨터",
+    "unlimited": "{{active}}대 사용 중 · 무제한",
     "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
     "view": "클라우드 컴퓨터 및 기기 보기",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
@@ -5355,12 +5365,9 @@
     "upgrade": {
       "action": "{{plan}}으로 업그레이드",
       "features": {
-        "creditsPerMonth": "월 {{credits}} 크레딧",
-        "emailSupport": "이메일 지원",
         "keepUsagePacks": "현재 멤버 사용량 팩 유지",
         "prioritySupport": "우선 지원"
       },
-      "proDescription": "{{price}} 멤버 사용량 팩이 포함된 Pro 요금제입니다.",
       "recommended": "추천",
       "teamDescription": "Team으로 더 많은 작업을 동시에 실행하세요."
     }
@@ -5861,7 +5868,6 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",
-        "managePlans": "요금제 관리",
         "noAccounts": "연결된 계정이 없습니다.",
         "ownPlan": "내 요금제로 실행",
         "reconnectAccount": "다시 연결",

@@ -250,6 +250,113 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         }
 
     @Test
+    fun deviceVerificationWaitsForRetryAfterBeyondCodeExpiry() =
+        runTest(timeout = 15.seconds) {
+            withDeviceExpiringDuringRetryAfter(expectedPollTimes = listOf(2_000L, 11_000L)) {
+                model,
+                attempt ->
+                val verifying = ConnectorAuthorization.DeviceVerification(attempt)
+                assertEquals(verifying, model.uiState.value.action?.authorization)
+                assertEquals(false, model.uiState.value.action?.busy)
+
+                advanceAndRun(4_999)
+                assertEquals(verifying, model.uiState.value.action?.authorization)
+                assertEquals(false, model.uiState.value.action?.busy)
+                advanceAndRun(1)
+                val result = model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                assertEquals(CONNECTOR_DEVICE_ACCOUNT, result.action?.target?.connectionId)
+            }
+        }
+
+    @Test
+    fun resumingDeviceVerificationHonorsEachServerDeadline() =
+        runTest(timeout = 15.seconds) {
+            withDeviceExpiringDuringRetryAfter(
+                retryAfterSeconds = listOf(9, 7),
+                expectedPollTimes = listOf(2_000L, 11_000L, 18_000L),
+            ) { model, _ ->
+                model.pause()
+                advanceAndRun(2_000)
+                model.resume()
+                model.uiState.first { it.action?.busy == true }
+                model.uiState.first {
+                    it.action?.problem == ConnectorProblem.VerificationPending && !it.action.busy
+                }
+
+                advanceAndRun(2_000)
+                model.pauseAndResume()
+                model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+            }
+        }
+
+    @Test
+    fun dismissingDeviceVerificationCancelsTheDeferredCheck() =
+        runTest(timeout = 15.seconds) {
+            withDeviceExpiringDuringRetryAfter { model, _ ->
+                model.dismissAction()
+                advanceAndRun(5_000)
+                assertNull(model.uiState.value.action)
+            }
+        }
+
+    @Test
+    fun losingAuthorizationWhileWaitingForDeviceVerificationClearsTheAttempt() =
+        runTest(timeout = 15.seconds) {
+            var authorized = true
+            withDeviceExpiringDuringRetryAfter(authorized = { authorized }) { model, _ ->
+                authorized = false
+                advanceAndRun(5_000)
+                assertNull(model.uiState.value.action)
+            }
+        }
+
+    @Test
+    fun rateLimitedDeviceCodeExpiresWithoutVerification() =
+        runTest(timeout = 15.seconds) {
+            withDeviceExpiringDuringRetryAfter(status = 429) { model, _ ->
+                assertEquals(
+                    ConnectorProblem.DeviceCodeExpired,
+                    model.uiState.value.action?.problem,
+                )
+                assertNull(model.uiState.value.action?.authorization)
+                advanceAndRun(5_000)
+            }
+        }
+
+    private suspend fun TestScope.withDeviceExpiringDuringRetryAfter(
+        status: Int = 503,
+        retryAfterSeconds: List<Int> = listOf(9),
+        authorized: () -> Boolean = { true },
+        expectedPollTimes: List<Long> = listOf(2_000L),
+        block: suspend (ConnectorModel, ConnectorAuthorization.Device) -> Unit,
+    ) {
+        val pollTimes = ConcurrentLinkedQueue<Long>()
+        withVirtualModel(
+            CONNECTOR_DEVICE_EXAMPLE,
+            includeGrantExamples = true,
+            authorized = authorized,
+            configure = {
+                it.devicePollInterval = 2
+                it.deviceExpiresIn = 6
+                it.devicePollStatus = "complete"
+            },
+        ) { fixture, model ->
+            fixture.devicePollHandler = { attempt ->
+                pollTimes.add(testScheduler.currentTime)
+                retryAfterSeconds.getOrNull(attempt - 1)?.let {
+                    MockResponse().setResponseCode(status).setHeader("Retry-After", it)
+                }
+            }
+            val device = model.startAndOpenBrowser<ConnectorAuthorization.Device>("device-auth")
+            model.uiState.first { it.action?.authorization !is ConnectorAuthorization.Device }
+            assertEquals(6_000L, currentTime)
+            block(model, device)
+            assertEquals(expectedPollTimes, pollTimes.toList())
+            assertEquals(1, fixture.deviceStartRequests.get())
+        }
+    }
+
+    @Test
     fun builtInReceiptReadbackIncompatibleResponseClearsReconcilingWithoutLooping() =
         runTest(timeout = 15.seconds) {
             withVirtualModel("gmail") { fixture, model ->

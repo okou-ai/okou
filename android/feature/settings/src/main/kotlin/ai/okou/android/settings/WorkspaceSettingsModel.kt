@@ -88,6 +88,7 @@ data class ConversationSwitches(
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
+    val hideChatReplyAvatar: Boolean = false,
 )
 
 private val conversationSwitchKeys =
@@ -98,6 +99,7 @@ private val conversationSwitchKeys =
         "_geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
+        "hideChatReplyAvatar",
     )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -108,6 +110,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         googleAi = "_geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
+        hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -195,10 +198,12 @@ class WorkspaceSettingsModel(
             ::reportSessionFailure,
             ::onAccountsChanged,
         )
+    // Do not flash a portrait before we restore the workspace's confirmed switches.
+    private val pendingSwitches = ConversationSwitches(hideChatReplyAvatar = true)
     val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
-            .map { it.conversationOptions.value ?: ConversationSwitches() }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, ConversationSwitches())
+            .map { it.conversationOptions.value ?: pendingSwitches }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, pendingSwitches)
     val emailSubscription =
         EmailSubscriptionSettings(
             viewModelScope,
@@ -467,6 +472,8 @@ class WorkspaceSettingsModel(
                                 chatForms = switches["chatForms"] ?: base.chatForms,
                                 chatMediaGallery =
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
+                                hideChatReplyAvatar =
+                                    switches["hideChatReplyAvatar"] ?: base.hideChatReplyAvatar,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect

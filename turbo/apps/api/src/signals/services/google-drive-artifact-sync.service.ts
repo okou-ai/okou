@@ -35,6 +35,7 @@ import {
 
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { inferMimetype } from "../../lib/mimetype";
 import {
   badRequestMessage,
@@ -47,7 +48,13 @@ import {
   isArtifactKeyV2,
 } from "../../lib/file-url";
 import { writeDb$ } from "../external/db";
-import { downloadHostedSitesS3Buffer, downloadS3Buffer } from "../external/s3";
+import {
+  downloadHostedSitesS3Buffer,
+  downloadS3Buffer,
+  openS3ObjectStream$,
+  s3ObjectHead$,
+  type S3ObjectStreamSource,
+} from "../external/s3";
 import {
   createDeferredPromise,
   onRejection,
@@ -680,12 +687,20 @@ interface ArtifactFileRow {
 interface ArtifactS3Object {
   readonly bucketName: string;
   readonly key: string;
+  readonly revision?: { readonly byteLength: number; readonly etag: string };
 }
 
-interface ResolvedArtifactContent {
+type DriveFile = Buffer | S3ObjectStreamSource;
+
+interface ResolvedArtifactContent<File = Buffer> {
   readonly contentType: string;
-  readonly file: Buffer;
+  readonly file: File;
   readonly filename: string;
+}
+
+interface DriveUploadPlan {
+  readonly content: ResolvedArtifactContent<DriveFile>;
+  readonly conversionTarget?: GoogleWorkspaceConversionTarget;
 }
 
 interface HostedArtifactMetadata {
@@ -855,7 +870,16 @@ const resolveArtifactS3Object$ = command(
         signal,
       );
       signal.throwIfAborted();
-      return object ? { bucketName: object.bucket, key: object.key } : null;
+      if (!object) {
+        return null;
+      }
+      return {
+        bucketName: object.bucket,
+        key: object.key,
+        ...(object.etag
+          ? { revision: { byteLength: object.size, etag: object.etag } }
+          : {}),
+      };
     }
     const value = artifact.metadata.s3Key;
     if (typeof value === "string") {
@@ -1133,34 +1157,26 @@ async function ensureArtifactFolder(
   return { type: "ok", value: parentFolderId };
 }
 
-/**
- * Upload through Drive's resumable protocol.
- *
- * Multipart carries the metadata and the bytes in one request, which Drive
- * documents for files of 5 MB or less; a hosted publication routinely exceeds
- * that. Resumable declares the metadata first and sends the content against the
- * session it returns, so the size of the content stops being a property of the
- * request, and the bytes no longer have to be copied into a combined body.
- */
-async function uploadDriveFile(args: {
-  readonly accessToken: string;
-  readonly parentFolderId: string;
-  readonly filename: string;
+interface DriveUpload extends ResolvedArtifactContent<DriveFile> {
   readonly threadId: string | null;
   readonly runId: string | null;
   readonly fileId: string;
   readonly artifactId?: string;
-  readonly contentType: string;
   readonly targetMimeType?: string | undefined;
-  readonly file: Buffer;
-  readonly attempt: "initial" | "after_refresh";
-}): Promise<DriveUploadResponse | BadRequestResponse> {
+}
+
+async function openDriveUploadSession(
+  args: DriveUpload,
+  parentFolderId: string,
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<Response> {
   const metadata = JSON.stringify({
     name: args.filename,
     // Naming a Google editor type here is what asks Drive to convert; the
     // upload headers below still declare the uploaded bytes' own type.
     mimeType: args.targetMimeType ?? args.contentType,
-    parents: [args.parentFolderId],
+    parents: [parentFolderId],
     appProperties: {
       [GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY]: "true",
       ...(args.threadId
@@ -1177,107 +1193,95 @@ async function uploadDriveFile(args: {
   const sessionUrl = new URL(GOOGLE_DRIVE_UPLOAD_URL);
   sessionUrl.searchParams.set("uploadType", "resumable");
   sessionUrl.searchParams.set("fields", "id,name,mimeType,webViewLink");
-  const session = await driveFetch(sessionUrl, {
+  return await driveFetch(sessionUrl, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${args.accessToken}`,
+      Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json; charset=UTF-8",
       "X-Upload-Content-Type": args.contentType,
       "X-Upload-Content-Length": String(args.file.byteLength),
     },
     body: metadata,
-  });
-  if (!session.ok) {
-    return {
-      response: session,
-      phase: "upload_session",
-      attempt: args.attempt,
-    };
-  }
-  const location = session.headers.get("location");
-  if (!location) {
-    return badRequestMessage("Google Drive did not open an upload session");
-  }
-
-  const body = args.file;
-  const response = await driveFetch(
-    location,
-    {
-      method: "PUT",
-      headers: {
-        // Content-Length is forbidden to set explicitly; fetch derives it.
-        "Content-Type": args.contentType,
-        // A zero-length artifact has no byte range to declare, only a total.
-        ...(body.byteLength === 0
-          ? {}
-          : {
-              "Content-Range": `bytes 0-${String(body.byteLength - 1)}/${String(body.byteLength)}`,
-            }),
-      },
-      body,
-    },
-    [200, 201],
-  );
-  return {
-    response,
-    phase: "upload_content",
-    attempt: args.attempt,
-  };
-}
-
-// The Node adapter replaces global Response, but fetch keeps its native one.
-function isDriveUploadResponse(
-  response: DriveUploadResponse | BadRequestResponse,
-): response is DriveUploadResponse {
-  return "response" in response && "phase" in response;
-}
-
-async function uploadArtifactWithToken(
-  args: {
-    readonly accessToken: string;
-    readonly threadId: string | null;
-    readonly runId: string | null;
-    readonly fileId: string;
-    readonly artifactId?: string;
-    readonly filename: string;
-    readonly contentType: string;
-    readonly targetMimeType?: string | undefined;
-    readonly file: Buffer;
-    readonly attempt: "initial" | "after_refresh";
-  },
-  signal: AbortSignal,
-): Promise<DriveArtifactUploadResult> {
-  const folder = await ensureArtifactFolder(
-    {
-      accessToken: args.accessToken,
-      threadId: args.threadId,
-      attempt: args.attempt,
-    },
     signal,
-  );
-  if (isBadRequestResponse(folder) || folder.type !== "ok") {
-    return folder;
-  }
-  const response = await uploadDriveFile({
-    accessToken: args.accessToken,
-    parentFolderId: folder.value,
-    filename: args.filename,
-    threadId: args.threadId,
-    runId: args.runId,
-    fileId: args.fileId,
-    ...(args.artifactId ? { artifactId: args.artifactId } : {}),
-    contentType: args.contentType,
-    targetMimeType: args.targetMimeType,
-    file: args.file,
-    attempt: args.attempt,
   });
-  if (!isDriveUploadResponse(response)) {
-    return response;
-  }
-  if (response.response.status === 401) {
-    return { type: "unauthorized", failure: response };
-  }
-  return { type: "ok", value: response };
+}
+
+// Only open the source once Drive has accepted the session. A token refresh
+// starts a new session and needs its own stream for the same object revision.
+const uploadArtifactWithToken$ = command(
+  async (
+    { set },
+    args: DriveUpload,
+    accessToken: string,
+    attempt: DriveUploadResponse["attempt"],
+    signal: AbortSignal,
+  ): Promise<DriveArtifactUploadResult> => {
+    const folder = await ensureArtifactFolder(
+      { accessToken, threadId: args.threadId, attempt },
+      signal,
+    );
+    if (isBadRequestResponse(folder) || folder.type !== "ok") {
+      return folder;
+    }
+    const session = await openDriveUploadSession(
+      args,
+      folder.value,
+      accessToken,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!session.ok) {
+      return driveUploadResult(session, "upload_session", attempt);
+    }
+    const location = session.headers.get("location");
+    if (!location) {
+      return badRequestMessage("Google Drive did not open an upload session");
+    }
+
+    const { byteLength } = args.file;
+    const body = Buffer.isBuffer(args.file)
+      ? args.file
+      : await set(openS3ObjectStream$, args.file, signal);
+    if (body === null) {
+      return badRequestMessage(
+        "The artifact changed during upload. Try again.",
+      );
+    }
+    // Workers derive Content-Length from native R2 streams. Node's fetch
+    // needs the length and duplex option for a streamed request body.
+    const nodeStream = !Buffer.isBuffer(body) && !currentRequestRuntime();
+    const response = await driveFetch(
+      location,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": args.contentType,
+          ...(nodeStream ? { "Content-Length": String(byteLength) } : {}),
+          ...(byteLength === 0
+            ? {}
+            : {
+                "Content-Range": `bytes 0-${String(byteLength - 1)}/${String(byteLength)}`,
+              }),
+        },
+        ...(nodeStream ? { duplex: "half" } : {}),
+        body,
+        signal,
+      },
+      [200, 201],
+    );
+    return driveUploadResult(response, "upload_content", attempt);
+  },
+);
+
+function driveUploadResult(
+  response: Response,
+  phase: DriveUploadResponse["phase"],
+  attempt: DriveUploadResponse["attempt"],
+): DriveArtifactUploadResult {
+  const value = { response, phase, attempt };
+  return response.status === 401
+    ? { type: "unauthorized", failure: value }
+    : { type: "ok", value };
 }
 
 async function parseUploadResponse(
@@ -1602,12 +1606,7 @@ function resolveGoogleConversionTarget(
 function prepareDriveUpload(
   content: ResolvedArtifactContent,
   mode: GoogleDriveUploadMode,
-):
-  | BadRequestResponse
-  | {
-      readonly content: ResolvedArtifactContent;
-      readonly conversionTarget?: GoogleWorkspaceConversionTarget;
-    } {
+): BadRequestResponse | DriveUploadPlan {
   if (mode === "original") {
     return { content };
   }
@@ -1817,17 +1816,17 @@ const uploadArtifactWithRefresh$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
       readonly orgId: string;
       readonly userId: string;
-      readonly upload: Omit<
-        Parameters<typeof uploadArtifactWithToken>[0],
-        "accessToken" | "attempt"
-      >;
+      readonly upload: DriveUpload;
     },
     signal: AbortSignal,
   ) => {
     const { tokens, featureSwitchContext, orgId, userId, upload } = params;
     let accessToken = tokens.accessToken;
-    let result = await uploadArtifactWithToken(
-      { ...upload, accessToken, attempt: "initial" },
+    let result = await set(
+      uploadArtifactWithToken$,
+      upload,
+      accessToken,
+      "initial",
       signal,
     );
     signal.throwIfAborted();
@@ -1840,8 +1839,11 @@ const uploadArtifactWithRefresh$ = command(
       signal.throwIfAborted();
       if (refreshed.type === "ok") {
         accessToken = refreshed.accessToken;
-        result = await uploadArtifactWithToken(
-          { ...upload, accessToken, attempt: "after_refresh" },
+        result = await set(
+          uploadArtifactWithToken$,
+          upload,
+          accessToken,
+          "after_refresh",
           signal,
         );
         signal.throwIfAborted();
@@ -1851,13 +1853,13 @@ const uploadArtifactWithRefresh$ = command(
   },
 );
 
-const loadArtifactContent$ = command(
+const prepareArtifactUpload$ = command(
   async (
     { get, set },
     artifact: ArtifactFileRow,
     args: SyncArtifactArgs,
     signal: AbortSignal,
-  ): Promise<ResolvedArtifactContent | null> => {
+  ): Promise<DriveUploadPlan | BadRequestResponse | null> => {
     const hostedContent = await set(
       resolveHostedArtifactContent$,
       artifact,
@@ -1866,7 +1868,7 @@ const loadArtifactContent$ = command(
     );
     signal.throwIfAborted();
     if (hostedContent) {
-      return hostedContent;
+      return prepareDriveUpload(hostedContent, args.mode);
     }
     if (artifact.metadata.access === "owner-private-v1") {
       return null;
@@ -1882,12 +1884,30 @@ const loadArtifactContent$ = command(
       return null;
     }
     const filename = artifact.filename ?? artifact.externalId;
-    const file = await get(downloadS3Buffer(s3Object.bucketName, s3Object.key));
-    signal.throwIfAborted();
+    const contentType = artifact.contentType ?? inferMimetype(filename);
+    const { bucketName: bucket, key } = s3Object;
+    if (args.mode === "google") {
+      const file = await get(downloadS3Buffer(bucket, key));
+      signal.throwIfAborted();
+      return prepareDriveUpload({ filename, contentType, file }, args.mode);
+    }
+
+    // References already carry the authorized HEAD. Older direct keys need
+    // their size and validator before we can declare the Drive session.
+    let revision = s3Object.revision;
+    if (!revision) {
+      const head = await set(s3ObjectHead$, bucket, key, signal);
+      if (
+        head.kind === "missing" ||
+        head.contentLength === undefined ||
+        !head.etag
+      ) {
+        return null;
+      }
+      revision = { byteLength: head.contentLength, etag: head.etag };
+    }
     return {
-      contentType: artifact.contentType ?? inferMimetype(filename),
-      file,
-      filename,
+      content: { filename, contentType, file: { bucket, key, ...revision } },
     };
   },
 );
@@ -1904,14 +1924,13 @@ const uploadResolvedArtifact$ = command(
     signal: AbortSignal,
   ): Promise<DriveSyncResponse> => {
     const { args, artifact, tokens, featureSwitchContext } = params;
-    const content = await set(loadArtifactContent$, artifact, args, signal);
-    if (!content) {
+    const plan = await set(prepareArtifactUpload$, artifact, args, signal);
+    if (!plan) {
       return badRequestMessage(
         "This artifact file cannot be synced to Google Drive",
       );
     }
 
-    const plan = prepareDriveUpload(content, args.mode);
     if (isBadRequestResponse(plan)) {
       return plan;
     }

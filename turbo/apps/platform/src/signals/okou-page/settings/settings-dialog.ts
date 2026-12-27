@@ -5,6 +5,8 @@ import {
   refreshAuditHistory$,
   closeAuditSection$,
 } from "../../audit-page/audit-page-signals.ts";
+import { workspaceComputers$ } from "../../external/feature-switch.ts";
+import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -68,6 +70,7 @@ export const SETTINGS_SECTIONS = [
   "debug",
   "general",
   "people",
+  "computers",
   "billing",
   "usage",
   "usage-records",
@@ -83,6 +86,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const ADMIN_ONLY_SETTINGS_SECTIONS_LIST = [
   "general",
   "people",
+  "computers",
   "billing",
   "invoices",
 ] as const satisfies readonly SettingsSection[];
@@ -188,6 +192,9 @@ export const setSettingsActiveSection$ = command(
       set(reloadConnectorCatalogRelease$);
     }
     const previous = get(internalActiveSection$);
+    if (section === "computers" && previous !== section) {
+      set(reloadQueueData$);
+    }
     if (previous === "billing" && section !== "billing") {
       set(clearBillingEntry$);
     }
@@ -341,6 +348,9 @@ export const setSettingsDialogOpen$ = command(
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {
+      if (get(internalActiveSection$) === "computers") {
+        set(reloadQueueData$);
+      }
       if (get(internalActiveSection$) === "debug") {
         set(reloadConnectorCatalogRelease$);
       }
@@ -432,7 +442,10 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
       return;
     }
-    if (!isSettingsSection(value)) {
+    if (
+      !isSettingsSection(value) ||
+      (value === "computers" && !get(workspaceComputers$))
+    ) {
       set(clearBillingScrollTarget$);
       const next = new URLSearchParams(get(searchParams$));
       next.delete("settings");
