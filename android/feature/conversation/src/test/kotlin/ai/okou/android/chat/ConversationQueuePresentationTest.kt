@@ -188,7 +188,6 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         CompositionLocalProvider(
-            LocalInputModeManager provides (input ?: LocalInputModeManager.current),
             LocalWindowInfo provides
                 object : WindowInfo by window {
                     override val containerSize: IntSize
@@ -202,13 +201,17 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
                 },
         ) {
             OkouTheme {
-                ConversationQueueModal(
-                    entries.value,
-                    null,
-                    feedback?.takeIf { it.currentSnackbarData != null },
-                    queuePosition,
-                    onDismiss = {},
-                )
+                val queue: @Composable () -> Unit = {
+                    ConversationQueueModal(
+                        entries.value,
+                        null,
+                        feedback?.takeIf { it.currentSnackbarData != null },
+                        queuePosition,
+                        onDismiss = {},
+                    )
+                }
+                if (input == null) queue()
+                else CompositionLocalProvider(LocalInputModeManager provides input, content = queue)
             }
         }
     }
