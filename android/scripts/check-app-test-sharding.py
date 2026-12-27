@@ -15,7 +15,7 @@ from xml.parsers import expat
 
 DEFAULT_WEIGHT_DECISECONDS = 15  # 1.5s default for unlisted *Test.kt files
 WEIGHT_VALUE_RE = re.compile(r"^[0-9]+(?:\.[0-9])?$")
-CHECKED_SHARD_COUNTS = (2, 3, 4, 6, 8)
+CHECKED_SHARD_COUNTS = (2, 3, 4, 6, 8, 10)
 MODIFIERS = frozenset(
     {
         "public",

@@ -516,13 +516,17 @@ lint with `warningsAsErrors = true` across every Android module).
 Only `release-smoke-apk` and `release-smoke-aab` enable Parallel GC and set
 `-XX:ReservedCodeCacheSize=768m` in the Gradle JVM. Kotlin compilation and R8 share
 this JVM. The larger code cache leaves room for the JIT to compile R8 methods
-after a cold Kotlin build. This cache is separate from the 6 GiB Java heap.
-Publishing and local builds keep their default collector and code cache settings.
+after a cold Kotlin build. This cache is separate from the Java heap (`6 GiB` and
+four workers on 16 GiB 4-core `pull_request` / `push` runners; `8 GiB` and eight
+workers on 32 GiB `ubuntu-latest-8-cores` `merge_group` runners). Publishing and
+local builds keep their default collector and code cache settings.
 
 CI runs `check.sh --ci-module-tests`,
 three `check.sh --ci-feature-tests --shard <0|1|2>` shards, and `check.sh --ci-lint` on separate runners,
-each with its own four workers and heap, so core tests, feature tests, and Debug lint analysis run in
-parallel. The default local `check.sh` still runs the full suite in one Gradle invocation.
+so core tests, feature tests, and Debug lint analysis run in parallel. `lint` uses
+`ubuntu-latest-8-cores` (`-Xmx8g`, eight workers) on `merge_group` and keeps the
+4-core `ubuntu-latest` runner (`-Xmx6g`, four workers) on `pull_request` and `push`.
+The default local `check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -909,13 +913,13 @@ publishing fresh Build Cache entries. The `detect` job checks the generated pale
 before selecting or reusing Android jobs. A CSS-only edit can fail that check without starting
 Gradle. The parallel `lint` job runs the source checks with JDK 21 and the Android SDK, then Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
-CI also runs eight `app-jvm-tests` shards on separate runners with three test JVMs each.
-All eight run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
+CI also runs ten `app-jvm-tests` shards on separate runners with three test JVMs each.
+All ten run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
 compiles shared test support files plus only the `*Test.kt` files assigned to that shard via
 deterministic longest-processing-time (LPT) partitioning using
 `android/app/unit-test-shard-weights.properties`.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`, and
-`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all eight
+`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all ten
 shards to confirm every top-level `@Test` class passed once with zero omissions or duplicates.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
