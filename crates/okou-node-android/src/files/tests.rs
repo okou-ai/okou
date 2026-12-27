@@ -80,6 +80,10 @@ impl Operation for Documents {
             Some("mkdir") => {
                 Some(json!({"name":"sub","path":path,"kind":"directory","readOnly":false}))
             }
+            Some("remove") if path == "/f1/added.txt" => {
+                *self.committed.lock().unwrap() = false;
+                None
+            }
             Some("list") => {
                 let (path, directories) = match req["path"].as_str().unwrap() {
                     "~" | "/" => ("/", json!([{"name":"Reports","mount":"f1"}])),
@@ -236,14 +240,18 @@ async fn changing_query_and_limit_reuses_the_walk_but_rechecks_access() {
 }
 
 #[tokio::test]
-async fn committed_upload_refreshes_both_virtual_home_and_mounted_search() {
+async fn file_changes_refresh_home_and_mounted_search_without_a_grant_change() {
     let docs = Arc::new(Documents::default());
     let queries = [("~", "f1/added.txt"), ("/f1", "added.txt")];
-    for committed in [false, true] {
-        if committed {
+    for (change, present) in [
+        (None, false),
+        (Some("PUT /v1/fs/write"), true),
+        (Some("POST /v1/fs/remove"), false),
+    ] {
+        if let Some(change) = change {
             let reply = exchange(
                 &docs,
-                "PUT /v1/fs/write?path=/f1/added.txt HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+                &format!("{change}?path=/f1/added.txt HTTP/1.1\r\nContent-Length: 0\r\n\r\n"),
                 u64::MAX,
             )
             .await;
@@ -254,7 +262,7 @@ async fn committed_upload_refreshes_both_virtual_home_and_mounted_search() {
             let reply = exchange(&docs, &req, u64::MAX).await;
             let body: Value =
                 serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
-            if committed {
+            if present {
                 assert_eq!(body["items"][0]["path"], path);
             } else {
                 assert_eq!(body["items"], json!([]));

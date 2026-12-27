@@ -33,8 +33,8 @@ import kotlinx.serialization.json.put
 internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline: Long) {
     private val transfers = ConcurrentHashMap.newKeySet<PhoneFileTransfer>()
 
-    // A grant change retires the whole (small) index, including virtual home.
-    // Regranting the same URI must never make its old snapshot reachable again.
+    // Only grant changes invalidate an in-flight search. Rust retires cached
+    // results on file changes without revoking the caller's access.
     private var indexedRoots: List<PhoneFolder>? = null
     private var revision = 0L
 
@@ -48,7 +48,7 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
     }
 
     @Synchronized
-    fun invalidateSearch() {
+    fun invalidateSearchScope() {
         indexedRoots = null
     }
 
@@ -73,7 +73,7 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
     }
 
     fun stop() {
-        invalidateSearch()
+        invalidateSearchScope()
         transfers.forEach { it.revoke() }
     }
 }
@@ -289,25 +289,20 @@ internal class PhoneFileTransfer(
             val request = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
             val op = request.getValue("op").jsonPrimitive.content
             checkSession()
-            val result =
-                when (op) {
-                    "search" ->
-                        startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
-                    "directory" ->
-                        reply(
-                            200,
-                            checkNotNull(search)
-                                .directory(request.getValue("id").jsonPrimitive.int),
-                        )
-                    "checkSearch" -> {
-                        validateSearch()
-                        reply(200)
-                    }
-                    else -> open(op, request)
+            when (op) {
+                "search" -> startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
+                "directory" -> {
+                    val page =
+                        checkNotNull(search).directory(request.getValue("id").jsonPrimitive.int)
+                    checkSession()
+                    reply(200, page)
                 }
-            checkSession()
-            if (activeMount != null) owner.updateActivity(session)
-            result
+                "checkSearch" -> {
+                    validateSearch()
+                    reply(200)
+                }
+                else -> open(op, request)
+            }
         } catch (error: Exception) {
             reply(status(error))
         }
@@ -317,7 +312,6 @@ internal class PhoneFileTransfer(
         synchronized(owner.commitLock) {
             access()
             operation()
-            session.invalidateSearch()
         }
     }
 
@@ -358,7 +352,9 @@ internal class PhoneFileTransfer(
                         target.drop(1)
                     } else null
                 tree.change(op, relative, destination, ::commit)
-                reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
+                // As with PUT, report the commit to Rust even if cancellation
+                // races the response. Its index must reflect the change.
+                return reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
             }
             "read" -> {
                 require(relative.isNotEmpty())
@@ -385,7 +381,11 @@ internal class PhoneFileTransfer(
                 reply(200)
             }
             else -> reply(400)
-        }.also { checkGrant() }
+        }.also {
+            checkGrant()
+            checkSession()
+            if (activeMount != null) owner.updateActivity(session)
+        }
     }
 
     private fun openRead(tree: DocumentTree, file: PhoneDocument): ByteArray {

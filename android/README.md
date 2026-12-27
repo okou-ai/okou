@@ -436,27 +436,33 @@ including the mount. Listings and searches report truncation when the
 depth limit hides children. Search also omits paths over 4,096 UTF-16 code
 units before ranking matches and reports truncation. This limit applies to
 the returned relative path, so the mount counts only for home searches.
-Listings and searches omit siblings with the same display name detected
-during traversal, skip their subtrees and report truncation. A duplicate
-outside the scan budget can still make a result ambiguous. Direct access
-checks all siblings and returns `409` for ambiguous names.
-List, bounded search
-(up to 4,096 entries and 128 directories) and streamed reads use the
-storage provider. The host supports a single byte range when the opened
-descriptor reports a length. Otherwise it streams full reads to EOF and
-returns `416` for range requests. The Android search ranks literal matches
-ahead of subsequences and skips hidden and build directories. It does not
-ship the desktop index or matcher. Writes require permission, a writable
-directory descriptor from Android local storage and same-directory atomic
-replacement. A provider's create or rename flag alone is insufficient.
-Other locations display the read-only reason. The host has no shell or
-file deletion command.
+The picker and search omit ambiguous siblings detected during traversal,
+skip their subtrees and report truncation. A duplicate outside the scan
+budget can still make a result ambiguous. Direct access checks all siblings
+and returns `409` for ambiguous names. Search uses the shared Rust matcher
+and scans up to 4,096 entries and 128 directories.
+
+Use `stat` for metadata and `entries` for a paginated directory listing,
+including hidden files and empty folders. If the provider returns a partial
+cursor or more than 8,192 children, the phone cannot verify name uniqueness
+and returns an empty list with `incomplete: true`. Reads support a single
+byte range when the opened descriptor reports a length. Otherwise a full
+read streams to EOF and a range request returns `416`.
+
+Read and write access allows atomic uploads, creating directories, moving
+or renaming entries within one selected tree, and deleting files and empty
+directories. These operations require a writable directory descriptor from
+Android local storage and live permission. Other locations display the
+read-only reason. The host has no shell. See the
+[V3 file service](../docs/node-tunnel-protocol.md#svcfs) for feature negotiation.
 
 On hardware, verify the picker, persisted grants, removal from another
 workspace and renewal after revocation. On a writable local volume, check
 that cancelling a PUT preserves the previous file, and that a completed
-PUT creates or replaces it atomically. Exercise a read-only provider and
-removable storage, including unmounting during a transfer.
+PUT creates or replaces it atomically. Change a file during a search.
+The search should finish without a permission error. A new search from
+both home and the mount should reflect the change. Exercise a read-only
+provider and removable storage, including unmounting during a transfer.
 
 Before distribution, verify cutoff enforcement at native request
 and stream boundaries, sleep and network transitions, power and data costs
