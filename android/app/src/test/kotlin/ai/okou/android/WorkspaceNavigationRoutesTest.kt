@@ -234,9 +234,9 @@ internal class WorkspaceNavigationRoutesTest {
 
     @Test
     fun anOldCallbackCannotClearANewReturnToTheSameRow() {
-        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row", InputMode.Keyboard) }
+        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row") }
         val first = checkNotNull(returnFocus.pending)
-        returnFocus.returningFrom("row", InputMode.Keyboard)
+        returnFocus.returningFrom("row")
         val latest = checkNotNull(returnFocus.pending)
 
         returnFocus.finish(first)
@@ -247,13 +247,15 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
         val returns = DirectoryReturnFocus()
-        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
+        returns.returningFrom("row")
         val request = checkNotNull(returns.pending)
         val row = DirectoryReturnFocus.RowPosition("row", 3)
+        var mode = InputMode.Touch
+        val input = testInputModeManager({ mode })
         fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
             returns.restore(
                 request,
-                InputMode.Touch,
+                input,
                 requestFocus = { error("Touch should not focus the row") },
                 requestFallback = { error("Touch should not focus the fallback") },
                 refreshRow = refreshRow,
@@ -263,6 +265,7 @@ internal class WorkspaceNavigationRoutesTest {
         restore(row)
         assertSame(request, returns.pending)
         assertSame(row, request.refreshRow)
+        mode = InputMode.Keyboard
         restore(null)
         assertNull(returns.pending)
     }

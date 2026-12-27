@@ -21,8 +21,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import kotlin.enums.EnumEntries
 import kotlin.enums.enumEntries
 
@@ -169,19 +167,17 @@ fun rememberDirectoryOpeningRow(vararg inputs: Any?): MutableState<DirectoryOpen
 
 @Composable
 fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
-    val inputMode = LocalInputModeManager.current
     return rememberSaveable(
         *inputs,
         saver =
             listSaver<DirectoryReturnFocus, Any?>(
                 save = { focus ->
-                    val request = focus.pending
+                    val request = focus.pending?.takeUnless { it.revealOnly }
                     if (request == null || request.rowKey.length > MAX_SAVED_SEARCH_QUERY_CHARS)
                         emptyList()
                     else
                         listOf(
                             request.rowKey,
-                            request.inputMode == InputMode.Keyboard,
                             request.previousIndex,
                             request.rowOffset,
                         )
@@ -190,18 +186,10 @@ fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
                     DirectoryReturnFocus().also { focus ->
                         val rowKey = (fields.getOrNull(0) as? String)?.ifEmpty { null }
                         if (rowKey != null) {
-                            val mode =
-                                when (fields.getOrNull(1) as? Boolean) {
-                                    true -> InputMode.Keyboard
-                                    false -> InputMode.Touch
-                                    null -> inputMode.inputMode
-                                }
                             focus.returningFrom(
                                 rowKey,
-                                mode,
-                                keyboardOnly = false,
-                                previousIndex = fields.getOrNull(2) as? Int,
-                                rowOffset = fields.getOrNull(3) as? Int,
+                                previousIndex = fields.getOrNull(1) as? Int,
+                                rowOffset = fields.getOrNull(2) as? Int,
                             )
                         }
                     }

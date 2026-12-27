@@ -68,6 +68,26 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
         }
     }
 
+    @Test
+    fun settingsAvatarUsesTheModeWhenTheInboxReturns() {
+        val avatar = hasTestTag("workspace_settings")
+        ChatListApiFixture().use { api ->
+            withWorkspaceApp(api, { mode }) { focus ->
+                for ((opening, returning) in modeCombinations) {
+                    onIdle {
+                        focus.clearFocus(force = true)
+                        mode = opening
+                    }
+                    openTrigger(avatar, row = false)
+                    waitTag("settings_Overview")
+                    onIdle { mode = returning }
+                    compose.pressBackAndExpect { waitGone(hasTestTag("settings_Overview")) }
+                    assertReturn(avatar, returning)
+                }
+            }
+        }
+    }
+
     @Test fun projectMenuReturnsToItsRow() = checkMenuReturn(project)
 
     @Test fun chatMenuReturnsToItsRow() = checkMenuReturn(chat)

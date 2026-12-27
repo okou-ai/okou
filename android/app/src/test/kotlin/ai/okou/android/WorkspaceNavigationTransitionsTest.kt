@@ -259,7 +259,7 @@ internal class WorkspaceNavigationTransitionsTest {
 
     @Test
     fun workflowReturnRouteCollapsesCreateDraftOnPhoneButPreservesWideAndUse() {
-        val createDraft = WorkflowDraftReturn(WorkflowDraftAction.Create, restoreFocus = true)
+        val createDraft = WorkflowDraftAction.Create
         val route = Route(Mode.Chat, "wf-1", WorkflowTab.Automations, draftReturn = createDraft)
         val expected =
             Route(Mode.Directory, null, WorkflowTab.Instructions, draftReturn = createDraft)
@@ -267,12 +267,11 @@ internal class WorkspaceNavigationTransitionsTest {
         val wide = workflowReturnRoute(route, true)
         assertEquals("wf-1", wide.id)
         assertEquals(WorkflowTab.Automations, wide.tab)
-        val updatedRoute =
-            route.copy(draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, false))
+        val updatedRoute = route.copy(draftReturn = WorkflowDraftAction.Use)
         val use = workflowReturnRoute(updatedRoute, false)
         assertEquals("wf-1", use.id)
         assertEquals(WorkflowTab.Automations, use.tab)
-        assertNull(use.draftReturn)
+        assertEquals(WorkflowDraftAction.Use, use.draftReturn)
     }
 
     @Test

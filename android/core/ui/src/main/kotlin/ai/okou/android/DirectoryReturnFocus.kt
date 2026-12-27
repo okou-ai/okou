@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
@@ -35,7 +36,6 @@ class DirectoryReturnFocus {
 
     class Request(
         val rowKey: String,
-        val inputMode: InputMode,
         val previousIndex: Int?,
         val revealItemSize: Int?,
         val rowOffset: Int?,
@@ -43,7 +43,11 @@ class DirectoryReturnFocus {
         var refreshRow by mutableStateOf<RowPosition?>(null)
             private set
 
-        fun waitForRowRefresh(row: RowPosition) {
+        var revealOnly = false
+            private set
+
+        fun waitForRowRefresh(row: RowPosition, revealOnly: Boolean) {
+            this.revealOnly = revealOnly
             refreshRow = row
         }
     }
@@ -55,18 +59,11 @@ class DirectoryReturnFocus {
 
     fun returningFrom(
         rowKey: String?,
-        inputMode: InputMode,
-        keyboardOnly: Boolean = true,
         previousIndex: Int? = null,
         revealItemSize: Int? = null,
         rowOffset: Int? = null,
     ) {
-        pending =
-            rowKey
-                ?.takeIf { !keyboardOnly || inputMode == InputMode.Keyboard }
-                ?.let {
-                    Request(it, inputMode, previousIndex, revealItemSize, rowOffset)
-                }
+        pending = rowKey?.let { Request(it, previousIndex, revealItemSize, rowOffset) }
     }
 
     fun cancel() {
@@ -77,21 +74,22 @@ class DirectoryReturnFocus {
         if (pending === request) cancel()
     }
 
-    fun isCurrent(request: Request, inputMode: InputMode): Boolean =
-        pending === request && request.inputMode == inputMode
+    fun isCurrent(request: Request): Boolean = pending === request
 
     /** Attempts focus once the caller's targets are ready. */
     fun restore(
         request: Request,
-        inputMode: InputMode,
+        input: InputModeManager,
         requestFocus: () -> Boolean,
         requestFallback: () -> Boolean = { false },
         refreshRow: RowPosition? = null,
     ) {
-        if (!isCurrent(request, inputMode)) return
-        // Touch returns still track the row across refreshes, without moving input focus.
-        if (inputMode == InputMode.Touch || requestFocus()) {
-            if (refreshRow == null) finish(request) else request.waitForRowRefresh(refreshRow)
+        if (!isCurrent(request)) return
+        // A refresh may still move the row after a Touch return has consumed its focus intent.
+        val revealOnly = request.revealOnly || input.inputMode == InputMode.Touch
+        if (revealOnly || requestFocus()) {
+            if (refreshRow == null) finish(request)
+            else request.waitForRowRefresh(refreshRow, revealOnly)
         } else if (requestFallback()) {
             finish(request)
         }
@@ -123,10 +121,6 @@ fun Modifier.observeReturnFocus(
     active: Boolean = true,
 ): Modifier {
     val request = returnFocus.pending.takeIf { active && rememberDestinationResumed() }
-    val input = LocalInputModeManager.current
-    if (request != null && input.inputMode != request.inputMode) {
-        SideEffect { returnFocus.finish(request) }
-    }
     // Attaching a focus group on return can report existing focus and consume the row request.
     val currentRequest by rememberUpdatedState(request)
     val observeFocus: (FocusState) -> Unit =
@@ -156,22 +150,17 @@ fun Modifier.restoreDirectoryFocus(
 ): Modifier {
     if (!rememberDestinationResumed()) return this
     val request = returnFocus.pending ?: return this
-    // A touch return has no focused row to signal that the user has moved on.
-    if (request.inputMode == InputMode.Touch) {
-        LaunchedEffect(request, position) {
-            position.awaitUserDrag()
-            returnFocus.finish(request)
-        }
+    LaunchedEffect(request, position) {
+        position.awaitUserDrag()
+        returnFocus.finish(request)
     }
     if (!ready) return observeReturnFocus(returnFocus)
     val input = LocalInputModeManager.current
-    if (input.inputMode != request.inputMode) {
-        SideEffect { returnFocus.finish(request) }
-        return this
-    }
     val focusKey = revealRow?.key ?: request.rowKey
     val refreshRow = request.refreshRow
     if (rowEnabled && refreshRow != null && refreshRow == revealRow) {
+        // A Touch return has no focused row to signal when the user navigates elsewhere.
+        if (refreshInProgress && request.revealOnly) return observeReturnFocus(returnFocus)
         if (!refreshInProgress) SideEffect { returnFocus.finish(request) }
         return this
     }
@@ -200,7 +189,7 @@ fun Modifier.restoreDirectoryFocus(
     return onGloballyPositioned {
         returnFocus.restore(
             request,
-            input.inputMode,
+            input,
             requestFocus = {
                 rowEnabled &&
                     position.layoutInfo.visibleItemsInfo.any { it.key == focusKey } &&

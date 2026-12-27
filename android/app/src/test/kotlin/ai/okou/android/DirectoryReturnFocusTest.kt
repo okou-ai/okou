@@ -87,28 +87,73 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
-    fun touchCancelsReturnFocusWhileTheDirectoryIsLoading() {
-        var loaded by mutableStateOf(false)
-        val returnFocus = pendingReturn()
-        var mode by mutableStateOf(InputMode.Keyboard)
-        val inputMode = testInputModeManager({ mode })
+    fun delayedReturnRevealsTheRowAndUsesTheModeAtPlacementOnlyOnce() {
+        var ready by mutableStateOf(false)
+        var mode by mutableStateOf(InputMode.Touch)
+        val returns = DirectoryReturnFocus()
         compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides inputMode) {
-                Directory(loaded, returnFocus, hasRow = loaded)
+            FocusReturnTestContent(mode) {
+                val position = rememberLazyListState()
+                val row = remember { FocusRequester() }
+                val fallback = remember { FocusRequester() }
+                Column(
+                    Modifier.restoreDirectoryFocus(
+                        returns,
+                        ready,
+                        position,
+                        row,
+                        fallback,
+                        rowEnabled = ready,
+                        revealRow = DirectoryReturnFocus.RowPosition("row-12", 12),
+                    ),
+                ) {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(fallback).testTag("fallback"),
+                    ) {
+                        Text("Fallback")
+                    }
+                    LazyColumn(state = position, modifier = Modifier.height(150.dp)) {
+                        if (ready)
+                            items(20, key = { "row-$it" }) { index ->
+                                val modifier =
+                                    if (index == 12) Modifier.focusRequester(row) else Modifier
+                                Button(
+                                    onClick = {},
+                                    modifier = modifier.focusProperties { canFocus = true },
+                                ) {
+                                    Text("Row $index")
+                                }
+                            }
+                    }
+                }
             }
         }
 
-        updateAndSettle { mode = InputMode.Touch }
-        compose.runOnIdle {
-            mode = InputMode.Keyboard
-            loaded = true
+        val anchor = text("Anchor")
+        for ((openMode, readyMode) in focusReturnModes) {
+            anchor.focus(assertSuccess = false).assertIsFocused()
+            updateAndSettle {
+                ready = false
+                mode = openMode
+            }
+            updateAndSettle { returns.returningFrom("row-12") }
+            updateAndSettle { mode = readyMode }
+            compose.runOnIdle {
+                assertNotNull(returns.pending)
+                ready = true
+            }
+            val row = text("Row 12").assertIsDisplayed()
+            tag("fallback").assertIsNotFocused()
+            compose.runOnIdle { assertNull(returns.pending) }
+            if (readyMode == InputMode.Keyboard) row.assertIsFocused()
+            else {
+                row.assertIsNotFocused()
+                updateAndSettle { mode = InputMode.Keyboard }
+                row.assertIsNotFocused()
+                anchor.assertIsFocused()
+            }
         }
-
-        val row = tag("row").assertIsNotFocused()
-        tag("fallback").assertIsNotFocused()
-
-        compose.runOnIdle { returnFocus.returningFrom("row", InputMode.Keyboard) }
-        row.assertIsFocused()
     }
 
     @Test
@@ -131,35 +176,11 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     @Test
     fun draggingDuringRefreshKeepsTheNewReadingPositionWhenTheOpeningRowMoves() {
         val returns = DirectoryReturnFocus()
-        returns.returningFrom("row-8", InputMode.Touch, keyboardOnly = false, rowOffset = 0)
+        returns.returningFrom("row-8", rowOffset = 0)
         val position = LazyListState()
         var rows by mutableStateOf(List(60) { "row-$it" })
         var refreshing by mutableStateOf(true)
-        compose.setContent {
-            val row = remember { FocusRequester() }
-            val fallback = remember { FocusRequester() }
-            val target = returns.pending?.rowKey
-            Column(
-                Modifier.restoreDirectoryFocus(
-                    returns,
-                    ready = true,
-                    position = position,
-                    row = row,
-                    fallback = fallback,
-                    rowEnabled = true,
-                    revealRow =
-                        target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
-                    refreshInProgress = refreshing,
-                ),
-            ) {
-                LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
-                    items(rows, key = { it }) { key ->
-                        val focus = if (key == target) Modifier.focusRequester(row) else Modifier
-                        Button(onClick = {}, modifier = focus) { Text(key) }
-                    }
-                }
-            }
-        }
+        compose.setContent { RefreshingDirectory(returns, position, rows, refreshing) }
 
         text("row-8").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { assertEquals("row-8", returns.pending?.refreshRow?.key) }
@@ -178,6 +199,33 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals(afterDrag, firstVisible())
             assertNull(returns.pending)
         }
+    }
+
+    @Test
+    @KeyboardInput
+    fun keyboardNavigationAfterATouchReturnCancelsThePendingScrollOnRefresh() {
+        val returns = DirectoryReturnFocus()
+        val position = LazyListState()
+        var rows by mutableStateOf(List(30) { "row-$it" })
+        var refreshing by mutableStateOf(true)
+        var mode by mutableStateOf(InputMode.Touch)
+        compose.setContent {
+            FocusReturnTestContent(mode) {
+                RefreshingDirectory(returns, position, rows, refreshing)
+            }
+        }
+        text("Anchor").focus(assertSuccess = false).assertIsFocused()
+        updateAndSettle { returns.returningFrom("row-1") }
+        text("row-1").assertIsDisplayed().assertIsNotFocused()
+        updateAndSettle { mode = InputMode.Keyboard }
+        compose.runOnIdle { assertEquals("row-1", returns.pending?.refreshRow?.key) }
+        text("row-2").focus().assertIsFocused()
+        compose.runOnIdle {
+            assertNull(returns.pending)
+            rows = rows - "row-1" + "row-1"
+            refreshing = false
+        }
+        text("row-2").assertDisplayedAndFocused()
     }
 
     @Test
@@ -244,8 +292,6 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runOnIdle {
             returnFocus.returningFrom(
                 "missing",
-                InputMode.Touch,
-                keyboardOnly = false,
                 previousIndex = 2,
             )
         }
@@ -257,8 +303,6 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             rows = emptyList()
             returnFocus.returningFrom(
                 "missing",
-                InputMode.Touch,
-                keyboardOnly = false,
                 previousIndex = 0,
             )
         }
@@ -674,11 +718,41 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 initialFocusOnEntry = false,
                 awaitingSnapshot = true,
             )
-            .apply { returnToResults(InputMode.Keyboard) }
+            .apply { returnToResults() }
 }
 
-private fun pendingReturn() =
-    DirectoryReturnFocus().apply { returningFrom("row", InputMode.Keyboard) }
+private fun pendingReturn() = DirectoryReturnFocus().apply { returningFrom("row") }
+
+@Composable
+private fun RefreshingDirectory(
+    returns: DirectoryReturnFocus,
+    position: LazyListState,
+    rows: List<String>,
+    refreshing: Boolean,
+) {
+    val row = remember { FocusRequester() }
+    val fallback = remember { FocusRequester() }
+    val target = returns.pending?.rowKey
+    Column(
+        Modifier.restoreDirectoryFocus(
+            returns,
+            ready = true,
+            position = position,
+            row = row,
+            fallback = fallback,
+            rowEnabled = true,
+            revealRow = target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
+            refreshInProgress = refreshing,
+        ),
+    ) {
+        LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
+            items(rows, key = { it }) { key ->
+                val focus = if (key == target) Modifier.focusRequester(row) else Modifier
+                Button(onClick = {}, modifier = focus) { Text(key) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun Directory(

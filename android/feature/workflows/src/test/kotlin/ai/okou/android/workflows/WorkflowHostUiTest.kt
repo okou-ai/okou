@@ -113,7 +113,7 @@ class WorkflowHostUiTest {
                                 ),
                         actionsEnabled = true,
                         timezone = "UTC",
-                        onEdit = { _, _ -> },
+                        onEdit = {},
                         restoreEditorFocus = false,
                         onEditorFocusRestored = {},
                         onToggle = {},
@@ -227,7 +227,7 @@ class WorkflowHostUiTest {
                         PaneFeedback(errors + failure, snackbar)
                     },
                     onBack = {},
-                    onUse = { _, _ -> },
+                    onUse = {},
                     onDraftFocusRestored = {},
                     onViewConnection = null,
                     connectionReturn = null,

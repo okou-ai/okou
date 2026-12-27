@@ -57,6 +57,7 @@ import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.restoreOrClearFocus
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.CreditUsagePage
@@ -127,7 +128,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -835,42 +835,43 @@ private fun ColumnScope.WorkspaceSettingsContent(
             return@LaunchedWhileInteractive
         }
         if (returnReadiness != ReturnTargetReadiness.Ready) return@LaunchedWhileInteractive
-        fun restoreOrClear(requester: FocusRequester, currentlyFocused: Boolean) {
-            if (inputMode.inputMode == InputMode.Touch) {
-                if (currentlyFocused) focusManager.clearFocus()
-            } else {
-                requester.restoreFocusIfKeyboard(inputMode)
-            }
-        }
         when (destination) {
             SettingsDestination.DeveloperOptions -> {
                 if (returnFocus.featureSwitches) {
                     returnFocus.featureSwitches = false
-                    restoreOrClear(
-                        rowFocus.getValue(SettingsDestination.FeatureSwitches),
-                        focused == SettingsDestination.FeatureSwitches,
-                    )
+                    rowFocus
+                        .getValue(SettingsDestination.FeatureSwitches)
+                        .restoreOrClearFocus(
+                            inputMode,
+                            focusManager,
+                            focused == SettingsDestination.FeatureSwitches,
+                        )
                 }
             }
             SettingsDestination.CreditBalance -> {
                 if (returnFocus.memberBalances) {
                     returnFocus.memberBalances = false
-                    restoreOrClear(
-                        rowFocus.getValue(SettingsDestination.MemberCreditBalances),
-                        focused == SettingsDestination.MemberCreditBalances,
-                    )
+                    rowFocus
+                        .getValue(SettingsDestination.MemberCreditBalances)
+                        .restoreOrClearFocus(
+                            inputMode,
+                            focusManager,
+                            focused == SettingsDestination.MemberCreditBalances,
+                        )
                 }
             }
             SettingsDestination.Overview -> {
                 if (returnFocus.email) {
                     returnFocus.email = false
                     returnFocus.page = null
-                    restoreOrClear(emailFocus, emailFocused)
+                    emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
                 } else {
                     val page = returnFocus.page
                     returnFocus.page = null
                     if (page != null) {
-                        restoreOrClear(rowFocus.getValue(page), focused == page)
+                        rowFocus
+                            .getValue(page)
+                            .restoreOrClearFocus(inputMode, focusManager, focused == page)
                     }
                 }
             }

@@ -25,7 +25,7 @@ import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
-import ai.okou.android.state.WorkflowDraftReturn
+import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowTab
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -245,7 +245,7 @@ data class WorkflowDraftHandoff(
     val workflowId: String?,
     val origin: WorkflowDraftOrigin,
     val useOriginTab: WorkflowTab?,
-    val draftReturn: WorkflowDraftReturn?,
+    val draftReturn: WorkflowDraftAction?,
     val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
 )
 
@@ -396,7 +396,7 @@ class WorkflowModel(
         workflowId: String?,
         origin: WorkflowDraftOrigin,
         useOriginTab: WorkflowTab?,
-        draftReturn: WorkflowDraftReturn?,
+        draftReturn: WorkflowDraftAction?,
         prefill: suspend () -> Boolean,
     ): Boolean {
         if (!authorized() || draftHandoff.value != null) return false

@@ -809,7 +809,7 @@ fun ComputersCatalogBody(
             dates = dates,
             onDismiss = {
                 model.dismissComputerSetup()
-                returnFocus.returningFrom(SetupEntryKey, input.inputMode)
+                returnFocus.returningFrom(SetupEntryKey)
             },
             onSelect = {
                 model.dismissComputerSetup()

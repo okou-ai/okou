@@ -151,6 +151,56 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
+    fun viewportUsesTheModeAtPagerSettlementAndConsumesTouchReturns() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Touch)
+        var settled by mutableStateOf(false)
+        var pending by mutableStateOf(false)
+        compose.setContent {
+            InteractiveTheme {
+                FocusReturnTestContent(mode) {
+                    CompositionLocalProvider(LocalPagerSettled provides settled) {
+                        Box(
+                            Modifier.size(160.dp)
+                                .viewportPagingFocus(
+                                    enabled = true,
+                                    contentDescription = "Slides",
+                                    pagingActions = emptyList(),
+                                    focusOnEntry = { true },
+                                    onFocusRestored = if (pending) ({ pending = false }) else null,
+                                    focusOnCondition = true,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+        val slides = compose.onNodeWithContentDescription("Slides")
+        val anchor = compose.onNodeWithText("Anchor")
+        for ((opening, returning) in focusReturnModes) {
+            anchor.performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.runOnIdle {
+                mode = opening
+                settled = false
+                pending = true
+            }
+            slides.assertIsNotFocused()
+            compose.runOnIdle {
+                assertTrue(pending)
+                mode = returning
+                settled = true
+            }
+            compose.runOnIdle { assertFalse(pending) }
+            if (returning == InputMode.Keyboard) slides.assertIsFocused()
+            else {
+                slides.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                slides.assertIsNotFocused()
+                anchor.assertIsFocused()
+            }
+        }
+    }
+
+    @Test
     fun localPreviewExportGatesBusyActionsAndSeparatesSaveAndShareChannels() {
         val writeGate = CompletableDeferred<SaveResult>()
         val shareGate = CompletableDeferred<SaveResult>()

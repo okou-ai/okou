@@ -250,14 +250,21 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, fontScale),
-                LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
                 *conversationActionCardLocals(cards),
                 LocalConversationFollowup provides onFollowup,
             ) {
-                OkouTheme(dark = false) {
-                    content()
-                    ConversationCardOverlayHost(cards)
+                val body: @Composable () -> Unit = {
+                    OkouTheme(dark = false) {
+                        content()
+                        ConversationCardOverlayHost(cards)
+                    }
                 }
+                if (inputModeManager == null) body()
+                else
+                    CompositionLocalProvider(
+                        LocalInputModeManager provides inputModeManager,
+                        content = body,
+                    )
             }
         }
         return cards

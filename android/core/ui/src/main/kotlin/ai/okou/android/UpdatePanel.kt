@@ -40,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -107,11 +106,7 @@ fun UpdateSettingsRow(
     LaunchedWhenInteractive(detailsOpen, restoreFocus) {
         if (!detailsOpen && restoreFocus) {
             restoreFocus = false
-            if (inputMode.inputMode == InputMode.Touch) {
-                if (focused) focusManager.clearFocus()
-            } else {
-                focus.restoreFocusIfKeyboard(inputMode)
-            }
+            focus.restoreOrClearFocus(inputMode, focusManager, focused)
         }
     }
     // Two lines of body text can be taller than the title and its smaller version caption.

@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -80,12 +79,11 @@ fun ChatAutomationsPage(
     val sources = remember(rules) { workflowEventSources(rules.orEmpty()) }
     val position = rememberLazyListState()
     val focus = remember(threadId) { DirectoryReturnFocus() }
-    val inputMode = LocalInputModeManager.current
     val rowFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     LaunchedWhenInteractive(focus, returnRow) {
         if (returnRow != null) {
-            focus.returningFrom(returnRow, inputMode.inputMode, keyboardOnly = false)
+            focus.returningFrom(returnRow)
             onFocusRestored()
         }
     }

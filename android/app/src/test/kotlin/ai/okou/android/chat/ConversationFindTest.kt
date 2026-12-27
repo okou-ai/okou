@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.ConversationFindVisit as FindVisit
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.input.InputMode
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -318,7 +317,7 @@ class ConversationFindTest {
         first.cancel()
 
         selection = OptionsText(row.threadId)
-        visit.returnToResults(InputMode.Touch)
+        visit.returnToResults()
         backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
         expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "First preview")

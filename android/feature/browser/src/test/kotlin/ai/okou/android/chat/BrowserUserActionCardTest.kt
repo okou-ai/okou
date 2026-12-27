@@ -17,6 +17,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -121,42 +122,44 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() =
-        compose.withKeyboardInput {
-            withApi { api ->
-                api.response =
-                    browserInputResponse(
-                        browserInputField(
-                            "notes",
-                            FieldKind.TEXT,
-                            InputType.TEXTAREA,
-                            label = "Notes",
-                        ),
-                        checkboxField("agree", "Confirm notes"),
-                        selectField(
-                            "tags",
-                            "Tags",
-                            listOf(
-                                selectOption(0L, "", empty = true),
-                                selectOption(1L, "Priority"),
-                            ),
-                            multiple = true,
-                            fingerprint = "b".repeat(64),
-                        ),
-                    )
-                renderCard(api)
-                openSheet("Notes (required)")
-                val notes = compose.onNode(hasSetTextAction())
-                assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
-                click("Fill & return")
-                notes.assertIsFocused()
-                notes.performTextInput("Ready")
-                click("Fill & return")
-                text("Confirm notes (required)").assertIsFocused().performClick()
-                click("Fill & return")
-                text("Priority").assertIsFocused()
-            }
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() = withApi { api ->
+        api.response =
+            browserInputResponse(
+                browserInputField(
+                    "notes",
+                    FieldKind.TEXT,
+                    InputType.TEXTAREA,
+                    label = "Notes",
+                ),
+                checkboxField("agree", "Confirm notes"),
+                selectField(
+                    "tags",
+                    "Tags",
+                    listOf(
+                        selectOption(0L, "", empty = true),
+                        selectOption(1L, "Priority"),
+                    ),
+                    multiple = true,
+                    fingerprint = "b".repeat(64),
+                ),
+            )
+        renderCard(api)
+        waitCardText("Waiting for your confirmation")
+        // Only the new sheet window should start in keyboard mode.
+        withTouchMode(false) {
+            openSheet("Notes (required)")
+            val notes = compose.onNode(hasSetTextAction())
+            assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
+            click("Fill & return")
+            notes.assertIsFocused()
+            notes.performTextInput("Ready")
+            text("Fill & return").requestFocusAndAssert().performKeyInput { pressKey(Key.Enter) }
+            text("Confirm notes (required)").assertIsFocused().performClick()
+            click("Fill & return")
+            text("Priority").assertIsFocused()
+            api.assertNoApply()
         }
+    }
 
     @Test
     fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() =
@@ -945,6 +948,7 @@ class BrowserUserActionCardTest {
                 assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
                 click("Fill & return")
                 text(validationError).assertIsDisplayed()
+                text("I agree (required)").assertIsDisplayed().assertIsNotFocused()
                 click("I agree (required)").assertIsOn()
                 assertAbsent(validationError)
                 closeSheet()

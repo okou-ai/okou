@@ -633,7 +633,7 @@ internal fun WorkspaceNavigationEffects(
     LaunchedEffect(selectedForYouCard) { selectedForYouCard?.let(chrome.forYouPages::open) }
     LaunchedEffect(state.showChatList, state.restoreForYouEntry) {
         if (state.showChatList && state.restoreForYouEntry) {
-            chrome.listUndoFocus.returningFrom(ForYouRowKey, platform.returnInputMode.inputMode)
+            chrome.listUndoFocus.returningFrom(ForYouRowKey)
             state.restoreForYouEntry = false
         }
     }

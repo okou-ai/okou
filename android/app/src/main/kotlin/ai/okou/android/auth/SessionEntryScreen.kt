@@ -18,6 +18,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.pageGround
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.restoreOrClearFocus
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -144,11 +144,7 @@ internal fun SessionEntryScreen(
             restoreSignOutFocus = false
         } else if (!confirmSignOut && windowFocused && restoreSignOutFocus) {
             restoreSignOutFocus = false
-            if (inputMode.inputMode == InputMode.Touch) {
-                if (signOutFocused) focusManager.clearFocus()
-            } else {
-                signOutFocus.restoreFocusIfKeyboard(inputMode)
-            }
+            signOutFocus.restoreOrClearFocus(inputMode, focusManager, signOutFocused)
         }
     }
     // The shorter loading page would clamp the picker's scroll offset before a failed return.

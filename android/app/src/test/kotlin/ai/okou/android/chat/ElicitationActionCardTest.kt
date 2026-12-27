@@ -67,7 +67,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         render { ElicitationActionCard(nameForm()) }
         openSheet()
         text("Submit").clickAndExpect { await("This field is required.") }
-        node(hasSetTextAction()).performTextInput("Discard")
+        node(hasSetTextAction()).assertIsFocused().performTextInput("Discard")
         closeSheet()
         openSheet()
         text("Submit").clickAndExpect { await("This field is required.") }
@@ -77,15 +77,25 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    @KeyboardInput
-    fun submitFocusesFirstInvalidFieldInSheet() {
-        val extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}"""
-        val form = nameForm(extraFields = extraFields, extraRequired = """"confirm"""")
+    fun keyboardSheetMovesFromTheInvalidEditorToTheFirstInvalidChoice() {
+        val form =
+            nameForm(
+                extraFields = """"mode":{"type":"string","title":"Mode","enum":["Fast","Safe"]}""",
+                extraRequired = """"mode"""",
+            )
         render { ElicitationActionCard(form) }
-        openSheet()
-        val nameField = node(hasSetTextAction())
-        text("Submit").clickAndExpect { await("This field is required.") }
-        nameField.assertIsFocused()
+        await(openableCard)
+        // Keep the mounted card in Touch while the sheet opens in Keyboard.
+        withTouchMode(false) {
+            openSheet()
+            val submit = text("Submit")
+            submit.focus().assertIsFocused().press(Key.Enter)
+            node(hasSetTextAction()).assertIsFocused().performTextInput("Ada")
+            submit.focus().assertIsFocused().press(Key.Enter)
+            text("This field is required.").assertIsDisplayed()
+            text("Fast").assertIsFocused()
+            assertTrue(api.writes.isEmpty())
+        }
     }
 
     @Test
@@ -271,7 +281,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             await("Select at least one option.")
             text("This field is required.").assertIsDisplayed().assert(politeLiveRegion)
             text("Select at least one option.").assertIsDisplayed().assert(politeLiveRegion)
-            text("Fast").clickAndExpect { assertMissing("This field is required.") }
+            text("Fast").assertIsNotFocused().clickAndExpect {
+                assertMissing("This field is required.")
+            }
             closeSheet()
         } finally {
             Settings.Global.putString(resolver, setting, savedScale)

@@ -9,6 +9,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -109,12 +111,15 @@ internal fun ElicitationActionSheet(
         },
     ) {
         ElicitationQuestion(payload)
+        val inputMode = LocalInputModeManager.current
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =
                 schema.fields.keys.firstOrNull { it in issues } ?: return@LaunchedEffect
             fieldPositions[firstInvalid]?.bringIntoView()
-            fieldFocus[firstInvalid]?.requestFocus()
+            val requester = fieldFocus.getValue(firstInvalid)
+            if (firstInvalid in inputs) requester.requestFocus()
+            else requester.restoreFocusIfKeyboard(inputMode)
         }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((name, field) in schema.fields) key(name) {

@@ -45,6 +45,7 @@ import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.remotedevices.iconResource
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
@@ -96,7 +97,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -338,7 +338,7 @@ internal fun WorkspaceSearchScreen(
     LaunchedWhenInteractive(search.typeFocusRequested) {
         if (search.typeFocusRequested) {
             search.typeFocusHandled()
-            typeFocus.getValue(search.type).requestFocus()
+            typeFocus.getValue(search.type).restoreFocusIfKeyboard(inputMode)
         }
     }
 
@@ -437,11 +437,10 @@ internal fun WorkspaceSearchScreen(
                             onSelectType = { type ->
                                 if (
                                     selectType(type) &&
-                                        inputMode.inputMode == InputMode.Keyboard &&
                                         (type != WorkspaceSearchType.Messages ||
                                             search.keyword.isNotEmpty())
                                 ) {
-                                    typeFocus.getValue(type).requestFocus()
+                                    typeFocus.getValue(type).restoreFocusIfKeyboard(inputMode)
                                 }
                             },
                         )
@@ -1135,7 +1134,7 @@ private fun SearchResults(
     }
     val waitingForFocus = pendingFocus?.let(::waitingForResult) == true
     LaunchedEffect(request, anchor, items, waitingForFocus) {
-        if (request == null || !search.returnFocus.isCurrent(request, inputMode.inputMode)) {
+        if (request == null || !search.returnFocus.isCurrent(request)) {
             return@LaunchedEffect
         }
         val index = items.indexOfFirst { it.key == request.rowKey }
@@ -1153,13 +1152,11 @@ private fun SearchResults(
             if (alternative != null) {
                 search.returnFocus.returningFrom(
                     alternative.key,
-                    inputMode.inputMode,
-                    keyboardOnly = false,
                 )
             } else {
                 search.returnFocus.restore(
                     request,
-                    inputMode.inputMode,
+                    inputMode,
                     requestFocus = { resultFocus.requestFocus() },
                 )
             }
@@ -1218,7 +1215,7 @@ private fun SearchResults(
                             metadata = metadata,
                         ) {
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpen(chat)
                             }
                         }
@@ -1256,7 +1253,7 @@ private fun SearchResults(
                             metadata = metadata,
                         ) {
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpenMessage(hit)
                             }
                         }
@@ -1284,7 +1281,7 @@ private fun SearchResults(
                                 },
                         ) {
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpenWorkflow?.invoke(hit)
                             }
                         }
@@ -1314,7 +1311,7 @@ private fun SearchResults(
                                     }
                                     .artifactVisit(hit.id)
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpenArtifact?.invoke(hit.id, visit)
                             }
                         }
@@ -1358,7 +1355,7 @@ private fun SearchResults(
                                 },
                         ) {
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpenConnector?.invoke(hit)
                             }
                         }
@@ -1389,7 +1386,7 @@ private fun SearchResults(
                             metadata = metadata,
                         ) {
                             guardResultNavigation {
-                                search.returnToResult(row.key, inputMode.inputMode)
+                                search.returnToResult(row.key)
                                 onOpenComputer?.invoke(hit)
                             }
                         }
@@ -1525,7 +1522,7 @@ private fun SearchResult(
         if (request != null) {
             search.returnFocus.restore(
                 request,
-                inputMode.inputMode,
+                inputMode,
                 requestFocus = { rowFocus.requestFocus(FocusDirection.Enter) },
             )
         }

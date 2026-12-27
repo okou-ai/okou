@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -142,7 +141,6 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                     .takeIf { it >= 0 }
                     ?.let { index -> DirectoryReturnFocus.RowPosition(request.rowKey, index) }
             }
-        val inputMode = LocalInputModeManager.current
         ObserveCommittedSearchInput(search.state, search::onComposingChange) {
             if (search.commit(it)) visit.position.requestScrollToItem(0)
         }
@@ -204,7 +202,7 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                                 else Modifier,
                         ) {
                             search.cancelComposition()
-                            visit.returnFocus.returningFrom(entry.id, inputMode.inputMode)
+                            visit.returnFocus.returningFrom(entry.id)
                             visit.select(entry.id)
                             open()
                         }
