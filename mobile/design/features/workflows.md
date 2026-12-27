@@ -141,7 +141,9 @@ Currently implemented on Android. The owner opens the detail overflow and
 selects `Sharing`. Present one choice among `Only me`, workspace viewers, and
 workspace editors. Explain that unsharing removes other members’ access. Keep
 the selection when the role refreshes and disable Save until the current role is
-known and the selection differs. If the save response is lost, keep the choice
+known and the selection differs. If the selection or confirmed access changes
+before a Save tap is handled, ignore that tap and keep the dialog open.
+If the save response is lost, keep the choice
 and wait for a fresh confirmation before allowing another change. The previous
 visibility alone cannot confirm that the workflow is still private.
 Confirmed sharing updates the detail and catalog together.
@@ -343,6 +345,13 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
   byte limits, same-size changes, and incomplete reads. Confirm that editing
   instructions leaves files intact and editing one file preserves newly
   edited siblings.
+- On Android, cancel Discard using touch and a hardware keyboard. Verify the
+  field selection and keyboard visibility. Refresh to a matching draft and
+  check that Discard closes without leaving the editor. Check that a refused
+  action does not signal success and a write failure appears above the actions.
+  Check the same rate limit during the file read and the update. The read
+  failure uses muted text, while a rejected update uses red. Keep an
+  unconfirmed result muted.
 - On Android: reject and confirm owner deletion from the catalog and a chat
   trigger. Check the original chat, command list, and personal rules after
   navigation.

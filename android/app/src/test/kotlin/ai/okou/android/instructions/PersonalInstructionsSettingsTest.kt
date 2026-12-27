@@ -235,9 +235,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         input.performScrollTo().performTextReplacement(savedElsewhere)
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         awaitState(model) { it.saveRejected }
+        cancel.clickAndExpect { discard.assertIsDisplayed() }
         app.fixture.externalEdit(savedElsewhere)
         refresh(model)
         awaitState(model) { it.saved?.content == savedElsewhere }
+        assertMissing(discard)
         input.assertTextEquals(savedElsewhere)
         save.assertIsNotEnabled()
         val large = "Personal instructions 👋 ".repeat(5_000)
@@ -267,6 +269,25 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         discard.clickAndExpect { assertMissing(input) }
         text("Appearance").assertExists()
         clickBackAndExpect { desc("Chats").assertExists() }
+    }
+
+    @Test
+    fun losingAccessRetiresDiscardAndLetsTheUnavailablePanelClose() {
+        openInstructionsSettings()
+        val model = currentModel()
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
+        val input = tag("instructions_editor")
+        input.performScrollTo().performTextReplacement("Local draft")
+        text("Cancel").clickAndExpect { text("Keep editing").assertIsDisplayed() }
+        app.fixture.denied = true
+        refresh(model)
+        awaitRead(model, InstructionsRead.Unavailable)
+        assertMissing(input, text("Keep editing"))
+        stringNode(SettingsR.string.instructions_unavailable).assertIsDisplayed()
+        compose.pressBackAndExpect {
+            assertMissing(tag("personal_instructions"), text("Keep editing"))
+        }
+        text("Appearance").assertExists()
     }
 
     @Test

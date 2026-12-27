@@ -447,7 +447,7 @@ class ConnectorServiceTest {
         val returnedId = AtomicReference(managedIdUpper)
 
         fun managedJson(id: String) =
-            """{"id":"$id","slug":"_feishu","displayName":"Feishu","kind":"http","prefixTemplates":["https://open.feishu.cn"],"iconDataUrl":"$VALID_CUSTOM_CONNECTOR_PNG_DATA_URL","authMode":"oauth","oauthConfig":{"providerAdapter":"feishu","clientId":"client-id","authorizationUrl":"https://provider.example/auth","tokenUrl":"https://provider.example/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}},"fields":[],"headerInjections":[],"queryInjections":[],"connected":true,"connectedAccountId":"$accountId","missingRequiredFields":[],"configuredFieldKeys":[]}"""
+            """{"id":"$id","updatedAt":"2026-12-14T00:00:00.000Z","slug":"_feishu","displayName":"Feishu","kind":"http","prefixTemplates":["https://open.feishu.cn"],"iconDataUrl":"$VALID_CUSTOM_CONNECTOR_PNG_DATA_URL","authMode":"oauth","oauthConfig":{"providerAdapter":"feishu","clientId":"client-id","authorizationUrl":"https://provider.example/auth","tokenUrl":"https://provider.example/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}},"fields":[],"headerInjections":[],"queryInjections":[],"connected":true,"connectedAccountId":"$accountId","missingRequiredFields":[],"configuredFieldKeys":[]}"""
 
         val dispatcher =
             object : Dispatcher() {

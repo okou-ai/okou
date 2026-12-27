@@ -164,9 +164,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     check in a `24dp` slot swaps to a `20dp` `OnSurfaceVariant` spinner
     announcing `Switching…`; `Couldn’t switch accounts.` on failure). A separate
     trailing `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared
-    action menu (`Reconnect`, `Disconnect`). Close a pending confirmation or
-    sign-in panel if a refresh removes that account while waiting for any
-    submitted request receipt before reporting success or retry.
+    action menu (`Reconnect`, `Disconnect`). Close an unsubmitted confirmation
+    or sign-in panel if the account disappears or its displayed identity
+    changes, even when the account ID stays the same. This includes changes
+    received while the app is obtaining credentials. Once the request is sent,
+    wait for its receipt before reporting success or offering a retry.
   - **Empty, refresh & 10-account cap:** Displays cached accounts/limits
     immediately and refreshes on open, foreground return, and confirmed changes
     (refreshing available models and member default together on return without
@@ -279,8 +281,8 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
 - On Android, switch input modes during reset confirmation and while the reset
   is pending. Check the return target after cancellation and the last credit.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
-  labels, 10-account limit state, Google AI redirect-URL flow, fresh reset
-  confirmation after an account name change, reset expiry `Error` highlight
+  labels, 10-account limit state, Google AI redirect-URL flow, fresh Disconnect
+  and reset confirmations after an account name change, reset expiry `Error` highlight
   at `<= 24h`, and Model usage chart scrubbing/keyboard
   selection, `By model` highlight toggle, pause/return Snackbar clearing, empty
   states, and `320dp` / `200%` layout.

@@ -5,6 +5,7 @@ import ai.okou.android.connectors.CustomConnectorHeaderInjection as HeaderInject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.nio.ByteBuffer
 import java.util.Base64
+import kotlin.time.Instant
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,6 +19,7 @@ internal class CustomConnectorEditorSessionTest {
             authMode = CustomConnectorAuthMode.Manual,
             integrationManaged = false,
             managedStatus = null,
+            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
             iconDataUrl = iconDataUrl,
             access = CustomConnectorAccess(CustomConnectorAccessMode.Private, owner = true),
             fields =
@@ -48,6 +50,7 @@ internal class CustomConnectorEditorSessionTest {
             authMode = CustomConnectorAuthMode.OAuth,
             integrationManaged = false,
             managedStatus = null,
+            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
             iconDataUrl = null,
             access = CustomConnectorAccess(CustomConnectorAccessMode.Editor, owner = false),
             fields = emptyList(),
@@ -345,6 +348,7 @@ internal class CustomConnectorEditorSessionTest {
                 fields = emptyList(),
                 integrationManaged = false,
                 managedStatus = null,
+                updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 headerInjections =
                     listOf(
                         HeaderInjection("Authorization", "Basic {{secrets.api_auth}}"),

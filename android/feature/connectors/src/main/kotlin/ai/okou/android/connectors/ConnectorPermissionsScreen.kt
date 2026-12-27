@@ -205,11 +205,13 @@ internal fun ConnectorPermissionsScreen(
     if (
         LocalDestinationInteractive.current &&
             (confirmDiscard || pendingExit != null) &&
+            canApply &&
             catalog != null
     ) {
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
+            dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
                 confirmDiscard = false
                 onDismissPendingExit()
@@ -217,8 +219,15 @@ internal fun ConnectorPermissionsScreen(
             onConfirm = {
                 confirmDiscard = false
                 onDismissPendingExit()
-                onClose()
-                pendingExit?.invoke()
+                val current = model?.uiState?.value ?: return@OkouConfirmationDialog
+                if (
+                    current.target == state.target &&
+                        current.permissionSave != ConnectorPermissionSave.Saving &&
+                        model.hasPendingPermissionChanges()
+                ) {
+                    onClose()
+                    pendingExit?.invoke()
+                }
             },
             destructive = true,
         ) {

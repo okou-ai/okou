@@ -3,10 +3,12 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.assertTextColor
 import ai.okou.android.connectors.ConnectorTarget as Target
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import java.util.concurrent.CountDownLatch
@@ -103,13 +105,18 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             saveButton.assertIsNotEnabled()
             assertMissing(node(hasText(revokeNotice) and onSheet))
 
-            // Sequence 1: select Only me, return to Can view, then follow remote Can edit.
+            // Save can receive a tap before a new choice or a reset is rendered.
             onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
             node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
             saveButton.assertIsEnabled()
-            canView.clickAndExpect { canView.assertIsSelected() }
+            clickBeforeNextFrame(canEdit, saveButton)
+            canEdit.assertIsSelected()
+            saveButton.assertIsEnabled()
+            clickBeforeNextFrame(canView, saveButton)
+            canView.assertIsSelected()
             assertMissing(node(hasText(revokeNotice) and onSheet))
             saveButton.assertIsNotEnabled()
+            assertTrue(fixture.customShareWrites.isEmpty())
             deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
             canEdit.assertIsSelected()
             canView.assertIsNotSelected()
@@ -524,15 +531,49 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 )
                 .scrollAndAssertDisplayed()
             // Dirty the form, then attempt switching to another connector in the left pane.
-            replaceEditorField("custom-connector-name", "Advanced API Edited")
+            val name = editorField("custom-connector-name")
+            name.performScrollTo().performClick().performTextReplacement("Advanced API Edited")
+            val selection = TextRange(3, 7)
+            name.performTextInputSelection(selection)
             clickTag(otherTag, scroll = true)
             confirmDiscardDialog(action = "Keep editing")
-            tag("custom-connector-editor").assertIsDisplayed()
+            name.assertIsFocused()
+            assertEquals(selection, name.selectionRange())
             // Attempt again and confirm Discard -> switches cleanly to Other API.
             clickTag(otherTag, scroll = true)
             confirmDiscardDialog()
             compose.waitGoneTag("custom-connector-editor")
             compose.waitText("HTTP · other.example.com/v1")
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h720dp")
+    fun matchingReadbackCancelsThePendingSwitchEvenBeforeDiscardRecomposes() =
+        compose.withConnectorHub(listWidth = 360, configure = ::seedOwnerPairFixture) {
+            fixture,
+            model ->
+            val edited = "Updated Billing API"
+            openCustomEdit(MGMT_OWNER_HTTP_ID)
+            replaceEditorField("custom-connector-name", edited)
+            clickTag(Target.Custom(MGMT_OWNER_MCP_ID).rowKey, scroll = true)
+            val discard = compose.dialogButton("Discard").clickAction()
+
+            fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) { it.copy(displayName = edited) }
+            compose.runWithManualClock {
+                onIdle {
+                    model.invalidateRealtime(
+                        setOf(Target.Custom(MGMT_OWNER_HTTP_ID)),
+                        accountAccessChanged = false,
+                        resync = false,
+                    )
+                }
+                waitMainIdle { model.uiState.value.customEditor?.session?.isDirty == false }
+                onIdle { assertTrue(discard()) }
+            }
+
+            assertMissing("Discard unsaved changes?")
+            editorField("custom-connector-name").assertTextContains(edited)
+            editorButton("Save").assertIsNotEnabled()
         }
 
     @Test
@@ -600,7 +641,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                         ),
                 ),
             )
-        }) { fixture, _ ->
+        }) { fixture, model ->
             openNewCustomEditor()
             // Edited-then-cleared required field shows inline error on blur.
             replaceEditorField("custom-connector-name", "Temp")
@@ -623,7 +664,18 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fixture.customCreateStatus = 500
             val restingCreate = createButton.bounds()
             createButton.assertEnabledAndClick()
-            compose.waitText("Couldn’t create this custom connector. Your draft is kept.")
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+            val createNotice = "Couldn’t create this custom connector. Your draft is kept."
+            compose.waitText(createNotice)
+            unmergedText(createNotice).assertTextColor(colors.onSurfaceVariant)
+            assertEquals(restingCreate, createButton.bounds())
+            // A rejected retry keeps the same message but changes its color.
+            fixture.customCreateStatus = 400
+            createButton.assertEnabledAndClick()
+            waitIdle {
+                model.uiState.value.customEditor?.problem == CustomConnectorSaveProblem.Failed
+            }
+            unmergedText(createNotice).assertTextColor(colors.error)
             assertEquals(restingCreate, createButton.bounds())
             // Discard create draft and open OAuth edit to verify re-entry hint, toggle target, and
             // kept edit error copy.
@@ -654,7 +706,9 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fixture.customUpdateStatus = 500
             saveButton.assertEnabledAndClick()
             confirmDisconnectOAuthDialog()
-            compose.waitText("Couldn’t save. Your changes are kept.")
+            val unconfirmed = "Couldn’t save. Your changes are kept."
+            compose.waitText(unconfirmed)
+            unmergedText(unconfirmed).assertTextColor(colors.onSurfaceVariant)
         }
 
     @Test

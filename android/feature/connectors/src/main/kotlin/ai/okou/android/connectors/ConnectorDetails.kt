@@ -795,7 +795,12 @@ fun ConnectorDetails(
                 }
                 shareDraft.select(next, confirmedMode)
             },
-            onSave = { mode -> model.shareCustomConnector(session.connectorId, mode) },
+            onSave = {
+                val choice = shareDraft.choiceToSave(shareForm)
+                if (confirmedMode != null && choice != null) {
+                    model.shareCustomConnector(session.connectorId, confirmedMode, choice)
+                }
+            },
             onCancel = ::dismissPanel,
         )
     } else if (panel != null && entry != null) {
@@ -1174,7 +1179,7 @@ private fun CustomConnectorShareSheet(
     action: ConnectorAction?,
     readFeedback: SnackbarHostState,
     onSelectMode: (CustomConnectorAccessMode) -> Unit,
-    onSave: (CustomConnectorAccessMode) -> Unit,
+    onSave: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val saving = action?.busy == true
@@ -1230,7 +1235,7 @@ private fun CustomConnectorShareSheet(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onCancel,
-                    confirm = { if (form.canSave) form.selected?.let(onSave) },
+                    confirm = onSave,
                     confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),

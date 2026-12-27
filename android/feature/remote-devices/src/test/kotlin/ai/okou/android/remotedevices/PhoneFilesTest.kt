@@ -14,13 +14,21 @@ import android.provider.DocumentsProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -370,6 +378,49 @@ internal class PhoneFilesTest {
             finish.complete(Unit)
             phone.deactivate()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
+    fun failedRemovalKeepsTheNoteAboveTheErrorAndTheActionsReachable() {
+        installProvider()
+        val workspace = "removal-failure"
+        val seed = PhoneFolders({ context }, workspace)
+        runBlocking { seed.add(seed.inspectSelection(tree, flags, null), true) }
+        val storage =
+            object : DataStore<Preferences> by FolderStore.get(context).data {
+                override suspend fun updateData(
+                    transform: suspend (t: Preferences) -> Preferences,
+                ): Preferences {
+                    throw IOException("Cannot persist removal")
+                }
+            }
+        val phone = PhoneFolders({ context }, workspace) { FolderStore(storage) }
+        runBlocking { phone.refresh() }
+        compose.setOkouContent {
+            PhoneFilesPage(
+                files = phone,
+                modifier = Modifier,
+                enabled = true,
+                status = AndroidNodeHostStatus.Idle,
+                policy = RemoteDeviceControlPolicy.Ask,
+                onBack = {},
+                onAccess = {},
+            )
+        }
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        val remove = compose.onNodeWithText("Remove folder")
+        remove.performScrollTo().performClick()
+        remove.performClick()
+        val failure = "Couldn’t access this folder. Try again."
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+        }
+        val note = compose.onNodeWithText("Your files will stay on this phone.", substring = true)
+        val status = compose.onNodeWithText(failure).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(note.assertIsDisplayed().getUnclippedBoundsInRoot().bottom <= status.top)
+        val action = remove.assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
+        assertTrue(status.bottom + 8.dp <= action.top)
     }
 
     @Test

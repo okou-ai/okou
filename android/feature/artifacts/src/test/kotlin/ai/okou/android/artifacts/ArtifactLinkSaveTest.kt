@@ -67,6 +67,24 @@ class ArtifactLinkSaveTest {
     }
 
     @Test
+    fun rejectedScopeRetryReportsFailureWithoutRestoringUnconfirmedAccess() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val uncertain = api.failSiteSave(favorite)
+            assertFalse(uncertain.statusIsError(actionFailed = false))
+            for (status in listOf(400, 429)) {
+                api.onVisibility(id) {
+                    MockResponse().setResponseCode(status).setHeader("Retry-After", "0")
+                }
+                val rejected = favorite.saveExpectingFailure(ArtifactLinkPhase.SaveRejected)
+                assertTrue(rejected.statusIsError(actionFailed = false))
+                assertTrue(rejected.canSave)
+                assertNull(rejected.usable)
+                assertNull(catalog.state.value.usable)
+            }
+        }
+    }
+
+    @Test
     fun failedRolePrecheckKeepsBothLinksUsableWithoutWriting() = runTest {
         withSiteEditors { api, favorite, catalog ->
             val patches = AtomicInteger()
@@ -76,7 +94,8 @@ class ArtifactLinkSaveTest {
             }
 
             favorite.selectRole(ArtifactAudienceRole.EDITOR)
-            val failed = favorite.saveExpectingFailure()
+            val failed = favorite.saveExpectingFailure(ArtifactLinkPhase.PrecheckFailed)
+            assertFalse(failed.statusIsError(actionFailed = true))
             assertEquals(0, patches.get())
             assertEquals(ArtifactAudienceRole.VIEWER, failed.usable?.audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
@@ -105,7 +124,8 @@ class ArtifactLinkSaveTest {
             }
 
             favorite.selectRole(ArtifactAudienceRole.EDITOR)
-            val failed = favorite.saveExpectingFailure()
+            val failed = favorite.saveExpectingFailure(ArtifactLinkPhase.SaveRejected)
+            assertTrue(failed.statusIsError(actionFailed = false))
             assertEquals(ArtifactAudienceRole.VIEWER, failed.usable?.audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
 
@@ -130,7 +150,7 @@ class ArtifactLinkSaveTest {
             assertTrue(favorite.saveExpectingFailure().accessUnconfirmed)
             assertNull(catalog.state.value.usable)
 
-            val rejected = favorite.saveExpectingFailure()
+            val rejected = favorite.saveExpectingFailure(ArtifactLinkPhase.SaveRejected)
             assertTrue(rejected.canSave)
             assertEquals(ArtifactAudienceRole.VIEWER, rejected.usable?.audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
@@ -175,8 +195,10 @@ class ArtifactLinkSaveTest {
             }
 
             favorite.selectRole(ArtifactAudienceRole.EDITOR)
-            repeat(2) {
-                val failed = favorite.saveExpectingFailure()
+            for (phase in
+                listOf(ArtifactLinkPhase.SaveUnconfirmed, ArtifactLinkPhase.PrecheckFailed)) {
+                val failed = favorite.saveExpectingFailure(phase)
+                assertFalse(failed.statusIsError(actionFailed = false))
                 assertEquals(1, patches.get())
                 assertTrue(failed.accessUnconfirmed)
                 assertNull(failed.usable)
@@ -269,7 +291,9 @@ class ArtifactLinkSaveTest {
             val initial = file.load()
             api.onVisibility(id) { MockResponse().setResponseCode(500) }
             file.selectRole(ArtifactAudienceRole.EDITOR)
-            assertEquals(initial, file.saveExpectingFailure().usable)
+            val failed = file.saveExpectingFailure(ArtifactLinkPhase.PrecheckFailed)
+            assertFalse(failed.statusIsError(actionFailed = false))
+            assertEquals(initial, failed.usable)
         }
     }
 
@@ -292,7 +316,7 @@ class ArtifactLinkSaveTest {
                 if (request.method == "PATCH") MockResponse().setResponseCode(400)
                 else filePolicy(id, "public", "viewer", shareAddress = rechecked)
             }
-            val rejected = file.saveExpectingFailure()
+            val rejected = file.saveExpectingFailure(ArtifactLinkPhase.SaveRejected)
             assertTrue(rejected.canSave)
             assertEquals(rechecked, rejected.usable?.address.toString())
             assertEquals(ArtifactAudienceRole.VIEWER, rejected.usable?.audienceRole)
@@ -342,12 +366,14 @@ class ArtifactLinkSaveTest {
         return checkNotNull(state.first { it.phase != ArtifactLinkPhase.Loading }.usable)
     }
 
-    private suspend fun ArtifactLinkEditor.saveExpectingFailure(): ArtifactLinkState {
+    private suspend fun ArtifactLinkEditor.saveExpectingFailure(
+        phase: ArtifactLinkPhase = ArtifactLinkPhase.SaveUnconfirmed,
+    ): ArtifactLinkState {
         val draft = state.value.draft
         assertTrue(state.value.canSave)
         save()
         val failed = state.first { !it.busy }
-        assertEquals(ArtifactLinkPhase.SaveFailed, failed.phase)
+        assertEquals(phase, failed.phase)
         assertEquals(draft, failed.draft)
         return failed
     }

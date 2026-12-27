@@ -1792,6 +1792,7 @@ const customConnectorAccessReadSchema = object({
 
 const customConnectorReadSchema = object({
   id: uuid(),
+  updatedAt: string(),
   slug: string(),
   displayName: string(),
   kind: customConnectorKindSchema,

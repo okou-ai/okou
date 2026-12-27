@@ -265,7 +265,10 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     fun dirtyEditorStaysStillAndAsksBeforeDiscarding() {
         openWorkflowDetail()
         text("Edit instructions").performClick()
-        desc("Purpose").performTextReplacement("Keep the new purpose")
+        val purpose = desc("Purpose")
+        purpose.performClick().performTextReplacement("Keep the new purpose")
+        val selection = TextRange(5, 8)
+        purpose.performTextInputSelection(selection)
         val editor = tag("workflow_editor_fields")
         val bounds = editor.bounds()
         val back = PredictiveBackGesture(compose)
@@ -274,7 +277,19 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         assertMissing(unmergedTag("workflow_detail_title"), text("Discard unsaved changes?"))
         back.commit()
         assertDisplayed("Discard unsaved changes?")
-        text("Keep editing").clickAndExpect { editor.assertIsDisplayed() }
+        text("Keep editing").clickAndExpect { purpose.assertIsFocused() }
+        assertEquals(selection, purpose.selectionRange())
+
+        text("Cancel").clickAndExpect { assertDisplayed("Discard unsaved changes?") }
+        app.fixture.releasePurpose = "Keep the new purpose"
+        val model = checkNotNull(readySession().workflows)
+        compose.runOnIdle { model.realtimeChanged(resync = true) }
+        waitIdle { !model.state.value.hasUnsavedEdits }
+        assertMissing("Discard unsaved changes?")
+        purpose.assertTextContains("Keep the new purpose")
+        tag("workflow_save").assertIsNotEnabled()
+        purpose.performTextReplacement("A later edit")
+        assertMissing("Discard unsaved changes?")
     }
 
     @Test

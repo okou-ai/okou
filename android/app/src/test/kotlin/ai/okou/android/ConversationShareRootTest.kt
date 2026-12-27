@@ -22,7 +22,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w412dp-h780dp", application = ChatListDraftApplication::class)
-internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
+internal class ConversationShareRootTest : ConversationShareRootTestFixture() {
     @Test
     fun backFromShareSelectionClosesTheSelectionOnRelease() {
         startSelection()
@@ -260,7 +260,10 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         waitTag("conversation_share_choice_$SHARE_ANSWER_ID", 5_000)
         assertMissing(failure, missingRun)
     }
+}
 
+@Config(qualifiers = "en-rUS-w412dp-h780dp", application = ChatListDraftApplication::class)
+internal class ConversationShareLinkTest : ConversationShareRootTestFixture() {
     @Test
     fun createsALinkFromTheSelectionEditsAccessAndReturnsToTheDraft() {
         val sharing = startSelection()
@@ -487,6 +490,25 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun rejectedRetryRestoresCopyForTheOriginalPrivateLink() {
+        val sharing = openReplyLink()
+        val id = checkNotNull(sharing.creates.single().id)
+        val responses = ConcurrentLinkedQueue(listOf(500, 400))
+        interceptSharedThreadPut { _, _ -> httpStatusResponse(responses.remove()) }
+        openAccess()
+        scrollClick("Anyone with the link")
+        panelAction("Save").clickAndExpect { awaitText("Last confirmed access · Only me") }
+        panelAction("Save").clickAndExpect { awaitText("Current access · Only me") }
+        text("Anyone with the link").assertIsSelected()
+        panelAction("Save").assertIsEnabled()
+        panelBack().clickAndExpect { awaitText("Link created") }
+        linkAccess("Only me").assertIsDisplayed()
+        assertShown(conversationShareUrl(id).toString(), "Copy link")
+        assertMissing("Share link")
+        assertEquals(listOf(id, id), sharing.visibilityReads.toList())
+    }
+
+    @Test
     fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
         val sharing = startSelection(selectAll = true)
         tag("conversation_share_create").clickAndExpect { awaitText("Link created") }
@@ -499,14 +521,16 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         desc("Chat actions").assertIsDisplayed()
         assertTrue(sharing.edits.isEmpty())
     }
+}
 
+internal abstract class ConversationShareRootTestFixture : ArtifactCatalogRootTestFixture() {
     private val inPanel = inTag("conversation_share_panel")
 
-    private fun panelBack() = node(hasContentDescription("Back") and inPanel)
+    protected fun panelBack() = node(hasContentDescription("Back") and inPanel)
 
-    private fun scrollClick(label: String) = text(label).scrollAndClick()
+    protected fun scrollClick(label: String) = text(label).scrollAndClick()
 
-    private fun interceptSharedThreadPut(
+    protected fun interceptSharedThreadPut(
         handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
     ) {
         interceptCommands { req, respond ->
@@ -517,37 +541,37 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun openAccess(awaitTitle: Boolean = false) {
+    protected fun openAccess(awaitTitle: Boolean = false) {
         tag("conversation_share_access").scrollAndClick()
         if (awaitTitle) awaitText("Manage access")
     }
 
-    private fun createAndAwaitLink() {
+    protected fun createAndAwaitLink() {
         text("Create link").clickAndExpect { awaitText("Link created") }
     }
 
-    private fun closeToDraft() {
+    protected fun closeToDraft() {
         text("Done").clickAndExpect { awaitText("Keep this draft") }
     }
 
-    private fun openReplyLink(
+    protected fun openReplyLink(
         sharing: ConversationShareApiFixture = ConversationShareApiFixture(app.fixture),
     ): ConversationShareApiFixture = sharing.also {
         openReplyPreview()
         panelAction("Create link").clickAndExpect { awaitText("Link created") }
     }
 
-    private fun openReplyPreview() {
+    protected fun openReplyPreview() {
         openConversation()
         desc("Share reply").performClick()
         // The reply preview prepares its selection off the main thread.
         awaitText("Create link")
     }
 
-    private fun linkAccess(scope: String) =
+    protected fun linkAccess(scope: String) =
         compose.onNode(hasTestTag("conversation_share_access") and hasText(scope))
 
-    private fun assertPreviewMessages(vararg labels: String) {
+    protected fun assertPreviewMessages(vararg labels: String) {
         val preview = tag("conversation_share_review_content")
         val ancestor = inTag("conversation_share_review_content")
         labels.forEach {
@@ -556,9 +580,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun panelAction(label: String) = node(hasText(label) and hasClickAction() and inPanel)
+    protected fun panelAction(label: String) = node(hasText(label) and hasClickAction() and inPanel)
 
-    private fun assertScopeDescriptions() {
+    protected fun assertScopeDescriptions() {
         awaitText("Who can view")
         listOf(
                 "Only me" to "Only you can open this link.",
@@ -570,23 +594,23 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             }
     }
 
-    private fun startSelection(selectAll: Boolean = false) =
+    protected fun startSelection(selectAll: Boolean = false) =
         ConversationShareApiFixture(app.fixture).also { openShareSelection(selectAll) }
 
-    private fun openShareSelection(selectAll: Boolean = false) {
+    protected fun openShareSelection(selectAll: Boolean = false) {
         openConversation()
         startShareSelection()
         if (selectAll) text("Select all").performClick()
     }
 
-    private fun openConversation() {
+    protected fun openConversation() {
         app.responseGate.countDown()
         awaitAnyMatch(hasText("Personal chat")).performClick()
         awaitText(SHARE_ANSWER, partial = true)
         awaitText("Keep this draft")
     }
 
-    private fun startShareSelection() {
+    protected fun startShareSelection() {
         clickThrough(desc("Chat actions"), text("Share chat"))
         awaitText("0 selected")
     }

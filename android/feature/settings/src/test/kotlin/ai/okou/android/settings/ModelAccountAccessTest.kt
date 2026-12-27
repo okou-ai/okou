@@ -5,9 +5,11 @@ import ai.okou.android.api.ApiFailure
 import java.net.ConnectException
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -301,6 +303,83 @@ class ModelAccountAccessTest {
         server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
         assertTrue(changes.isEmpty())
     }
+
+    @Test
+    fun disconnectRequiresTheReviewedIdentityEvenBeforeReconciliation() =
+        withAccess { server, access ->
+            val original = google.copy(accountEmail = "first@example.com")
+            val replacement = google.copy(accountEmail = "second@example.com")
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.requestDisconnect(original.id)
+            state =
+                state.copy(accounts = SettingsRead(listOf(original.copy(needsReconnect = false))))
+            access.reconcileAccounts()
+            assertEquals(AccountPrompt.Disconnect(original), access.prompt.value)
+
+            state = state.copy(accounts = SettingsRead(listOf(replacement)))
+            access.reconcileAccounts()
+            assertNull(access.prompt.value)
+
+            access.requestDisconnect(replacement.id)
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.disconnect()
+            runCurrent()
+            assertNull(access.prompt.value)
+            assertEquals(0, server.requestCount)
+            assertTrue(changes.isEmpty())
+        }
+
+    private suspend fun ModelAccountAccess.replaceDuringTokenLookup(submit: () -> Unit) {
+        val resolving = CompletableDeferred<Unit>()
+        val token = CompletableDeferred<Unit>()
+        tokenSteps.add {
+            resolving.complete(Unit)
+            token.await()
+        }
+        submit()
+        resolving.await()
+        val replacement = google.copy(accountEmail = "replacement@example.com")
+        state = state.copy(accounts = SettingsRead(listOf(replacement)))
+        reconcileAccounts()
+        token.complete(Unit)
+        assertNull(prompt.value)
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test
+    fun disconnectDuringTokenLookupRequiresFreshConfirmationForTheReplacement() =
+        withAccess { server, access ->
+            access.requestDisconnect(google.id)
+            access.replaceDuringTokenLookup { access.disconnect() }
+            assertEquals(0, server.requestCount)
+
+            server.enqueue(MockResponse().setResponseCode(204))
+            access.requestDisconnect(google.id)
+            access.disconnect()
+            access.prompt.first { it == null }
+            server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
+            assertEquals(1, server.requestCount)
+            assertEquals(listOf(google.id), changes)
+        }
+
+    @Test
+    fun reconnectDuringTokenLookupCancelsTheOldSessionWithoutSubmittingTheCode() =
+        withAccess { server, access ->
+            server.enqueue(googleSession())
+            server.enqueueJson("""{"status":"cancelled"}""")
+            access.connect(ModelAccountProvider.GoogleAi, google.id)
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest()
+            access.replaceDuringTokenLookup { access.submit("old") }
+            // Let the owner finish cancellation and launch session cleanup while we wait.
+            withContext(Dispatchers.IO) {
+                server.expectPost(
+                    "antigravity/device-auth/sessions/cancel",
+                    """{"sessionToken":"g"}""",
+                )
+            }
+            assertEquals(2, server.requestCount)
+        }
 
     private fun refreshDuringDisconnect(status: Int, expectedChanges: List<String?>) =
         withAccess { server, access ->

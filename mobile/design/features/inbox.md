@@ -493,6 +493,9 @@ silent while preserving in-memory state.
     together, or omit both. Preserve the draft on failure. Reuse a pending
     creation ID only for the same trimmed name, source chat and binding.
     Compare the submitted name by its UTF-8 bytes without Unicode normalization.
+  - Android reserves space above the actions for creation status. Show a
+    rejected creation in the error color and an unconfirmed result in muted
+    text. Keep the draft editable in both cases.
   - Android shows `Creating…` / `Checking…`. Standalone success switches to
     `Chats`, expands the new Project, scrolls to it and restores keyboard focus
     to its header. On iOS the new Project joins the list expanded.

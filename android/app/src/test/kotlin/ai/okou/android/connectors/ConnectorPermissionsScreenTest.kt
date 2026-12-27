@@ -56,6 +56,29 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             assertMissing("Apply")
         }
 
+    @Test
+    fun matchingGrantKeepsPermissionsOpenWhenDiscardArrivesBeforeTheNextFrame() =
+        withEditor(categorized = false) { fixture, model ->
+            awaitClick(CAL_READ)
+            compose.popupItem("Deny").performClick()
+            click("Cancel")
+            val discard = compose.dialogButton("Discard").clickAction()
+
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, CAL_READ, "deny")
+            compose.runWithManualClock {
+                onIdle { model.resume() }
+                waitMainIdle {
+                    model.uiState.value.confirmedPermissionGrants?.get(CAL_READ)?.policy ==
+                        ConnectorFirewallPolicy.Deny
+                }
+                onIdle { assertTrue(discard()) }
+            }
+
+            assertMissing("Discard unsaved changes?")
+            text("Apply").assertIsNotEnabled()
+            assertTrue(fixture.firewallWrites.isEmpty())
+        }
+
     @Test fun discardKeepsTheEditedPolicyAndApplyVisibleDuringPop() = assertDiscardExit(1f)
 
     @Test fun discardAtZeroMotionReturnsDirectlyToDetails() = assertDiscardExit(0f)

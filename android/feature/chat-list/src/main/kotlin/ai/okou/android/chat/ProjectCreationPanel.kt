@@ -166,7 +166,6 @@ private fun projectForm(
 ): EditorPage {
     val field = editor.field
     val confirmEnabled = canSubmit && !busy && field.normalizedName.isNotEmpty()
-    val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
     val idle =
         stringResource(
             when {
@@ -196,9 +195,10 @@ private fun projectForm(
                     ),
                 status = {
                     val status =
-                        when {
-                            failed -> R.string.chat_project_create_failed
-                            phase == ProjectCreatePhase.Checking ->
+                        when (phase) {
+                            ProjectCreatePhase.Rejected,
+                            ProjectCreatePhase.Unconfirmed -> R.string.chat_project_create_failed
+                            ProjectCreatePhase.Checking ->
                                 R.string.chat_project_create_checking_status
                             else -> null
                         }
@@ -210,7 +210,8 @@ private fun projectForm(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color =
-                                if (failed) MaterialTheme.colorScheme.error
+                                if (phase == ProjectCreatePhase.Rejected)
+                                    MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

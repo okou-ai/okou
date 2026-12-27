@@ -60,7 +60,9 @@ enum class ConversationShareProblem {
     Unconfirmed,
     Unavailable,
     AccessChanged,
-    AccessFailed,
+    AccessCheckFailed,
+    AccessRejected,
+    AccessUnconfirmed,
 }
 
 enum class ConversationSharePanel {
@@ -84,6 +86,20 @@ data class ConversationShareState(
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
 ) {
+    internal fun statusIsError(actionFailed: Boolean = false): Boolean =
+        when (problem) {
+            ConversationShareProblem.CreateFailed,
+            ConversationShareProblem.AccessRejected,
+            ConversationShareProblem.TooLarge -> true
+            ConversationShareProblem.ChangedSelection,
+            ConversationShareProblem.Unconfirmed,
+            ConversationShareProblem.Unavailable,
+            ConversationShareProblem.AccessCheckFailed,
+            ConversationShareProblem.AccessUnconfirmed,
+            ConversationShareProblem.AccessChanged -> false
+            null -> actionFailed
+        }
+
     val outcomeUnconfirmed: Boolean
         get() = problem == ConversationShareProblem.Unconfirmed
 
@@ -434,7 +450,7 @@ class ConversationShareVisit(
         val current = mutable.value
         val link = current.link ?: return
         if (!current.canSaveAccess) return
-        launch(ConversationShareProgress.Saving) {
+        launch(ConversationShareProgress.Checking) {
             val before = readLink(link.id)
             if (before.audience != link.audience || before.audience == current.audience) {
                 adoptAccess(before, current.audience)
@@ -445,6 +461,7 @@ class ConversationShareVisit(
                     UpdateConversationShareVisibilityRequestAudience.valueOf(current.audience.name),
                     before.revision,
                 )
+            setProgress(ConversationShareProgress.Saving)
             val updated =
                 retryUnexecutedWrite(canWrite = ::active) {
                     service.updateConversationShareVisibility(link.id, request)
@@ -477,7 +494,7 @@ class ConversationShareVisit(
             when {
                 saved -> null
                 confirmed.audience == mutable.value.link?.audience ->
-                    ConversationShareProblem.AccessFailed
+                    ConversationShareProblem.AccessRejected
                 else -> ConversationShareProblem.AccessChanged
             }
         mutable.value =
@@ -495,6 +512,20 @@ class ConversationShareVisit(
 
     private fun fail(problem: ConversationShareProblem) {
         mutable.value = mutable.value.copy(problem = problem)
+    }
+
+    private fun failAccessWrite(error: Exception) {
+        val current = mutable.value
+        // A write starts only after a fresh read confirms this link and audience. A rejection
+        // leaves that read authoritative even if the previous save lost its receipt.
+        val rejected = error.writeDidNotExecute()
+        mutable.value =
+            current.copy(
+                link = current.link?.copy(accessConfirmed = rejected),
+                problem =
+                    if (rejected) ConversationShareProblem.AccessRejected
+                    else ConversationShareProblem.AccessUnconfirmed,
+            )
     }
 
     private fun unavailable(editingAccess: Boolean) {
@@ -528,26 +559,18 @@ class ConversationShareVisit(
                     onSessionFailure(error)
                     if (!active()) return@operation
                 }
-                val checking = mutable.value.progress == ConversationShareProgress.Checking
-                val editingAccess = mutable.value.panel == ConversationSharePanel.Access
-                val problem =
-                    when {
-                        status == 404 || status == 410 || status == 403 && editingAccess ->
-                            ConversationShareProblem.Unavailable
-                        status == 413 -> ConversationShareProblem.TooLarge
-                        editingAccess -> ConversationShareProblem.AccessFailed
-                        checking -> ConversationShareProblem.Unconfirmed
-                        else -> ConversationShareProblem.CreateFailed
-                    }
-                if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
-                else if (editingAccess && !error.writeDidNotExecute()) {
-                    val state = mutable.value
-                    mutable.value =
-                        state.copy(
-                            link = state.link?.copy(accessConfirmed = false),
-                            problem = problem,
-                        )
-                } else fail(problem)
+                val current = mutable.value
+                val editingAccess = current.panel == ConversationSharePanel.Access
+                when {
+                    status == 404 || status == 410 || status == 403 && editingAccess ->
+                        unavailable(editingAccess)
+                    current.progress == ConversationShareProgress.Saving -> failAccessWrite(error)
+                    editingAccess -> fail(ConversationShareProblem.AccessCheckFailed)
+                    status == 413 -> fail(ConversationShareProblem.TooLarge)
+                    current.progress == ConversationShareProgress.Checking ->
+                        fail(ConversationShareProblem.Unconfirmed)
+                    else -> fail(ConversationShareProblem.CreateFailed)
+                }
             } finally {
                 if (active()) mutable.value = mutable.value.copy(progress = null)
             }
