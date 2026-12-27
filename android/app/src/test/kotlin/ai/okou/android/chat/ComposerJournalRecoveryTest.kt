@@ -1345,6 +1345,86 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun lostReplacementResponseWhileSendingStillClearsOnlyTheSubmittedDraft() = check { f ->
+        f.sendDuringReplacementSave(acceptBeforeRead = false)
+    }
+
+    @Test
+    fun acceptedReplacementStaysSentAfterLosingTheSaveResponseAndRestarting() = check { f ->
+        f.sendDuringReplacementSave(acceptBeforeRead = true)
+    }
+
+    @Test
+    fun sendingTheReplacementDoesNotClearIdenticalTextSavedByAnotherDevice() = check { f ->
+        f.sendDuringReplacementSave(acceptBeforeRead = true, otherDevice = true)
+    }
+
+    private suspend fun Fixture.sendDuringReplacementSave(
+        acceptBeforeRead: Boolean,
+        otherDevice: Boolean = false,
+    ) {
+        val (model, _) = rejectOriginal(this, "ABC")
+        api.rejectSend = false
+        val saving = RequestBarrier(timeoutSeconds = 15)
+        val saved = syncSnapshot(5)
+        val cleared = syncSnapshot(6, epoch = 2)
+        acceptSyncedDrafts(path) { body ->
+            val version =
+                when {
+                    body["sent"] == JsonPrimitive("ifUnchanged") -> cleared
+                    otherDevice -> syncSnapshot(6)
+                    else -> syncSnapshot(7, epoch = 2)
+                }
+            api.drafts[path] = JsonObject(body - "sent" + ("sync" to version))
+            version
+        }
+        api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            val body = request.jsonBody()
+            if (body["sent"] != JsonPrimitive("replaceIfUnchanged"))
+                return@interceptCommandPath null
+            api.requests += request
+            val winner = if (otherDevice) plainDraftDocument("C") else body - "sent"
+            api.drafts[path] = JsonObject(winner + ("sync" to saved))
+            saving.hold()
+            if (acceptBeforeRead) """{"sync":$saved,"refresh":""".toJsonResponse()
+            else MockResponse().setResponseCode(502)
+        }
+        saving.run {
+            model.edit(target, "C")
+            saving.await()
+            if (acceptBeforeRead) {
+                model.send(target)
+                model.uiState.first {
+                    it.entry(target).receipt?.disposition == TextDisposition.Accepted
+                }
+            } else holdSend(model)
+            model.editDurable("D")
+        }
+        val settled =
+            if (acceptBeforeRead) {
+                model.awaitSync(ComposerSync.Failed, durable = true)
+                reopen()
+                open().awaitSync(durable = true)
+            } else {
+                assertEquals("D", model.awaitSync(durable = true).entry(target).text)
+                releaseSend.countDown()
+                model.uiState.first {
+                    it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                        it.draft(target)?.needsSave == false
+                }
+            }
+        val expected = if (otherDevice) "C\n\nD" else "D"
+        assertEquals(expected, settled.entry(target).text)
+        assertEquals(expected, serverText())
+        val writes = api.requests.filter { it.method == "PUT" }.map { it.jsonBody() }
+        val resets = writes.filter { it["sent"] == JsonPrimitive("ifUnchanged") }
+        if (otherDevice) assertTrue(resets.isEmpty())
+        else assertEquals(saved, resets.single()["sync"])
+        assertEquals(if (otherDevice) saved else cleared, writes.last()["sync"])
+        assertEquals(2, posts())
+    }
+
+    @Test
     fun retryDuringTheFirstFollowUpReadDoesNotBringBackTheDeliveredText() = check { f ->
         val (model, eventId) = rejectOriginal(f, "ABC")
         val cleared = syncSnapshot(5, epoch = 2)

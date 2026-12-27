@@ -774,7 +774,8 @@ syncs.
     and the autosave. If the original is still unchanged at commit, save the
     new input alone. If that save succeeds but its response is lost, keep
     subsequent typing or erasure across restarts without appending a second
-    copy. A different device's identical text remains a separate draft.
+    copy. If the user has already sent that input successfully, keep it out
+    of the editor. A different device's identical text remains a separate draft.
     If Android exits before confirming the send, reopen the saved draft with
     the new input in the same order, even when the saved draft is still the
     original message.

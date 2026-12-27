@@ -1861,9 +1861,12 @@ writes clear the identity. A conflict leaves the winning draft untouched.
 After a conflict or lost response, Android checks the next saved version
 for its replacement ID. A match confirms the recorded edit revision. Later
 typing or an explicit erase continues from that version, even after a restart.
-The same text from a different writer remains independent. An unreadable
-success response stops automatic retries and leaves the save pending for
-the next read.
+If the user sends the replacement before the save response arrives, the
+pending send keeps the replacement ID. On acceptance Android records it
+alongside the version to clear in the journal. A read can then confirm the
+save without restoring sent text. The same text from a different writer
+remains independent. An unreadable success response stops automatic retries
+and leaves the save pending for the next read.
 
 When another device replaces the original before the read or the commit,
 Android shows the saved draft first, appends the independent input after a
