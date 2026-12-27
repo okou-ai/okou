@@ -2,10 +2,15 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
 import android.graphics.Color as AndroidColor
+import android.util.TypedValue
 import android.view.Window
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.core.view.WindowCompat
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,6 +18,12 @@ import org.robolectric.annotation.Config
 
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 class OkouSystemBarsTest : CoreUiActivityFixture() {
+
+    private fun assertSelectionTheme(window: Window, light: Boolean) {
+        val value = TypedValue()
+        assertTrue(window.context.theme.resolveAttribute(android.R.attr.isLightTheme, value, true))
+        assertEquals(light, value.data != 0)
+    }
 
     @Test
     fun okouThemeProvidesOnSurfaceContentColorWithoutSurfaceAndResetsWhenNested() {
@@ -69,6 +80,7 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
         }
 
         fun assertSheetTheme(lightBars: Boolean) = compose.runOnIdle {
+            assertSelectionTheme(modalWindow, lightBars)
             val bars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
             assertEquals(lightBars, bars.isAppearanceLightStatusBars)
             assertEquals(lightBars, bars.isAppearanceLightNavigationBars)
@@ -80,6 +92,40 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
         if (phone) assertNotEquals(Color.Black, observedContent)
         compose.runOnIdle { dark.value = false }
         assertSheetTheme(lightBars = true)
+    }
+
+    @Test
+    fun confirmationDialogRetainsTheDraftAndSelectionWhenTheToolbarThemeChanges() {
+        val dark = mutableStateOf(false)
+        lateinit var dialogWindow: Window
+        compose.setContent {
+            OkouTheme(dark.value) {
+                OkouConfirmationDialog(
+                    title = "Rename project",
+                    confirm = "Save",
+                    onDismiss = {},
+                    onConfirm = {},
+                ) {
+                    CaptureDialogWindow { dialogWindow = it }
+                    OkouOutlinedTextField(rememberTextFieldState(), "Project name")
+                }
+            }
+        }
+
+        val field = compose.onNode(hasSetTextAction())
+        val selection = TextRange(0, 3)
+        field.performTextReplacement("New project")
+        field.performTextInputSelection(selection)
+        compose.runOnIdle {
+            assertSelectionTheme(dialogWindow, light = true)
+            dark.value = true
+        }
+        field.assertTextContains("New project")
+        assertEquals(
+            selection,
+            field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        compose.runOnIdle { assertSelectionTheme(dialogWindow, light = false) }
     }
 
     @Test
@@ -110,6 +156,7 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
             assertEquals(expected.scheme.primary, observedPrimary)
             assertEquals(expected.textAction, observedAction)
 
+            assertSelectionTheme(modalWindow, light = false)
             val dialogBars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
             assertFalse(dialogBars.isAppearanceLightStatusBars)
             assertFalse(dialogBars.isAppearanceLightNavigationBars)
