@@ -4,7 +4,10 @@ use bytes::Bytes;
 use serde_json::Value;
 use std::{
     fs, io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -240,13 +243,12 @@ impl Backend for Native<'_> {
             .ok_or(Error::BadRequest("path must name a file"))?
             .to_owned();
         let started_at = now_iso8601();
-        let (file, temp) = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
+        let stage = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
             .await
             .map_err(io::Error::from)??;
         Ok(Upload {
             index: self.ctx.fs_index.clone(),
-            file: tokio::fs::File::from_std(file),
-            temp,
+            stage,
             overwrite,
             path,
             started_at,
@@ -284,11 +286,12 @@ impl Reader for LocalFile {
 struct StagedFile {
     directory: fs::File,
     name: String,
+    file: tokio::fs::File,
     published: bool,
 }
 
 impl StagedFile {
-    fn create(parent: &Path) -> io::Result<(fs::File, Self)> {
+    fn create(parent: &Path) -> io::Result<Self> {
         use rustix::fs::{Mode, OFlags, openat};
         // Creating a file needs directory search access, not permission to list it.
         #[cfg(target_os = "linux")]
@@ -307,14 +310,19 @@ impl StagedFile {
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
         )?;
-        Ok((
-            file.into(),
-            Self {
-                directory,
-                name,
-                published: false,
-            },
-        ))
+        Ok(Self {
+            directory,
+            name,
+            file: tokio::fs::File::from_std(file.into()),
+            published: false,
+        })
+    }
+
+    async fn finish(&mut self) -> io::Result<()> {
+        // Tokio can defer the last write error until flush. sync_all alone can
+        // successfully sync the bytes that did make it to disk.
+        self.file.flush().await?;
+        self.file.sync_all().await
     }
 
     fn publish(mut self, target: &Path, overwrite: bool) -> Result<()> {
@@ -328,8 +336,12 @@ impl StagedFile {
         if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(Error::Conflict("Upload directory changed"));
         }
+        // A restrictive umask can prevent reopening the staging name for writing.
         local::publish_in(
-            Some(&self.directory),
+            Some(local::PinnedStage {
+                directory: self.directory.as_fd(),
+                file: self.file.as_fd(),
+            }),
             Path::new(&self.name),
             target,
             overwrite,
@@ -349,8 +361,7 @@ impl Drop for StagedFile {
 
 pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
-    file: tokio::fs::File,
-    temp: StagedFile,
+    stage: StagedFile,
     overwrite: bool,
     path: PathBuf,
     started_at: String,
@@ -360,21 +371,17 @@ pub(crate) struct Upload {
 
 impl Writer for Upload {
     async fn append(&mut self, chunk: Bytes) -> Result<()> {
-        self.file.write_all(&chunk).await?;
+        self.stage.file.write_all(&chunk).await?;
         self.written += chunk.len() as u64;
         Ok(())
     }
 
     async fn commit(mut self) -> Result<()> {
-        // Tokio can defer the last write error until flush. sync_all alone can
-        // successfully sync the bytes that did make it to disk.
-        self.file.flush().await?;
-        self.file.sync_all().await?;
-        drop(self.file);
+        self.stage.finish().await?;
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
-            self.temp.publish(&self.path, self.overwrite)?;
+            self.stage.publish(&self.path, self.overwrite)?;
             self.index.invalidate();
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
@@ -403,6 +410,7 @@ mod tests {
         context::{NodeContextOptions, NodeKind},
         ticket::TicketKeys,
     };
+    use std::os::unix::fs::PermissionsExt;
 
     fn context(home: &Path) -> Arc<NodeContext> {
         NodeContext::new(NodeContextOptions {
@@ -462,8 +470,6 @@ mod tests {
 
     #[tokio::test]
     async fn uploads_use_the_destination_length_even_when_the_staging_name_is_longer() {
-        use std::os::unix::fs::PermissionsExt;
-
         let tmp = tempfile::tempdir().unwrap();
         let home = deep_home(tmp.path());
         let ctx = context(&home);
@@ -489,6 +495,32 @@ mod tests {
             Err(Error::BadRequest(_))
         ));
         assert_eq!(fs::read_dir(home).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn replacement_works_with_read_only_staging_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        fs::write(&path, b"previous").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+        let ctx = context(dir.path());
+        let mut upload = native(&ctx)
+            .open_write("~/note".into(), true)
+            .await
+            .unwrap();
+        // Model a 0222 umask without changing the mask of concurrent tests.
+        upload
+            .stage
+            .file
+            .set_permissions(fs::Permissions::from_mode(0o400))
+            .await
+            .unwrap();
+        upload.append(Bytes::from_static(b"new")).await.unwrap();
+        upload.commit().await.unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]
@@ -550,14 +582,15 @@ mod tests {
     async fn a_deferred_write_error_preserves_the_destination() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
-        std::fs::write(&path, b"previous").unwrap();
+        fs::write(&path, b"previous").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
         let ctx = context(dir.path());
         let mut upload = native(&ctx)
             .open_write("~/note".into(), true)
             .await
             .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.
-        upload.file = tokio::fs::File::open(dir.path().join(&upload.temp.name))
+        upload.stage.file = tokio::fs::File::open(dir.path().join(&upload.stage.name))
             .await
             .unwrap();
         let save = async {
@@ -566,7 +599,8 @@ mod tests {
         }
         .await;
         assert!(save.is_err());
-        assert_eq!(std::fs::read(path).unwrap(), b"previous");
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(fs::read(&path).unwrap(), b"previous");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

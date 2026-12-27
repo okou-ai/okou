@@ -1,11 +1,11 @@
 //! Local changes shared by native hosts and Android's pinned local directories.
 use super::{Error, Result};
-use rustix::fs::{CWD, RenameFlags, renameat, renameat_with};
+use rustix::fs::{CWD, FileType, Mode, RenameFlags, fchmod, fstat, renameat, renameat_with};
 use std::{
     fs, io,
     os::{
         fd::{AsFd, BorrowedFd},
-        unix::fs::{MetadataExt, PermissionsExt},
+        unix::fs::MetadataExt,
     },
     path::Path,
 };
@@ -42,11 +42,11 @@ fn rename_exclusive(dir: BorrowedFd<'_>, source: &Path, destination: &Path) -> R
 
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
-fn preserve_access(target: &Path, stage: &fs::File, old: &fs::Metadata) -> Result<()> {
-    let new = stage.metadata()?;
-    if !new.is_file()
-        || old.uid() != new.uid()
-        || old.gid() != new.gid()
+fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> Result<()> {
+    let new = fstat(stage).map_err(io::Error::from)?;
+    if FileType::from_raw_mode(new.st_mode) != FileType::RegularFile
+        || old.uid() != new.st_uid
+        || old.gid() != new.st_gid
         || old.permissions().readonly()
     {
         return Err(Error::PermissionDenied);
@@ -86,10 +86,11 @@ fn preserve_access(target: &Path, stage: &fs::File, old: &fs::Metadata) -> Resul
             return Err(io::Error::last_os_error().into());
         }
     }
-    let mode = old.mode() & 0o777;
-    if new.mode() & 0o7777 != mode {
-        stage.set_permissions(fs::Permissions::from_mode(mode))?;
-        if stage.metadata()?.mode() & 0o7777 != mode {
+    let mode = Mode::from_raw_mode((old.mode() & 0o777) as _);
+    if Mode::from_raw_mode(new.st_mode) != mode {
+        fchmod(stage, mode).map_err(io::Error::from)?;
+        let updated = fstat(stage).map_err(io::Error::from)?;
+        if Mode::from_raw_mode(updated.st_mode) != mode {
             return Err(Error::Unsupported);
         }
     }
@@ -101,21 +102,26 @@ pub fn publish(source: &Path, target: &Path, overwrite: bool) -> Result<()> {
     publish_in(None, source, target, overwrite)
 }
 
-/// Native uploads pass a pinned directory and a relative staging name.
+pub(super) struct PinnedStage<'a> {
+    pub directory: BorrowedFd<'a>,
+    pub file: BorrowedFd<'a>,
+}
+
+/// Native uploads keep both handles open and pass a relative staging name.
 /// The full target path stays available for the existing file's access rules.
 pub(super) fn publish_in(
-    directory: Option<&fs::File>,
+    pinned: Option<PinnedStage<'_>>,
     source: &Path,
     target: &Path,
     overwrite: bool,
 ) -> Result<()> {
-    use rustix::fs::{Mode, OFlags, openat};
-    let (dir, destination) = match directory {
-        Some(parent) => {
+    use rustix::fs::{OFlags, openat};
+    let (dir, destination) = match &pinned {
+        Some(stage) => {
             let name = target
                 .file_name()
                 .ok_or(Error::BadRequest("Expected a file name"))?;
-            (parent.as_fd(), Path::new(name))
+            (stage.directory, Path::new(name))
         }
         None => (CWD, target),
     };
@@ -125,9 +131,17 @@ pub(super) fn publish_in(
     match fs::symlink_metadata(target) {
         Ok(meta) if !meta.is_file() => Err(Error::BadRequest("Destination is not a regular file")),
         Ok(meta) => {
-            let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-            let stage = openat(dir, source, flags, Mode::empty()).map_err(io::Error::from)?;
-            preserve_access(target, &stage.into(), &meta)?;
+            let opened;
+            let file = match pinned {
+                Some(stage) => stage.file,
+                None => {
+                    let flags =
+                        OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+                    opened = openat(dir, source, flags, Mode::empty()).map_err(io::Error::from)?;
+                    opened.as_fd()
+                }
+            };
+            preserve_access(target, file, &meta)?;
             renameat(dir, source, dir, destination).map_err(io::Error::from)?;
             Ok(())
         }
