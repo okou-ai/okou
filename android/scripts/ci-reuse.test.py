@@ -24,7 +24,7 @@ ANDROID_NODE_WORKFLOW = REPO_ROOT / ".github/workflows/android-node.yml"
 
 
 def parse_workflow_jobs(path: Path) -> dict[str, dict]:
-    """Extract job topology (needs, uses, matrix flag, step names) without PyYAML."""
+    """Extract job topology (needs, uses, if, matrix flag, step names) without PyYAML."""
     jobs: dict[str, dict] = {}
     anchors: dict[str, str | None] = {}
     in_jobs = False
@@ -33,6 +33,7 @@ def parse_workflow_jobs(path: Path) -> dict[str, dict]:
     in_strategy = False
     current_anchor: str | None = None
     block_scalar_indent: int | None = None
+    capture_job_if = False
 
     def unquote(raw: str) -> str:
         val = raw.strip()
@@ -46,8 +47,13 @@ def parse_workflow_jobs(path: Path) -> dict[str, dict]:
 
         if block_scalar_indent is not None:
             if stripped == "" or indent > block_scalar_indent:
+                if capture_job_if and current_job is not None and stripped:
+                    current_job["if"] = (
+                        f"{current_job['if']} {stripped}" if current_job["if"] else stripped
+                    )
                 continue
             block_scalar_indent = None
+            capture_job_if = False
 
         if not stripped or stripped.startswith("#"):
             continue
@@ -65,7 +71,7 @@ def parse_workflow_jobs(path: Path) -> dict[str, dict]:
 
         if indent == 2 and stripped.endswith(":"):
             job_id = stripped[:-1].strip()
-            current_job = {"needs": [], "uses": None, "has_matrix": False, "steps": []}
+            current_job = {"needs": [], "uses": None, "if": None, "has_matrix": False, "steps": []}
             jobs[job_id] = current_job
             section = None
             in_strategy = False
@@ -85,9 +91,14 @@ def parse_workflow_jobs(path: Path) -> dict[str, dict]:
             val = rest.strip()
             if val in ("|", "|-", "|+", ">", ">-", ">+"):
                 block_scalar_indent = indent
+                if key == "if":
+                    capture_job_if = True
+                    current_job["if"] = ""
                 continue
             if key == "uses":
                 current_job["uses"] = unquote(val)
+            elif key == "if":
+                current_job["if"] = unquote(val)
             elif key == "strategy":
                 in_strategy = True
             elif key == "steps":
@@ -605,6 +616,48 @@ class CiReuseHashTest(unittest.TestCase):
         self.assertTrue(node_jobs["build"]["has_matrix"])
         for step_name in CI_REUSE.NODE_MATRIX_STEPS:
             self.assertIn(step_name, node_jobs["build"]["steps"])
+
+        # Every job with node as a transitive ancestor must declare !cancelled() or always();
+        # otherwise GitHub's implicit success() skips it whenever node is skipped on R2 hits.
+        def depends_on_node(job_id: str) -> bool:
+            seen: set[str] = set()
+            stack = list(android_jobs[job_id]["needs"])
+            while stack:
+                dep = stack.pop()
+                if dep == "node":
+                    return True
+                if dep not in seen and dep in android_jobs:
+                    seen.add(dep)
+                    stack.extend(android_jobs[dep]["needs"])
+            return False
+
+        for job_id, job in android_jobs.items():
+            if depends_on_node(job_id):
+                with self.subTest(node_dependent_job=job_id):
+                    condition = job["if"] or ""
+                    self.assertTrue(
+                        "!cancelled()" in condition or "always()" in condition,
+                        f"{job_id} transitively depends on node without !cancelled()/always(): {condition!r}",
+                    )
+
+        release_avd = android_jobs["release-avd"]
+        self.assertEqual(release_avd["needs"], ["release-smoke-apk", "release-smoke-aab"])
+        self.assertEqual(
+            release_avd["if"],
+            "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "needs.release-smoke-apk.result == 'success' && needs.release-smoke-aab.result == 'success' && "
+            "(needs.release-smoke-apk.outputs.refresh-avd == 'true' || "
+            "needs.release-smoke-aab.outputs.refresh-avd == 'true')",
+        )
+
+        instrumentation_avd = android_jobs["instrumentation-avd"]
+        self.assertEqual(instrumentation_avd["needs"], ["instrumentation"])
+        self.assertEqual(
+            instrumentation_avd["if"],
+            "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "needs.instrumentation.result == 'success' && "
+            "needs.instrumentation.outputs.refresh-avd == 'true'",
+        )
 
 
 class CiReuseResolveTest(unittest.TestCase):

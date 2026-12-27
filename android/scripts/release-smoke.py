@@ -29,6 +29,20 @@ PLAY_UPDATE_STATE = "no_backup/play-updates.preferences_pb"
 PLAY_BLOCKED_VERSION_KEY = b"blocked-version"
 ART_VERIFY_FLAG = "--abort-on-hard-verifier-error"
 ART_VERIFY_LOG_TAG = "OkouReleaseSmoke"
+LOGCAT_TIMEOUT = 30
+ART_VERIFY_LOGCAT_SAMPLE_EDGE = 25
+ART_VERIFY_LOGCAT_FILTERS = (
+    f"{ART_VERIFY_LOG_TAG}:V",
+    "artd:V",
+    "dex2oat:V",
+    "dex2oat32:V",
+    "dex2oat64:V",
+    "dex2oatd:V",
+    "dex2oatd32:V",
+    "dex2oatd64:V",
+    "ArtService:I",
+    "*:S",
+)
 VERIFIER_FAILURE_PATTERN = re.compile(
     r"Verifier rejected class |Had a hard failure verifying all classes",
 )
@@ -230,6 +244,27 @@ def install_package(device, package, artifacts, *, bundletool=None, keystore=Non
         device("install-multiple", *[str(path) for path in split_paths], timeout=90)
 
 
+def _coerce_output(value):
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def _bounded_log_sample(lines, edge=ART_VERIFY_LOGCAT_SAMPLE_EDGE):
+    if len(lines) <= edge * 2:
+        return lines
+    omitted = len(lines) - edge * 2
+    return [*lines[:edge], f"... ({omitted} lines omitted) ...", *lines[-edge:]]
+
+
+def _append_output_section(parts, heading, text):
+    parts.append(f"{heading}:\n{text}")
+    if text and not text.endswith("\n"):
+        parts.append("\n")
+
+
 def verify_all_classes(device, artifacts):
     """Run ART MethodVerifier across 100% of package classes via artd/dex2oat."""
     previous = device("shell", "getprop", "dalvik.vm.dex2oat-flags").stdout.strip()
@@ -247,6 +282,9 @@ def verify_all_classes(device, artifacts):
         # otherwise artd passes --input-vdex-fd and dex2oat's FastVerify skips
         # re-verifying classes without triggering --abort-on-hard-verifier-error.
         delete_result = device("shell", "cmd", "package", "delete-dexopt", PACKAGE)
+        # Match the emulator's async 2M logcat resize before writing the marker so a
+        # cold-boot 256 KiB main ring buffer cannot wrap and evict it during compile.
+        resize_result = device("logcat", "-b", "main", "-b", "system", "-G", "2M", check=False)
         device("shell", "log", "-t", ART_VERIFY_LOG_TAG, marker)
         result = device(
             "shell", "cmd", "package", "compile", "-m", "verify", "-f", PACKAGE,
@@ -255,31 +293,86 @@ def verify_all_classes(device, artifacts):
     finally:
         device("shell", "su", "0", "setprop", "dalvik.vm.dex2oat-flags", shlex.quote(previous), check=False)
 
-    all_lines = device(
-        "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", check=False,
-    ).stdout.splitlines()
+    logcat_timed_out = False
+    logcat_returncode = None
+    try:
+        logcat_result = device(
+            "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system",
+            *ART_VERIFY_LOGCAT_FILTERS,
+            check=False, timeout=LOGCAT_TIMEOUT,
+        )
+        logcat_returncode = logcat_result.returncode
+        logcat_stdout = _coerce_output(logcat_result.stdout)
+        logcat_stderr = _coerce_output(logcat_result.stderr)
+    except subprocess.TimeoutExpired as error:
+        logcat_timed_out = True
+        logcat_stdout = _coerce_output(error.stdout)
+        logcat_stderr = _coerce_output(error.stderr)
+
+    all_lines = logcat_stdout.splitlines()
     start_index = None
     for idx, line in enumerate(all_lines):
         if marker in line:
             start_index = idx + 1
-    if start_index is None:
-        raise RuntimeError(f"Full-package ART verification marker {marker!r} missing from logcat")
-    new_lines = all_lines[start_index:]
+    new_lines = all_lines[start_index:] if start_index is not None else []
     dex2oat_lines = [
         line for line in new_lines
-        if "dex2oat" in line or "artd" in line or "Verifier rejected" in line
+        if (
+            "dex2oat" in line
+            or "artd" in line
+            or "Verifier rejected" in line
+            or VERIFIER_FAILURE_PATTERN.search(line)
+        )
     ]
-    (artifacts / "art-verify.txt").write_text(
-        f"delete-dexopt stdout:\n{delete_result.stdout}"
-        f"delete-dexopt stderr:\n{delete_result.stderr}"
-        f"compile exit: {result.returncode}\n"
-        f"stdout:\n{result.stdout}"
-        f"stderr:\n{result.stderr}"
-        f"\ndex2oat/artd logcat ({len(dex2oat_lines)} lines):\n"
-        + "\n".join(dex2oat_lines)
-        + ("\n" if dex2oat_lines else ""),
-        encoding="utf-8",
+    logcat_status = (
+        f"timeout after {LOGCAT_TIMEOUT}s"
+        if logcat_timed_out
+        else str(logcat_returncode)
     )
+    report_parts = []
+    _append_output_section(report_parts, "delete-dexopt stdout", delete_result.stdout)
+    _append_output_section(report_parts, "delete-dexopt stderr", delete_result.stderr)
+    report_parts.append(f"logcat resize exit: {resize_result.returncode}\n")
+    resize_stderr = _coerce_output(resize_result.stderr)
+    if resize_stderr:
+        _append_output_section(report_parts, "logcat resize stderr", resize_stderr)
+    report_parts.append(f"compile exit: {result.returncode}\n")
+    _append_output_section(report_parts, "stdout", result.stdout)
+    _append_output_section(report_parts, "stderr", result.stderr)
+    report_parts.append(f"logcat exit: {logcat_status}\n")
+    report_parts.append(f"logcat filtered lines: {len(all_lines)}\n")
+    if logcat_stderr:
+        _append_output_section(report_parts, "logcat stderr", logcat_stderr)
+    if start_index is not None:
+        report_parts.append(
+            f"\ndex2oat/artd logcat ({len(dex2oat_lines)} lines):\n"
+            + "\n".join(dex2oat_lines)
+            + ("\n" if dex2oat_lines else "")
+        )
+    else:
+        sample = _bounded_log_sample(all_lines)
+        report_parts.append(
+            f"\nmarker {marker!r} missing; filtered logcat sample ({len(sample)} of {len(all_lines)} lines):\n"
+            + "\n".join(sample)
+            + ("\n" if sample else "")
+        )
+    (artifacts / "art-verify.txt").write_text("".join(report_parts), encoding="utf-8")
+
+    if logcat_timed_out:
+        raise RuntimeError(
+            f"Timed out reading ART verification logcat after {LOGCAT_TIMEOUT}s "
+            f"({len(all_lines)} filtered lines)"
+        )
+    if logcat_returncode != 0:
+        detail = logcat_stderr.strip() or f"{len(all_lines)} filtered lines"
+        raise RuntimeError(
+            f"ART verification logcat failed (exit {logcat_returncode}): {detail}"
+        )
+    if start_index is None:
+        raise RuntimeError(
+            f"Full-package ART verification marker {marker!r} missing from logcat "
+            f"({len(all_lines)} filtered lines)"
+        )
     rejections = [line for line in new_lines if VERIFIER_FAILURE_PATTERN.search(line)]
     if rejections:
         raise RuntimeError("ART verifier rejected package classes: " + rejections[0])
@@ -648,7 +741,7 @@ def run(
                 if transport is not None and not seed:
                     diagnostics = device(
                         "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
-                        check=False,
+                        check=False, timeout=LOGCAT_TIMEOUT,
                     )
                     with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
                         logcat.write(f"--- {mode} ---\n{diagnostics.stdout}{diagnostics.stderr}\n")
