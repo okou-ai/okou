@@ -134,7 +134,7 @@ private fun BankingDetailActions(
                 OkouActionButton(
                     label = if (sending) sendingLabel else continueLabel,
                     onClick = { model.continueRequest(key, request) },
-                    enabled = !state.busy,
+                    enabled = !state.busy && !state.grantInvalidated,
                     layoutLabels = listOf(continueLabel, sendingLabel),
                     pending = sending,
                 )

@@ -793,6 +793,11 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         }
         val defaultBounds = text("Default").displayedBounds()
         val goldenBounds = text("Golden hour").displayedBounds()
+        val golden = node(isSelectable() and hasText("Golden hour")).pixels()
+        assertTrue(
+            "Preview the Golden Hour action fill",
+            Color(0xFFBB731B).toArgb() in golden.buffer,
+        )
         if (twoColumns) {
             assertEquals(defaultBounds.top.value, goldenBounds.top.value, 1f)
             assertTrue(goldenBounds.left > defaultBounds.right)

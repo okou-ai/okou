@@ -89,6 +89,7 @@ import {
   selectUsagePackPlan$,
   setMemberUsageSelection$,
   setSelectedUsagePackPlan$,
+  TEAM_CLOUD_COMPUTERS,
   usagePackSubscriptionChangePreview$,
   usagePackPricingPageRef$,
   closeUsagePackMigrationPreview$,
@@ -183,7 +184,7 @@ function useUsagePackPlans(): readonly [
     },
     {
       tier: "team",
-      slots: 10,
+      slots: TEAM_CLOUD_COMPUTERS,
       basePriceUsd:
         catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : null,
       image: planTeamImg,

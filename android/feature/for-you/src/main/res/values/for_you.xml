@@ -15,6 +15,7 @@
     <string name="for_you_loading">Loading suggestions</string>
     <string name="for_you_empty">All caught up</string>
     <string name="for_you_read_failed">Couldn’t load For you</string>
+    <string name="for_you_refresh_failed">Couldn’t refresh For you. Showing the last loaded cards.</string>
     <string name="for_you_chat_failed">Couldn’t open this chat.</string>
     <string name="for_you_action_failed">Couldn’t complete this action.</string>
     <string name="for_you_pending_action">Retry the previous action to confirm its result.</string>

@@ -27,6 +27,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -81,8 +82,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -837,14 +836,10 @@ private fun CloudComputersCard(
     val hasFiniteLimit = usage != null && usage.limit > 0
     val available = usage?.available?.takeIf { it >= 0 }
     val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
-    // A large card on the white page: a flat Material filled card at the iOS card radius.
-    Card(
+    OkouSurfaceCard(
         modifier =
-            Modifier.fillMaxWidth()
-                .padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
+            Modifier.padding(start = OkouSpace.lg, end = OkouSpace.lg, top = OkouSpace.xxl)
                 .testTag("cloud-computers-section"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = LocalOkouColors.current.cardFill),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(OkouSpace.lg),

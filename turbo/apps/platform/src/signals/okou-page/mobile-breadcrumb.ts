@@ -1,3 +1,4 @@
+import { workspaceComputers$ } from "../external/feature-switch.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
@@ -79,6 +80,7 @@ export const mobileBreadcrumb$ = computed(
       };
     }
 
+    const separate = get(workspaceComputers$);
     // Static labels for other non-chat sections
     const nonChatSections: Partial<
       Record<string, { label: string; path: RoutePath }>
@@ -97,7 +99,7 @@ export const mobileBreadcrumb$ = computed(
       },
       computers: {
         label: i18n.t(($) => {
-          return $.computers.title;
+          return separate ? $.remoteDevices.title : $.computers.title;
         }),
         path: ROUTES.computers,
       },

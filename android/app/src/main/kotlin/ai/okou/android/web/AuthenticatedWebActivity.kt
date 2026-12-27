@@ -7,11 +7,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.enableOkouEdgeToEdge
+import ai.okou.android.findActivity
 import ai.okou.android.observeUpdateChecks
 import ai.okou.android.state.SavedStatePolicy
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -243,15 +242,6 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                 themeMode = themeMode,
                 colorPalette = colorPalette,
             )
-        }
-
-        private fun Context.findActivity(): Activity? {
-            var current: Context? = this
-            while (current is ContextWrapper) {
-                if (current is Activity) return current
-                current = current.baseContext
-            }
-            return current as? Activity
         }
     }
 }

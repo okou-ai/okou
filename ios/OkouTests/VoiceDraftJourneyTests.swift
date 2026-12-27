@@ -16,13 +16,16 @@ final class VoiceDraftJourneyTests: XCTestCase {
     let voice: ComposerVoiceInputStore
   }
 
-  private func mount(_ service: VoiceComposerFixture, directory: URL? = nil, audio: Bool = false)
+  private func mount(
+    _ service: VoiceComposerFixture, directory: URL? = nil, audio: Bool = false,
+    voiceOnly: Bool = false
+  )
     async throws -> Recording
   {
     let capture = VoiceCaptureFixture()
     let editor = service.composer(
       root: directory ?? CacheTestDirectory(owner: self).url, capture: capture,
-      allowsVoiceMessages: audio)
+      allowsVoiceMessages: audio, voiceOnly: voiceOnly)
     addTeardownBlock { @MainActor in editor.close() }
     let host = UIHostingController(rootView: MentionComposerHarness(draft: editor))
     let (window, input) = try await mountFocusedComposer(host)
@@ -153,6 +156,52 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
     session.draft.removeVoiceClips()
     XCTAssertFalse(session.draft.hasContent)
+  }
+
+  func testVoiceOnlyDoesNotStartDictationInTextOnlyComposer() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service, voiceOnly: true)
+    session.input.insertText("keep this")
+    await session.voice.start()
+    XCTAssertEqual(session.voice.phase, .idle)
+    XCTAssertEqual(session.draft.text, "keep this")
+    XCTAssertFalse(service.state.value.withLock { $0.quotaApproved })
+  }
+
+  func testVoiceOnlyKeepsRecoveredAudioForExplicitSendWithoutDictation() async throws {
+    let service = VoiceComposerFixture()
+    let session = try await mount(service, audio: true, voiceOnly: true)
+    await session.voice.start()
+    session.capture.speak(seconds: 1)
+    await session.voice.suspend().value
+    await session.voice.finish(asAudio: false)
+    XCTAssertEqual(session.voice.phase, .saved)
+    XCTAssertTrue(session.draft.document.voiceClipIDs.isEmpty)
+    await session.voice.finish(asAudio: true)
+    XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
+    XCTAssertFalse(service.state.value.withLock { $0.quotaApproved })
+    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
+  }
+
+  func testVoiceOnlyRestoresPriorDictationWithoutAutomaticallyUploadingIt() async throws {
+    let service = VoiceComposerFixture()
+    let root = CacheTestDirectory(owner: self).url
+    let original = try await mount(service, directory: root)
+    await original.voice.start()
+    original.capture.speak(seconds: 1)
+    await original.voice.suspend().value
+    original.draft.close()
+
+    let reopened = service.composer(
+      root: root, capture: VoiceCaptureFixture(), allowsVoiceMessages: true, voiceOnly: true)
+    defer { reopened.close() }
+    let saved = try XCTUnwrap(reopened.voice)
+    XCTAssertTrue(saved.snapshot.canSendAudio)
+    await saved.finish()
+    XCTAssertEqual(saved.phase, .saved)
+    XCTAssertTrue(reopened.document.voiceClipIDs.isEmpty)
+    await saved.finish(asAudio: true)
+    XCTAssertEqual(reopened.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
   }
 
   func testSwitchingFromAudioMessageToTextChecksQuotaBeforeTranscription() async throws {

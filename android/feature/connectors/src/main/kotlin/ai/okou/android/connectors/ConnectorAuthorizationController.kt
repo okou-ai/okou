@@ -2,10 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isTransientApiFailure
-import ai.okou.android.api.retryAfterDelayMillis
-import ai.okou.android.api.retryAfterSeconds
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -443,13 +439,14 @@ internal class ConnectorAuthorizationController(
                 return@launchAuxiliary
             }
             var interval = step.interval
-            var nextWaitOverride: Duration? = null
+            var retryNotBefore: TimeMark? = null
             var outcomeUncertain = false
             while (runner.isAuthorized() && !deadline.hasPassedNow()) {
-                val plannedWait = nextWaitOverride ?: interval.coerceAtLeast(1.seconds)
-                nextWaitOverride = null
+                val plannedWait =
+                    retryNotBefore?.let { -it.elapsedNow() } ?: interval.coerceAtLeast(1.seconds)
                 delay(minOf(plannedWait, -deadline.elapsedNow()))
                 if (!runner.ensureAuthorized() || deadline.hasPassedNow()) break
+                retryNotBefore = null
                 try {
                     when (val result = runner.fenced { service.pollDevice(slug, step) }) {
                         is ConnectorDeviceResult.Waiting -> interval = result.interval
@@ -476,12 +473,8 @@ internal class ConnectorAuthorizationController(
                         endDeviceAuthorization(step, ConnectorProblem.DeviceAuthorizationFailed)
                         return@launchAuxiliary
                     }
-                    val retryAfter = retryAfterDelayMillis(error.retryAfterSeconds())?.milliseconds
-                    if (retryAfter != null) {
-                        nextWaitOverride = retryAfter
-                    } else {
-                        interval = maxOf(interval, 5.seconds)
-                    }
+                    retryNotBefore = runner.retryAfterDeadline(error)
+                    if (retryNotBefore == null) interval = maxOf(interval, 5.seconds)
                 }
             }
             if (!runner.ensureAuthorized()) return@launchAuxiliary
@@ -494,7 +487,8 @@ internal class ConnectorAuthorizationController(
                         problem = ConnectorProblem.VerificationPending,
                     )
                 }
-                checkAuthorization()
+                // Verification polls the same session even after the displayed code expires.
+                runner.refreshPendingVerification(retryNotBefore)
             } else {
                 endDeviceAuthorization(step, ConnectorProblem.DeviceCodeExpired)
             }
@@ -592,6 +586,7 @@ internal class ConnectorAuthorizationController(
                 runner.runExclusive(
                     onStart = { startBusyAction(action) },
                     onFailure = { error ->
+                        runner.recordRetryAfter(error)
                         updateAction {
                             it.copy(
                                 problem =

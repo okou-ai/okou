@@ -11,6 +11,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -607,7 +608,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
         }
 
     @Test
-    fun firewallCatalogAndGrants403ClearStateWithoutLeakingStartedAt() =
+    fun firewallGrants403ClearsTheDraftAndRecoversOnResume() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             model.showPermissions()
             model.await { it.permissions.data != null && it.permissionGrants.data != null }
@@ -625,15 +626,26 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertTrue(grantsDenied.permissionDraft.edits.isEmpty())
             assertNotNull(grantsDenied.permissions.data)
 
-            // Recover grants, then verify catalog 403 cancels grants and clears both slices.
             fixture.firewallGrantReadStatus = null
             model.pauseAndResume()
             model.await { it.permissionGrants.data != null }
+        }
+
+    @Test
+    fun catalog403ClearsGrantsAndTheNextPermissionChangeReportsAGrantsFailure() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(
+            CONNECTOR_CALENDAR,
+            permissionInvalidations = changes,
+            awaitOverviewFirst = true,
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
             model.editPermissions(listOf("创建和更新日程"), ConnectorFirewallChoice.Deny)
             assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
 
             fixture.denyPermissionReads = true
-            model.pauseAndResume()
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
             val catalogDenied = model.await {
                 it.permissions.failure == ConnectorReadFailure.Unavailable &&
                     it.permissions.startedAt == null &&
@@ -641,7 +653,44 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             }
             assertAllNull(catalogDenied.permissions.data, catalogDenied.permissionGrants.data)
             assertTrue(catalogDenied.permissionDraft.edits.isEmpty())
+
+            fixture.denyPermissionReads = false
+            fixture.firewallGrantReadStatus = 400
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val failed = model.await {
+                it.permissions.data != null && it.permissionGrants.failure != null
+            }
+            assertEquals(ConnectorReadFailure.Sustained, failed.permissionGrants.failure)
+            assertAllNull(failed.permissionGrants.data, failed.permissionGrants.startedAt)
         }
+    }
+
+    @Test
+    fun onePermissionChangeRestoresEmptyGrantsAfterCatalog404() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        withModel(
+            CONNECTOR_CALENDAR,
+            permissionInvalidations = changes,
+            awaitOverviewFirst = true,
+        ) { fixture, model ->
+            fixture.unavailableCatalogSlugs = setOf(CONNECTOR_CALENDAR)
+            withLatch({ fixture.firewallCatalogGate = it }) {
+                model.showPermissions()
+                model.await { it.permissionGrants.data != null }
+            }
+            val denied = model.await { it.permissions.failure == ConnectorReadFailure.Unavailable }
+            assertNull(denied.permissionGrants.data)
+
+            fixture.unavailableCatalogSlugs = emptySet()
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val restored = model.await {
+                it.permissions.data != null && it.permissionGrants.data != null
+            }
+            assertTrue(restored.canEditPermissions)
+            assertTrue(restored.permissionGrants.data?.isEmpty() == true)
+            assertEquals(2, fixture.firewallReads.size)
+        }
+    }
 
     private fun ConnectorUiState.selectedPolicy(id: String) =
         selectedAccountContent?.single { it.id == id }?.policy

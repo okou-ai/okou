@@ -224,7 +224,9 @@ user-activated external links off to the system browser.
     same-origin navigation in-view, user-activated external `http`/`https` and
     `mailto:` links handed off to Custom Tabs / mail apps without entering the
     authenticated web view, deferred activation behind overlays, scroll
-    preservation across refreshes).
+    preservation across refreshes). If a handoff fails, keep the page visible
+    and show the [link error](../shared/layout-and-navigation.md#external-links)
+    in the preview Snackbar.
   - File-backed `.pptx` files use the standard summary fallback card.
   - Places `Open in browser` in the toolbar (opening the authorized preview URL
     in Custom Tabs and restoring focus to it on return). Reports refresh
@@ -281,6 +283,8 @@ user-activated external links off to the system browser.
     PDF pages; verify hosted website and presentation WebView isolation,
     user-activated external link handoff to Custom Tabs / mail apps, and
     shimmering vs. reduced-motion media skeletons.
+    With no browser or mail app, check that the active preview reports the
+    failed handoff without reloading the page.
   - Verify a certificate error alone ends presentation loading and a later
     authorized preview remains usable if the previous load reports more errors.
 - On iOS:

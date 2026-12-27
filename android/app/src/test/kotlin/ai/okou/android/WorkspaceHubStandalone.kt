@@ -60,7 +60,7 @@ internal fun WorkspaceHubStandalone(
     val artifactPosition = rememberLazyListState()
     val artifactReturnFocus = rememberDirectoryReturnFocus()
     val artifactRefreshAnnouncements = remember(artifacts) { PaneReadAnnouncements() }
-    val artifactPageState = rememberArtifactPageHolder()
+    val artifactPageState = rememberPageStateHolder()
     val artifactSaveLauncher: ActivityResultLauncher<Intent>? = artifacts?.let {
         rememberArtifactSaveLauncher(it, artifactPage)
     }

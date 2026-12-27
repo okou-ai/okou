@@ -8,10 +8,14 @@ import { accountModels } from "./chat-account-model-fixture.ts";
 import {
   assistantEvent,
   completedEvent,
+  findEnabledButton,
   promptEvent,
   sendText,
 } from "./chat-run-test-fixtures.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
@@ -95,11 +99,11 @@ async function replyAvatar(text: string) {
   return findFastControl("button", "My Okou", group);
 }
 
-test("An optimistic reply keeps the Okou portrait before acknowledgement", async () => {
+async function openChatForSend(hideAvatar: boolean) {
   const threadId = crypto.randomUUID();
   const gate = context.mocks.deferred<void>();
   accountModels(context, [gpt], gpt);
-  mockChatLifecycle(context, {
+  const run = mockChatLifecycle(context, {
     threadId,
     selectedModel: gpt,
     sendGate: gate.promise,
@@ -107,9 +111,16 @@ test("An optimistic reply keeps the Okou portrait before acknowledgement", async
   await setupPage({
     context,
     path: `/chats/${threadId}`,
-    featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.ChatReplyModelAvatar]: true,
+      [FeatureSwitchKey.HideChatReplyAvatar]: hideAvatar,
+    },
   });
+  return { gate, run };
+}
 
+test("An optimistic reply keeps the Okou portrait before acknowledgement", async () => {
+  const { gate } = await openChatForSend(false);
   try {
     await sendText("Check totals");
     const avatar = await replyAvatar("Thinking...");
@@ -117,6 +128,30 @@ test("An optimistic reply keeps the Okou portrait before acknowledgement", async
   } finally {
     gate.resolve();
   }
+});
+
+function expectNoReplyAvatar(content: HTMLElement) {
+  const group = content.closest<HTMLElement>('[data-role="assistant"]')!;
+  expect(group.querySelector("[data-okou-avatar]")).not.toBeInTheDocument();
+  expect(queryFastControl("button", "My Okou", group)).toBeNull();
+  expect(within(group).queryByText("Okou")).not.toBeInTheDocument();
+}
+
+test("Hiding the reply avatar omits the portrait and settings button through completion", async () => {
+  const { gate, run } = await openChatForSend(true);
+  try {
+    await sendText("Check totals");
+    expectNoReplyAvatar(await screen.findByText("Thinking..."));
+  } finally {
+    gate.resolve();
+  }
+  await findEnabledButton("Stop");
+  run.completeRun("Totals checked");
+  expectNoReplyAvatar(await screen.findByText("Totals checked"));
+  const timer = await workRow("5.6 Luna worked for 2 sec");
+  expect(
+    within(timer).getByRole("img", { name: "GPT 5.6 Luna" }),
+  ).toBeInTheDocument();
 });
 
 async function workRow(timer: string | RegExp) {

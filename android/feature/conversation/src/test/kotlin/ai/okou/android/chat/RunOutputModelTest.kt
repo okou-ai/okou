@@ -156,6 +156,30 @@ class RunOutputModelTest {
     }
 
     @Test
+    fun signalsBeforeReconcileFollowTheLatestHistoryAndPreserveStopOrder() {
+        val owner = Owner()
+        val target = owner.target
+        val first = testHistoryEvent("saved", 1)
+        owner.current = owner.current.copy(transcript = projectEvents(first))
+        owner.model.receive(target, delta(0, "prefix"))
+        owner.model.reconcile()
+
+        val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val next = testHistoryEvent("next", 2, run = nextRun)
+        owner.current = owner.current.copy(transcript = projectEvents(first, next))
+        owner.model.receive(target, delta(1, " late"))
+        owner.model.receive(target, Signal.Discontinuity)
+        assertEquals(0, owner.reads)
+        owner.model.reconcile()
+
+        assertEquals(nextRun, owner.target.runId)
+        val output = owner.model.state.value
+        assertEquals("prefix", output.messages.single().blocks.single().text)
+        assertEquals(listOf(HISTORY_RUN, nextRun), owner.current.controlRunIds(output))
+        owner.model.close()
+    }
+
+    @Test
     fun cachedRunAcceptsLongUnicodeOutputWhileQueuedInputHasNoRunToSubscribe() {
         val owner = Owner()
         owner.current = owner.current.copy(source = ChatListSource.Cache)

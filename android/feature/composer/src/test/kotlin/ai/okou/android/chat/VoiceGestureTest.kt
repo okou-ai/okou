@@ -36,6 +36,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         )
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private val requests = mutableListOf<Boolean>()
+    private var voiceOnly = false
     private var hides = 0
     private var inset by mutableIntStateOf(0)
     private val keyboard =
@@ -91,7 +92,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold, mode)
+            if (accepted) recording = VoiceCapture(hold, mode) { voiceOnly }
         }
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -341,6 +342,20 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         }
         assertHoldState(expectedRequests = listOf(true, false), expectedHides = 1)
         onIdle { assertEquals(false, recording?.holding) }
+    }
+
+    @Test
+    fun voiceOnlyLeavesTheSendTargetAndSavesWhenReleasedOverTheFormerTextTarget() {
+        voiceOnly = true
+        val mic = holdMic()
+        shown(UiR.string.composer_send, R.string.voice_release_draft)
+        mic.dragBy(-28, -132)
+        shown(R.string.voice_release_send)
+        mic.dragBy(-132, -28)
+        absent(R.string.voice_text, R.string.voice_release_text)
+        shown(R.string.voice_release_draft)
+        mic.touchUp()
+        assertHoldState(VoiceAction.Draft)
     }
 
     @Test

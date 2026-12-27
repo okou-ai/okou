@@ -89,7 +89,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             },
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
-                setOf("_debug", "markdownHtmlPreview")
+                setOf("_debug", "markdownHtmlPreview", "hideChatReplyAvatar")
             },
         ) { switches, settings ->
             settings.showConversation(true)
@@ -107,11 +107,17 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     debug = true,
                     usageSubscriptionTokens = false,
                     markdownHtmlPreview = true,
+                    hideChatReplyAvatar = true,
                 )
             assertEquals(expectedValue, populated.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
             val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)
+            runStep { switches.applyEffective(mapOf("hideChatReplyAvatar" to false)) }
+            assertEquals(
+                expected.copy(hideChatReplyAvatar = false),
+                settings.uiState.value.conversationOptions.value,
+            )
         }
     }
 }

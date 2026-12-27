@@ -221,9 +221,10 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         desc(str(UiR.string.okou_back)).clickAndExpect { entry.assertDisplayedAndEnabled() }
         forYouApp.feed.cardsFailureStatus = 400
         entry.performClick()
-        val message = str(ForYouR.string.for_you_read_failed)
+        val message = str(ForYouR.string.for_you_refresh_failed)
         waitExists(hasText(message))
         assertDisplayed(message, NEXT_SUGGESTION_TITLE)
+        text(str(ForYouR.string.for_you_read_failed)).assertDoesNotExist()
     }
 
     @Test

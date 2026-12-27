@@ -59,6 +59,39 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun reducedMotionArchiveClosesTheProjectChildSlotImmediately() {
+        val state =
+            mutableStateOf(
+                projectList(
+                    chat(MENU_CHAT_A, "Chat A", projectId = MENU_PROJECT),
+                    chat(MENU_CHAT_B, "Chat B", projectId = MENU_PROJECT),
+                ),
+            )
+        setChatListContent(
+            state,
+            expandProjects = setOf(MENU_PROJECT),
+            performRowAction = archiveOnSwipe(state, ChatRowAction.Archive),
+            animationScale = 0f,
+        )
+        val outgoing = chatNode(MENU_CHAT_A)
+        val start = outgoing.bounds()
+        compose.runWithManualClock {
+            outgoing.performTouchInput {
+                down(centerRight - Offset(8.dp.toPx(), 0f))
+                moveTo(centerRight - Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
+            }
+            nextFrameAndSettle()
+            assertTrue(outgoing.bounds().left < start.left)
+            outgoing.performTouchInput { up() }
+            onIdle { assertTrue(state.value.threads.first { it.id == MENU_CHAT_A }.archived) }
+            // Let the lazy list measure the removal and place the next child on separate frames.
+            repeat(2) { nextFrameAndSettle() }
+            assertEquals(start.top, boundsOf(MENU_CHAT_B).top)
+            outgoing.assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun archivingAPinPreservesOrClosesTheSeparator() {
         assertPinnedArchiveMotion(remainingPin = pin(title = "Remaining pin"))
         assertPinnedArchiveMotion(remainingPin = null)

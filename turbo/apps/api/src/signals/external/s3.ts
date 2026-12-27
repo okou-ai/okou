@@ -797,6 +797,53 @@ async function getObject(
   };
 }
 
+export interface S3ObjectStreamSource {
+  readonly bucket: string;
+  readonly key: string;
+  readonly byteLength: number;
+  readonly etag: string;
+}
+
+/** Open a fresh, single-use body for the revision authorized by the caller. */
+export const openS3ObjectStream$ = command(
+  async (
+    { get },
+    source: S3ObjectStreamSource,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array> | null> => {
+    const { bucket, key } = source;
+    const client$ = s3ClientForBucket(bucket);
+    const object = await getObject(
+      boundBucket(client$, bucket) ?? get(client$),
+      bucket,
+      key,
+      signal,
+    );
+    if (
+      signal.aborted ||
+      object.ContentLength !== source.byteLength ||
+      object.ETag !== source.etag
+    ) {
+      closeS3Body(object.Body);
+      signal.throwIfAborted();
+      return null;
+    }
+    if (!isAsyncIterableByteStream(object.Body)) {
+      closeS3Body(object.Body);
+      throw new Error("S3 object body is not an async byte stream");
+    }
+    const body: ReadableStream<Uint8Array> =
+      object.Body instanceof ReadableStream
+        ? object.Body
+        : ReadableStream.from(object.Body);
+    // Native R2 streams carry their length. Workers using the SDK need a
+    // fixed-length stream because fetch ignores an explicit Content-Length.
+    return "nativeR2" in object || typeof FixedLengthStream === "undefined"
+      ? body
+      : body.pipeThrough(new FixedLengthStream(source.byteLength), { signal });
+  },
+);
+
 async function readBoundedS3Object(
   client: S3Client | R2Bucket,
   args: BoundedS3Read,

@@ -55,6 +55,7 @@
     <string name="phone_files_overlap">Dieser Ordner überschneidet sich mit einem anderen. Entferne zuerst den anderen Ordner.</string>
     <string name="phone_files_different">Wähle den ursprünglichen Ordner erneut aus, um den Zugriff wiederherzustellen.</string>
     <string name="phone_files_error">Kein Zugriff auf den Ordner. Versuche es erneut.</string>
+    <string name="phone_files_read_failed">Ordner konnten nicht geladen werden</string>
     <string name="phone_slot">Das Gerät belegt weiterhin einen Platz. Mit „%1$s“ gibst du ihn frei.</string>
     <string name="phone_unlink">Verknüpfung aufheben</string>
     <string name="phone_unlink_title">Verknüpfung mit „%1$s“ aufheben?</string>

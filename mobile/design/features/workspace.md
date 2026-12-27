@@ -30,7 +30,8 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
   `circle-alert` in `Error` and `Footnote` copy (`Sign-in didn’t finish. Try
   again.` fallback). Below actions, show centered `By continuing, you agree to
   Okou’s` over underlined `Terms of Service` and `Privacy Policy` links whenever
-  HTTPS URLs are configured.
+  HTTPS URLs are configured. On Android, show `Couldn’t open a browser.` below
+  the links if launch fails. Clear that message when a link opens.
 - **Follow-up steps:** Each follow-up step renders leading-aligned under a
   centered `60`-unit wordmark with a leading back button (disabled while
   working):
@@ -271,6 +272,8 @@ this device.
   email` 6-digit code + `30s` resend timer, `Enter your password`, `A little
   about you`, `One more step` -> `Continue securely` SDK fallback, inline
   `circle-alert` errors, and `Terms of Service` / `Privacy Policy` links.
+  On Android, try each link with no browser and again with a browser. Check
+  that the inline feedback clears and the email stays in place.
 - Verify the workspace picker's provider-style rows, first sign-in auto-creation
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,

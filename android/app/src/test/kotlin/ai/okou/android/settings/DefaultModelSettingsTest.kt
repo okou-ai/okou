@@ -1295,6 +1295,124 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
     }
 
     @Test
+    fun queuedModelKeepsFastAndSavedEffortWhenUltraDisappears() =
+        checkQueuedModelAfterRefresh(ultraAvailable = false)
+
+    @Test
+    fun queuedModelKeepsFastAndUltraWhenBothRemainSupported() =
+        checkQueuedModelAfterRefresh(ultraAvailable = true)
+
+    private fun checkQueuedModelAfterRefresh(ultraAvailable: Boolean) =
+        withDefaultModel { api, fixture ->
+            fixture.gptUltraAvailable = true
+            fixture.setModelEffort(GPT, "high")
+            val firstSave = SuspendGate()
+            val service =
+                api.service.onUpdate { update ->
+                    if (update.selectedModel == CLAUDE) firstSave.hold()
+                    api.service.updateDefaultModelPreference(update)
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = service)
+            assertEquals(Effort.HIGH, m.openWithModels().effort)
+
+            completeOnExit(firstSave.release) {
+                m.select(CLAUDE)
+                firstSave.started.await()
+                m.select(GPT)
+                m.effort(Effort.ULTRA)
+                m.fast(true)
+                assertEquals(Effort.ULTRA, m.ui.effort)
+
+                fixture.gptUltraAvailable = ultraAvailable
+                fixture.gptFastMultiplier = 3.0
+                m.foreground(false)
+                m.foreground(true)
+                val refreshed = m.await { it.selected?.fastMultiplier == 3.0 }
+                assertTrue(refreshed.fast)
+                assertEquals(if (ultraAvailable) Effort.ULTRA else Effort.MEDIUM, refreshed.effort)
+            }
+
+            val settled = m.awaitSettled()
+            val expectedEffort = if (ultraAvailable) Effort.ULTRA else Effort.HIGH
+            assertEquals(listOf(jp(CLAUDE), jp(GPT)), fixture.writes.map { it["selectedModel"] })
+            val update = fixture.writes.last()
+            assertEquals(jp("priority"), update["serviceTier"])
+            val patch =
+                if (ultraAvailable) jsonObj("model" to jp(GPT), "effort" to jp("ultra")) else null
+            assertEquals(patch, update["modelSettingsPatch"])
+            assertEquals(GPT, settled.selected?.id)
+            assertTrue(settled.fast)
+            assertEquals(expectedEffort, settled.effort)
+            assertNull(settled.saveFeedback)
+            val saved = store.load(api.identity).confirmed
+            assertEquals(GPT, saved.selectedModel)
+            assertEquals(ModelServiceTier.PRIORITY, saved.serviceTier)
+            assertEquals(expectedEffort, saved.modelSettings[GPT]?.effort)
+        }
+
+    @Test
+    fun rejectedRetryDropsUnsupportedEffortAndRollsBackTheModel() =
+        withDefaultModel { api, fixture ->
+            fixture.selectAutoElsewhere()
+            fixture.gptUltraAvailable = true
+            var catalog = api.service.userModels()
+            fixture.gptUltraAvailable = false
+            val limited = api.service.userModels()
+            val attempts = mutableListOf<DefaultModelPreferenceUpdate>()
+            val service =
+                api.service
+                    .onModels { catalog }
+                    .onUpdate {
+                        attempts += it
+                        throw httpError(if (attempts.size == 1) 429 else 400)
+                    }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = service, onFailure = {})
+            assertEquals("auto", m.openWithModels().selectedModel)
+            runStep {
+                m.select(GPT)
+                m.effort(Effort.ULTRA)
+            }
+            catalog = limited
+            runStep { m.invalidateRealtime() }
+            assertEquals(Effort.MEDIUM, m.ui.effort)
+            expectAfter(3_000) { assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value) }
+            val patch = ModelSettingsPatch(GPT, Effort.ULTRA)
+            assertEquals(
+                listOf(
+                    DefaultModelPreferenceUpdate(GPT, null, patch),
+                    DefaultModelPreferenceUpdate(GPT, null),
+                ),
+                attempts,
+            )
+            assertEquals("auto", m.ui.selectedModel)
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+        }
+
+    @Test
+    fun retryKeepsTheSelectedEffortWhileTheCatalogIsEvicted() = withDefaultModel { api, fixture ->
+        var attempts = 0
+        val service =
+            api.service.onUpdate { update ->
+                if (++attempts == 1) throw httpError(429)
+                api.service.updateDefaultModelPreference(update)
+            }
+        val store = temporary.modelStore(backgroundScope)
+        val m =
+            model(api, store, service = service) {
+                assertEquals(429, (it as ApiFailure.Http).status)
+            }
+        assertEquals(Effort.MEDIUM, m.openWithModels().effort)
+        runStep { m.effort(Effort.HIGH) }
+        m.evictCatalogOptions()
+        advanceAndRun(3_000)
+        assertNull(m.awaitSettled().saveFeedback)
+        assertEquals(jp(GPT) to jp("high"), fixture.writes.single().writtenEffort())
+        assertEquals(Effort.HIGH, store.load(api.identity).confirmed.modelSettings[GPT]?.effort)
+    }
+
+    @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
         val requestGate = SuspendGate()
         val service =

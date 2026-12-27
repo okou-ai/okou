@@ -154,8 +154,11 @@ fun ConversationShareChoice(
                     .extendBy(OkouSpace.sm)
                     .background(okou.fillSelected, shape),
             )
+        val markInset = OkouAvatarSize.message + OkouSpace.sm
+        val markBesideBody = !LocalShowReplyAvatars.current && message.role != HistoryRole.User
         Box(
             Modifier.fillMaxWidth()
+                .padding(start = if (markBesideBody) markInset else 0.dp)
                 .heightIn(min = OkouControl.minimumTarget)
                 .focusProperties { canFocus = false }
                 .clearAndSetSemantics {},
@@ -164,11 +167,8 @@ fun ConversationShareChoice(
                 entry,
                 artifacts = artifacts,
                 optionsText = optionsText,
-                avatarInset = OkouAvatarSize.message + OkouSpace.sm,
+                avatarInset = markInset,
             )
-        }
-        Box(Modifier.size(OkouAvatarSize.message), contentAlignment = Alignment.Center) {
-            ConversationShareMark(selected)
         }
         WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
             Box(
@@ -186,6 +186,10 @@ fun ConversationShareChoice(
                     .testTag("conversation_share_choice_${message.id}"),
             )
         }
+        // Keep the decorative check above the row ripple to preserve its 3:1 contrast.
+        Box(Modifier.size(OkouAvatarSize.message), contentAlignment = Alignment.Center) {
+            ConversationShareMark(selected)
+        }
     }
 }
 
@@ -196,7 +200,7 @@ private fun Modifier.extendBy(space: Dp): Modifier = layout { measurable, constr
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-extra, -extra) }
 }
 
-/** iOS `OkouSelectionIndicator`: a round mark, amber with an ink check once selected. */
+/** Round selection mark with the workspace action colors when checked. */
 @Composable
 private fun ConversationShareMark(selected: Boolean) {
     val okou = LocalOkouColors.current

@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.share.SharePackageManagerShadow
 import android.content.*
 import android.content.pm.*
 import android.net.Uri
@@ -257,12 +258,19 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    @Config(shadows = [SharePackageManagerShadow::class])
     fun mixedMultiItemClipAttachesFilesAndLeavesTextItemUnconsumed() {
         val authority = "com.external.receive.mixed"
         val image = Uri.parse("content://$authority/chart.png")
         val pdf = Uri.parse("content://$authority/notes.pdf")
         val types = mapOf("chart.png" to "image/png", "notes.pdf" to "application/pdf")
         registerTypedProvider(authority, types)
+        val packages = shadowOf(app.packageManager) as SharePackageManagerShadow
+        packages.resetCounts()
+        assertRejected(ClipData.newPlainText("text", "Review these files"))
+        assertEquals(0, packages.providerQueries)
+        assertTrue(packages.resolutions.isEmpty())
+
         val clip =
             clip(
                 "mixed",
@@ -274,8 +282,19 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
         val partition = partitionReceivedClipData(app, clip)
         assertEquals(listOf(image, pdf), partition.attachments.map { it.uri })
+        assertEquals(
+            listOf("image/png", "application/pdf"),
+            partition.attachments.map { it.providerMimeProbe?.rawType },
+        )
         assertEquals(setOf(1, 2), partition.consumedItemIndices)
         assertNull(partition.attachments.first().clipMimeHint)
+        assertEquals(1, packages.providerQueries)
+        assertEquals(listOf(authority), packages.resolutions)
+
+        val next = partitionReceivedClipData(app, clip)
+        assertEquals(partition, next)
+        assertEquals(2, packages.providerQueries)
+        assertEquals(listOf(authority, authority), packages.resolutions)
     }
 
     @Test

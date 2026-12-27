@@ -132,8 +132,6 @@ fun rememberArtifactPageState(
         ArtifactPageState(selectedId = initialSelectedId)
     }
 
-@Composable fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
-
 class ArtifactPreviewPageHistory {
     private var pages: SaveableStateHolder? = null
 

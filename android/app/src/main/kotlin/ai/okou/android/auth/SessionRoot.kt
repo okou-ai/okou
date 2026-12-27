@@ -73,10 +73,10 @@ import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedKey
 import ai.okou.android.state.rememberSavedNullableEnum
-import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.web.AuthenticatedWebSessionScope
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -243,7 +243,7 @@ internal fun SessionRoot(
                 identity.workspaceId,
                 state.generation,
             ) {
-                val presentation = rememberWorkspacePresentationState()
+                val presentation = rememberPageStateHolder()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.updates)
@@ -449,6 +449,8 @@ internal fun SessionRoot(
                                     htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                                     chatFormsEnabled = switches?.chatForms == true,
                                     mediaGalleryEnabled = switches?.chatMediaGallery == true,
+                                    composerVoiceOnly = switches?.composerVoiceOnly == true,
+                                    showReplyAvatars = switches?.hideChatReplyAvatar == false,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     workspaceName = ready?.organization?.name ?: workspace?.name,

@@ -169,7 +169,7 @@
     <string name="browser_input_choose_time">Choose time</string>
     <string name="browser_input_picker_confirm">Select</string>
     <string name="browser_input_date_format" translatable="false">YYYY-MM-DD</string>
-    <string name="mail_review_deny_send">Don\'t allow</string>
+    <string name="mail_review_deny_send">Don’t allow</string>
     <string name="mail_review_gmail" translatable="false">Gmail</string>
     <string name="mail_review_allow_any_recipient">Always allow for any recipient</string>
     <string name="mail_review_allow_once">Allow once</string>

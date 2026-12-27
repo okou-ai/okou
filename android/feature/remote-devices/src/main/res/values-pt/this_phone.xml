@@ -56,6 +56,7 @@
     <string name="phone_files_overlap">Esta pasta se sobrepõe a outra. Remova a outra pasta primeiro.</string>
     <string name="phone_files_different">Selecione a pasta original para restaurar o acesso.</string>
     <string name="phone_files_error">Não foi possível acessar a pasta. Tente novamente.</string>
+    <string name="phone_files_read_failed">Não foi possível carregar as pastas</string>
     <string name="phone_slot">O dispositivo ainda ocupa 1 vaga. Toque em “%1$s” para liberá-la.</string>
     <string name="phone_unlink">Desvincular</string>
     <string name="phone_unlink_title">Desvincular %1$s?</string>

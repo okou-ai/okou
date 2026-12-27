@@ -158,6 +158,7 @@ internal data class WorkspaceModels(
     val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
     val mediaGalleryEnabled: Boolean = false,
+    val showReplyAvatars: Boolean = true,
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,

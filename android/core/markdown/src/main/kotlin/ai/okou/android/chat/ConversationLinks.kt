@@ -711,7 +711,7 @@ fun Modifier.conversationLinkFocus(
             val outlines = buildList {
                 for (span in measured.layoutInput.text.spanStyles) {
                     if (span.item.background != focusFill) continue
-                    measured.forEachLinkFragment(span.start, span.end) { bounds ->
+                    measured.forEachVisualFragment(span.start, span.end) { _, bounds ->
                         add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
                     }
                 }
@@ -751,30 +751,37 @@ internal fun computeInlineCodeChipRects(
     if (ranges.isEmpty()) return emptyList()
     val length = measured.layoutInput.text.length
     val code = fontSizePx * 0.85f
-    // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
     val padding = code * 0.3f
     val topOffset = code * 0.95f
     val height = code * 1.3f
+    val spacesByLine = mutableMapOf<Int, List<Rect>>()
     return buildList {
         for (range in ranges) {
             val end = minOf(range.end, length)
             if (range.start >= end) continue
-            val first = measured.getLineForOffset(range.start)
-            val last = measured.getLineForOffset(end - 1)
-            for (line in first..last) {
-                val from = maxOf(range.start, measured.getLineStart(line))
-                val to = minOf(end, measured.getLineEnd(line, visibleEnd = true))
-                if (from >= to) continue
-                val head = measured.getBoundingBox(from)
-                val tail = measured.getBoundingBox(to - 1)
-                val left = minOf(head.left, tail.left) - padding
-                val right = maxOf(head.right, tail.right) + padding
+            measured.forEachVisualFragment(range.start, end) { line, bounds ->
+                // Padding shares the surrounding whitespace. The visual neighbour can be far
+                // from the code in the source, especially next to a change of direction.
+                val spaces = spacesByLine.getOrPut(line) { measured.lineSpaces(line) }
+                val before =
+                    if (bounds.left <= measured.getLineLeft(line)) padding
+                    else spaces.firstOrNull { it.right == bounds.left }?.width ?: 0f
+                val after =
+                    if (bounds.right >= measured.getLineRight(line)) padding
+                    else spaces.firstOrNull { it.left == bounds.right }?.width ?: 0f
+                val left = bounds.left - minOf(padding, before)
+                val right = bounds.right + minOf(padding, after)
                 val top = measured.getLineBaseline(line) - topOffset
                 add(Rect(left, top, right, top + height))
             }
         }
     }
 }
+
+private fun TextLayoutResult.lineSpaces(line: Int): List<Rect> =
+    (getLineStart(line) until getLineEnd(line, visibleEnd = true)).mapNotNull { offset ->
+        if (layoutInput.text[offset].isWhitespace()) getBoundingBox(offset) else null
+    }
 
 /**
  * The web's inline code chip (`.wmde-markdown code`): `gray-200` behind each line of the span with
@@ -807,10 +814,10 @@ private fun Rect.limitHeight(height: Float): Rect {
     return Rect(left, top + inset, right, bottom - inset)
 }
 
-private inline fun TextLayoutResult.forEachLinkFragment(
+private inline fun TextLayoutResult.forEachVisualFragment(
     start: Int,
     end: Int,
-    draw: (Rect) -> Unit,
+    draw: (line: Int, bounds: Rect) -> Unit,
 ) {
     val first = getLineForOffset(start)
     val last = getLineForOffset(end - 1)
@@ -818,21 +825,21 @@ private inline fun TextLayoutResult.forEachLinkFragment(
         val from = maxOf(start, getLineStart(line))
         val to = minOf(end, getLineEnd(line, visibleEnd = true))
         // A selection path ending at a soft wrap can include space on the following line.
-        // Combine only adjacent character bounds, including the inline placeholders.
+        // Bidi reordering can put unrelated text between pieces of the same logical range.
         val boxes =
             (from until to)
                 .mapNotNull { getBoundingBox(it).takeIf { box -> box.width > 0 } }
                 .sortedBy { it.left }
         var fragment = boxes.firstOrNull() ?: continue
+        var right = fragment.right
         for (index in 1 until boxes.size) {
             val box = boxes[index]
-            if (box.left > fragment.right) {
-                draw(fragment)
+            if (box.left > right) {
+                draw(line, fragment.copy(right = right))
                 fragment = box
-            } else {
-                fragment = fragment.copy(right = maxOf(fragment.right, box.right))
             }
+            right = maxOf(right, box.right)
         }
-        draw(fragment)
+        draw(line, fragment.copy(right = right))
     }
 }

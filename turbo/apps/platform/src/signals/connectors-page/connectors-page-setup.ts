@@ -1,3 +1,4 @@
+import { workspaceComputers$ } from "../external/feature-switch.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import { command } from "ccstate";
@@ -30,14 +31,17 @@ export const setupConnectorsPage$ = command(
 );
 
 export const setupComputersPage$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     set(reloadComputerReleases$);
-    set(reloadQueueData$);
+    const separate = get(workspaceComputers$);
+    if (!separate) {
+      set(reloadQueueData$);
+    }
     set(updatePage$, createElement(ConnectorsPage), "sidebar");
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
-        return $.computers.title;
+        return separate ? $.remoteDevices.title : $.computers.title;
       }),
     );
     await set(hideAppSkeleton$, signal);

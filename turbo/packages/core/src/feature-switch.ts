@@ -69,6 +69,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.WorkspaceComputers]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Separate remote devices from cloud computer usage and manage capacity in workspace settings.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.WorkspacePanelShortcut]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -87,6 +94,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Wait for each email draft to load before expanding its row in a batch.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ComposerVoiceOnly]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Keep recordings as audio and hide transcription in the chat composer.",
+    enabled: false,
   },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
@@ -249,6 +262,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
+  },
+  [FeatureSwitchKey.HideChatReplyAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {
     maintainer: "bingjie@okou.ai",

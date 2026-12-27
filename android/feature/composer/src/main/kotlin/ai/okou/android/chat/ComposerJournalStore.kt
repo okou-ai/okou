@@ -171,6 +171,8 @@ class ComposerJournalStore(
     private val latest = mutableMapOf<String, Write>()
     private val openingWrites = mutableSetOf<Job>()
     private val editors = mutableMapOf<String, ChatComposerOwner>()
+    // Main-thread file ownership outlives an editor while its remote uploads cancel.
+    internal val attachmentJobs = mutableMapOf<Pair<String, String>, Job>()
     // Atomic first sends survive workspace-owner recreation within this process.
     private val detachedFirstInputs = mutableMapOf<String, FirstInputHandoff>()
     private var closed = false
@@ -186,6 +188,10 @@ class ComposerJournalStore(
         editor: ChatComposerOwner,
     ) {
         if (editor.detach(connection)) releaseEditor(identity, editor)
+    }
+
+    internal fun resumeAttachment(workspaceKey: String, key: String) {
+        editors[workspaceKey]?.resumeAttachment(key)
     }
 
     internal fun retainOpeningWrite(job: Job) {

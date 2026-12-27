@@ -138,6 +138,35 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     }
 
     @Test
+    fun replyAvatarSwitchRemovesTheHeaderAndRestoresItWithoutReopeningTheChat() {
+        fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(seqEvent(1, payload = replyPayload("Ready"))),
+        )
+        val show = mutableStateOf(false)
+        val model = createChatModels()
+        setRouteContent(model) {
+            ConversationRoute(
+                model.history,
+                CHAT_PERSONAL,
+                rememberWorkspaceConversationThreadState(it, CHAT_PERSONAL),
+                showReplyAvatars = show.value,
+            )
+        }
+        openThread(model, CHAT_PERSONAL, waitReady = true)
+        awaitLabel("Ready").assertIsDisplayed()
+        tag("conversation_reply_avatar").assertDoesNotExist()
+        tag("conversation_reply_header").assertDoesNotExist()
+
+        onIdle { show.value = true }
+        awaitTagNode("conversation_reply_avatar").assertIsDisplayed()
+        onIdle { show.value = false }
+        tag("conversation_reply_avatar").assertDoesNotExist()
+        tag("conversation_reply_header").assertDoesNotExist()
+        text("Ready").assertIsDisplayed()
+    }
+
+    @Test
     fun bottomCopyActionCopiesTheCurrentReplyAfterAStreamUpdate() {
         fun reply(text: String, id: String = "output") = testReply(text, id = id)
         val displayed = mutableStateOf(reply("First chunk"))

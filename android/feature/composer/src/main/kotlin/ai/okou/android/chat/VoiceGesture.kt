@@ -395,9 +395,10 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     val rightHand = origin.x >= size.width / 2f
                     val reserved =
                         with(density) {
-                            val dictation = capture.mode == VoiceMode.Dictation
-                            val x = if (dictation) origin.x else targets.text.x
-                            val radius = if (dictation) mic else targets.radius
+                            val showText =
+                                capture.mode != VoiceMode.Dictation && capture.canTranscribe
+                            val x = if (showText) targets.text.x else origin.x
+                            val radius = if (showText) targets.radius else mic
                             ((if (rightHand) size.width - x else x) + radius).toDp()
                         }
                     Modifier.fillMaxSize()
@@ -439,7 +440,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     )
                 }
                 val hint =
-                    when (capture.action) {
+                    when (capture.releaseAction(capture.action)) {
                         VoiceAction.Draft -> R.string.voice_release_draft
                         VoiceAction.Text -> R.string.voice_release_text
                         VoiceAction.Send -> R.string.voice_release_send
@@ -456,7 +457,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (capture.mode != VoiceMode.Dictation)
+            if (capture.mode != VoiceMode.Dictation && capture.canTranscribe)
                 VoiceBubble(
                     targets.text,
                     targets.radius,
@@ -522,7 +523,7 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
         if (diameter >= 76.dp)
             Text(
                 stringResource(label),
-                color = foreground,
+                color = lerp(colors.onSurface, okou.primaryActionLabel, highlight),
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

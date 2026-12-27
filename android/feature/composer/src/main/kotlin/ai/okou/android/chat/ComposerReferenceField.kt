@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import android.content.ClipData
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -75,7 +76,7 @@ internal fun ComposerReferenceField(
     alignment: Alignment = Alignment.CenterStart,
     placeholderModifier: Modifier = Modifier,
     placeholderLines: Int = 1,
-    editorModifier: Modifier = Modifier,
+    editorModifier: (ScrollState) -> Modifier = { Modifier },
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.MultiLine(),
 ) {
     val singleLine = lineLimits == TextFieldLineLimits.SingleLine
@@ -177,7 +178,7 @@ internal fun ComposerReferenceField(
                     )
                 }
                 Box(
-                    editorModifier.referenceDecoration(
+                    editorModifier(scroll).referenceDecoration(
                         marks.values,
                         colors,
                         scroll,

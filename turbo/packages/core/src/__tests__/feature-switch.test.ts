@@ -93,6 +93,17 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("keeps voice-only recording opt-in for all workspaces", () => {
+    const key = FeatureSwitchKey.ComposerVoiceOnly;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(getAllFeatureStates({ orgId })[key]).toBe(false);
+      expect(
+        getAllFeatureStates({ orgId, overrides: { [key]: true } })[key],
+      ).toBe(true);
+    }
+  });
+
   it("keeps image preview modes off by default for other users, including staff", () => {
     const key = FeatureSwitchKey.ImagePreviewMode;
     for (const identity of [
@@ -102,6 +113,17 @@ describe("isFeatureEnabled", () => {
     ]) {
       expect(isFeatureEnabled(key, identity)).toBe(false);
       expect(getAllFeatureStates(identity)[key]).toBe(false);
+    }
+  });
+
+  it("keeps reply avatars visible until a user opts in to hiding them", () => {
+    const key = FeatureSwitchKey.HideChatReplyAvatar;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(isFeatureEnabled(key, { orgId })).toBe(false);
+      expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
+        true,
+      );
     }
   });
 

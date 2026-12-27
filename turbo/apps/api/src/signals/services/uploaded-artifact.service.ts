@@ -289,6 +289,7 @@ export const resolveStoredUpload$ = command(
           filename: record.filename,
           contentType: record.contentType,
           size: head.contentLength,
+          etag: head.etag,
           lastModified: head.lastModified,
           isPrivate: true,
         },

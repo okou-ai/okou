@@ -2,6 +2,7 @@ package ai.okou.android.designsystem.components.listsandrows
 
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouSkeletonLine
+import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.designsystem.components.identity.OkouLogoTile
@@ -84,8 +85,9 @@ fun OkouSurfaceCard(
         modifier.fillMaxWidth(),
         shape = shape,
         colors = okouSurfaceCardColors(),
-        content = content,
-    )
+    ) {
+        ProvideDetailsCardWidth { Column(Modifier.fillMaxWidth(), content = content) }
+    }
 }
 
 /**
