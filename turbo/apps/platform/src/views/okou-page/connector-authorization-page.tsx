@@ -27,6 +27,18 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   const { target, account, connector, source, authMethod, scopes } = pending;
   const adding = account.intent === "add";
   const popup = request.state === "hasData" ? request.data : undefined;
+  const sourceLabel =
+    source === "ios"
+      ? t(($) => {
+          return $.connectors.authorizationWindow.source.ios;
+        })
+      : source === "cli"
+        ? t(($) => {
+            return $.connectors.authorizationWindow.source.cli;
+          })
+        : t(($) => {
+            return $.connectors.authorizationWindow.source.agent;
+          });
   const title = adding
     ? t(
         ($) => {
@@ -57,8 +69,7 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
     >
       <div className="grid w-full gap-2 text-sm wrap-anywhere">
         <p>
-          {source === "ios" ? "iOS" : source === "cli" ? "CLI" : "Agent"} ·{" "}
-          {authMethod}
+          {sourceLabel} · {authMethod}
         </p>
         <p>{adding ? account.displayName : account.connectionId}</p>
         {scopes.length > 0 && (

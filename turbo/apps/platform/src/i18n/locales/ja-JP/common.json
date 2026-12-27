@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
       "open": "{{connector}} を開く",
+      "source": {
+        "agent": "エージェントからのリクエスト",
+        "cli": "CLI からのリクエスト",
+        "ios": "iOS アプリからのリクエスト"
+      },
       "titleConnect": "{{connector}} の接続を続ける",
       "titleReconnect": "{{connector}} の再接続を続ける"
     },

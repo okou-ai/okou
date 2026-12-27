@@ -3247,6 +3247,11 @@
     "authorizationWindow": {
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
+      "source": {
+        "agent": "Requested by an agent",
+        "cli": "Requested from the CLI",
+        "ios": "Requested from the iOS app"
+      },
       "titleConnect": "Continue connecting {{connector}}",
       "titleReconnect": "Continue reconnecting {{connector}}"
     },

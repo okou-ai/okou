@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
+      "source": {
+        "agent": "由智慧體發起",
+        "cli": "由 CLI 發起",
+        "ios": "由 iOS 應用程式發起"
+      },
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"
     },

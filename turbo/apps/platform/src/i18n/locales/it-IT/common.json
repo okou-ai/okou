@@ -3289,6 +3289,11 @@
     "authorizationWindow": {
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
+      "source": {
+        "agent": "Richiesta da un agente",
+        "cli": "Richiesta dalla CLI",
+        "ios": "Richiesta dall’app iOS"
+      },
       "titleConnect": "Continua a collegare {{connector}}",
       "titleReconnect": "Continua a ricollegare {{connector}}"
     },

@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
+      "source": {
+        "agent": "Diminta oleh agen",
+        "cli": "Diminta dari CLI",
+        "ios": "Diminta dari aplikasi iOS"
+      },
       "titleConnect": "Lanjutkan menghubungkan {{connector}}",
       "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
     },

@@ -3247,6 +3247,11 @@
     "authorizationWindow": {
       "description": "{{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
       "open": "{{connector}} खोलें",
+      "source": {
+        "agent": "एजेंट ने अनुरोध किया",
+        "cli": "CLI से अनुरोध किया गया",
+        "ios": "iOS ऐप से अनुरोध किया गया"
+      },
       "titleConnect": "{{connector}} से कनेक्ट करना जारी रखें",
       "titleReconnect": "{{connector}} से फिर से कनेक्ट करना जारी रखें"
     },
