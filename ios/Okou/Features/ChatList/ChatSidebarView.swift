@@ -283,7 +283,7 @@ struct ChatSidebarView: View {
   /// For you is always the list's first row, whatever the chats below it are doing.
   private var forYouRow: some View {
     ForYouSidebarRow(
-      summary: forYouSummary, rowInset: rowInset, selected: store.sidebarInteraction.selectsForYou,
+      summary: forYouSummary, selected: store.sidebarInteraction.selectsForYou,
       open: store.sidebarInteraction.openForYou)
   }
 
@@ -411,8 +411,7 @@ struct ChatSidebarView: View {
     ChatSidebarProjectRow(
       group: group, store: store, expanded: expanded,
       isPending: projectState.pending.contains(group.id), needsUpgrade: actionStatus.needsUpgrade,
-      isCreating: actionStatus.isCreating, rowInset: rowInset,
-      statusColumn: statusColumn, close: close,
+      isCreating: actionStatus.isCreating, statusColumn: statusColumn, close: close,
       rename: { showEditor(editor(project: group.project)) },
       delete: { deletingProject = group.project })
   }
@@ -459,15 +458,10 @@ struct ChatSidebarView: View {
       ChatSidebarThreadLabel(thread: thread, workspace: store, showsStatusColumn: showsStatusColumn)
         .equatable()
     }
-    .okouPlainButtonStyle()
-    .listRowInsets(
-      EdgeInsets(top: 0, leading: rowInset + indentation, bottom: 0, trailing: rowInset)
+    .modifier(
+      SidebarRow(
+        id: "chat-\(thread.id)", selected: selectedThreadID == thread.id, indentation: indentation)
     )
-    .listRowSeparator(.hidden)
-    .listRowBackground(
-      SidebarRowBackground(selected: selectedThreadID == thread.id, indentation: indentation)
-    )
-    .accessibilityIdentifier("chat-\(thread.id)")
     .accessibilityAddTraits(selectedThreadID == thread.id ? .isSelected : [])
     .contextMenu {
       ChatThreadMenuContent(
@@ -564,7 +558,6 @@ private struct ChatSidebarProjectRow: View {
   /// resolves.
   let needsUpgrade: Bool
   let isCreating: Bool
-  let rowInset: CGFloat
   let statusColumn: CGFloat
   let close: () -> Void
   let rename: () -> Void
@@ -608,8 +601,7 @@ private struct ChatSidebarProjectRow: View {
       .frame(minHeight: OkouControl.listRow)
       .contentShape(Rectangle())
     }
-    .okouPlainButtonStyle()
-    .accessibilityIdentifier("project-\(project.id)")
+    .modifier(SidebarRow(id: "project-\(project.id)"))
     // The badge is drawn only, so the value names it, as the menu button's does.
     .accessibilityValue(
       [
@@ -618,9 +610,6 @@ private struct ChatSidebarProjectRow: View {
         working ? String(localized: "Working") : nil
       ].compactMap { $0 }.joined(separator: ", ")
     )
-    .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
-    .listRowSeparator(.hidden)
-    .listRowBackground(Color.clear)
     .contextMenu {
       Button("New chat", okouSymbol: "square-pen") {
         store.startNewChat(projectID: project.id)
@@ -705,17 +694,45 @@ private struct ChatSidebarThreadStates: View {
   }
 }
 
-/// Keep the row opaque so removal animations cover the departing title.
-private struct SidebarRowBackground: View {
-  let selected: Bool
+/// The pointer and selection share one surface. A system highlight on the plain button
+/// would scale the label and draw a second, narrower rectangle inside the selection.
+private struct SidebarRow: ViewModifier {
+  let id: String
+  var selected = false
   var indentation: CGFloat = 0
+  @Environment(\.isEnabled) private var isEnabled
+  @State private var hovering = false
 
-  var body: some View {
-    RoundedRectangle(cornerRadius: OkouRadius.control)
-      .fill(selected ? OkouColor.stateSelected : .clear)
-      .padding(.leading, OkouSpace.md + indentation)
-      .padding(.trailing, OkouSpace.md)
-      .background(OkouColor.sidebar)
+  #if DEBUG || STAGING
+    /// Preview one row by accessibility identifier on devices without a paired pointer.
+    private static let hoverPreviewID = ProcessInfo.processInfo.environment["OKOU_SIDEBAR_HOVER_ID"]
+  #endif
+
+  private var isHovered: Bool {
+    guard isEnabled, UIDevice.current.userInterfaceIdiom == .pad else { return false }
+    #if DEBUG || STAGING
+      if id == Self.hoverPreviewID { return true }
+    #endif
+    return hovering
+  }
+
+  private var fill: Color {
+    if isHovered { return selected ? OkouColor.stateSelectedHover : OkouColor.stateHover }
+    return selected ? OkouColor.stateSelected : .clear
+  }
+
+  func body(content: Content) -> some View {
+    let inset = OkouSpace.md
+    content
+      .buttonStyle(.plain)
+      .padding(.horizontal, OkouControl.pageInset - inset)
+      .background(fill, in: RoundedRectangle(cornerRadius: OkouRadius.control))
+      .onHover { hovering = $0 }
+      .listRowInsets(EdgeInsets(top: 0, leading: inset + indentation, bottom: 0, trailing: inset))
+      .listRowSeparator(.hidden)
+      // Keep the row opaque so removal animations cover the departing title.
+      .listRowBackground(OkouColor.sidebar)
+      .accessibilityIdentifier(id)
   }
 }
 
@@ -724,7 +741,6 @@ private struct SidebarRowBackground: View {
 /// column, with the medium title an unread chat has.
 private struct ForYouSidebarRow: View {
   let summary: Loadable<Bool>
-  let rowInset: CGFloat
   let selected: Bool
   let open: () -> Void
 
@@ -742,11 +758,7 @@ private struct ForYouSidebarRow: View {
           .accessibilityHidden(true)
       }
     }
-    .okouPlainButtonStyle()
-    .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
-    .listRowSeparator(.hidden)
-    .listRowBackground(SidebarRowBackground(selected: selected))
+    .modifier(SidebarRow(id: "for-you-sidebar", selected: selected))
     .accessibilityAddTraits(selected ? .isSelected : [])
-    .accessibilityIdentifier("for-you-sidebar")
   }
 }
