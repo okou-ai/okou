@@ -53,7 +53,6 @@ import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberSingleChoiceSharingDraft
-import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.DrawableRes
@@ -80,7 +79,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,7 +88,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -133,7 +131,6 @@ fun ConnectorDetails(
     onBack: (() -> Unit)? = null,
     onCustomDeleted: (() -> Unit)? = null,
 ) {
-    val inputMode = LocalInputModeManager.current
     val detail = state.detail.data
     val detailFailure = state.detail.failure
     val detailUnavailable = detailFailure == ConnectorReadFailure.Unavailable
@@ -205,17 +202,15 @@ fun ConnectorDetails(
     var awaitingCustomAuth by remember { mutableStateOf(false) }
     var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
     var deleteSessionName by remember { mutableStateOf<String?>(null) }
-    var menuDismissToken by remember { mutableIntStateOf(0) }
-    var restoreAccountFocus by remember { mutableStateOf(false) }
-    var restoreAddFocus by remember(state.target) { mutableStateOf(false) }
-    var restoreMoreFocus by remember { mutableStateOf(false) }
-    var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var restoreDetailFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
+    var restoreActionFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
     val renameFocus = remember { FocusRequester() }
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
+    val accountOrAddFocus = if (account != null) accountFocus else addFocus
     val displayedAccount = account?.let { saved ->
         val target = state.target ?: return@let saved
         saved.copy(policy = policyState.displayedPolicy(target, saved.id, saved.policy))
@@ -256,19 +251,16 @@ fun ConnectorDetails(
         panel =
             if (previous == ConnectorPanel.Authorize && account != null) ConnectorPanel.Account
             else null
-        if (panel == ConnectorPanel.Account) restoreActionFocus = primaryAccountFocus
-        if (panel == null) {
-            when {
-                previous == ConnectorPanel.Share -> restoreMoreFocus = true
-                account != null -> restoreAccountFocus = true
-                else -> restoreAddFocus = true
-            }
+        if (panel == ConnectorPanel.Account) {
+            restoreActionFocus = primaryAccountFocus
+        } else if (previous != ConnectorPanel.Share) {
+            restoreActionFocus = null
+            restoreDetailFocus = accountOrAddFocus
         }
     }
     fun openEditCustom() {
         val definition = customDefinition ?: return
         if (!definition.canEdit || definition.integrationManaged || !actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
         onEditCustom()
     }
@@ -276,7 +268,6 @@ fun ConnectorDetails(
         val definition = customDefinition ?: return
         if (definition.access?.owner != true) return
         if (!actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
         shareSession = CustomShareSession(definition.id, definition.displayName)
         panel = ConnectorPanel.Share
@@ -284,7 +275,6 @@ fun ConnectorDetails(
     fun openDeleteDialog() {
         val definition = customDefinition ?: return
         if (definition.access?.owner != true || !actionsEnabled || busy) return
-        menuDismissToken++
         model.dismissAction()
         deleteSessionName = definition.displayName
     }
@@ -297,11 +287,7 @@ fun ConnectorDetails(
         model.closeRename(editor)
         model.dismissAction()
         panel = null
-        if (account != null) {
-            restoreAccountFocus = true
-        } else {
-            restoreAddFocus = true
-        }
+        restoreDetailFocus = accountOrAddFocus
     }
     val confirmingDisconnect = disconnectImpact != null
     val accountNotice = state.accounts.notice().takeIf { hasAccountContent }
@@ -350,17 +336,12 @@ fun ConnectorDetails(
             }
         }
     }
-    LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, showsMoreCustom) {
-        if (!restoreMoreFocus || panel != null || confirmingDelete) return@LaunchedWhenInteractive
-        restoreMoreFocus = false
-        if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
-    }
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
         if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
             if (!busy) model.dismissAction()
             panel = null
             accountId = null
-            restoreAddFocus = true
+            restoreDetailFocus = addFocus
         }
     }
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
@@ -378,7 +359,7 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Account && accountId == action.target.connectionId) {
                     panel = null
                     accountId = null
-                    restoreAddFocus = true
+                    restoreDetailFocus = addFocus
                 }
                 model.clearImpact()
                 model.dismissAction()
@@ -424,7 +405,7 @@ fun ConnectorDetails(
                             panel = ConnectorPanel.NameAccount
                         } else {
                             panel = null
-                            restoreAddFocus = true
+                            restoreDetailFocus = addFocus
                         }
                     }
                 }
@@ -434,7 +415,6 @@ fun ConnectorDetails(
                 if (panel == ConnectorPanel.Share) {
                     panel = null
                     shareSession = null
-                    restoreMoreFocus = true
                 }
                 model.dismissAction()
             }
@@ -458,6 +438,7 @@ fun ConnectorDetails(
     val paneSnackbar = detailSnackbar.takeIf {
         panel == null && renameEditor == null && !confirmingDelete
     }
+    val holdMenuFocus = panel != null || confirmingDelete
     if (paneSnackbar != null && entry != null) {
         PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
     }
@@ -465,12 +446,18 @@ fun ConnectorDetails(
         scroll,
         Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background),
     ) { body ->
+        val returnTarget =
+            when (restoreDetailFocus) {
+                accountFocus -> accountFocus.takeIf { entry != null && account != null }
+                addFocus -> addFocus.takeIf { showsAddAccount }
+                else -> null
+            }
         RestoreModalFocus(
-            pending = restoreAddFocus,
-            target = addFocus.takeIf { panel == null && showsAddAccount },
-            targetEnabled = canModify,
+            pending = restoreDetailFocus != null,
+            target = returnTarget.takeIf { panel == null },
+            targetEnabled = returnTarget !== addFocus || canModify,
         ) {
-            restoreAddFocus = false
+            restoreDetailFocus = null
         }
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
@@ -483,7 +470,7 @@ fun ConnectorDetails(
                         ({
                             CustomConnectorOverflowMenu(
                                 enabled = actionsEnabled && !busy && state.canChangeDefinition,
-                                dismissToken = menuDismissToken,
+                                holdFocusReturn = holdMenuFocus,
                                 focusRequester = moreFocus,
                                 canEdit = canEditCustom,
                                 canManage = canManageCustom,
@@ -642,7 +629,7 @@ fun ConnectorDetails(
                                                 actionsEnabled &&
                                                     !busy &&
                                                     state.canChangeDefinition,
-                                            dismissToken = menuDismissToken,
+                                            holdFocusReturn = holdMenuFocus,
                                             focusRequester = moreFocus,
                                             canEdit = canEditCustom,
                                             canManage = canManageCustom,
@@ -680,12 +667,6 @@ fun ConnectorDetails(
                                         panel = ConnectorPanel.Account
                                     }
                                 }
-                            }
-                        }
-                        LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
-                            if (restoreAccountFocus && account != null) {
-                                restoreAccountFocus = false
-                                accountFocus.restoreFocusIfKeyboard(inputMode)
                             }
                         }
                         if (detailUnavailable) {
@@ -892,24 +873,20 @@ fun ConnectorDetails(
                                     model.prepareDisconnect(displayedAccount.id)
                                 },
                             )
-                            LaunchedWhenInteractive(
-                                restoreActionFocus,
-                                confirmingDisconnect,
-                                canModify,
-                            ) {
-                                val target = restoreActionFocus ?: return@LaunchedWhenInteractive
-                                if (confirmingDisconnect || !canModify)
-                                    return@LaunchedWhenInteractive
-                                restoreActionFocus = null
+                            val actionTarget =
                                 if (
-                                    target === primaryAccountFocus &&
+                                    restoreActionFocus === primaryAccountFocus &&
                                         !displayedAccount.status.needsAttention &&
                                         !showsProactiveReconnect
-                                ) {
-                                    renameFocus.restoreFocusIfKeyboard(inputMode)
-                                } else {
-                                    target.restoreFocusIfKeyboard(inputMode)
-                                }
+                                )
+                                    renameFocus
+                                else restoreActionFocus
+                            RestoreModalFocus(
+                                pending = actionTarget != null && !confirmingDisconnect,
+                                target = actionTarget,
+                                targetEnabled = canModify,
+                            ) {
+                                restoreActionFocus = null
                             }
                         }
                     }
@@ -1038,7 +1015,6 @@ fun ConnectorDetails(
                 if (!busy) {
                     deleteSessionName = null
                     model.dismissAction()
-                    restoreMoreFocus = true
                 }
             },
         )
@@ -1100,7 +1076,7 @@ private fun ConnectorDetailEmptyBody(
 @Composable
 private fun CustomConnectorOverflowMenu(
     enabled: Boolean,
-    dismissToken: Int,
+    holdFocusReturn: Boolean,
     focusRequester: FocusRequester,
     canEdit: Boolean,
     canManage: Boolean,
@@ -1111,7 +1087,7 @@ private fun CustomConnectorOverflowMenu(
     Box {
         SettingsMenuTrigger(
             enabled = enabled,
-            dismissToken = dismissToken,
+            holdFocusReturn = holdFocusReturn || !LocalWindowInfo.current.isWindowFocused,
             menu = { expanded, dismiss ->
                 WorkspaceMenu(
                     expanded = expanded,
@@ -1124,7 +1100,7 @@ private fun CustomConnectorOverflowMenu(
                                         WorkspaceMenuItem(
                                             label = stringResource(UiR.string.okou_action_edit),
                                             onClick = {
-                                                dismiss()
+                                                dismiss.withoutFocusReturn()
                                                 onEdit()
                                             },
                                         ),

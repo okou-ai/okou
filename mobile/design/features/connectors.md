@@ -426,6 +426,9 @@ closing and reopening a modal:
 - On Android, close the panel during a pending account check. Verify that
   focus returns when the action becomes available and stays in Search if
   the user has moved there.
+- With an Android keyboard, close an account panel and check that focus
+  returns to its row once the detail window regains focus. Cancel a custom
+  connector deletion and verify the same timing for the More button.
 - On iOS: verify Settings → Connections → `Connectors` (`Connected` /
   `Discover`, `Needs attention` split, `36pt` short category chips, direct `+`
   connect vs. card detail), Composer `+` → `Connectors` sheet (built-in +
