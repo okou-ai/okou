@@ -26,7 +26,6 @@ import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
-import ai.okou.android.entry.AppEntryRequest
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.foryou.ForYouModel
@@ -38,7 +37,6 @@ import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.PreferenceChange
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidPushRegistrar
-import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
 import ai.okou.android.settings.DefaultModelStore
@@ -258,13 +256,26 @@ private fun WorkspaceInvitation.toMembership(id: String = workspaceId): Workspac
 private class VerifiedWorkspaceAccess(val membership: MembershipAccess?)
 
 private class ExternalWorkspaceSwitchState {
-    var job: Job? = null
     var id: String? = null
+        private set
 
-    fun cancel() {
+    var job: Job? = null
+        private set
+
+    // A request can be in the inbox before its collector gets a turn on Main.
+    fun track(requestId: String?) {
+        if (id == requestId) return
         job?.cancel()
         job = null
-        id = null
+        id = requestId
+    }
+
+    fun cancel() = track(null)
+
+    fun start(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit) {
+        val switch = scope.launch(start = CoroutineStart.LAZY, block = block)
+        job = switch
+        switch.start()
     }
 }
 
@@ -273,9 +284,31 @@ private data class ExternalWorkspaceSwitchRequest(
     val userId: String,
     val workspaceId: String,
     val isCurrent: () -> Boolean,
-    val clear: () -> Unit,
     val consume: () -> Boolean,
 )
+
+private fun NotificationTapInbox.switchRequest(): ExternalWorkspaceSwitchRequest? {
+    val tap = pending.value ?: return null
+    return ExternalWorkspaceSwitchRequest(
+        tap.id,
+        tap.userId,
+        tap.workspaceId,
+        isCurrent = { pending.value?.id == tap.id },
+        consume = { consume(tap.id) != null },
+    )
+}
+
+private fun AppEntryInbox.switchRequest(): ExternalWorkspaceSwitchRequest? {
+    val entry = pending.value ?: return null
+    val chat = entry.action as? AppEntryAction.OpenChat ?: return null
+    return ExternalWorkspaceSwitchRequest(
+        entry.id,
+        chat.userId,
+        chat.workspaceId,
+        isCurrent = { pending.value?.id == entry.id },
+        consume = { consume(entry.id) != null },
+    )
+}
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
@@ -364,24 +397,17 @@ class SessionModel(
                 }
             }
         }
-        if (notificationTaps != null) {
-            viewModelScope.launch {
-                combine(notificationTaps.pending, mutable) { pending, state -> pending to state }
-                    .collect { (pending, state) -> handleNotificationTap(pending, state) }
-            }
+        notificationTaps?.let { taps ->
+            observeExternalSwitch(taps.pending, notificationSwitch, taps::switchRequest)
         }
-        if (appEntries != null) {
-            viewModelScope.launch {
-                combine(appEntries.pending, mutable) { pending, state -> pending to state }
-                    .collect { (pending, state) -> handleAppEntry(pending, state) }
-            }
+        appEntries?.let { entries ->
+            observeExternalSwitch(entries.pending, appEntrySwitch, entries::switchRequest)
         }
         if (incomingShares != null && (notificationTaps != null || appEntries != null)) {
             viewModelScope.launch {
                 incomingShares.pending.collect { pending ->
                     if (pending.isNotEmpty()) {
-                        cancelNotificationSwitch()
-                        cancelAppEntrySwitch()
+                        cancelExternalSwitches()
                         notificationTaps?.clear()
                         appEntries?.clear()
                     }
@@ -479,11 +505,8 @@ class SessionModel(
         signOutJob = null
     }
 
-    private fun cancelNotificationSwitch() {
+    private fun cancelExternalSwitches() {
         notificationSwitch.cancel()
-    }
-
-    private fun cancelAppEntrySwitch() {
         appEntrySwitch.cancel()
     }
 
@@ -491,36 +514,18 @@ class SessionModel(
         mutableNotificationSwitchFailureId.compareAndSet(id, null)
     }
 
-    private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
-        val taps = notificationTaps ?: return
-        val request = pending?.let {
-            ExternalWorkspaceSwitchRequest(
-                id = it.id,
-                userId = it.userId,
-                workspaceId = it.workspaceId,
-                isCurrent = { taps.pending.value?.id == it.id },
-                clear = { taps.clearIfId(it.id) },
-                consume = { taps.consume(it.id) != null },
-            )
+    private fun observeExternalSwitch(
+        pending: Flow<*>,
+        switchState: ExternalWorkspaceSwitchState,
+        request: () -> ExternalWorkspaceSwitchRequest?,
+    ) {
+        viewModelScope.launch {
+            // Retirement can change both sources while an older emission is queued.
+            combine(pending, mutable) { _, _ -> Unit }
+                .collect {
+                    handleExternalWorkspaceSwitch(switchState, request(), mutable.value)
+                }
         }
-        handleExternalWorkspaceSwitch(notificationSwitch, request, state)
-    }
-
-    private fun handleAppEntry(pending: AppEntryRequest?, state: SessionUiState) {
-        val entries = appEntries ?: return
-        val openChat = pending?.action as? AppEntryAction.OpenChat
-        val request =
-            if (pending != null && openChat != null) {
-                ExternalWorkspaceSwitchRequest(
-                    id = pending.id,
-                    userId = openChat.userId,
-                    workspaceId = openChat.workspaceId,
-                    isCurrent = { entries.pending.value?.id == pending.id },
-                    clear = { entries.clearIfId(pending.id) },
-                    consume = { entries.consume(pending.id) != null },
-                )
-            } else null
-        handleExternalWorkspaceSwitch(appEntrySwitch, request, state)
     }
 
     private fun handleExternalWorkspaceSwitch(
@@ -532,9 +537,7 @@ class SessionModel(
             switchState.cancel()
             return
         }
-        if (switchState.id != null && switchState.id != request.id) {
-            switchState.cancel()
-        }
+        if (switchState.id != request.id) switchState.cancel()
         if (requiredUpdate || state.signingOut) return
         val snapshot = authentication.state.value
         if (!snapshot.initialized || snapshot.failed) return
@@ -542,25 +545,20 @@ class SessionModel(
         if (session == null || (!snapshot.complete && !session.choosingWorkspace)) {
             if (session?.active == true) return
             switchState.cancel()
-            request.clear()
+            val _ = request.consume()
             return
         }
-        if (session.userId != request.userId) {
+        // The access-removed page only continues requests retained when the origin retired.
+        if (
+            session.userId != request.userId ||
+                (state.stage == SessionStage.AccessRemoved && switchState.id != request.id) ||
+                (state.stage == SessionStage.Unavailable && !state.working)
+        ) {
             switchState.cancel()
-            request.clear()
-            return
-        }
-        if (state.stage == SessionStage.AccessRemoved) {
-            switchState.cancel()
-            request.clear()
+            val _ = request.consume()
             return
         }
         if (state.stage == SessionStage.Restoring || state.stage == SessionStage.UpdateRequired) {
-            return
-        }
-        if (state.stage == SessionStage.Unavailable && !state.working) {
-            switchState.cancel()
-            request.clear()
             return
         }
         val activeWorkspaceId =
@@ -568,8 +566,9 @@ class SessionModel(
                 ?: state.opening?.identity?.workspaceId
                 ?: entrySelection?.workspaceId
         if (activeWorkspaceId == request.workspaceId) return
-        if (switchState.id == request.id) {
-            if (switchState.job?.isActive != true && request.consume()) {
+        val switch = switchState.job
+        if (switch != null) {
+            if (!switch.isActive && request.consume()) {
                 mutableNotificationSwitchFailureId.value = request.id
             }
             return
@@ -581,9 +580,8 @@ class SessionModel(
                 setUiState(mutable.value.copy(workspaceSwitch = null))
             }
         }
-        switchState.cancel()
-        switchState.id = request.id
-        switchState.job = viewModelScope.launch {
+        switchState.track(request.id)
+        switchState.start(viewModelScope) {
             fun reportFailure() {
                 val current = authentication.state.value
                 if (current.session.sameSignIn(session) && request.consume()) {
@@ -603,12 +601,12 @@ class SessionModel(
                         authentication.memberships(session).any { it.id == request.workspaceId }
                 currentCoroutineContext().ensureActive()
                 val live = authentication.state.value
-                if (!live.session.sameSignIn(session) || !request.isCurrent()) return@launch
+                if (!live.session.sameSignIn(session) || !request.isCurrent()) return@start
                 if (!authorized) {
                     reportFailure()
-                    return@launch
+                    return@start
                 }
-                val liveSession = live.session ?: return@launch
+                val liveSession = live.session ?: return@start
                 val needsSelect =
                     !live.complete ||
                         !liveSession.active ||
@@ -618,7 +616,7 @@ class SessionModel(
                 }
                 currentCoroutineContext().ensureActive()
                 val updated = authentication.state.value
-                if (!updated.session.sameSignIn(session) || !request.isCurrent()) return@launch
+                if (!updated.session.sameSignIn(session) || !request.isCurrent()) return@start
                 val updatedSession = updated.session
                 if (
                     !updated.failed &&
@@ -638,8 +636,6 @@ class SessionModel(
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
                 reportFailure()
-            } finally {
-                if (switchState.id == request.id) switchState.job = null
             }
         }
     }
@@ -702,8 +698,7 @@ class SessionModel(
         val cachedPreferences =
             state.ready?.preferences?.uiState?.value?.localSnapshot ?: state.cachedPreferences
         requiredUpdate = true
-        cancelNotificationSwitch()
-        cancelAppEntrySwitch()
+        cancelExternalSwitches()
         mutableNotificationSwitchFailureId.value = null
         cancelSignOut()
         retire()
@@ -753,8 +748,7 @@ class SessionModel(
             if (sessionEnded) {
                 if (!session.sameSignIn(previousSession)) {
                     incomingShares?.clear()
-                    cancelNotificationSwitch()
-                    cancelAppEntrySwitch()
+                    cancelExternalSwitches()
                     mutableNotificationSwitchFailureId.value = null
                     if (session == null) {
                         notificationTaps?.clear()
@@ -765,8 +759,7 @@ class SessionModel(
                     }
                 } else {
                     if (snapshot.failed || session?.active != true) {
-                        cancelNotificationSwitch()
-                        cancelAppEntrySwitch()
+                        cancelExternalSwitches()
                     }
                     mutableNotificationSwitchFailureId.value = null
                 }
@@ -1539,17 +1532,50 @@ class SessionModel(
         instructionsDrafts.forgetWorkspace(identity)
     }
 
+    private fun discardRevokedWorkspaceInputs(
+        removed: WorkspaceIdentity?,
+        remaining: List<WorkspaceMembership>? = null,
+    ) {
+        fun retainOtherWorkspace(
+            switch: ExternalWorkspaceSwitchState,
+            request: ExternalWorkspaceSwitchRequest?,
+        ) {
+            if (
+                request == null ||
+                    removed == null ||
+                    request.userId != removed.userId ||
+                    request.workspaceId == removed.workspaceId
+            ) {
+                switch.cancel()
+                val _ = request?.consume()
+                return
+            }
+            // Only a full list can also rule out a different destination.
+            if (remaining != null && remaining.none { it.id == request.workspaceId }) {
+                switch.cancel()
+                if (request.consume()) mutableNotificationSwitchFailureId.value = request.id
+                return
+            }
+            switch.track(request.id)
+        }
+
+        incomingShares?.clear()
+        mutableNotificationSwitchFailureId.value = null
+        appEntries?.pending?.value?.let { entry ->
+            if (entry.action !is AppEntryAction.OpenChat) appEntries.clearIfId(entry.id)
+        }
+        retainOtherWorkspace(notificationSwitch, notificationTaps?.switchRequest())
+        retainOtherWorkspace(appEntrySwitch, appEntries?.switchRequest())
+    }
+
     private fun returnToPickerAfterRemoval(
         snapshot: AuthenticationState,
         memberships: List<WorkspaceMembership>,
     ) {
         val session = checkNotNull(snapshot.session)
-        session.workspaceIdentity()?.let(::discardFirstInputsAndInstructions)
-        // Untargeted inputs must not follow the user into the next workspace.
-        incomingShares?.clear()
-        appEntries?.pending?.value?.let { entry ->
-            if (entry.action !is AppEntryAction.OpenChat) appEntries.clearIfId(entry.id)
-        }
+        val removed = checkNotNull(session.workspaceIdentity())
+        discardFirstInputsAndInstructions(removed)
+        discardRevokedWorkspaceInputs(removed, memberships)
         val failure =
             entrySelection?.failure
                 ?: mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
@@ -1850,21 +1876,18 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
-        snapshot.session?.workspaceIdentity()?.let(::discardFirstInputsAndInstructions)
+        val identity = snapshot.session?.workspaceIdentity()
+        identity?.let(::discardFirstInputsAndInstructions)
         if (stage == SessionStage.AccessRemoved) {
             val session = snapshot.session
             if (error is ApiFailure.Unauthenticated) {
                 if (session == null) clearWorkspaceMemory()
                 else evictUserWorkspaceMemory(session.userId)
+                discardRevokedWorkspaceInputs(null)
             } else {
-                session?.workspaceIdentity()?.let(::evictWorkspaceMemory)
+                identity?.let(::evictWorkspaceMemory)
+                discardRevokedWorkspaceInputs(identity)
             }
-            incomingShares?.clear()
-            cancelNotificationSwitch()
-            cancelAppEntrySwitch()
-            mutableNotificationSwitchFailureId.value = null
-            notificationTaps?.clear()
-            appEntries?.clear()
         }
         retire(retainWorkspaceMemory = stage == SessionStage.Unavailable)
         publishSessionState(SessionUiState(generation, stage))
@@ -2056,8 +2079,7 @@ class SessionModel(
         val previous = mutable.value
         val invitation = previous.invitations.firstOrNull { it.id == invitationId } ?: return
         if (previous.signingOut || previous.working || previous.checkingWorkspace) return
-        cancelNotificationSwitch()
-        cancelAppEntrySwitch()
+        cancelExternalSwitches()
         mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
         if (previous.ready != null) appEntries?.clear() else appEntries?.clearOpenChat()
@@ -2095,8 +2117,7 @@ class SessionModel(
         ) {
             return
         }
-        cancelNotificationSwitch()
-        cancelAppEntrySwitch()
+        cancelExternalSwitches()
         mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
         if (previous.ready != null) appEntries?.clear() else appEntries?.clearOpenChat()
@@ -2133,8 +2154,7 @@ class SessionModel(
             return
         }
         if (mutable.value.ready?.identity?.workspaceId == id) return
-        cancelNotificationSwitch()
-        cancelAppEntrySwitch()
+        cancelExternalSwitches()
         mutableNotificationSwitchFailureId.value = null
         notificationTaps?.clear()
         if (previous.ready != null) appEntries?.clear() else appEntries?.clearOpenChat()
@@ -2219,8 +2239,7 @@ class SessionModel(
                     return@launch
                 }
                 try {
-                    cancelNotificationSwitch()
-                    cancelAppEntrySwitch()
+                    cancelExternalSwitches()
                     notificationTaps?.clear()
                     appEntries?.clear()
                     homeScreenSync?.clearAndAwait(this@SessionModel)
@@ -2274,8 +2293,7 @@ class SessionModel(
     override fun onCleared() {
         pushForeground?.clearOwner(this)
         homeScreenSync?.detach(this)
-        cancelNotificationSwitch()
-        cancelAppEntrySwitch()
+        cancelExternalSwitches()
         cancelSignOut()
         retire()
     }

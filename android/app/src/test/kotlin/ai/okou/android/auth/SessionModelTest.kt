@@ -1897,7 +1897,121 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun removingTheActiveWorkspacePreservesAnOpenChatForAnotherMembership() {
+    fun notificationSwitchSurvivesOriginDenialBeforeTheMembershipList() =
+        checkSwitchDuringRemoval(organizationFirst = true)
+
+    @Test
+    fun notificationSwitchSurvivesOriginDenialAfterTheMembershipList() =
+        checkSwitchDuringRemoval(organizationFirst = false)
+
+    private fun checkSwitchDuringRemoval(organizationFirst: Boolean) {
+        val auth = memberAuth()
+        val taps = NotificationTapInbox()
+        val destination = notificationTap()
+        val memberships = gate()
+        val organization = gate()
+        val activation = gate()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.available = auth.available.filterNot { it.id == "org-a" }
+        auth.membershipsAction = {
+            withContext(NonCancellable) { memberships.await() }
+            auth.available
+        }
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(
+            auth,
+            notificationTaps = taps,
+            configure = { resource ->
+                if (resource.identity.workspaceId == "org-a") {
+                    resource.verifyOrganization = {
+                        withContext(NonCancellable) { organization.await() }
+                        throw httpError(403)
+                    }
+                }
+            },
+        ) { model, resources ->
+            try {
+                runCurrent()
+                assertTrue(model.state.opening is OpeningWorkspace.Authorized)
+                val lease = checkNotNull(model.workspaceCache)
+                // Leave the startup read pending while the tap validates its own target.
+                auth.membershipsAction = { auth.available }
+                step { taps.submit(destination) }
+                assertEquals(listOf("org-b"), selections)
+
+                open(if (organizationFirst) organization else memberships)
+                val retired =
+                    model.assertRetired(
+                        if (organizationFirst) Stage.AccessRemoved else Stage.ChooseWorkspace,
+                    )
+                assertNull(retired.opening)
+                assertTrue(resources.single().closed)
+                assertTrue(lease.retired)
+                assertEquals(destination, taps.pending.value)
+
+                open(activation)
+                val replacement = model.readyWorkspace()
+                assertEquals("org-b", replacement.identity.workspaceId)
+                open(if (organizationFirst) memberships else organization)
+                assertSame(replacement, model.state.ready)
+                assertEquals(listOf("org-b"), selections)
+                assertEquals(destination, taps.pending.value)
+                assertNull(model.notificationSwitchFailureId.value)
+            } finally {
+                memberships.complete(Unit)
+                organization.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun openChatQueuedBeforeTheOriginReturnsNotFoundStillSelectsItsTargetOnce() {
+        val auth = memberAuth()
+        val entries = AppEntryInbox()
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        auth.refreshAction = { session ->
+            if (session.workspaceId == "org-a") {
+                // Both happen on Main before the inbox collector can start the switch.
+                entries.submit(request)
+                throw httpError(404)
+            }
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(listOf("org-a", "org-b"), resources.map { it.identity.workspaceId })
+            assertTrue(resources.first().closed)
+            assertEquals(request, entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun removingTheActiveWorkspacePreservesAnOpenChatForAnotherMembership() =
+        checkOpenChatDuringRemoval(Stage.ChooseWorkspace, expectSwitch = true) {
+            available.filterNot { it.id == "org-a" }
+        }
+
+    @Test
+    fun losingTheTargetMembershipCancelsAnOpenChatSwitch() =
+        checkOpenChatDuringRemoval(Stage.ChooseWorkspace, expectSwitch = false) { emptyList() }
+
+    @Test
+    fun losingTheSignInCancelsAnOpenChatSwitch() =
+        checkOpenChatDuringRemoval(Stage.AccessRemoved, expectSwitch = false) {
+            throw ApiFailure.Unauthenticated()
+        }
+
+    private fun checkOpenChatDuringRemoval(
+        expectedStage: Stage,
+        expectSwitch: Boolean,
+        readMemberships: TestAuthentication.() -> List<WorkspaceMembership>,
+    ) {
         val entries = AppEntryInbox()
         val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
         val auth = TestAuthentication()
@@ -1909,17 +2023,28 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             activation.await()
             select(session, id)
         }
-        check(auth, appEntries = entries) { model, _ ->
+        check(auth, appEntries = entries) { model, resources ->
             runCurrent()
             step { entries.submit(request) }
             assertEquals(listOf("org-b"), selections)
-            auth.available = auth.available.filterNot { it.id == "org-a" }
+            auth.membershipsAction = { auth.readMemberships() }
             step { model.refreshWorkspaceChooser(model.state.generation) }
-            assertEquals(Stage.ChooseWorkspace, model.stage)
+            val retired = model.assertRetired(expectedStage)
+            assertTrue(resources.single().closed)
             open(activation)
-            assertEquals("org-b", model.readyWorkspaceId)
-            assertEquals(request, entries.pending.value)
             assertEquals(listOf("org-b"), selections)
+            if (expectSwitch) {
+                assertEquals("org-b", model.readyWorkspaceId)
+                assertEquals(request, entries.pending.value)
+                assertNull(model.notificationSwitchFailureId.value)
+            } else {
+                assertSame(retired, model.state)
+                assertNull(entries.pending.value)
+                assertEquals("org-a", auth.state.value.session?.workspaceId)
+                assertEquals(1, resources.size)
+                val failure = if (expectedStage == Stage.ChooseWorkspace) request.id else null
+                assertEquals(failure, model.notificationSwitchFailureId.value)
+            }
         }
     }
 
