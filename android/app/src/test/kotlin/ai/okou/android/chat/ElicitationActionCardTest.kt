@@ -89,6 +89,25 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
+    fun keyboardSheetFocusesTheFirstInvalidChoiceOverATouchCard() {
+        val form =
+            nameForm(
+                required = false,
+                extraFields = """"mode":{"type":"string","title":"Mode","enum":["Fast","Safe"]}""",
+                extraRequired = """"mode"""",
+            )
+        render { ElicitationActionCard(form) }
+        await(openableCard)
+        withTouchMode(false) {
+            openSheet()
+            text("Submit").focus().assertIsFocused().press(Key.Enter)
+            text("This field is required.").assertIsDisplayed()
+            text("Fast").assertIsFocused()
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
     fun validTableLinkStaysNavigableAndStreamingBareLinkWaitsForABoundary() {
         val link = elicitationFixtureLink()
         val otherThread = elicitationFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")

@@ -17,6 +17,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -926,6 +927,20 @@ class BrowserUserActionCardTest {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
         return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
             .toJsonResponse()
+    }
+
+    @Test
+    fun keyboardSheetFocusesTheInvalidCheckboxOverATouchCard() = withApi { api ->
+        api.response = browserInputResponse(checkboxField("agreement", "I agree"))
+        renderCard(api)
+        waitCardText("Waiting for your confirmation")
+        withTouchMode(false) {
+            openSheet("I agree (required)")
+            text("Fill & return").requestFocusAndAssert().performKeyInput { pressKey(Key.Enter) }
+            text(validationError).assertIsDisplayed()
+            text("I agree (required)").assertIsFocused()
+            api.assertNoApply()
+        }
     }
 
     @Test

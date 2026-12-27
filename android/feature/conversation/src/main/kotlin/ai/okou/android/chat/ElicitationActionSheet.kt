@@ -36,7 +36,6 @@ internal fun ElicitationActionSheet(
     val request = editor.request
     val payload = editor.payload
     val schema = payload.schema
-    val inputMode = LocalInputModeManager.current
     val inputs = editor.textInputs
     val fieldPositions =
         remember(request.resourceKey, schema.fields) {
@@ -112,6 +111,7 @@ internal fun ElicitationActionSheet(
         },
     ) {
         ElicitationQuestion(payload)
+        val inputMode = LocalInputModeManager.current
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =

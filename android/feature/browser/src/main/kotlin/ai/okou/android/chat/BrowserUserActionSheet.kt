@@ -33,7 +33,6 @@ fun BrowserUserActionSheet(
     val request = entry.request
     val form = editor.form
     val fields = form?.action?.fields
-    val inputMode = LocalInputModeManager.current
     val inputs = editor.textInputs
     val fieldPositions =
         remember(request, fields) {
@@ -123,6 +122,7 @@ fun BrowserUserActionSheet(
         entry.action?.let { BrowserActionFacts(it) }
         if (form != null) {
             OkouSectionHeader(stringResource(BrowserR.string.browser_input_requested))
+            val inputMode = LocalInputModeManager.current
             LaunchedEffect(validationAttempt) {
                 if (validationAttempt == 0) return@LaunchedEffect
                 val firstInvalid =
