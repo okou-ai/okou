@@ -1462,10 +1462,10 @@ test("shared computers use personal recency, then numeric names, and promote a n
   context.mocks.browser.canvasRendering();
   arrangeDesktop();
   await setupPage({ context, path: "/computers" });
-  click(await findFastControl("tab", /Devices shared with me/));
+  click(await findFastControl("tab", /Shared with me/));
   const names = () => {
     const group = screen.getByRole("tabpanel", {
-      name: /Devices shared with me/,
+      name: /Shared with me/,
     });
     return within(group)
       .getAllByText(/^dev-\d+$/)
