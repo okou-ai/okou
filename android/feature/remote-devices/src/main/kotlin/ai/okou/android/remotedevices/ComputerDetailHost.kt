@@ -98,6 +98,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -261,13 +262,18 @@ fun ComputerDetailHost(
                 !updating
         val canFocusSharing = device != null && device.canShare && device.sharing != null
         val canFocusAccess = device?.controlPolicy(now) != null
+        val policyPending = device != null && device.id in displayedState.pendingPolicyDeviceIds
+        val waitingForAccess = restoreFocus == DetailFocusTarget.Access && policyPending
         LaunchedWhenInteractive(
             restoreFocus,
             canFocusUpdate,
             canFocusSharing,
             canFocusAccess,
             enabled =
-                restoreFocus != null && !modalVisible && LocalWindowInfo.current.isWindowFocused,
+                restoreFocus != null &&
+                    !modalVisible &&
+                    !waitingForAccess &&
+                    LocalWindowInfo.current.isWindowFocused,
         ) {
             val target = restoreFocus ?: return@LaunchedWhenInteractive
             val requester =
@@ -318,7 +324,7 @@ fun ComputerDetailHost(
 
         val changing =
             device != null &&
-                (device.id in displayedState.pendingPolicyDeviceIds ||
+                (policyPending ||
                     device.id in displayedState.pendingSharingDeviceIds ||
                     device.id in displayedState.pendingRenameDeviceIds ||
                     device.id in displayedState.pendingDeleteDeviceIds)
@@ -326,7 +332,12 @@ fun ComputerDetailHost(
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
         val ground = LocalOkouColors.current.groupedBackground
-        Column(modifier.fillMaxSize().pageGround(ground)) {
+        Column(
+            modifier.fillMaxSize().pageGround(ground).onFocusChanged {
+                // A keyboard user may move on while the policy write disables the access row.
+                if (waitingForAccess && it.hasFocus) restoreFocus = null
+            },
+        ) {
             WorkspaceDetailTopBar(
                 title =
                     stringResource(
@@ -426,7 +437,6 @@ fun ComputerDetailHost(
                     val canRemoteUpdate =
                         device.software?.supportsRemoteUpdate == true &&
                             presence?.state == RemoteDeviceHostLiveState.Online
-                    val policyPending = device.id in displayedState.pendingPolicyDeviceIds
                     val sharingPending = device.id in displayedState.pendingSharingDeviceIds
                     val renamePending = device.id in displayedState.pendingRenameDeviceIds
                     val deletePending = device.id in displayedState.pendingDeleteDeviceIds

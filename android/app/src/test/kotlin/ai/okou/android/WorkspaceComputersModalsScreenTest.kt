@@ -24,6 +24,7 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.*
 
@@ -171,6 +172,37 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         pressDialogBack()
         tag("computer-access-sheet").assertDoesNotExist()
         access.assertIsFocused()
+    }
+
+    @Test
+    @KeyboardInput
+    fun accessWriteReturnsFocusWhenEnabledUnlessTheUserHasMovedOn() {
+        var verification = SuspendGate()
+        val model = buildModel(DirectoryStub(reverifyHandler = { verification.hold() }))
+        compose.setContent { ComputersHub(model, selected = "dev-owned") }
+        val access = tag("computer-agent-access-row")
+        val sharing = tag("computer-sharing-row")
+
+        fun confirmAccess() {
+            access.scrollAndClick()
+            text("Allow for 1 hour").performClick()
+            tag("computer-access-confirm").performClick()
+            tag("computer-access-sheet").assertDoesNotExist()
+            access.assertIsNotEnabled()
+            assertTrue(verification.started.isCompleted)
+        }
+
+        completeOnExit(verification.release) {
+            confirmAccess()
+            verification.release.signalAndAwait { access.assertIsEnabled().assertIsFocused() }
+        }
+        verification = SuspendGate()
+        completeOnExit(verification.release) {
+            confirmAccess()
+            sharing.performScrollTo().focus().assertIsFocused()
+            verification.release.signalAndAwait { access.assertIsEnabled() }
+            sharing.assertIsFocused()
+        }
     }
 
     @Test

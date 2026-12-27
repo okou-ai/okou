@@ -413,7 +413,9 @@ probes.
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
   the choices. On Android, restore keyboard focus to the selected duration
-  if it is still available.
+  if it is still available. After applying a choice, return keyboard focus
+  to the access row when it becomes enabled again, unless the user has
+  already focused another control.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
