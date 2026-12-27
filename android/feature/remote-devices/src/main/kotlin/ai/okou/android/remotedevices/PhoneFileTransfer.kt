@@ -33,25 +33,6 @@ import kotlinx.serialization.json.put
 internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline: Long) {
     private val transfers = ConcurrentHashMap.newKeySet<PhoneFileTransfer>()
 
-    // Only grant changes invalidate an in-flight search. Rust retires cached
-    // results on file changes without revoking the caller's access.
-    private var indexedRoots: List<PhoneFolder>? = null
-    private var revision = 0L
-
-    @Synchronized
-    fun searchRevision(roots: List<PhoneFolder>): Long {
-        if (indexedRoots != roots) {
-            indexedRoots = roots
-            revision++
-        }
-        return revision
-    }
-
-    @Synchronized
-    fun invalidateSearchScope() {
-        indexedRoots = null
-    }
-
     fun request(expires: Long, job: Long): Any = newTransfer(expires) { NodeTransport.cancel(job) }
 
     fun newTransfer(expires: Long, cancelNative: () -> Unit) =
@@ -73,7 +54,6 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
     }
 
     fun stop() {
-        invalidateSearchScope()
         transfers.forEach { it.revoke() }
     }
 }
@@ -175,52 +155,17 @@ internal class PhoneFileTransfer(
             throw SecurityException()
     }
 
-    private fun selectedFolders(): List<FolderEntry> {
-        val state = owner.state.value
-        if (state.failed || state.entries == null) throw IOException("Folder selection unavailable")
-        return state.entries
-    }
-
-    private fun access(): FolderEntry {
-        checkSession()
-        val entry = selectedFolders().find { it.folder.mount == mount } ?: throw SecurityException()
-        if (!entry.visible || writing && !entry.writable) throw SecurityException()
-        return entry
-    }
-
     private fun checkGrant(): FolderEntry {
-        val entry = access()
-        val grant =
-            owner.resolver.persistedUriPermissions.find {
-                it.uri == entry.folder.uri && it.isReadPermission
-            } ?: throw SecurityException()
-        if (writing && !grant.isWritePermission) throw SecurityException()
-        return if (grant.isWritePermission) entry else entry.copy(mode = FolderMode.ReadOnly)
+        checkSession()
+        return owner.grantedFolder(mount, writing)
     }
 
-    private fun readableEntries(): List<FolderEntry> {
-        val allowed =
-            owner.resolver.persistedUriPermissions
-                .filter { it.isReadPermission }
-                .associateBy { it.uri }
-        return selectedFolders().mapNotNull { entry ->
-            val grant = allowed[entry.folder.uri]
-            when {
-                !entry.visible || grant == null -> null
-                grant.isWritePermission -> entry
-                else -> entry.copy(mode = FolderMode.ReadOnly)
-            }
-        }
-    }
-
-    private fun readableRoots() = readableEntries().map { it.folder }
-
-    private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
+    private fun treeFor(folder: PhoneFolder) = owner.tree(folder.uri, signal)
 
     private fun browseHome(op: String): ByteArray {
         if (op == "stat") return reply(200, fileMetadata("/", true, name = "/"))
         if (op != "list" && op != "entries") throw SecurityException()
-        val entries = readableEntries()
+        val entries = owner.readableEntries()
         val roots = entries.map { it.folder }
         homeMounts = roots.map { it.mount }.toSet()
         checkSelection(owner.state.value)
@@ -235,8 +180,8 @@ internal class PhoneFileTransfer(
     }
 
     private fun startSearch(parts: List<String>): ByteArray {
-        val roots = readableRoots()
-        val revision = session.searchRevision(roots)
+        val scope = owner.searchScope()
+        val roots = scope.roots
         val selected =
             if (parts.isEmpty()) {
                 homeMounts = roots.map { it.mount }.toSet()
@@ -247,14 +192,13 @@ internal class PhoneFileTransfer(
             }
         checkSelection(owner.state.value)
         checkSession()
-        val current = PhoneFileSearch(revision, selected, parts, ::treeFor, ::readRule)
+        val current = PhoneFileSearch(scope.revision, selected, parts, ::treeFor, ::readRule)
         search = current
         return reply(200, current.scope)
     }
 
     private fun validateSearch() {
-        if (checkNotNull(search).revision != session.searchRevision(readableRoots()))
-            throw SecurityException()
+        if (checkNotNull(search).revision != owner.searchScope().revision) throw SecurityException()
         checkSession()
     }
 
@@ -309,8 +253,9 @@ internal class PhoneFileTransfer(
 
     private fun commit(operation: () -> Unit) {
         checkGrant()
-        synchronized(owner.commitLock) {
-            access()
+        owner.commit {
+            checkSession()
+            owner.selectedFolder(mount, writing = true)
             operation()
         }
     }
@@ -321,13 +266,27 @@ internal class PhoneFileTransfer(
                 request.getValue(if (op == "rename") "source" else "path").jsonPrimitive.content,
             )
         if (parts.isEmpty()) return browseHome(op)
-        writing = op == "write" || op == "mkdir" || op == "rename" || op == "remove"
+        val immediateChange = op == "mkdir" || op == "rename" || op == "remove"
+        writing = op == "write" || immediateChange
         if (writing && parts.size == 1) throw SecurityException()
         mount = parts.first()
         val entry = checkGrant()
         val tree = treeFor(entry.folder)
         val relative = parts.drop(1)
         val path = "/" + parts.joinToString("/")
+        if (immediateChange) {
+            val destination =
+                if (op == "rename") {
+                    val target = phonePath(request.getValue("destination").jsonPrimitive.content)
+                    if (target.size < 2 || target.first() != mount) throw SecurityException()
+                    target.drop(1)
+                } else null
+            tree.change(op, relative, destination, ::commit)
+            // As with PUT, report a successful commit even if cancellation races
+            // the response. Rust must retire the old search results.
+            return reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
+        }
+
         return when (op) {
             "list" -> reply(200, tree.listFolders(path, relative))
             "stat" -> reply(200, fileMetadata(path, !entry.writable, tree.resolve(relative)))
@@ -341,27 +300,11 @@ internal class PhoneFileTransfer(
                         !entry.writable,
                     ),
                 )
-            "mkdir",
-            "remove",
-            "rename" -> {
-                val destination =
-                    if (op == "rename") {
-                        val target =
-                            phonePath(request.getValue("destination").jsonPrimitive.content)
-                        if (target.size < 2 || target.first() != mount) throw SecurityException()
-                        target.drop(1)
-                    } else null
-                tree.change(op, relative, destination, ::commit)
-                // As with PUT, report the commit to Rust even if cancellation
-                // races the response. Its index must reflect the change.
-                return reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
-            }
             "read" -> {
                 require(relative.isNotEmpty())
                 openRead(tree, tree.resolve(relative))
             }
             "write" -> {
-                require(relative.isNotEmpty())
                 parent = relative.dropLast(1)
                 val destination = tree.resolve(parent)
                 checkGrant()
@@ -460,13 +403,9 @@ internal class PhoneFileTransfer(
                 200
             } else {
                 upload.write.finish()
-                val tree = DocumentTree(owner.resolver, folder.uri, signal)
+                val tree = treeFor(folder)
                 tree.verifyParent(tree.resolve(parent), upload)
-                commit {
-                    upload.write.commit { source, target ->
-                        movePhoneFile(source, target, upload.overwrite)
-                    }
-                }
+                commit(upload::commit)
                 204
             }
         } catch (error: Exception) {

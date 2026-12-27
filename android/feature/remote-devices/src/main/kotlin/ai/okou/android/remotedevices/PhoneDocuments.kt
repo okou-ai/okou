@@ -58,7 +58,8 @@ internal fun validFileName(name: String) =
 internal class DocumentTree(
     private val resolver: ContentResolver,
     private val tree: Uri,
-    private val signal: CancellationSignal = CancellationSignal(),
+    private val signal: CancellationSignal,
+    private val pinDirectory: (ContentResolver, Uri, CancellationSignal) -> PhoneDirectory?,
 ) {
     val rootId: String = DocumentsContract.getTreeDocumentId(tree)
     val root: Uri = DocumentsContract.buildDocumentUriUsingTree(tree, rootId)
@@ -251,36 +252,14 @@ internal class DocumentTree(
         else FolderMode.NoAtomicWrite
     }
 
-    // SAF renameDocument can silently choose a different name. Only trust an actual
-    // directory descriptor from system local storage, with independent OS write access.
-    // Keep it pinned for the entire upload. No document ID to filesystem path conversion.
-    private fun localDirectory(parent: PhoneDocument): ParcelFileDescriptor? {
+    private fun localDirectory(parent: PhoneDocument): PhoneDirectory? {
         if (
             tree.authority != LocalStorage ||
                 !parent.directory ||
                 parent.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0
         )
             return null
-        val descriptor =
-            try {
-                resolver.openFileDescriptor(parent.uri, "r", signal)
-            } catch (_: FileNotFoundException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            } catch (_: UnsupportedOperationException) {
-                null
-            } ?: return null
-        val usable =
-            try {
-                OsConstants.S_ISDIR(Os.fstat(descriptor.fileDescriptor).st_mode) &&
-                    Os.access(descriptor.directoryPath(), OsConstants.W_OK or OsConstants.X_OK)
-            } catch (_: ErrnoException) {
-                false
-            }
-        if (usable) return descriptor
-        descriptor.close()
-        return null
+        return pinDirectory(resolver, parent.uri, signal)
     }
 
     private fun checkDestination(parent: PhoneDocument, target: File, overwrite: Boolean) {
@@ -300,29 +279,28 @@ internal class DocumentTree(
     fun upload(parent: PhoneDocument, name: String, overwrite: Boolean): PhoneUpload {
         require(parent.directory)
         if (!validFileName(name)) throw SecurityException()
-        val descriptor = localDirectory(parent) ?: throw SecurityException()
+        val directory = localDirectory(parent) ?: throw SecurityException()
         try {
-            val target = File(descriptor.directoryPath(), name)
+            val target = File(directory.path, name)
             checkDestination(parent, target, overwrite)
-            return PhoneUpload(descriptor, AtomicPhoneWrite(target), overwrite)
+            return PhoneUpload(directory, AtomicPhoneWrite(target), overwrite)
         } catch (e: Exception) {
-            descriptor.close()
+            directory.close()
             throw e
         }
     }
 
     private inline fun withParent(
         parts: List<String>,
-        action: (PhoneDocument, File, () -> Unit) -> Unit,
+        action: (PhoneDocument, PhoneDirectory, () -> Unit) -> Unit,
     ) {
         if (parts.isEmpty()) throw SecurityException()
-        val parent = resolve(parts.dropLast(1))
+        val parentPath = parts.dropLast(1)
+        val parent = resolve(parentPath)
         require(parent.directory)
-        val descriptor = localDirectory(parent) ?: throw SecurityException()
-        descriptor.use {
-            action(parent, File(it.directoryPath(), parts.last())) {
-                verifyDirectory(resolve(parts.dropLast(1)), descriptor)
-            }
+        val directory = localDirectory(parent) ?: throw SecurityException()
+        directory.use {
+            action(parent, directory) { verifyDirectory(resolve(parentPath), directory) }
         }
     }
 
@@ -332,7 +310,8 @@ internal class DocumentTree(
         destination: List<String>?,
         commit: (() -> Unit) -> Unit,
     ) {
-        withParent(parts) { parent, source, verifySource ->
+        withParent(parts) { parent, from, verifySource ->
+            val source = File(from.path, parts.last())
             if (op == "mkdir") {
                 checkDestination(parent, source, false)
                 verifySource()
@@ -354,7 +333,8 @@ internal class DocumentTree(
                 return
             }
             require(op == "rename" && destination != null)
-            withParent(destination) { other, target, verifyTarget ->
+            withParent(destination) { other, to, verifyTarget ->
+                val target = File(to.path, destination.last())
                 if (
                     source.name != target.name &&
                         entry.flags and Document.FLAG_SUPPORTS_RENAME == 0 ||
@@ -365,7 +345,7 @@ internal class DocumentTree(
                 // Resolving either path may block while the other parent moves.
                 verifyTarget()
                 verifySource()
-                commit { movePhoneFile(source, target, false) }
+                commit { to.move(source, target, false) }
             }
         }
     }
@@ -375,17 +355,59 @@ internal class DocumentTree(
         verifyDirectory(parent, upload.directory)
     }
 
-    private fun verifyDirectory(parent: PhoneDocument, pinned: ParcelFileDescriptor) {
+    private fun verifyDirectory(parent: PhoneDocument, pinned: PhoneDirectory) {
         val current = localDirectory(parent) ?: throw SecurityException()
         current.use {
-            val a = Os.fstat(pinned.fileDescriptor)
-            val b = Os.fstat(it.fileDescriptor)
-            if (a.st_dev != b.st_dev || a.st_ino != b.st_ino) throw SecurityException()
+            if (it.identity != pinned.identity) throw SecurityException()
         }
     }
 }
 
-internal fun movePhoneFile(source: File, destination: File, overwrite: Boolean) {
+// SAF renameDocument can silently choose a different name. Keep the local directory
+// pinned from the first check through publication, even if its parent is renamed.
+internal class PhoneDirectory(
+    val path: File,
+    val identity: Pair<Long, Long>,
+    handle: AutoCloseable,
+    val move: (File, File, Boolean) -> Unit,
+) : AutoCloseable by handle
+
+internal fun pinPhoneDirectory(
+    resolver: ContentResolver,
+    uri: Uri,
+    signal: CancellationSignal,
+): PhoneDirectory? {
+    val descriptor =
+        try {
+            resolver.openFileDescriptor(uri, "r", signal)
+        } catch (_: FileNotFoundException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
+        } ?: return null
+    try {
+        val stat = Os.fstat(descriptor.fileDescriptor)
+        val path = "/proc/self/fd/${descriptor.fd}"
+        if (
+            OsConstants.S_ISDIR(stat.st_mode) &&
+                Os.access(path, OsConstants.W_OK or OsConstants.X_OK)
+        )
+            return PhoneDirectory(
+                File(path),
+                stat.st_dev to stat.st_ino,
+                descriptor,
+                ::movePhoneFile,
+            )
+    } catch (_: ErrnoException) {
+        // This provider cannot supply a writable local directory.
+    }
+    descriptor.close()
+    return null
+}
+
+private fun movePhoneFile(source: File, destination: File, overwrite: Boolean) {
     val status =
         NodeTransport.moveFile(
             source.path.encodeToByteArray(),
@@ -395,13 +417,15 @@ internal fun movePhoneFile(source: File, destination: File, overwrite: Boolean) 
     if (status != 204) throw FileOperationFailure(status)
 }
 
-private fun ParcelFileDescriptor.directoryPath() = "/proc/self/fd/$fd"
-
 internal class PhoneUpload(
-    val directory: ParcelFileDescriptor,
+    val directory: PhoneDirectory,
     val write: AtomicPhoneWrite,
     val overwrite: Boolean,
 ) : AutoCloseable {
+    fun commit() {
+        write.commit { source, target -> directory.move(source, target, overwrite) }
+    }
+
     override fun close() {
         directory.use { write.close() }
     }

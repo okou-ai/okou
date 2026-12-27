@@ -1,8 +1,11 @@
 package ai.okou.android.remotedevices
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.UriPermission
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
@@ -55,6 +58,15 @@ internal data class FolderEntry(val folder: PhoneFolder, val mode: FolderMode) {
         get() = !folder.readOnly && mode == FolderMode.Writable
 }
 
+private fun FolderEntry.readable(grant: UriPermission?): FolderEntry? =
+    when {
+        !visible || grant == null -> null
+        grant.isWritePermission -> this
+        else -> copy(mode = FolderMode.ReadOnly)
+    }
+
+internal class PhoneSearchScope(val revision: Long, val roots: List<PhoneFolder>)
+
 internal data class FolderSelection(val entry: FolderEntry, val flags: Int, val restoring: String?)
 
 internal enum class FolderProblem {
@@ -99,6 +111,8 @@ internal constructor(
     context: () -> Context,
     workspaceKey: String,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val pinDirectory: (ContentResolver, Uri, CancellationSignal) -> PhoneDirectory? =
+        ::pinPhoneDirectory,
     storage: () -> FolderStore = { FolderStore.get(context()) },
 ) {
     private val store by lazy(storage)
@@ -112,13 +126,64 @@ internal constructor(
     private val mutableActivity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     internal val activity = mutableActivity.asStateFlow()
 
+    internal fun tree(uri: Uri, signal: CancellationSignal = CancellationSignal()) =
+        DocumentTree(resolver, uri, signal, pinDirectory)
+
     @Synchronized
     internal fun updateActivity(source: PhoneFileSession) {
         if (source === session) mutableActivity.value = source.activity()
     }
 
-    // Only final local file changes and permission publication share this lock.
-    internal val commitLock = Any()
+    // Never wait on a provider while holding the lock for local commits and grants.
+    private val commitLock = Any()
+    private var cachedScope: PhoneSearchScope? = null
+    private var searchRevision = 0L
+
+    private fun selectedFolders(): List<FolderEntry> {
+        val current = state.value
+        if (current.failed || current.entries == null)
+            throw IOException("Folder selection unavailable")
+        return current.entries
+    }
+
+    internal fun selectedFolder(mount: String?, writing: Boolean): FolderEntry {
+        val entry = selectedFolders().find { it.folder.mount == mount } ?: throw SecurityException()
+        if (!entry.visible || writing && !entry.writable) throw SecurityException()
+        return entry
+    }
+
+    private fun readGrant(uri: Uri) =
+        resolver.persistedUriPermissions.find { it.uri == uri && it.isReadPermission }
+
+    internal fun grantedFolder(mount: String?, writing: Boolean): FolderEntry {
+        val entry = selectedFolder(mount, writing)
+        val granted = entry.readable(readGrant(entry.folder.uri)) ?: throw SecurityException()
+        if (writing && !granted.writable) throw SecurityException()
+        return granted
+    }
+
+    private fun readGrants() =
+        resolver.persistedUriPermissions.filter { it.isReadPermission }.associateBy { it.uri }
+
+    internal fun readableEntries(): List<FolderEntry> {
+        val grants = readGrants()
+        return selectedFolders().mapNotNull { it.readable(grants[it.folder.uri]) }
+    }
+
+    // A change to the selected folders or their live Android grants retires the
+    // search scope. Rust independently retires cached results on file changes.
+    internal fun searchScope(): PhoneSearchScope {
+        val grants = readGrants()
+        return synchronized(commitLock) {
+            val roots = selectedFolders().mapNotNull { it.readable(grants[it.folder.uri])?.folder }
+            val current = cachedScope
+            if (current != null && current.roots == roots) current
+            else PhoneSearchScope(++searchRevision, roots).also { cachedScope = it }
+        }
+    }
+
+    internal fun commit(operation: () -> Unit) = synchronized(commitLock, operation)
+
     @Volatile
     internal var session: PhoneFileSession? = null
         private set
@@ -168,10 +233,8 @@ internal constructor(
     private fun inspect(folder: PhoneFolder): FolderEntry {
         return try {
             val uri = folder.uri
-            val grant =
-                resolver.persistedUriPermissions.find { it.uri == uri && it.isReadPermission }
-                    ?: return FolderEntry(folder, FolderMode.Lost)
-            val tree = DocumentTree(resolver, uri)
+            val grant = readGrant(uri) ?: return FolderEntry(folder, FolderMode.Lost)
+            val tree = tree(uri)
             val root = tree.directory()
             FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))
         } catch (_: SecurityException) {
@@ -190,7 +253,7 @@ internal constructor(
             // newer grant, but a cancelled screen refresh must not discard startup's result.
             if (revision <= publishedRevision) return
             publishedRevision = revision
-            if (mutableState.value != next) session?.invalidateSearchScope()
+            if (mutableState.value != next) cachedScope = null
             mutableState.value = next
         }
         session?.revokeChanged(next)
@@ -201,8 +264,8 @@ internal constructor(
             throw FolderFailure(FolderProblem.Different)
         for (item in existing) {
             if (item.mount == restoring || item.uri.authority != uri.authority) continue
-            val old = DocumentTree(resolver, item.uri)
-            val selected = DocumentTree(resolver, uri)
+            val old = tree(item.uri)
+            val selected = tree(uri)
             if (old.rootId == selected.rootId) throw FolderFailure(FolderProblem.Duplicate)
             if (old.contains(selected.root) || selected.contains(old.root))
                 throw FolderFailure(FolderProblem.Overlap)
@@ -227,7 +290,7 @@ internal constructor(
                 throw FolderFailure(FolderProblem.Storage)
             val existing = store.data.data.first().folders(key)
             validate(uri, restoring, existing)
-            val document = DocumentTree(resolver, uri)
+            val document = tree(uri)
             val root = document.directory()
             val mode =
                 document.mode(permissions and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0, root)
