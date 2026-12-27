@@ -962,10 +962,12 @@ Dependabot PRs cold boot. Restore verifies the `x-amz-meta-inputs` fingerprint
 (covering SDK revisions, image, device profile and paths) and `Last-Modified` age
 from the R2 response before extracting. Each job uses a disposable copy with
 snapshot saving disabled. The harness checks that the boot ID survived resume,
-the package service is ready and Okou is absent. A miss starts one fresh
-AVD. A failed restore or resume releases the unusable device's disk space
-before starting a fresh one. Network isolation, installation and launch
-failures still fail smoke. Local runs always use a fresh AVD.
+the package service is ready and Okou is absent. A miss, a failed resume or
+a failed first wakeup on a restored device starts one fresh AVD. The harness
+releases the unusable device's disk space first and keeps logcat from both
+boots in the smoke evidence. Network isolation runs before wakeup on each
+device. Isolation, cold-boot wakeup, installation and launch failures still
+fail smoke. Local runs always use a fresh AVD.
 
 Compare the `Release AVD` transfer and restore time with the assembly finish,
 then check the reported boot time, all three outcomes and the Android gate.

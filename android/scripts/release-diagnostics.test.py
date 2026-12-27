@@ -643,7 +643,14 @@ else:
         module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
         smoke = module["smoke"]
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
-        for fault in ("none", "different boot", "installed"):
+        for fault, expected_boots, failure in (
+            ("none", 1, "install failed"),
+            ("different boot", 2, "install failed"),
+            ("installed", 2, "install failed"),
+            ("wakeup", 2, "install failed"),
+            ("isolation", 1, "isolation failed"),
+            ("both wakeups", 2, "Broken pipe"),
+        ):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 home = module["release_avd"].device_home(root)
@@ -674,8 +681,18 @@ else:
                     if args[0] == "install":
                         installs.append(boots[-1].name)
                         return subprocess.CompletedProcess(argv, 1, "", "install failed")
+                    if args[:4] == ["shell", "su", "0", "ip6tables"] and fault == "isolation":
+                        return subprocess.CompletedProcess(argv, 1, "", "isolation failed")
+                    if args == ["shell", "input", "keyevent", "KEYCODE_WAKEUP"] and (
+                        fault == "both wakeups" or (fault == "wakeup" and len(boots) == 1)
+                    ):
+                        return subprocess.CompletedProcess(
+                            argv, 1, "", "Failure calling service input: Broken pipe (32)",
+                        )
                     if args[0] == "shell" and args[1].startswith("getprop "):
                         result = f"{boots[-1].name}\n1\n"
+                    elif args[0] == "logcat":
+                        result = f"diagnostics from boot {len(boots)}\n"
                     elif args[:4] == ["shell", "cmd", "package", "list"]:
                         result = "package:android\n"
                         if fault == "installed":
@@ -689,11 +706,18 @@ else:
                 with mock.patch.dict(os.environ, ANDROID_HOME=temp), \
                      mock.patch.object(subprocess, "run", side_effect=command), \
                      mock.patch.object(subprocess, "Popen", side_effect=start):
-                    with self.assertRaisesRegex(RuntimeError, "install failed"):
+                    with self.assertRaisesRegex(RuntimeError, failure):
                         smoke(root / "test.apk", root, "0.36.0", root)
-                self.assertEqual(len(boots), 1 if fault == "none" else 2)
-                self.assertEqual(installs, [boots[-1].name])
-                self.assertEqual(installs[0] == home.name, fault == "none")
+                self.assertEqual(len(boots), expected_boots)
+                if failure == "install failed":
+                    self.assertEqual(installs, [boots[-1].name])
+                    self.assertEqual(installs[0] == home.name, fault == "none")
+                else:
+                    self.assertEqual(installs, [])
+                if fault == "wakeup":
+                    logs = (root / "release-smoke-logcat.log").read_text()
+                    self.assertIn("diagnostics from boot 1", logs)
+                    self.assertIn("diagnostics from boot 2", logs)
                 self.assertTrue(boots[-1].terminate.called)
 
     def test_native_gate_rejects_incomplete_failed_and_skipped_results(self):

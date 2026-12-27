@@ -414,8 +414,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 
     @Test
     fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
-        var reject = true
-        service.enableAttachments { check(!reject) }
+        service.enableAttachments { error("Initial voice upload failed") }
         val model = openModel(create)
         voiceInput(model, record = waveRecord(VoiceAction.Send)).start(true)
         val failed =
@@ -427,9 +426,18 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val mixed = model.uiState.value
         assertTrue(mixed.canSend(existing))
         val skip = checkNotNull(mixed.attachmentSkip(existing))
-        reject = false
+
+        val retriedKey = CompletableDeferred<String>()
+        val finishRetry = service.gate()
+        service.setAttachmentService({ _, attachment ->
+            retriedKey.complete(attachment.key)
+            finishRetry.await()
+            voiceReference(attachment.key)
+        })
         model.retryAttachment(clip.key)
-        assertFalse(model.canSend())
+        assertEquals(clip.key, retriedKey.await())
+        assertFalse("Cannot send Notes while the clip is uploading", model.canSend())
+        completeAndRun(finishRetry)
         val ready = model.awaitUploaded()
         assertTrue(ready.canSend(existing))
         assertEquals(clip.key, ready.attachments(existing).single().key)

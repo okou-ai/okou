@@ -578,6 +578,7 @@ def run(
         return adb_command("-t", transport, *args, **options)
 
     snapshot = "-no-snapshot-load" if seed else "-no-snapshot-save" if resume else "-no-snapshot"
+    mode = "Quick Boot" if resume else "cold boot"
     started = time.monotonic()
     with (artifacts / "release-smoke-emulator.log").open("a") as log:
         emulator = subprocess.Popen(
@@ -596,7 +597,6 @@ def run(
                     raise SnapshotUnavailable(str(error)) from error
             else:
                 wait_until(emulator, booted, "Android boot", 180)
-            mode = "Quick Boot" if resume else "cold boot"
             print(f"Release emulator {mode} ready in {time.monotonic() - started:.1f}s", flush=True)
             if seed:
                 (avd_home / "boot-id").write_text(check_clean_device(device))
@@ -606,7 +606,13 @@ def run(
                     raise RuntimeError("Emulator failed to save Quick Boot")
                 return
             isolate_network(device)
-            device("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            # A restored framework can restart after the package service answered.
+            try:
+                device("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                if not resume:
+                    raise
+                raise SnapshotUnavailable(str(error)) from error
             device("shell", "wm", "dismiss-keyguard")
             device("shell", "cmd", "connectivity", "airplane-mode", "enable")
             device("shell", "svc", "wifi", "disable")
@@ -644,9 +650,8 @@ def run(
                         "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
                         check=False,
                     )
-                    (artifacts / "release-smoke-logcat.log").write_text(
-                        diagnostics.stdout + diagnostics.stderr
-                    )
+                    with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
+                        logcat.write(f"--- {mode} ---\n{diagnostics.stdout}{diagnostics.stderr}\n")
             except (OSError, subprocess.TimeoutExpired) as error:
                 print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
             finally:

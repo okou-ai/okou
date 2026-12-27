@@ -170,8 +170,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         ConversationUsageApiFixture(app.fixture)
         setSingleTurnHistory("Stop this run", "run.cancelled")
         openPersonalChat()
-        val stopped = tag("conversation_stopped").bounds()
-        assertEquals(8.dp, tag("conversation_reply_actions").bounds().top - stopped.bottom)
+        waitMainTag("conversation_reply_header")
+        assertStoppedTurnClearance()
     }
 
     @Test

@@ -690,6 +690,31 @@ internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bo
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
+/** Both fixtures end with a stopped turn. Earlier action bars are above the card. */
+internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
+    val stopped = hasTestTag("conversation_stopped")
+    val header = hasTestTag("conversation_reply_header") and inTag("message_$HISTORY_LAST_EVENT")
+    val actions = hasTestTag("conversation_reply_actions")
+    val nodes = compose.onAllNodes(header or stopped or actions).fetchSemanticsNodes()
+    // boundsInRoot walks the placed layout. positionInRoot can reuse a cached offset from
+    // before the reply header appeared. Check the heights so clipping cannot hide a gap.
+    val rowId = onIdle {
+        val title = nodes.single(header::matches)
+        val card = nodes.single(stopped::matches)
+        val bounds = card.boundsInRoot
+        val row = nodes.single { actions.matches(it) && it.boundsInRoot.top >= bounds.bottom }
+        val bar = row.boundsInRoot
+        assertEquals(card.size.height.toFloat(), bounds.height, 0f)
+        assertEquals(row.size.height.toFloat(), bar.height, 0f)
+        with(compose.density) {
+            assertEquals(8.dp, (bounds.top - title.boundsInRoot.bottom).toDp())
+            assertEquals(8.dp, (bar.top - bounds.bottom).toDp())
+        }
+        row.id
+    }
+    return Matcher("stopped turn reply actions") { it.id == rowId }
+}
+
 internal fun SemanticsNodeInteraction.focus(
     assertSuccess: Boolean = true,
 ): SemanticsNodeInteraction =
