@@ -240,10 +240,11 @@ that stops being ready.
     `Loading email draft…` and clear that row's selection and any affected
     confirmation while rechecking it. If its detail is still open, keep the
     content visible and disable Send, Discard, Move to Trash and Review access
-    until the check finishes. Other rows remain usable. A new confirmation
-    uses the refreshed recipients and subject. If the check fails, keep the row
-    unselectable until a successful refresh. A missing draft or loss of access
-    clears its content.
+    until the check finishes. If another update arrives for that draft or
+    account, wait for the latest details before enabling the row. Other rows
+    remain usable. A new confirmation uses the refreshed recipients and
+    subject. If the check fails, keep the row unselectable until a successful
+    refresh. A missing draft or loss of access clears its content.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
@@ -257,10 +258,11 @@ that stops being ready.
     From confirmation through the Gmail policy check and each write, keep
     Send and Discard disabled for that draft in detail and other batches.
     Release the drafts if the check fails or the review closes during the
-    check. Recheck each draft before writing. Skip a queued
-    draft if a refresh changes its reviewed content or reports it missing
-    before dispatch. Even if a later refresh restores the original content,
-    the user must confirm the draft again.
+    check. A conflicting summary during the policy check skips that draft
+    and requires a fresh selection. Recheck each draft before writing. Skip
+    a queued draft if a refresh changes its reviewed content or reports it
+    missing before dispatch. Even if a later refresh restores the original
+    content, the user must confirm the draft again.
     If a read loses access during review or a write, hide the draft details
     and summary and clear its selection. A late receipt still counts toward
     the result but cannot restore the email content. If access is lost during

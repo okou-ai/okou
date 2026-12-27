@@ -36,22 +36,26 @@ class MailBatchDetailFreshnessTest {
             }
             if (arrival == SummaryArrival.AfterBack) idle { release.complete(Unit) }
 
-            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-            val selected = review().selectedIds
-            val displayed = batchDrafts().selectedBatchDrafts(selected) { row(it) }
-            model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, displayed)
-            if (detail.needsReconnect) {
-                assertFalse(arrival.name, row().canSend)
-                assertFalse(row().canDelete)
-                assertTrue(selected.isEmpty())
-                assertNull(review().dialog)
-            } else {
-                val preview = (review().dialog as MailBatchDialog.Confirmation).drafts
-                assertEquals(arrival.name, listOf(firstMailId to detail.toReviewDraft()), preview)
-            }
-            assertEquals(detail.toReviewDraft(), row().summary)
+            assertNextConfirmation(detail, arrival)
             assertNull(model.state.value[firstMailId])
         }
+
+    private fun MailTestScope.assertNextConfirmation(detail: MailDraft, arrival: SummaryArrival) {
+        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+        val selected = review().selectedIds
+        val displayed = batchDrafts().selectedBatchDrafts(selected) { row(it) }
+        model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, displayed)
+        if (detail.needsReconnect) {
+            assertFalse(arrival.name, row().canSend)
+            assertFalse(row().canDelete)
+            assertTrue(selected.isEmpty())
+            assertNull(review().dialog)
+        } else {
+            val preview = (review().dialog as MailBatchDialog.Confirmation).drafts
+            assertEquals(arrival.name, listOf(firstMailId to detail.toReviewDraft()), preview)
+        }
+        assertEquals(detail.toReviewDraft(), row().summary)
+    }
 
     @Test
     fun conflictBlocksConfirmationWhileSiblingsStreamAndAcceptsALaterEdit() =
@@ -83,6 +87,58 @@ class MailBatchDetailFreshnessTest {
             assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
             assertNull(model.state.value[firstMailId])
         }
+
+    @Test
+    fun aConflictDuringTheGmailPolicyCheckRequiresANewReviewOfTheVerifiedRecipients() {
+        val updated = mailDraft("Updated").copy(to = listOf("updated@example.com"))
+        for (latest in listOf(updated, updated.asReconnect())) {
+            withDelayedSummary { release ->
+                visitDetail(updated)
+                val policy = SuspendGate()
+                fixture.onSwitches = {
+                    policy.hold()
+                    emptySet()
+                }
+                completeOnExit(policy.release) {
+                    step { selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId) }
+                    policy.started.await()
+                    fixture[firstMailId] = latest
+                    step { release.complete(Unit) }
+                    idle { policy.release.complete(Unit) }
+                }
+
+                assertTrue(fixture.batchSends.isEmpty())
+                assertEquals(1, batchResult().skipped)
+                assertTrue(review().selectedIds.isEmpty())
+                assertNextConfirmation(latest, SummaryArrival.AfterBack)
+            }
+        }
+    }
+
+    @Test
+    fun changesDuringARecheckAfterBackInvalidateItsResultEvenIfTheBatchRefreshFails() {
+        for (change in
+            listOf(
+                ChatChanges(mailDraftIds = setOf(firstMailId)),
+                ChatChanges(mailConnectorSlugs = setOf("gmail")),
+                ChatChanges(resync = true),
+            )) {
+            withDelayedSummary { release ->
+                visitDetail()
+                fixture.beforeBatch = { throw httpError(503) }
+                val disconnected = mailDraft().asReconnect()
+                withHeldRead({ release.complete(Unit) }) {
+                    fixture[firstMailId] = disconnected
+                    repeat(2) { step { fixture.changes.emit(change) } }
+                }
+                assertEquals(disconnected.toReviewDraft(), row().summary)
+                assertFalse(row().canSend)
+                assertFalse(row().canDelete)
+                assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+                assertNull(model.state.value[firstMailId])
+            }
+        }
+    }
 
     @Test
     fun refreshStartedBeforeTheConflictCannotReplaceItsVerifiedResult() =

@@ -586,7 +586,8 @@ class MailDraftModel(
                 batchReads[id]?.changedDraftIds?.addAll(changes.mailDraftIds)
             }
         }
-        for (id in drafts.visibleKeys) {
+        // After Back the batch may be the only observer of a conflicting draft.
+        for (id in drafts.visibleKeys + draftReads.keys) {
             val provider = mutable.value[id]?.draft?.provider?.connectorSlug
             if (
                 changes.resync ||
@@ -1625,6 +1626,7 @@ class MailDraftModel(
         status: MailDraftStatus,
         summary: MailReviewDraft? = null,
         canVerifyOutlookDelete: Boolean = false,
+        recheckDetail: Boolean = false,
     ): Boolean {
         val resolved =
             recordWriteStatus(
@@ -1634,6 +1636,14 @@ class MailDraftModel(
                 gmailReview = summary?.gmailReview,
             )
         val retired = retireApproval(id, summary)
+        // A policy check or preflight reserves the draft before dispatch. Retiring that
+        // approval must not publish the conflicting header as the next reviewed draft.
+        if (!resolved && recheckDetail) {
+            updateBatchMemberReview(batchId, id) { it.copy(rechecking = true, failed = false) }
+            pruneBatchReviewSelectionsForDraft(id)
+            refresh(id)
+            return true
+        }
         if (!resolved && (!retired || hasDispatchedWrite(id))) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
         else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
@@ -1699,26 +1709,6 @@ class MailDraftModel(
         val predatesWrite = memberId in stream.writesAcknowledgedDuringStream || overlapsDelete
         // A stale draft must not undo a newer reconnect requirement or revive a disabled row.
         if (predatesWrite && incoming.status == MailDraftStatus.DRAFT && existing != null) return
-        // Header reads can finish on either side of a detail GET. Back evicts the detail,
-        // so keep the verified row and resolve disagreements under the batch's lifetime.
-        if (
-            incoming.status == MailDraftStatus.DRAFT &&
-                memberId in stream.verifiedDetails &&
-                existing?.summary?.status == MailDraftStatus.DRAFT &&
-                !existing.busy &&
-                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT &&
-                (existing.rechecking || existing.summary != incoming)
-        ) {
-            retireApproval(memberId, incoming)
-            putBatchMemberReview(
-                batchId,
-                memberId,
-                existing.copy(rechecking = true, failed = false),
-            )
-            pruneBatchReviewSelectionsForDraft(memberId)
-            refresh(memberId)
-            return
-        }
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
                 ?: existing?.summary?.status?.takeIf { it.isTerminal }
@@ -1740,6 +1730,15 @@ class MailDraftModel(
             } else {
                 incoming
             }
+        // Header reads can finish on either side of a detail GET. Back evicts the detail,
+        // so keep the verified row and resolve disagreements under the batch's lifetime.
+        val recheckDetail =
+            summary.status == MailDraftStatus.DRAFT &&
+                memberId in stream.verifiedDetails &&
+                existing?.summary?.status == MailDraftStatus.DRAFT &&
+                (!existing.busy || !hasDispatchedWrite(memberId)) &&
+                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT &&
+                (existing.rechecking || existing.summary != summary)
         if (
             reconcileBatchWrite(
                 batchId,
@@ -1747,6 +1746,7 @@ class MailDraftModel(
                 summary.status,
                 summary,
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
+                recheckDetail = recheckDetail,
             )
         )
             return
@@ -2046,12 +2046,13 @@ class MailDraftModel(
             )
 
         private fun accept(draft: MailDraft) {
+            // Applying the draft releases the batch observer. Queue a matching change first.
+            if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
             // An overlapping read can establish a send or deletion, but only a read
             // dispatched after the conflicting headers can make the draft actionable.
             if (draft.status == MailDraftStatus.DRAFT && request.pending && needsBatchRecheck(id))
                 return
             applyDraft(id, draft)
-            if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
         }
     }
 
