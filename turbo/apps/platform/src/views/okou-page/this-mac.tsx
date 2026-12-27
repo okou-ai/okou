@@ -208,6 +208,65 @@ export function MacActions({
   );
 }
 
+function MacSetupAction({
+  mac,
+  action,
+}: {
+  readonly mac: DesktopComputer;
+  readonly action: "permissions" | "chrome";
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openMacPanel$);
+  const chrome = action === "chrome";
+  const Icon = chrome ? Puzzle : MousePointer2;
+  const ready = chrome ? mac.chromeProfiles > 0 : mac.permissionsReady;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-3",
+        chrome && "@2xl:border-l @2xl:border-divider @2xl:pl-4",
+      )}
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill">
+        <Icon size={20} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-medium">
+          {t(($) => {
+            return chrome ? $.thisMac.chrome : $.remoteControlSetup.computerUse;
+          })}
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          {t(($) => {
+            return chrome
+              ? ready
+                ? $.thisMac.connected
+                : $.thisMac.chromeHint
+              : ready
+                ? $.thisMac.granted
+                : $.thisMac.permissionHint;
+          })}
+        </p>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          open(action);
+        }}
+      >
+        {t(($) => {
+          return ready
+            ? $.thisMac.manage
+            : chrome
+              ? $.thisMac.install
+              : $.thisMac.setUp;
+        })}
+      </Button>
+    </div>
+  );
+}
+
 export function MacCard({
   mac,
   name,
@@ -220,7 +279,6 @@ export function MacCard({
   const { t } = useTranslation();
   const status = useMacStatus(mac);
   const open = useSet(openMacPanel$);
-  const connected = mac.chromeProfiles > 0;
   return (
     <section
       className={computerSectionClassName}
@@ -279,66 +337,8 @@ export function MacCard({
           mac.chromeAvailable && "@2xl:grid-cols-2",
         )}
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill">
-            <MousePointer2 size={20} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-medium">
-              {t(($) => {
-                return $.remoteControlSetup.computerUse;
-              })}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return mac.permissionsReady
-                  ? $.thisMac.granted
-                  : $.thisMac.permissionHint;
-              })}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              open("permissions");
-            }}
-          >
-            {t(($) => {
-              return mac.permissionsReady ? $.thisMac.manage : $.thisMac.setUp;
-            })}
-          </Button>
-        </div>
-        {mac.chromeAvailable && (
-          <div className="flex min-w-0 items-center gap-3 @2xl:border-l @2xl:border-divider @2xl:pl-4">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill">
-              <Puzzle size={20} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-medium">
-                {t(($) => {
-                  return $.thisMac.chrome;
-                })}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {t(($) => {
-                  return connected ? $.thisMac.connected : $.thisMac.chromeHint;
-                })}
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                open("chrome");
-              }}
-            >
-              {t(($) => {
-                return connected ? $.thisMac.manage : $.thisMac.install;
-              })}
-            </Button>
-          </div>
-        )}
+        <MacSetupAction mac={mac} action="permissions" />
+        {mac.chromeAvailable && <MacSetupAction mac={mac} action="chrome" />}
       </div>
     </section>
   );
