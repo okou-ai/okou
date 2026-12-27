@@ -23,6 +23,16 @@ import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
 private const val SEARCH_TAG = "composer-workflow-search"
+private const val EMOJI_CHAT_TITLE = "Personal chat🚀"
+
+class EmojiMentionApplication : ComposerRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        fixture.additionalCreatedChatListEvent = { _, since ->
+            if (since < 24) renamedChatWire(HISTORY_LAST_EVENT, 24, EMOJI_CHAT_TITLE) else null
+        }
+    }
+}
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
@@ -314,31 +324,27 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardSelectsCrossesAndDeletesAChatMentionEndingInEmoji() =
-        withTouchMode(false) {
-            val title = "Personal chat🚀"
-            val app = compose.activity.application as ComposerRootApplication
-            app.fixture.additionalCreatedChatListEvent = { _, since ->
-                if (since < 24) renamedChatWire(HISTORY_LAST_EVENT, 24, title) else null
-            }
-            recreate()
-            val input = openMentionComposer(title)
-            input.performClick().performTextInput("@pers")
-            waitDesc("$title, chat", 8_000)
-            input.selectNextSuggestion()
-            input.assertIsFocused().assertRawDraft("@$title ")
-            val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
-            fun pressAndCheckCaret(key: Key, offset: Int) {
-                input.press(key)
-                assertEquals(TextRange(offset), input.selectionRange())
-            }
-            pressAndCheckCaret(Key.DirectionLeft, visualEnd)
-            pressAndCheckCaret(Key.DirectionLeft, 0)
-            pressAndCheckCaret(Key.DirectionRight, visualEnd)
-            input.press(Key.Backspace)
-            input.assertTextEquals(" ")
-            node(mentionPopup).assertDoesNotExist()
+    @KeyboardInput
+    @Config(application = EmojiMentionApplication::class)
+    fun keyboardSelectsCrossesAndDeletesAChatMentionEndingInEmoji() {
+        val title = EMOJI_CHAT_TITLE
+        val input = openMentionComposer(title)
+        input.performClick().performTextInput("@pers")
+        waitDesc("$title, chat", 8_000)
+        input.selectNextSuggestion()
+        input.assertIsFocused().assertRawDraft("@$title ")
+        val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
+        fun pressAndCheckCaret(key: Key, offset: Int) {
+            input.press(key)
+            assertEquals(TextRange(offset), input.selectionRange())
         }
+        pressAndCheckCaret(Key.DirectionLeft, visualEnd)
+        pressAndCheckCaret(Key.DirectionLeft, 0)
+        pressAndCheckCaret(Key.DirectionRight, visualEnd)
+        input.press(Key.Backspace)
+        input.assertTextEquals(" ")
+        node(mentionPopup).assertDoesNotExist()
+    }
 
     @Test
     fun emailSelectionsAndSlashKeepAtSignSuggestionsClosedAndOutsideTapDismisses() {

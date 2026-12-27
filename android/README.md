@@ -659,8 +659,11 @@ and fixed-scale setup that recreates the Activity. Use `@KeyboardInput` with
 the app's launch fixtures and set fixed font sizes on Robolectric's `@Config`.
 The check also flags `@KeyboardInput` on helpers, lifecycle methods, or tests
 whose fixtures do not apply it. Only the JUnit test method selects the mode.
-It recognizes whole-body wrappers and common nested setup patterns by syntax.
-Review arbitrary helper chains and mid-test transitions manually.
+It recognizes whole-body wrappers, including earlier parameterless local helpers
+and default-on recreation inside them. It can look past literals, an application
+cast and fixture callback assignments before the restart. It stops at a scenario
+action such as opening the editor. Review other helper chains and mid-test
+transitions manually.
 
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With
@@ -885,6 +888,9 @@ After verifying the snapshot response headers and extracting the archive, CI rec
 inode, size and modification time of `default_boot/ram.bin` on that runner.
 Rewriting or replacing the RAM file during device setup requests a refresh.
 A warm boot can update load counters in `snapshot.pb` without triggering one.
+Both snapshot jobs check their test jobs' success directly. A prebuilt native
+library hit can skip the upstream `node` job without blocking a requested refresh
+on a successful main push.
 
 If `sdkmanager` exits 1 with `Error on ZipFile unknown archive` for the
 Android Emulator or API 35 system image, CI names the package and reports the

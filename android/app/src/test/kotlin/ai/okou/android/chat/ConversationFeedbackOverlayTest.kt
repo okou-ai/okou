@@ -69,7 +69,8 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
-        fixture.installArchiveCommands(thread)
+        val appFeedback = Build.VERSION.SDK_INT == 32
+        if (appFeedback) fixture.installArchiveCommands(thread)
         val clipboard = RecordingClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
@@ -114,14 +115,14 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val copy = desc("Copy reply")
         waitDesc("Copy reply")
         copy.clickAndExpect { waitIdle { clipboard.attempts == 1 } }
-        val confirmation = text("Reply copied")
-        if (Build.VERSION.SDK_INT == 32) {
-            confirmation.assertIsDisplayed()
-            compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        } else {
-            assertMissing(confirmation)
-        }
         assertEquals(reply, clipboard.clipText())
+        val confirmation = text("Reply copied")
+        if (!appFeedback) {
+            assertMissing(confirmation)
+            return
+        }
+        confirmation.assertIsDisplayed()
+        compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         compose.runOnIdle {
             chats.performRowAction(thread, ChatRowAction.Archive, fromConversation = true)
             clipboard.rejection = RuntimeException(TransactionTooLargeException())

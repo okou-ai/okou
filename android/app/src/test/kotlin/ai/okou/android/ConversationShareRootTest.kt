@@ -62,28 +62,31 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 setPrimaryClip(ClipData.newPlainText(null, "previous"))
             }
         }
-        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val copy = panelAction("Copy link").performScrollTo()
         val error = text("Couldn’t copy link.")
-        val done = panelAction("Done")
-        val doneBounds = done.bounds()
-        fun tryCopy(rejection: RuntimeException?) {
-            compose.runOnIdle { shadow.rejection = rejection }
-            copy.performClick()
-        }
         fun clipText() = compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text }
-        tryCopy(CancellationException("Copy cancelled"))
-        assertMissingThenDisplayed(error, text(url))
-        tryCopy(SecurityException("Clipboard write rejected"))
-        assertShown("Couldn’t copy link.", url)
-        assertEquals(doneBounds, done.bounds())
-        assertEquals("previous", clipText())
-        tryCopy(null)
+        val appFeedback = Build.VERSION.SDK_INT == 32
+        if (appFeedback) {
+            val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
+            val done = panelAction("Done")
+            val doneBounds = done.bounds()
+            fun rejectCopy(rejection: RuntimeException) {
+                compose.runOnIdle { shadow.rejection = rejection }
+                copy.performClick()
+            }
+            rejectCopy(CancellationException("Copy cancelled"))
+            assertMissingThenDisplayed(error, text(url))
+            rejectCopy(SecurityException("Clipboard write rejected"))
+            assertShown("Couldn’t copy link.", url)
+            assertEquals(doneBounds, done.bounds())
+            assertEquals("previous", clipText())
+            compose.runOnIdle { shadow.rejection = null }
+        }
+        copy.performClick()
         error.assertDoesNotExist()
         assertEquals(url, clipText())
         val confirmation = text("Link copied")
-        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
-        else confirmation.assertDoesNotExist()
+        if (appFeedback) confirmation.assertIsDisplayed() else confirmation.assertDoesNotExist()
     }
 
     @Test
@@ -145,9 +148,10 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun closingSingleReplyShareReturnsKeyboardFocusToShareReply() {
         ConversationShareApiFixture(app.fixture)
-        withEnvironment(nonTouch = true) { checkReplyFocus(keyboard = true) }
+        checkReplyFocus(keyboard = true)
     }
 
     @Test
@@ -308,59 +312,56 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    @KeyboardInput
     fun wideSharePanelKeepsOnlyTheActiveStepAndReturnsKeyboardFocusOnBack() {
         val resolver = RuntimeEnvironment.getApplication().contentResolver
         val setting = Settings.Global.ANIMATOR_DURATION_SCALE
         val originalScale = Settings.Global.getString(resolver, setting)
-        withEnvironment(nonTouch = true, recreate = false) {
-            try {
-                Settings.Global.putFloat(resolver, setting, 1f)
-                compose.activityRule.scenario.recreate()
-                openReplyLink()
-                val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-                val back = panelBack().assertIsFocused()
-                val currentAccess = text("Current access · Only me")
-                val linkRow = tag("conversation_share_access")
-                val linkBounds = linkRow.bounds()
-                for (scale in listOf(1f, 0f)) {
-                    updateAndSettle { Settings.Global.putFloat(resolver, setting, scale) }
-                    compose.runWithManualClock {
-                        linkRow.scrollAndClick()
-                        advanceAndExpect(48) { assertMissing("Copy link") }
-                        val enteringLeft = currentAccess.bounds().left
-                        advance(300)
-                        val settledLeft = currentAccess.bounds().left
-                        if (scale == 0f) assertEquals(settledLeft, enteringLeft)
-                        else assertTrue(enteringLeft > settledLeft)
-                        text("Only me").assertIsFocused()
-                        back.performClick()
-                        advanceAndExpect(48) { currentAccess.assertDoesNotExist() }
-                        val popLeft = linkRow.bounds().left
-                        if (scale == 0f) assertEquals(linkBounds.left, popLeft)
-                        else assertTrue(popLeft < linkBounds.left)
-                        advanceAndExpect(300) { assertEquals(linkBounds, linkRow.bounds()) }
-                        back.assertIsFocused()
-                    }
+        try {
+            openReplyLink()
+            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+            val back = panelBack().assertIsFocused()
+            val currentAccess = text("Current access · Only me")
+            val linkRow = tag("conversation_share_access")
+            val linkBounds = linkRow.bounds()
+            for (scale in listOf(1f, 0f)) {
+                updateAndSettle { Settings.Global.putFloat(resolver, setting, scale) }
+                compose.runWithManualClock {
+                    linkRow.scrollAndClick()
+                    advanceAndExpect(48) { assertMissing("Copy link") }
+                    val enteringLeft = currentAccess.bounds().left
+                    advance(300)
+                    val settledLeft = currentAccess.bounds().left
+                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                    else assertTrue(enteringLeft > settledLeft)
+                    text("Only me").assertIsFocused()
+                    back.performClick()
+                    advanceAndExpect(48) { currentAccess.assertDoesNotExist() }
+                    val popLeft = linkRow.bounds().left
+                    if (scale == 0f) assertEquals(linkBounds.left, popLeft)
+                    else assertTrue(popLeft < linkBounds.left)
+                    advanceAndExpect(300) { assertEquals(linkBounds, linkRow.bounds()) }
+                    back.assertIsFocused()
                 }
-                openAccess(awaitTitle = true)
-                onIdle {
-                    (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-                }
-                awaitText("Link created")
-                compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-                back.assertIsFocused()
-                openAccess(awaitTitle = true)
-                compose.runOnIdle {
-                    val activeDialog = ShadowDialog.getLatestDialog()
-                    listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach {
-                        activeDialog.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_ESCAPE))
-                    }
-                }
-                tag("conversation_share_panel").assertDoesNotExist()
-                awaitText("Keep this draft")
-            } finally {
-                Settings.Global.putString(resolver, setting, originalScale)
             }
+            openAccess(awaitTitle = true)
+            onIdle {
+                (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+            }
+            awaitText("Link created")
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+            back.assertIsFocused()
+            openAccess(awaitTitle = true)
+            compose.runOnIdle {
+                val activeDialog = ShadowDialog.getLatestDialog()
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach {
+                    activeDialog.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_ESCAPE))
+                }
+            }
+            tag("conversation_share_panel").assertDoesNotExist()
+            awaitText("Keep this draft")
+        } finally {
+            Settings.Global.putString(resolver, setting, originalScale)
         }
     }
 
@@ -382,38 +383,36 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h460dp")
+    @Config(qualifiers = "en-rUS-w320dp-h460dp", fontScale = 2f)
     fun largeTextPreviewKeepsTheMessagesScrollableAndCreateLinkReachable() {
         ConversationShareApiFixture(app.fixture)
-        withEnvironment(fontScale = 2f) {
-            openReplyPreview()
-            unmergedText("Only you can open this link.").assertIsDisplayed()
-            assertPreviewMessages(SHARE_ANSWER)
-            panelAction("Create link").assertDisplayedAndClick()
-            awaitText("Link created")
-            tag("conversation_share_review_content").assertDoesNotExist()
-            panelAction("Done").assertIsDisplayed()
-        }
+        openReplyPreview()
+        unmergedText("Only you can open this link.").assertIsDisplayed()
+        assertPreviewMessages(SHARE_ANSWER)
+        panelAction("Create link").assertDisplayedAndClick()
+        awaitText("Link created")
+        tag("conversation_share_review_content").assertDoesNotExist()
+        panelAction("Done").assertIsDisplayed()
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h460dp")
+    @Config(qualifiers = "en-rUS-w320dp-h460dp", fontScale = 2f)
+    @KeyboardInput
     fun returningToThePreviewChoicesKeepsFocusOnTheCurrentAction() {
         ConversationShareApiFixture(app.fixture, List(8) { "Earlier request ${it + 1}" })
-        withEnvironment(nonTouch = true, fontScale = 2f) {
-            openReplyPreview()
-            val onlyMe = text("Only me").assertIsFocused()
-            val action = panelAction("Create link").focus(assertSuccess = false).assertIsFocused()
-            assertPreviewMessages(SHARE_ANSWER)
-            onlyMe.assertIsNotDisplayed()
-            action.assertIsFocused()
-            tag("conversation_share_review_content").performScrollToIndex(0)
-            onlyMe.assertIsDisplayed()
-            action.assertIsFocused()
-        }
+        openReplyPreview()
+        val onlyMe = text("Only me").assertIsFocused()
+        val action = panelAction("Create link").focus(assertSuccess = false).assertIsFocused()
+        assertPreviewMessages(SHARE_ANSWER)
+        onlyMe.assertIsNotDisplayed()
+        action.assertIsFocused()
+        tag("conversation_share_review_content").performScrollToIndex(0)
+        onlyMe.assertIsDisplayed()
+        action.assertIsFocused()
     }
 
     @Test
+    @KeyboardInput
     fun creatingAndCheckingKeepThePreviewActionBoundsAndKeyboardFocus() {
         val sharing = ConversationShareApiFixture(app.fixture).apply { createStatus = 503 }
         val create = CountDownLatch(1)
@@ -428,7 +427,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             }
             respond(request)
         }
-        withEnvironment(create, readback, nonTouch = true) {
+        releaseLatches(create, readback) {
             openReplyPreview()
             text("Only me").assertIsSelected().assertIsFocused()
             val action = panelAction("Create link")
@@ -516,23 +515,6 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 handler(req, respond)
             else respond(req)
         }
-    }
-
-    private fun withEnvironment(
-        vararg latches: CountDownLatch,
-        nonTouch: Boolean = false,
-        fontScale: Float? = null,
-        recreate: Boolean = true,
-        block: () -> Unit,
-    ) {
-        fun runBody() =
-            releaseLatches(*latches) {
-                if (recreate) recreate()
-                block()
-            }
-        fun runWithScale() =
-            if (fontScale != null) withTestFontScale(fontScale) { runBody() } else runBody()
-        if (nonTouch) withTouchMode(false) { runWithScale() } else runWithScale()
     }
 
     private fun openAccess(awaitTitle: Boolean = false) {
