@@ -9,7 +9,7 @@ import { and, eq, isNull, inArray, or } from "drizzle-orm";
 
 import { badRequestMessage } from "../../lib/error";
 import { env } from "../../lib/env";
-import { hostedLinkDomain, hostedLinkScheme } from "../../lib/link-layout";
+import { hostedLinkSuffix, hostedLinkScheme } from "../../lib/link-layout";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -60,9 +60,8 @@ interface HostedSiteDeploymentTarget {
 
 function publicSlugFromHostname(
   hostname: string,
-  domain: string,
+  suffix: string,
 ): string | null {
-  const suffix = `.${domain.toLowerCase()}`;
   if (!hostname.endsWith(suffix)) {
     return null;
   }
@@ -108,7 +107,7 @@ function hostedSiteUrlTarget(value: string): HostedSiteUrlTarget | null {
     }
     const publicSlug = publicSlugFromHostname(
       hostname,
-      hostedLinkDomain(layout),
+      hostedLinkSuffix(layout).toLowerCase(),
     );
     return publicSlug ? [{ layout, publicSlug, path }] : [];
   });

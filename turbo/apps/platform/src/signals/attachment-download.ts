@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { command, computed, state, type Computed } from "ccstate";
 import {
   readDownloadBlob,
@@ -114,7 +115,7 @@ const hostedPublication$ = command(
       ? audience === "app"
         ? await accept(
             client(hostContract).files({
-              params: { publicSlug: siteUrl.hostname.split(".")[0] },
+              params: { publicSlug: hostedSiteLabel(siteUrl.hostname) },
               query: { hostname: siteUrl.hostname },
               fetchOptions: { signal, cache: "no-store" },
             }),
@@ -128,7 +129,7 @@ const hostedPublication$ = command(
                 return Promise.resolve(null);
               },
             }).publicFiles({
-              params: { publicSlug: siteUrl.hostname.split(".")[0] },
+              params: { publicSlug: hostedSiteLabel(siteUrl.hostname) },
               query: { hostname: siteUrl.hostname },
               fetchOptions: { signal, cache: "no-store" },
             }),

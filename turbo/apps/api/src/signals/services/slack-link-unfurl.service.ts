@@ -17,7 +17,7 @@ import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { hostedDeployments, hostedSites } from "@okouai/db/runtime/hosted-site";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { env } from "../../lib/env";
-import { hostedLinkDomain } from "../../lib/link-layout";
+import { hostedLinkSuffix } from "../../lib/link-layout";
 import { SLACK_PREVIEW_IMAGE_HEIGHT } from "../../lib/slack-preview-image";
 import { slackArtifactPreviewBlocks } from "../../lib/slack-artifact-preview";
 import { db$ } from "../external/db";
@@ -45,7 +45,7 @@ function parseSlackLinkUrl(value: string): URL | null {
 }
 
 function hostedArtifactAlias(url: URL): string | null {
-  const suffix = `.${hostedLinkDomain("current")}`;
+  const suffix = hostedLinkSuffix("current");
   if (url.port || !url.hostname.endsWith(suffix)) {
     return null;
   }

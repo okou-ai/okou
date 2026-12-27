@@ -9,7 +9,7 @@ import {
   privateHostedDeployments,
 } from "@okouai/db/runtime/hosted-site";
 import { env } from "../../lib/env";
-import { hostedLinkDomain, hostedLinkOrigin } from "../../lib/link-layout";
+import { hostedLinkSuffix, hostedLinkOrigin } from "../../lib/link-layout";
 import { db$ } from "../external/db";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import {
@@ -309,7 +309,7 @@ export const resolveChannelSharingResource$ = command(
         signal,
       );
     }
-    const suffix = `.${hostedLinkDomain("current")}`;
+    const suffix = hostedLinkSuffix("current");
     if (
       url.port ||
       !url.hostname.endsWith(suffix) ||

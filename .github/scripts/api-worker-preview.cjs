@@ -15,7 +15,8 @@
 // live Clerk keys and production Google certificate federation inputs. It publishes
 // the private APNs and chat tail Workers before the API and its Cron Triggers.
 // PR previews do not install recurring work.
-// Zone routes are managed separately.
+// The preview Host Worker also needs Zone Read and Workers Routes Edit on
+// vm7.io. Production routing stays separate.
 // Validate the exact runtime before uploading its decoded record.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
 // cleanup needs only JOB_REF, Cloudflare and GitHub credentials; PR refs only.
@@ -28,6 +29,11 @@ const { createRequire } = require("node:module");
 const { stripVTControlCharacters } = require("node:util");
 const childProcess = require("node:child_process");
 const timers = require("node:timers/promises");
+const {
+  hostPreview,
+  hostConfig,
+  deployHost,
+} = require("./host-worker-preview.cjs");
 
 // Locally created errors carry only reviewed diagnostics; native failures do not.
 class Error extends globalThis.Error {}
@@ -612,6 +618,25 @@ async function main(mode) {
     } else {
       present.push(...workers);
     }
+    // Host Workers have no Hyperdrive. Only retire a preview that identifies
+    // this exact PR and authority, including when a previous upload failed.
+    const host = hostPreview(ref);
+    const hostPath = `/workers/scripts/${host.name}`;
+    const settings = await cf("GET", `${hostPath}/settings`, undefined, true);
+    if (settings) {
+      const vars = Object.fromEntries(
+        settings.bindings
+          .filter((item) => item.type === "plain_text")
+          .map((item) => [item.name, item.text]),
+      );
+      if (
+        vars.OKOU_PREVIEW_JOB_REF !== ref ||
+        vars.HOSTED_SITE_API_ORIGIN !== previewOrigin(ref)
+      )
+        throw new Error("Host Worker does not belong to this preview");
+      await assertCurrentPreview();
+      await cf("DELETE", hostPath, undefined, true);
+    }
     // Drop the producer first so there is no live reference to its consumer.
     for (const worker of present)
       await cf("DELETE", `/workers/scripts/${worker}`, undefined, true);
@@ -697,6 +722,17 @@ async function main(mode) {
         "Expected the production Hyperdrive with caching disabled",
       );
   }
+  const host = production
+    ? null
+    : hostConfig(
+        ref,
+        runtime,
+        experimental_readRawConfig({
+          config: path.join(root, "turbo/apps/host-worker/wrangler.jsonc"),
+        }).rawConfig,
+        account,
+        url,
+      );
   const validated = validateRuntime(runtime, root);
   if (!production) {
     command("Build API Worker", ["--dir", "turbo/apps/api", "build"], {}, root);
@@ -760,6 +796,11 @@ async function main(mode) {
     sha: runtime.GIT_COMMIT_SHA,
     assertCurrentPreview,
   };
+  if (host) {
+    await assertCurrentPreview();
+    deployHost(host, root, command);
+    await verifyPrivateOrigin(host.name);
+  }
   await deployBundle(consumer, deployment);
   await verifyPrivateOrigin(tailName);
   const startupMs = await deployBundle(

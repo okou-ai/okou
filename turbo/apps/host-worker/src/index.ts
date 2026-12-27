@@ -1,3 +1,4 @@
+import { hostedPreviewScope } from "@okouai/core/hosted-site-preview";
 import {
   readSiteAssetGrant,
   setSiteAssetGrant,
@@ -75,6 +76,7 @@ interface R2Bucket {
 }
 
 interface Env extends SiteAuthEnv {
+  readonly OKOU_PREVIEW_JOB_REF?: string;
   readonly HOSTED_SITE_ASSET_GRANT_KEY?: string;
   readonly IMAGES?: ImagesBinding;
   readonly HOSTED_SITES_BUCKET: R2Bucket;
@@ -301,8 +303,13 @@ function immutableDeploymentPointerKey(
   return `${pointerNamespace(layout)}/deployments/${deploymentId}.json`;
 }
 
-function siteSlugFromHost(hostname: string, hostDomain: string): string | null {
-  const suffix = `.${hostDomain.toLowerCase()}`;
+function siteSlugFromHost(
+  hostname: string,
+  hostDomain: string,
+  previewRef?: string,
+): string | null {
+  const marker = previewRef ? hostedPreviewScope(previewRef).suffix : "";
+  const suffix = `${marker}.${hostDomain.toLowerCase()}`;
   if (!hostname.endsWith(suffix)) {
     return null;
   }
@@ -328,7 +335,11 @@ function hostedSiteRequestTarget(
     { layout: "current", hostDomain: env.OKOU_HOST_DOMAIN },
   ] as const;
   const matches = candidates.flatMap(({ layout, hostDomain }) => {
-    const publicSlug = siteSlugFromHost(normalizedHostname, hostDomain);
+    const publicSlug = siteSlugFromHost(
+      normalizedHostname,
+      hostDomain,
+      env.OKOU_PREVIEW_JOB_REF,
+    );
     return publicSlug ? [{ layout, publicSlug }] : [];
   });
   const publicSlug = matches[0]?.publicSlug;
@@ -1932,6 +1943,32 @@ export default {
     env: Env,
     execution: ExecutionContext,
   ): Promise<Response> {
+    if (env.OKOU_PREVIEW_JOB_REF) {
+      // Reject foreign hosts before any callback, download or custom-domain lookup.
+      const hostname = new URL(request.url).hostname;
+      if (
+        !siteSlugFromHost(
+          hostname,
+          env.OKOU_HOST_DOMAIN,
+          env.OKOU_PREVIEW_JOB_REF,
+        )
+      ) {
+        return Promise.resolve(privateResponse(notFoundResponse()));
+      }
+      const { prefix } = hostedPreviewScope(env.OKOU_PREVIEW_JOB_REF);
+      const bucket = env.HOSTED_SITES_BUCKET;
+      env = {
+        ...env,
+        HOSTED_SITES_BUCKET: {
+          get: (key, options) => {
+            return bucket.get(prefix + key, options);
+          },
+          head: (key) => {
+            return bucket.head(prefix + key);
+          },
+        },
+      };
+    }
     if (request.method === "OPTIONS") {
       return Promise.resolve(optionsResponse(request));
     }
