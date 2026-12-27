@@ -25,7 +25,10 @@ import {
 } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
-import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
+import {
+  resetForYouFeedVersion$,
+  subscribeForYouSources$,
+} from "./okou-page/for-you-sources.ts";
 import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
@@ -64,6 +67,7 @@ const runAppRealtimeDaemons$ = command(
 );
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(resetForYouFeedVersion$);
   set(invalidateUserModels$);
   set(invalidateSubscriptions$);
   set(invalidateBillingStatus$);

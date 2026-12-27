@@ -11,10 +11,23 @@ general rules; ESLint owns the custom lifecycle and import boundaries.
 
 ## Signals and Commands
 
-Construct commands once in the module or the owning signal factory. When an
-identity selects a graph, let a `computed` derive that instance. Constructing a
-command inside another command is prohibited by `ccstate/no-command-in-command`.
-Pass changing values as arguments to an existing sub-command instead.
+Create writable state and commands once per owner. Use the module for shared
+state or call the factory from the setup that owns the page, thread or dialog.
+A `computed` can select an existing instance by ID. Creating a new group on
+each recomputation can reset a draft or replace subscriptions on an unrelated refresh.
+Keep changing IDs and query parameters as inputs to the read. A read can
+run again, so put writes such as creating a remote session in a command.
+
+- `ccstate/no-state-in-computed` rejects direct `state()` calls in a computed
+  callback. Check factories and per-row callbacks in review. A new instance
+  needs its own [identity and lifetime](../react.md#own-signals-outside-render).
+- `ccstate/no-mutate-computed-input` rejects property assignments, updates and
+  deletes on a computed's `get()` result, including through simple `const`
+  aliases. Treat inputs as read-only even through helpers and collections.
+  Return derived data or have a command update the owning state.
+- `ccstate/no-command-in-command` prohibits constructing a command inside
+  another command. Pass changing values as arguments to an existing command.
+
 Call `get` and `set` directly inside their callback. Never pass them to a
 helper, even through an object or closure.
 
@@ -158,6 +171,23 @@ or `useLastResolved` to keep the last value visible while refreshing the same
 resource. Key the view by resource when switching items must clear the old
 value. Register transcript card signals once per resource. Scrolling a card
 out of the render window does not invalidate shared data.
+
+### Reload scope
+
+A consumer's first read loads its data. Mounting a page or attaching an Ably
+subscription does not by itself make that data stale. Reload on attach only
+when a gap could have missed a change and the protocol requires a catch-up.
+
+Trace each reload dependency to the event that changes the result. List
+membership, one item's details and its contents can change independently.
+For an event with a resource ID, let each interested consumer match the ID
+before reloading. A new item in a list should not refetch every open detail.
+A broad invalidation is appropriate when the event really affects the whole
+query, such as a change in workspace access.
+
+When freshness matters, check both directions. A relevant change must become
+visible, including during an in-flight read. An unrelated change should leave
+the current request and view alone.
 
 ### Effects
 

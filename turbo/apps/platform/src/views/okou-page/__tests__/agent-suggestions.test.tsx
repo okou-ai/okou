@@ -1207,6 +1207,55 @@ test.each([
   },
 );
 
+test("A delivery in the previous session cannot start a list read in a new empty feed", async () => {
+  const user = { id: "feed-owner", fullName: "Feed owner" };
+  summary(null);
+  await setupPage({
+    context,
+    path: "/",
+    auth: { user, session: { id: "first-session", token: "first" } },
+  });
+  const row = await findFastControl("link", /For you/);
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
+    ).toBeTruthy();
+  });
+  const firstItem = proposal("Review the old schedule");
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, { firstItem, unreadCount: 1, hasUnread: true });
+  });
+  context.mocks.ably.trigger("agentSuggestionsChanged");
+  await within(row).findByText("Unread");
+
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let lists = 0;
+  context.mocks.api(feedContract.list, ({ respond }) => {
+    lists++;
+    return respond(200, { items: [] });
+  });
+  context.mocks.api(feedContract.summary, async ({ respond }) => {
+    started.resolve();
+    await release.promise;
+    return respond(200, { firstItem: null, unreadCount: 0, hasUnread: false });
+  });
+  const clerk = context.mocks.clerk();
+  try {
+    act(() => {
+      clerk.user(user, { id: "second-session", token: "second" });
+      clerk.stateChanged();
+    });
+    await started.promise;
+    click(await findFastControl("link", /For you/));
+    await screen.findByLabelText("Loading suggestions");
+  } finally {
+    release.resolve();
+  }
+  await screen.findByText("All caught up");
+  expect(lists).toBe(0);
+});
+
 test("After a live update clears the badge, an empty For you opens without a loading card", async () => {
   const first = proposal("Check the harbor lights");
   context.mocks.api(feedContract.summary, ({ respond }) => {
