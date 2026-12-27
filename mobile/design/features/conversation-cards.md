@@ -254,10 +254,12 @@ foreground return and realtime updates.
   session without a screenshot shows the heading alone). Supporting line names
   the state: `Live · Open viewer`, `Stopped`, `Authorization required`,
   `Loading browser details…`, or `Couldn’t load browser details.` (no manual
-  retry button). Fades newly loaded
-  screenshots in over `150ms` (`press` ease-out; immediate at reduced motion)
-  without animating frame size; a missing or failed screenshot does not change
-  session status. Refreshes mounted cards on foreground return (including from
+  retry button). Keeps the current screenshot visible while its replacement
+  loads. Each newly loaded screenshot fades in over `150ms` (`press` ease-out)
+  within the fixed frame. Cached screenshots appear immediately, as do all
+  screenshots when motion is reduced. Refreshing the same image does not
+  replay the fade. A missing or failed screenshot does not change session status.
+  Refreshes mounted cards on foreground return (including from
   the authenticated in-app WebView), session updates, and realtime resync
   without acquiring a viewer, extending leases, or resuming runs. Tapping opens
   the trusted first-party Okou web link in the
@@ -839,8 +841,9 @@ and a primary filled `Choose file` button:
     action cards, immediate `Loading browser details…` summary card for Cloud
     Browser sessions, and fixed-height `Loading request…`/`Checking request…`
     loading states on approval summary cards), Cloud Browser live `16:10`
-    screenshot card statuses and aspect ratio, owned offline computer `Offline`
-    disabling and reconnect recovery, exclusive overlay locking across
+    screenshot card statuses and aspect ratio through a replacement fade,
+    owned offline computer `Offline` disabling and reconnect recovery,
+    exclusive overlay locking across
     connector/form/banking/batch sheets, and Google Play suppression of banking
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation

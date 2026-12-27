@@ -4,7 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.OkouColorPalette as Palette
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
-import android.util.Base64
+import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -39,14 +39,13 @@ import org.robolectric.shadows.ShadowDialog
 class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val defaultSessionUrl = "/browsers/$BROWSER_TEST_THREAD"
-    private val samplePng by lazy {
-        val encodedImage =
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC"
-        Base64.decode(encodedImage, Base64.DEFAULT)
-    }
 
-    private fun pngResponse() =
-        MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(samplePng))
+    private fun pngResponse(color: Color = Color.Red): MockResponse {
+        val bitmap = Bitmap.createBitmap(intArrayOf(color.toArgb()), 1, 1, Bitmap.Config.ARGB_8888)
+        val bytes = Buffer()
+        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes.outputStream()))
+        return MockResponse().setHeader("Content-Type", "image/png").setBody(bytes)
+    }
 
     private fun withImageServer(
         dispatch: (RecordedRequest) -> MockResponse,
@@ -380,6 +379,79 @@ class BrowserSessionCardTest {
                 }
                 card().performClick()
                 assertEquals(1, unavailableCount.get())
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replacementScreenshotFadesInOnceOnTheMountedCard() {
+        val shot = AtomicReference("First" to "/first.png")
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        withScreenshotFixture(
+            dispatchImage = { request ->
+                if (request.requestUrl?.encodedPath == "/second.png") {
+                    entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
+                    pngResponse(Color.Black)
+                } else pngResponse(Color.Red)
+            },
+            onBrowser = { server ->
+                val (name, path) = shot.get()
+                browserSessionWire(name = name, screenshotUrl = server.url(path).toString())
+                    .toJsonResponse()
+            },
+        ) { _, api, _, images ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            withBrowserCard(
+                api,
+                changes = changes,
+                images = images,
+                release = release,
+                platformScale = mutableFloatStateOf(1f),
+            ) {
+                val screenshot = unmergedTag("browser-session-screenshot")
+                fun center(): Color {
+                    val pixels = screenshot.captureToImage().toPixelMap()
+                    return pixels[pixels.width / 2, pixels.height / 2]
+                }
+                compose.waitUntil(5_000) { screenshot.isDisplayed() }
+                val bounds = screenshot.getUnclippedBoundsInRoot()
+                assertEquals(Color.Red, center())
+                shot.set("Second" to "/second.png?X-Amz-Signature=sig1")
+                emitBrowserChange(changes)
+                compose.waitUntil("Second summary and pending screenshot download", 5_000) {
+                    compose.onNodeWithText("Second", substring = true).isDisplayed() &&
+                        entered.count == 0L
+                }
+                assertEquals(Color.Red, center())
+
+                compose.runWithManualClock {
+                    release.countDown()
+                    compose.waitUntil("Replacement screenshot", 5_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        center() != Color.Red
+                    }
+                    val start = center()
+                    compose.mainClock.advanceTimeBy(75)
+                    val middle = center()
+                    assertTrue(
+                        "Expected a fade from $start toward black, got $middle",
+                        middle.red > 0f && middle.red < start.red,
+                    )
+                    assertEquals(bounds, screenshot.getUnclippedBoundsInRoot())
+                    compose.mainClock.advanceTimeBy(100)
+                    assertEquals(Color.Black, center())
+
+                    shot.set("Refreshed" to "/second.png?X-Amz-Signature=sig2")
+                    emitBrowserChange(changes)
+                    compose.waitUntil("Refreshed summary", 5_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        compose.onNodeWithText("Refreshed", substring = true).isDisplayed()
+                    }
+                    assertEquals(Color.Black, center())
+                }
             }
         }
     }
