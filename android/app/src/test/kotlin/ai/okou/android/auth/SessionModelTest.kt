@@ -1992,6 +1992,97 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun chooserRefreshRejectsAStaleNotificationLookupBeforeInvitationsReturn() {
+        val auth = TestAuthentication()
+        val beforeRemoval = auth.available
+        auth.available = beforeRemoval.filter { it.id == "org-a" }
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        val shares = IncomingShareInbox()
+        val share = IncomingShare(text = "For A")
+        val lookup = gate()
+        val invitations = gate()
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id -> selections += id }
+        check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
+            try {
+                runCurrent()
+                val active = model.readyWorkspace()
+                shares.submit(share)
+                var reads = 0
+                auth.membershipsAction = {
+                    if (++reads == 1) {
+                        withContext(NonCancellable) { lookup.await() }
+                        beforeRemoval
+                    } else auth.available
+                }
+                auth.pendingInvitationsAction = {
+                    invitations.await()
+                    emptyList()
+                }
+                step { taps.submit(tap) }
+                assertEquals(1, reads)
+                step { model.refreshWorkspaceChooser(model.state.generation) }
+                assertEquals(2, reads)
+                assertNull(taps.pending.value)
+                assertEquals(tap.id, model.notificationSwitchFailureId.value)
+                model.dismissNotificationSwitchFailure(tap.id)
+                open(lookup)
+                open(invitations)
+                assertTrue(selections.isEmpty())
+                assertNull(model.notificationSwitchFailureId.value)
+                assertSame(active, model.state.ready)
+                assertFalse(resources.single().closed)
+                assertEquals(listOf(share), shares.pending.value)
+            } finally {
+                lookup.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun losingOnlyTheDestinationCancelsActivationAndRechecksANewChatRequest() {
+        val auth = TestAuthentication()
+        val entries = AppEntryInbox()
+        val chat = AppEntryAction.OpenChat("user-a", "org-b", "chat-b")
+        val first = AppEntryRequest(action = chat)
+        val second = AppEntryRequest(action = chat)
+        val activation = gate()
+        val invitations = gate()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            val active = model.readyWorkspace()
+            step { entries.submit(first) }
+            assertEquals(listOf("org-b"), selections)
+            auth.available = auth.available.filter { it.id == "org-a" }
+            auth.pendingInvitationsAction = {
+                invitations.await()
+                emptyList()
+            }
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+            assertEquals(auth.available, model.state.memberships)
+            assertNull(entries.pending.value)
+            assertEquals(first.id, model.notificationSwitchFailureId.value)
+            open(activation)
+            step { entries.submit(second) }
+            assertNull(entries.pending.value)
+            assertEquals(second.id, model.notificationSwitchFailureId.value)
+            open(invitations)
+            assertEquals(listOf("org-b"), selections)
+            assertEquals("org-a", auth.state.value.session?.workspaceId)
+            assertSame(active, model.state.ready)
+            assertFalse(resources.single().closed)
+        }
+    }
+
+    @Test
     fun removingTheActiveWorkspacePreservesAnOpenChatForAnotherMembership() =
         checkOpenChatDuringRemoval(Stage.ChooseWorkspace, expectSwitch = true) {
             available.filterNot { it.id == "org-a" }

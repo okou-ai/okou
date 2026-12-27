@@ -984,9 +984,13 @@ class SessionModel(
             ensureCurrent()
             if (checkingFrom != null) sessionSetup(session)?.creationDenied = false
             membershipsComplete = fastAccess == null
-            if (membershipsComplete) pruneNonMemberWorkspaces(session.userId, memberships)
             val role =
                 fastAccess?.role ?: memberships.firstOrNull { it.id == identity?.workspaceId }?.role
+            if (identity != null && role == null && checkingFrom == null) {
+                returnToPickerAfterRemoval(snapshot, memberships)
+                return
+            }
+            if (membershipsComplete) confirmMemberships(session.userId, memberships)
             if (identity == null || role == null) {
                 showPicker(entry, memberships)
                 return
@@ -1006,10 +1010,6 @@ class SessionModel(
             entry: EntryWorkspaces?,
             memberships: List<WorkspaceMembership>,
         ) {
-            if (identity != null && checkingFrom == null) {
-                returnToPickerAfterRemoval(snapshot, memberships)
-                return
-            }
             identity?.let(::discardFirstInputsAndInstructions)
             entrySelection = null
             val invitations = entry?.invitations ?: authentication.pendingInvitations(session)
@@ -1499,22 +1499,21 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
                     membershipsComplete = true
-                    pruneNonMemberWorkspaces(session.userId, memberships)
                     if (memberships.none { it.id == session.workspaceId }) {
                         returnToPickerAfterRemoval(snapshot, memberships)
                         return@launch
                     }
-                    val invitations =
-                        if (includeInvitations)
-                            refreshInvitations(ticket, snapshot) ?: return@launch
-                        else mutable.value.invitations
+                    confirmMemberships(session.userId, memberships)
                     setUiState(
                         mutable.value.copy(
                             memberships = memberships,
-                            invitations = invitations,
                             canCreateWorkspace = canCreateWorkspace(session),
                         ),
                     )
+                    if (includeInvitations) {
+                        val invitations = refreshInvitations(ticket, snapshot) ?: return@launch
+                        setUiState(mutable.value.copy(invitations = invitations))
+                    }
                 } finally {
                     if (membershipLoad == currentCoroutineContext()[Job]) {
                         membershipLoad = null
@@ -1532,10 +1531,24 @@ class SessionModel(
         instructionsDrafts.forgetWorkspace(identity)
     }
 
-    private fun discardRevokedWorkspaceInputs(
-        removed: WorkspaceIdentity?,
-        remaining: List<WorkspaceMembership>? = null,
-    ) {
+    private fun confirmMemberships(userId: String, memberships: List<WorkspaceMembership>) {
+        fun rejectMissingTarget(
+            switch: ExternalWorkspaceSwitchState,
+            request: ExternalWorkspaceSwitchRequest?,
+        ) {
+            // A newer inbox item may still be waiting for its own authorization check.
+            if (request == null || switch.id != request.id) return
+            if (memberships.any { it.id == request.workspaceId }) return
+            switch.cancel()
+            if (request.consume()) mutableNotificationSwitchFailureId.value = request.id
+        }
+
+        pruneNonMemberWorkspaces(userId, memberships)
+        rejectMissingTarget(notificationSwitch, notificationTaps?.switchRequest())
+        rejectMissingTarget(appEntrySwitch, appEntries?.switchRequest())
+    }
+
+    private fun discardRevokedWorkspaceInputs(removed: WorkspaceIdentity?) {
         fun retainOtherWorkspace(
             switch: ExternalWorkspaceSwitchState,
             request: ExternalWorkspaceSwitchRequest?,
@@ -1548,12 +1561,6 @@ class SessionModel(
             ) {
                 switch.cancel()
                 val _ = request?.consume()
-                return
-            }
-            // Only a full list can also rule out a different destination.
-            if (remaining != null && remaining.none { it.id == request.workspaceId }) {
-                switch.cancel()
-                if (request.consume()) mutableNotificationSwitchFailureId.value = request.id
                 return
             }
             switch.track(request.id)
@@ -1575,7 +1582,8 @@ class SessionModel(
         val session = checkNotNull(snapshot.session)
         val removed = checkNotNull(session.workspaceIdentity())
         discardFirstInputsAndInstructions(removed)
-        discardRevokedWorkspaceInputs(removed, memberships)
+        discardRevokedWorkspaceInputs(removed)
+        confirmMemberships(session.userId, memberships)
         val failure =
             entrySelection?.failure
                 ?: mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
