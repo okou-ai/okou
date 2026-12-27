@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
+import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
@@ -107,8 +108,19 @@ class CanonicalChatComposerServiceTest {
         )
         val patch = requireRequest("PATCH", "/api/chat-threads/$CHAT_PERSONAL")
         val body = parseJsonObject(patch.body.readUtf8())
-        assertEquals(listOf(file), body.attachmentReferences())
-        assertEquals("read", checkNotNull(body.editableContent()).text)
+        val expected =
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[
+                    {"type":"text","text":"read"},
+                    {"type":"file","fileId":"$CHAT_EVENT","filenameSnapshot":"doc.txt","contentType":"text/plain"}
+                ]},"draftAttachments":[
+                    {"id":"$CHAT_EVENT","url":"/artifacts/doc.txt","filename":"doc.txt","contentType":"text/plain","size":3}
+                ]}""",
+            )
+        assertEquals(
+            Json.decodeFromJsonElement<SaveThreadDraft>(expected),
+            Json.decodeFromJsonElement<SaveThreadDraft>(body),
+        )
     }
 
     @Test
