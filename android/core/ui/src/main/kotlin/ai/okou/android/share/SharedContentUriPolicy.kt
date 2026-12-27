@@ -33,26 +33,52 @@ fun ownProviderAuthorities(context: Context): Set<String> =
         emptySet()
     }
 
+/** Use for one synchronous delivery. URI grants and MIME types still vary by path. */
+class SharedContentUriPolicy(private val context: Context) {
+    private val ownAuthorities by
+        lazy(LazyThreadSafetyMode.NONE) { ownProviderAuthorities(context) }
+    private val allowedByAuthority = hashMapOf<String, Boolean>()
+
+    fun allows(uri: Uri): Boolean {
+        val authority = uri.externalContentAuthority(context.packageName) ?: return false
+        return allowedByAuthority.getOrPut(authority) {
+            isAllowedProvider(context, authority, ownAuthorities)
+        }
+    }
+}
+
 fun isAllowedSharedUri(
     context: Context,
     uri: Uri,
     ownAuthorities: Set<String> = ownProviderAuthorities(context),
 ): Boolean {
-    if (!uri.scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) return false
+    val authority = uri.externalContentAuthority(context.packageName) ?: return false
+    return isAllowedProvider(context, authority, ownAuthorities)
+}
+
+private fun Uri.externalContentAuthority(packageName: String): String? {
+    if (!scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) return null
     val bareAuthority =
-        uri.authority?.substringAfterLast('@')?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-    val packageName = context.packageName
+        authority?.substringAfterLast('@')?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     if (
         bareAuthority.equals(packageName, ignoreCase = true) ||
             bareAuthority.startsWith("$packageName.", ignoreCase = true)
     ) {
-        return false
+        return null
     }
-    if (ownAuthorities.any { it.equals(bareAuthority, ignoreCase = true) }) return false
-    val resolved = resolveContentProviderCompat(context.packageManager, bareAuthority)
+    return bareAuthority
+}
+
+private fun isAllowedProvider(
+    context: Context,
+    authority: String,
+    ownAuthorities: Set<String>,
+): Boolean {
+    if (ownAuthorities.any { it.equals(authority, ignoreCase = true) }) return false
+    val resolved = resolveContentProviderCompat(context.packageManager, authority)
     if (
         resolved != null &&
-            (resolved.packageName == packageName ||
+            (resolved.packageName == context.packageName ||
                 resolved.applicationInfo?.uid == Process.myUid())
     ) {
         return false

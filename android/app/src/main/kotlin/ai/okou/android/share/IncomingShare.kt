@@ -49,8 +49,8 @@ internal fun extractIncomingShare(context: Context, intent: Intent?): IncomingSh
     if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
 
     val rawUris = extractRawStreamUris(intent, action)
-    val ownAuthorities = ownProviderAuthorities(context)
-    val validUris = rawUris.filter { isAllowedSharedUri(context, it, ownAuthorities) }
+    val uriPolicy = SharedContentUriPolicy(context)
+    val validUris = rawUris.filter { uriPolicy.allows(it) }
 
     val extraText =
         safeCharSequenceExtra(intent, Intent.EXTRA_TEXT)
