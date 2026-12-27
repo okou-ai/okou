@@ -135,7 +135,7 @@ internal constructor(
             val signedOut = current.initialized && !current.failed && current.session == null
             if (previousSession != null || signedOut) clearAllAsync()
             confirmed = selected
-        } else if (previous?.membershipAccess != current.membershipAccess) {
+        } else if (previous.membershipAccess != current.membershipAccess) {
             confirmMembership(selected)
         }
         return session
