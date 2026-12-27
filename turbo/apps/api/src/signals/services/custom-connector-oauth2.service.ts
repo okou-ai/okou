@@ -70,6 +70,7 @@ import { secrets } from "@okouai/db/schema/secret";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import {
+  connectorOAuthAccountIds,
   connectorOAuthStateExpiresAt,
   generateConnectorOAuthState,
 } from "../../lib/connector-oauth-state";
@@ -146,7 +147,6 @@ import {
 import { configuredOkouMcpOAuthClientMetadata } from "./mcp-oauth-client-metadata.service";
 import {
   automaticNoAuthPublicationSql,
-  customConnectorOAuthStartFromRow,
   customConnectorOAuthStartResultSchema,
   customConnectorOAuthStartSql,
   customConnectorOAuthConnectionReadPlan,
@@ -1106,11 +1106,14 @@ const persistCustomConnectorOAuthStart$ = command(
     ) {
       return { kind: "sibling-disabled" as const };
     }
-    return customConnectorOAuthStartFromRow(
-      result.oauthStateId === null ? undefined : { id: result.oauthStateId },
-      args.account,
+    if (result.oauthStateId === null) {
+      throw new Error("Failed to create connector OAuth state");
+    }
+    return {
+      kind: "ready" as const,
+      oauthAttemptId: result.oauthStateId,
       expiresAt,
-    );
+    };
   },
 );
 
@@ -1378,7 +1381,11 @@ export const startCustomConnectorOAuth2$ = command(
         prepared.authorizationUrl,
         args.completionBinding,
       ),
-      connectionId: mutationStart.connectionId ?? undefined,
+      connectionId: connectorOAuthAccountIds(
+        "custom",
+        args.account,
+        mutationStart.oauthAttemptId,
+      ).reservedId,
       oauthAttemptId: mutationStart.oauthAttemptId,
       nativeCallbackUrl: connectorHttpsCallbackUrl(
         prepared.state,

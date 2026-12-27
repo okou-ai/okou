@@ -1596,6 +1596,7 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         throw new Error("Expected consent");
       }
       expect(confirmed.body.oauthAttemptId).toBe(id);
+      expect(confirmed.body.connectionId).toBe(initialAccount.id);
       const reauthUrl = new URL(confirmed.body.authorizationUrl);
       expect(reauthUrl.searchParams.get("scope")).toBe("mcp.read mcp.write");
       expect(reauthUrl.searchParams.get("resource")).toBe(endpoint);

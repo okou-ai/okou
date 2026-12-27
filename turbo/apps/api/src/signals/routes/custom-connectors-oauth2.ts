@@ -99,6 +99,7 @@ import {
 import { settle, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
+  connectorOAuthAccountIds,
   connectorOAuthRedirectResponse,
   clearConnectorOAuthCookies,
 } from "../../lib/connector-oauth-state";
@@ -851,8 +852,11 @@ const completeCurrentOAuthCallback$ = command(
             token: effectiveInitialToken(token, stored.authorizationUrl),
             featureContext,
             account: stored.accountMutation,
-            insertConnectionId:
-              stored.accountMutation.intent === "add" ? stored.id : undefined,
+            insertConnectionId: connectorOAuthAccountIds(
+              "custom",
+              stored.accountMutation,
+              stored.id,
+            ).reservedId,
             ...(automatic
               ? {
                   automaticOAuthBinding: {

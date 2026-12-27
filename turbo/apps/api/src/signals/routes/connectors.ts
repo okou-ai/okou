@@ -72,7 +72,12 @@ import {
   getBuiltinConnectorOAuthCallbackUrlForMethod,
   getBuiltinConnectorOpenIdCallbackOriginForMethod,
 } from "./connector-oauth-origin";
-import { connectorOAuthStateExpiresAt } from "../../lib/connector-oauth-state";
+import {
+  builtinOAuthFamilyByGrant,
+  type BuiltinGrantKind,
+  connectorOAuthAccountIds,
+  connectorOAuthStateExpiresAt,
+} from "../../lib/connector-oauth-state";
 import { connectorNativeAppAuthorization } from "./connector-native-app-authorization";
 import {
   connectorStartUrl,
@@ -381,7 +386,6 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 
 const accountMutationLog = logger("api:connector-account-mutation");
 
-type StartGrant = "auth-code" | "openid-auth";
 const gmailFilterScopeEnabled$ = gmailFilterScopeEnabled(
   organizationAuthContext$,
 );
@@ -406,7 +410,7 @@ async function prepareAuthorization(
     "connectorSlug" | "authMethodId" | "method"
   >,
   body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
-  expectedGrantKind: StartGrant,
+  expectedGrantKind: BuiltinGrantKind,
   signal: AbortSignal,
 ) {
   const { method } = resolved;
@@ -548,7 +552,9 @@ const checkStartAccount$ = command(
   },
 );
 
-function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
+function startBuiltinConnectorAuthorization(
+  expectedGrantKind: BuiltinGrantKind,
+) {
   const route =
     expectedGrantKind === "auth-code"
       ? builtinConnectorOauthStartContract.start
@@ -589,7 +595,7 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     );
     signal.throwIfAborted();
     const { completion } = bodyResult.data;
-    const family = expectedGrantKind === "openid-auth" ? "openid" : "builtin";
+    const family = builtinOAuthFamilyByGrant[expectedGrantKind];
     if (completion?.mode === "web" && completion.confirmationId) {
       return set(
         confirmConnectorAuthorization$,
@@ -664,7 +670,8 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
         authorizationUrl: connectorStartUrl(attemptId, url, completionBinding),
         nativeCallbackUrl: connectorHttpsCallbackUrl(stored.state, attemptId),
         nativeAppAuthorization: attempt.nativeAppAuthorization,
-        connectionId: account.intent === "add" ? attemptId : undefined,
+        connectionId: connectorOAuthAccountIds(family, account, attemptId)
+          .reservedId,
         oauthAttemptId: attemptId,
       },
     };

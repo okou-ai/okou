@@ -347,6 +347,65 @@ test("automatic confirmation only identifies an account when reconnecting", asyn
   expect(reconnect.connectionId).toBe(connectionId);
 });
 
+test.each(["custom", "custom-automatic"] as const)(
+  "%s keeps the reserved account ID through browser confirmation and completion",
+  async (family) => {
+    const actor = owner();
+    const headers = await enableConfirmation(actor);
+    const { id, issuer } = await customFixture(actor, family);
+    const params = { id };
+    const account = { intent: "add" } as const;
+    const { body: pending } = await accept(
+      custom.start({
+        params,
+        headers,
+        extraHeaders: { "x-client-type": "CLI" },
+        body: { account },
+      }),
+      [200],
+    );
+    if (pending.result !== "authorization") {
+      throw new Error("Expected a confirmation link");
+    }
+    const attemptId = pending.oauthAttemptId;
+    expect(pending.connectionId).toBe(attemptId);
+    const approved = await accept(
+      custom.start({
+        params,
+        headers,
+        extraHeaders: { origin },
+        body: {
+          account,
+          completion: { mode: "web", confirmationId: attemptId },
+        },
+      }),
+      [200],
+    );
+    if (approved.body.result !== "authorization") {
+      throw new Error("Expected browser authorization");
+    }
+    expect(approved.body.connectionId).toBe(pending.connectionId);
+    const { ticket } = await stage(
+      { kind: "custom" },
+      {
+        state: stateOf(approved.body.authorizationUrl),
+        code: randomUUID(),
+        ...(issuer ? { iss: issuer } : {}),
+      },
+    );
+    const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const completed = await finish(
+      actor,
+      { kind: "return", attemptId, ticket },
+      { origin, cookie },
+    );
+    expect(completed.body).toMatchObject({ status: "success" });
+    await expect(
+      receipt(actor, attemptId, { kind: "custom", customConnectorId: id }),
+    ).resolves.toBe(pending.connectionId);
+  },
+);
+
 test("only an unbound pre-upgrade attempt may use the original callback", async () => {
   const actor = owner();
   const { body } = await accept(
@@ -496,6 +555,7 @@ test.each(["success", "error"] as const)(
       [200],
     );
     const { oauthAttemptId: id, authorizationUrl } = started.body;
+    expect(started.body.connectionId).toBe(id);
     expect(authorizationUrl).toBe(
       `${origin}/connectors/oauth/confirm?attemptId=${id}`,
     );

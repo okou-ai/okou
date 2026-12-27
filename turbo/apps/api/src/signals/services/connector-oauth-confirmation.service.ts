@@ -20,6 +20,7 @@ import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorOauthStates as attempts } from "@okouai/db/schema/connector-oauth-state";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
+import { connectorOAuthAccountIds } from "../../lib/connector-oauth-state";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
@@ -222,16 +223,14 @@ export const confirmConnectorAuthorization$ = command(
       return badRequestMessage("Invalid or expired connector authorization");
     }
     set(setConnectorProofCookie$, id, proof.cookie);
-    // Built-in automatic OAuth assigns the account ID at publication.
-    const reservedId = family === "automatic" ? undefined : id;
     return {
       status: 200 as const,
       body: {
         result: "authorization" as const,
         authorizationUrl: approved.authorizationUrl,
         oauthAttemptId: id,
-        connectionId:
-          account.intent === "add" ? reservedId : account.connectionId,
+        connectionId: connectorOAuthAccountIds(family, account, id)
+          .connectionId,
       },
     };
   },
