@@ -193,7 +193,7 @@ async function rpcFixture(boundary: string) {
   await writeFile(join(root, "session.jsonl"), memory.toJsonl());
   const child = spawn(
     process.execPath,
-    ["--import", import.meta.resolve("tsx"), FIXTURE, root, boundary],
+    ["--import", import.meta.resolve("tsx/esm"), FIXTURE, root, boundary],
     {
       cwd: root,
       env: { ...process.env, NODE_COMPILE_CACHE: compileCacheDir },
