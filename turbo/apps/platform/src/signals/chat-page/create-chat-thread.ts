@@ -2210,7 +2210,6 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
-    | "cardArtifactDetails"
     | "resourceCatalog"
     | "refreshArtifactPreviews$"
     | "reloadUsage$"
@@ -2601,27 +2600,17 @@ const onWorkflowsChanged$ = command(
   },
 );
 
-function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(({ set }) => {
-    set(messages.cardArtifactDetails.reload$);
-    set(messages.resourceCatalog.reload$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
-  });
-  const onArtifactsChanged$ = command(({ set }, payload: unknown) => {
-    set(messages.resourceCatalog.invalidateDetail$, payload);
-    return false;
-  });
-  return { onArtifactCatalogChanged$, onArtifactsChanged$ };
-}
-
 function createRunTracking({
   threadId,
   messages,
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
 }: RunTrackingDeps) {
-  const artifactHandlers = createArtifactRealtimeHandlers(messages);
+  const onArtifactsChanged$ = command(({ set }, payload: unknown) => {
+    set(messages.resourceCatalog.invalidateDetail$, payload);
+    set(messages.refreshArtifactPreviews$, payload);
+    return false;
+  });
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
@@ -2630,7 +2619,6 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.cardArtifactDetails.reload$);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
@@ -2643,9 +2631,10 @@ function createRunTracking({
         threadId,
         invalidations: {
           usage: [messages.reloadUsage$],
+          artifactCatalog: [messages.resourceCatalog.reload$],
         },
         handlers: {
-          ...artifactHandlers,
+          onArtifactsChanged$,
           onWorkflowsChanged$,
         },
       },

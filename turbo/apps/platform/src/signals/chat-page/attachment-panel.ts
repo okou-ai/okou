@@ -2,7 +2,27 @@ import { resolveDiagram$ } from "./diagram-attachment.ts";
 import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
-import { command } from "ccstate";
+import { command, computed, state } from "ccstate";
+import {
+  artifactChangedPayloadSchema,
+  artifactChangedTopic,
+} from "@okouai/api-contracts/validators/realtime";
+import { setAblyPayloadLoop$ } from "../realtime.ts";
+import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
+import { createSidebarPreview } from "../artifacts-page/artifact-catalog-preview.ts";
+import { apiClient$ } from "../api-client.ts";
+import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
+import {
+  currentHostedSiteUrl,
+  hostedSiteUrlChanges$,
+} from "../hosted-site-url-changes.ts";
+import {
+  resolveSidebarPreview,
+  shouldRefreshArtifactPreview,
+} from "../attachment-resource-url.ts";
+import { createMessageArtifactReads } from "./chat-artifact-preview.ts";
+import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
+import { isTextPreviewKind } from "../text-preview.ts";
 import { EXIT, visit } from "unist-util-visit";
 import { uuid } from "zod";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
@@ -13,10 +33,7 @@ import {
   classifyChatAttachment,
   previewAttachmentFromUrl,
 } from "./parse-body-blocks.ts";
-import type {
-  ArtifactMetadataRef,
-  ThreadPanelSignals,
-} from "./thread-panel.ts";
+import type { ArtifactMetadataRef, ArtifactRef } from "./thread-panel.ts";
 import {
   canonicalUserMessageFileUrl,
   userMessageFileParts,
@@ -83,37 +100,15 @@ function attachmentReference(id: string) {
   return undefined;
 }
 
-const resolveAttachment$ = command(
+const readMessageAttachment$ = command(
   async (
-    { get, set },
+    { set },
     threadId: string,
     id: string,
-    panel: ThreadPanelSignals,
     signal: AbortSignal,
   ): Promise<ArtifactMetadataRef | undefined> => {
     if (id.startsWith("diagram:")) {
       return set(resolveDiagram$, threadId, id, signal);
-    }
-    const url = attachmentReference(id);
-    if (url) {
-      // A recognizable extension is enough to start the viewer. Its toolbar
-      // waits for the independent ownership and sharing reads.
-      const isReference = id.startsWith("ref:");
-      const preview = isReference ? previewAttachmentFromUrl(url) : undefined;
-      if (preview && classifyChatAttachment(preview) !== "file") {
-        return preview;
-      }
-      const reads = set(panel.artifactDetails.register$, url);
-      const detail = await get(reads.detail$);
-      signal.throwIfAborted();
-      return detail
-        ? {
-            url,
-            filename: detail.filename,
-            contentType: detail.contentType,
-            shareAvailable: isReference && !!detail.owner,
-          }
-        : preview;
     }
     // Only legacy file IDs and URL hashes need the original message.
     if (!id.startsWith("file:") && !id.startsWith("link:")) {
@@ -141,20 +136,134 @@ const resolveAttachment$ = command(
   },
 );
 
-export const setupAttachmentPanel$ = command(
-  async (
-    { set },
-    threadId: string,
-    id: string,
-    panel: ThreadPanelSignals,
-    signal: AbortSignal,
-  ) => {
-    set(panel.artifactDetails.reload$);
-    const ref = await set(resolveAttachment$, threadId, id, panel, signal);
-    signal.throwIfAborted();
-    if (ref) {
-      set(panel.openAttachment$, ref, signal);
+/** A direct reference needs no transcript. Only legacy links and diagrams
+ * need a command to look up an event or own an object URL. */
+export function createAttachmentPanel(
+  threadId: string,
+  id: string,
+  openDiagram$: MermaidDiagramPreviewCommand,
+) {
+  const directUrl = attachmentReference(id);
+  const message$ = state<ArtifactMetadataRef | null | undefined>(undefined);
+  const url$ = computed((get) => {
+    return directUrl ?? get(message$)?.url;
+  });
+  const reads = createMessageArtifactReads(threadId, url$);
+  const source$ = computed(async (get) => {
+    if (!directUrl) {
+      return get(message$);
     }
-    return Boolean(ref);
-  },
-);
+    // Recognizable references can render while the toolbar checks ownership.
+    const reference = id.startsWith("ref:");
+    const preview = reference ? previewAttachmentFromUrl(directUrl) : undefined;
+    if (preview && classifyChatAttachment(preview) !== "file") {
+      return preview;
+    }
+    const detail = await get(reads.detail$);
+    return detail
+      ? {
+          url: directUrl,
+          filename: detail.filename,
+          contentType: detail.contentType,
+          shareAvailable: reference && !!detail.owner,
+        }
+      : (preview ?? null);
+  });
+  // Compare the effective address before requesting a grant. Renaming another
+  // site must leave the current iframe and its local input intact.
+  const currentUrl$ = computed((get) => {
+    const url = get(url$);
+    return (
+      url &&
+      currentHostedSiteUrl(publicAttachmentUrl(url), get(hostedSiteUrlChanges$))
+    );
+  });
+  const preview$ = computed(async (get) => {
+    get(reads.revision$);
+    const url = get(currentUrl$);
+    const source = await get(source$);
+    return url && source
+      ? resolveSidebarPreview(get(apiClient$), url, source.contentType)
+      : null;
+  });
+  const baseUrl$ = computed((get) => {
+    return Promise.resolve(get(url$) ?? location.href);
+  });
+  const preview = createSidebarPreview(
+    preview$,
+    baseUrl$,
+    openDiagram$,
+    threadId,
+  );
+  const resolvedRef$ = computed(
+    async (get): Promise<ArtifactRef | null | undefined> => {
+      const source = await get(source$);
+      if (!source) {
+        return source;
+      }
+      const kind = classifyChatAttachment(source);
+      return {
+        ...source,
+        kind,
+        artifactReads: reads,
+        resourceUrl$: preview.resourceUrl$,
+        imageUrl$: preview.imageUrl$,
+        shareUrl$: preview.shareUrl$,
+        text$: isTextPreviewKind(kind) ? preview.text$ : undefined,
+        markdownTree$: kind === "markdown" ? preview.markdownTree$ : undefined,
+      };
+    },
+  );
+  const ref$ = computed((get) => {
+    // Clear the previous document while looking up a different message.
+    return !directUrl && get(message$) === undefined
+      ? undefined
+      : get(resolvedRef$);
+  });
+  const onChanged$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const change = artifactChangedPayloadSchema.safeParse(payload);
+      if (!change.success) {
+        return false;
+      }
+      await get(reads.detail$);
+      signal.throwIfAborted();
+      set(reads.invalidateDetail$, change.data.artifactId);
+      return false;
+    },
+  );
+  const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
+    if (!directUrl) {
+      const message = await set(readMessageAttachment$, threadId, id, signal);
+      signal.throwIfAborted();
+      set(message$, message ?? null);
+    }
+    const ref = await get(ref$);
+    signal.throwIfAborted();
+    if (!ref) {
+      return;
+    }
+    if (shouldRefreshArtifactPreview(ref.kind)) {
+      set(
+        setAblyPayloadLoop$,
+        {
+          scope: "member",
+          topic: artifactChangedTopic,
+          loopCommand$: onChanged$,
+        },
+        signal,
+      );
+    }
+    set(
+      selectArtifactPreviewSessions$,
+      "sidebar",
+      {
+        url: ref.url,
+        shareAvailable: ref.shareAvailable,
+        artifactShareIdentity$: preview.artifactShareIdentity$,
+      },
+      signal,
+    );
+  });
+  return { ref$, setup$, reads };
+}

@@ -65,11 +65,7 @@ const selectedAttachment$ = computed((get) => {
   if (image) {
     return image.current?.artifactReads;
   }
-  const tool = get(toolPanel$);
-  const target = tool && get(tool.panel.target$);
-  return target?.type === "artifact" && target.source.kind === "attachment"
-    ? target.source.ref.artifactReads
-    : undefined;
+  return get(toolPanel$)?.panel.attachment?.reads;
 });
 
 export const ownedAttachment$ = computed(async (get) => {

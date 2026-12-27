@@ -239,6 +239,16 @@ export function attachmentThumbnailUrl(
   );
 }
 
+/** A poster has no toolbar or separate refresh lifecycle. */
+export async function readPreviewThumbnailSource(
+  client: ApiClientFactory,
+  inputUrl: string,
+) {
+  const url = publicAttachmentUrl(inputUrl);
+  const token = await readPreviewFileToken(client, url, true);
+  return { url: token?.token ?? url, contentType: token?.contentType };
+}
+
 /** Covers only need an image URL, never the interactive preview's controls. */
 export async function readAttachmentThumbnail(
   client: ApiClientFactory,
@@ -270,11 +280,11 @@ function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
     : source.url;
 }
 
-/** The signed-in catalog shares one resolution between the preview and its actions. */
-export async function resolveCatalogPreview(
+/** A sidebar shares one resolution between the preview and its actions. */
+export async function resolveSidebarPreview(
   client: ApiClientFactory,
   url: string,
-  contentType: string,
+  contentType?: string,
 ) {
   const token = isEditableHostedSiteUrl(url)
     ? await readHostedSiteToken(client, url)
@@ -282,8 +292,12 @@ export async function resolveCatalogPreview(
   const resourceUrl = token?.token ?? url;
   return {
     resourceUrl,
-    imageUrl: resolveBrowserImageUrl({ url: resourceUrl, contentType }),
+    imageUrl: resolveBrowserImageUrl({
+      url: resourceUrl,
+      contentType: contentType ?? token?.contentType,
+    }),
     shareUrl: token ? token.publicUrl : url,
+    artifactShareIdentity: token?.artifactShareIdentity,
   };
 }
 
@@ -291,7 +305,6 @@ interface AttachmentPreviewOptions {
   readonly contentType?: string;
   readonly showErrorToast?: boolean;
   readonly resolvedToken?: AttachmentPresignedToken;
-  readonly refreshOnArtifactChange?: boolean;
   readonly thumbnailSize?: AttachmentThumbnailSize;
 }
 
@@ -304,7 +317,6 @@ export function createAttachmentPreviewSignals(
     contentType,
     resolvedToken,
     showErrorToast = true,
-    refreshOnArtifactChange = true,
     // 2x Retina default for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
     thumbnailSize = { width: 400, height: 360 },
   } = options;
@@ -314,11 +326,6 @@ export function createAttachmentPreviewSignals(
     set(refreshVersion$, (version) => {
       return version + 1;
     });
-  });
-  const refreshOnArtifactChange$ = command(({ set }) => {
-    if (refreshOnArtifactChange) {
-      set(refresh$);
-    }
   });
   const presignedToken$ = resolvedToken
     ? computed(() => {
@@ -359,7 +366,6 @@ export function createAttachmentPreviewSignals(
   });
   return {
     refresh$,
-    refreshOnArtifactChange$,
     linkUrl$: resourceUrl$,
     presignedToken$,
     resourceUrl$,
@@ -378,7 +384,6 @@ export type AttachmentPreviewSignals = ReturnType<
 interface AttachmentPreviewSource {
   readonly url: string;
   readonly contentType?: string;
-  readonly refreshOnArtifactChange?: boolean;
   readonly preview?: AttachmentPreviewSignals;
 }
 
@@ -394,7 +399,6 @@ export function attachmentPreviewSignalsFor(
     source.preview ??
     createAttachmentPreviewSignals(source.url, {
       contentType: source.contentType,
-      refreshOnArtifactChange: source.refreshOnArtifactChange,
     })
   );
 }

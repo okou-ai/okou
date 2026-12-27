@@ -49,7 +49,7 @@ type AgentActivitySignals = ReturnType<typeof createAgentActivity>;
 export interface MessageListSignals {
   readonly cardInputReceipts$: CardInputReceipts;
   readonly syncVisibleRows$: Command<void, []>;
-  readonly refreshArtifactPreviews$: Command<void, []>;
+  readonly refreshArtifactPreviews$: Command<void, [unknown]>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly scroll: ReturnType<typeof createChatThreadScrollSignals>;

@@ -6,75 +6,92 @@ import { accept } from "../../lib/accept.ts";
 import { messageArtifactKey } from "../../views/okou-page/attachment-url.ts";
 import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
-import { artifactCatalogReload$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 
 type MessageArtifactRead = Computed<Promise<MessageArtifactDetail | null>>;
 export interface MessageArtifactReads {
   readonly beginOpen$: Command<AbortSignal, AbortSignal[]>;
+  readonly invalidateDetail$: Command<boolean, [string]>;
   readonly detail$: MessageArtifactRead;
   readonly item$: Computed<Promise<ChatArtifactPreviewItem | undefined>>;
 }
 export const emptyPreviewItem$ = computed(() => {
   return Promise.resolve(undefined);
 });
-/** Each owner deduplicates its own per-link reads. */
-export function createMessageArtifactDetails(
+/** One URL read for metadata, ownership, quotes and the optional Drive toolbar. */
+export function createMessageArtifactReads(
   threadId: string,
-  mode: "live" | "snapshot" = "live",
+  source: string | Computed<string | undefined>,
+  beginOpen$ = resetSignal(),
 ) {
-  const detailReload$ = state(0);
-  const beginOpen$ = resetSignal();
-  const registry = createCardSignalsRegistry(
-    messageArtifactKey,
-    (url: string): MessageArtifactReads => {
-      const detail$: MessageArtifactRead = computed(async (get) => {
-        if (!isPreviewableChatUrl(url)) {
-          return null;
-        }
-        if (mode === "live") {
-          get(artifactCatalogReload$);
-        }
-        get(detailReload$);
-        const result = await accept(
-          get(apiClient$)(artifactReferencesContract).byUrl({ query: { url } }),
-          [200, 404],
-          undefined,
-          { showErrorToast: false },
-        );
-        return result.status === 200 ? result.body : null;
-      });
-      // Only the open preview's action bar subscribes to the viewing chat's selected Drive account.
-      const item$ = computed(async (get) => {
-        const detail = await get(detail$);
-        const item = ownedPreviewItem(detail);
-        if (!item?.file.artifactId || !detail?.owner) {
-          return item;
-        }
-        const result = await accept(
-          get(apiClient$)(artifactReferencesContract).driveStatus({
-            params: { publicationId: detail.owner.publicationId },
-            query: { chatThreadId: threadId },
-          }),
-          [200, 404],
-          undefined,
-          { showErrorToast: false },
-        );
-        const drive = result.status === 200 ? result.body : null;
-        return drive ? { file: { ...item.file, ...drive } } : item;
-      });
-      return { detail$, item$, beginOpen$ };
-    },
-  );
+  const revision$ = state(0);
+  // Ably only carries an ID. Unopened links must stay lazy when another
+  // artifact changes. Only route notifications to a known publication.
+  const publication$ = computed((get): { artifactId?: string } => {
+    get(revision$);
+    return {};
+  });
+  const detail$: MessageArtifactRead = computed(async (get) => {
+    const url = typeof source === "string" ? source : get(source);
+    if (!url || !isPreviewableChatUrl(url)) {
+      return null;
+    }
+    const publication = get(publication$);
+    const result = await accept(
+      get(apiClient$)(artifactReferencesContract).byUrl({ query: { url } }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    const detail = result.status === 200 ? result.body : null;
+    publication.artifactId = detail?.owner?.artifactId;
+    return detail;
+  });
+  // Only the open preview's action bar subscribes to the viewing chat's selected Drive account.
+  const item$ = computed(async (get) => {
+    const detail = await get(detail$);
+    const item = ownedPreviewItem(detail);
+    if (!item?.file.artifactId || !detail?.owner) {
+      return item;
+    }
+    const result = await accept(
+      get(apiClient$)(artifactReferencesContract).driveStatus({
+        params: { publicationId: detail.owner.publicationId },
+        query: { chatThreadId: threadId },
+      }),
+      [200, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+    const drive = result.status === 200 ? result.body : null;
+    return drive ? { file: { ...item.file, ...drive } } : item;
+  });
   return {
-    register$: registry.register$,
-    reload$: command(({ set }) => {
-      set(detailReload$, (n) => {
-        return n + 1;
+    detail$,
+    item$,
+    beginOpen$,
+    revision$: computed((get) => {
+      return get(revision$);
+    }),
+    invalidateDetail$: command(({ get, set }, artifactId: string) => {
+      if (artifactId !== get(publication$).artifactId) {
+        return false;
+      }
+      set(revision$, (value) => {
+        return value + 1;
       });
+      return true;
     }),
   };
+}
+
+/** Repeated links in a transcript or gallery share their reads. */
+export function createMessageArtifactDetails(threadId: string) {
+  const beginOpen$ = resetSignal();
+  return createCardSignalsRegistry(messageArtifactKey, (url: string) => {
+    return createMessageArtifactReads(threadId, url, beginOpen$);
+  });
 }
 
 export interface ChatArtifactPreviewItem {

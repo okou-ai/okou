@@ -1,3 +1,4 @@
+import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import type {
   createMessageArtifactDetails,
   MessageArtifactReads,
@@ -14,6 +15,7 @@ import {
 } from "../text-preview.ts";
 import {
   attachmentThumbnailUrl,
+  readPreviewThumbnailSource,
   createAttachmentPreviewSignals,
   type AttachmentThumbnailSource,
   shouldRefreshArtifactPreview,
@@ -23,6 +25,7 @@ import {
   createImageLoadSignals,
   type ImageLoadSignals,
 } from "../image-load.ts";
+import { apiClient$ } from "../api-client.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
 import { isOfficeFilePreview } from "../../views/okou-page/office-file-preview.ts";
 
@@ -76,7 +79,7 @@ export type ArtifactCardSignalsRegistry = CardSignalsRegistry<
   ArtifactDescriptor,
   ArtifactSignals
 > & {
-  readonly refresh$: Command<void, []>;
+  readonly refresh$: Command<void, [unknown]>;
 };
 
 // 2x Retina target for the w-[min(100%,400px)] aspect-[16/10] media card cover.
@@ -88,7 +91,6 @@ export function createArtifactSignals(
 ): ArtifactSignals {
   const preview = createAttachmentPreviewSignals(descriptor.url, {
     contentType: descriptor.contentType,
-    refreshOnArtifactChange: shouldRefreshArtifactPreview(descriptor.kind),
   });
   const descriptor$ = computed(async (get): Promise<ArtifactDescriptor> => {
     if (descriptor.kind !== "file" || !artifactReads) {
@@ -119,17 +121,14 @@ export function createArtifactSignals(
     }
     let url = (await get(preview.presignedToken$))?.previewImageUrl;
     if (!url && artifactReads) {
-      const result = await get(artifactReads.detail$);
-      const metadata = result?.preview;
+      const metadata = (await get(artifactReads.detail$))?.preview;
       if (metadata?.kind === "video") {
         url = metadata.posterUrl;
       } else if (metadata && "coverUrl" in metadata) {
         url = metadata.coverUrl;
       }
     }
-    return url
-      ? await get(createAttachmentPreviewSignals(url).thumbnailSource$)
-      : undefined;
+    return url ? readPreviewThumbnailSource(get(apiClient$), url) : undefined;
   });
   const previewImageUrl$ = computed(async (get) => {
     const source = await get(previewImageSource$);
@@ -180,9 +179,19 @@ export function createArtifactCardSignalsRegistry(
         reads: set(details.register$, descriptor.url),
       });
     }),
-    refresh$: command(({ get, set }) => {
-      for (const artifact of get(registry.values$)) {
-        set(artifact.refreshOnArtifactChange$);
+    refresh$: command(({ get, set }, payload: unknown) => {
+      const change = artifactChangedPayloadSchema.safeParse(payload);
+      if (!change.success) {
+        return;
+      }
+      for (const card of get(registry.values$)) {
+        if (
+          card.artifactReads &&
+          shouldRefreshArtifactPreview(card.kind) &&
+          set(card.artifactReads.invalidateDetail$, change.data.artifactId)
+        ) {
+          set(card.refresh$);
+        }
       }
     }),
   };

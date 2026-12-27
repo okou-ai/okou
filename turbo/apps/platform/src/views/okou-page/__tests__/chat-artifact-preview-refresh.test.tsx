@@ -32,12 +32,14 @@ function previewUrl(version: number) {
 }
 
 async function setupPublication(
-  source: "site" | "reference" | "snapshot" | "deployment",
+  source: "site" | "cover" | "reference" | "snapshot" | "deployment",
   resolveUrl: (version: number) => string | Promise<string> = previewUrl,
+  extraContent = "",
 ) {
   let version = 1;
+  const reads = { details: 0 };
   const canonicalUrl =
-    source === "site"
+    source === "site" || source === "cover"
       ? "https://release-report.okou.app/"
       : source === "deployment"
         ? `https://dpl-${FILE_ID}.okou.app/`
@@ -77,6 +79,7 @@ async function setupPublication(
       };
     },
     artifactRuns: () => {
+      reads.details++;
       return [
         artifactRun({
           artifactId: ARTIFACT_ID,
@@ -92,7 +95,7 @@ async function setupPublication(
         id: "release-report-message",
         createdAt: "2026-09-01T12:00:00.000Z",
         role: "assistant",
-        content: `![${FILENAME}](${canonicalUrl})`,
+        content: `![${FILENAME}](${canonicalUrl})${extraContent}`,
         runId: NAVIGATION_ARTIFACT_RUN_ID,
         seqId: 1,
       },
@@ -111,6 +114,11 @@ async function setupPublication(
     const resolvedVersion = params.publicSlug.startsWith("dpl-") ? 1 : version;
     return respond(200, {
       url: await resolveUrl(resolvedVersion),
+      ...(source === "cover"
+        ? {
+            previewImageUrl: `https://cdn.okou.io/artifacts/reports/previews/cover-v${resolvedVersion}.png`,
+          }
+        : {}),
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
   });
@@ -136,6 +144,7 @@ async function setupPublication(
   });
   return {
     catalog,
+    reads,
     publish: async (
       nextVersion: number,
       delivery: "publication" | "artifact" = "publication",
@@ -181,14 +190,19 @@ async function closePreview() {
 
 test("Publishing another file keeps the open message website on its current preview URL", async () => {
   let grant = 0;
-  const { catalog } = await setupPublication("site", () => {
-    return previewUrl(++grant);
-  });
+  const { catalog, reads } = await setupPublication(
+    "site",
+    () => {
+      return previewUrl(++grant);
+    },
+    "\n\n[Unopened report](https://unopened-report.okou.app/)",
+  );
   await openPreview("message");
   const frame = await screen.findByTestId("artifact-sidebar-body-html");
   const url = frame.getAttribute("src");
   const resources = await openResources();
   await within(resources).findByText(TITLE);
+  const before = { ...reads, grant };
   const other = artifactSummary(crypto.randomUUID(), "file", "Appendix.pdf");
   catalog.push(other);
   await act(() => {
@@ -198,6 +212,31 @@ test("Publishing another file keeps the open message website on its current prev
   await within(resources).findByText(other.title);
   expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
   expect(frame).toHaveAttribute("src", url);
+  expect({ ...reads, grant }).toStrictEqual(before);
+});
+
+test("The website card follows its own publication without a catalog notification", async () => {
+  const publication = await setupPublication("site");
+  const card = await screen.findByTestId("attachment-preview-html");
+  await waitFor(() => {
+    expect(card.querySelector("iframe")).toHaveAttribute("src", previewUrl(1));
+  });
+  await publication.publish(2, "artifact");
+  await waitFor(() => {
+    expect(card.querySelector("iframe")).toHaveAttribute("src", previewUrl(2));
+  });
+});
+
+test("A republished website replaces the card screenshot even when its preview grant supplies the cover", async () => {
+  const publication = await setupPublication("cover");
+  const card = await screen.findByTestId("attachment-preview-html");
+  await waitFor(() => {
+    expect(card.querySelector("img")?.src).toContain("cover-v1.png");
+  });
+  await publication.publish(2, "artifact");
+  await waitFor(() => {
+    expect(card.querySelector("img")?.src).toContain("cover-v2.png");
+  });
 });
 
 test.each([

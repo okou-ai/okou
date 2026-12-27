@@ -1,6 +1,6 @@
 import type { ArtifactDetail } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { command, computed } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import type { ArtifactCatalogSelection } from "./create-artifact-catalog-signals.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { createMarkdownPreviewTree } from "../markdown-preview-tree.ts";
@@ -9,7 +9,7 @@ import { fetchPreviewText } from "../text-preview.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client.ts";
 import { panelSession$ } from "../chat-page/panel-location.ts";
-import { resolveCatalogPreview } from "../attachment-resource-url.ts";
+import { resolveSidebarPreview } from "../attachment-resource-url.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -101,7 +101,26 @@ export function createCatalogArtifactPreviewSignals(
       "file" in detail
         ? source.url
         : currentHostedSiteUrl(source.url, get(hostedSiteUrlChanges$));
-    return resolveCatalogPreview(get(apiClient$), url, source.contentType);
+    return resolveSidebarPreview(get(apiClient$), url, source.contentType);
+  });
+  return createSidebarPreview(
+    preview$,
+    markdownBaseUrl$,
+    openDiagram$,
+    threadId,
+  );
+}
+
+export function createSidebarPreview(
+  preview$: Computed<
+    Promise<Awaited<ReturnType<typeof resolveSidebarPreview>> | null>
+  >,
+  markdownBaseUrl$: Computed<Promise<string>>,
+  openDiagram$: MermaidDiagramPreviewCommand,
+  threadId?: string,
+) {
+  const artifactShareIdentity$ = computed(async (get) => {
+    return (await get(preview$))?.artifactShareIdentity ?? null;
   });
   const resourceUrl$ = computed(async (get) => {
     return (await get(preview$))?.resourceUrl ?? null;
@@ -121,6 +140,7 @@ export function createCatalogArtifactPreviewSignals(
   });
   return {
     resourceUrl$,
+    artifactShareIdentity$,
     imageUrl$,
     shareUrl$,
     text$,

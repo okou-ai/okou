@@ -5,6 +5,7 @@ import {
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import {
   openToolArtifact$,
+  toolAttachment$,
   type ToolPanel,
 } from "../../signals/chat-page/tool-panel.ts";
 import { ChatFeedbackSelection } from "./chat-feedback-selection.tsx";
@@ -166,11 +167,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-export function ThreadArtifactUnavailable({
-  thread,
-}: {
-  readonly thread: ToolPanel;
-}) {
+function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
@@ -485,22 +482,23 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-function AttachmentPanel({
-  thread,
-  target,
-}: {
-  thread: ToolPanel;
-  target: ThreadPanelTarget;
-}) {
+function AttachmentPanel({ thread }: { thread: ToolPanel }) {
+  const attachment = useLastLoadable(toolAttachment$);
   const active = useGet(thread.panel.fullscreen$);
   const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
   const close = useClosePanel(thread.panel.close$);
-  if (target.type !== "artifact" || target.source.kind !== "attachment") {
+  if (
+    attachment.state === "hasError" ||
+    (attachment.state === "hasData" && attachment.data === null)
+  ) {
+    return <ThreadArtifactUnavailable thread={thread} />;
+  }
+  if (attachment.state !== "hasData" || !attachment.data) {
     return null;
   }
   return (
     <ArtifactSidebar
-      artifactRef={target.source.ref}
+      artifactRef={attachment.data}
       readOwner$={thread.panel.readArtifactOwner$}
       thread={thread}
       fullscreenState={{ active, toggle }}
@@ -522,8 +520,8 @@ export function ThreadPanelSlot({
     case "artifact": {
       return (
         <>
-          {target.source.kind === "attachment" ? (
-            <AttachmentPanel thread={thread} target={target} />
+          {target.source === "attachment" ? (
+            <AttachmentPanel thread={thread} />
           ) : (
             <ThreadArtifactDetail key={thread.threadId} thread={thread} />
           )}

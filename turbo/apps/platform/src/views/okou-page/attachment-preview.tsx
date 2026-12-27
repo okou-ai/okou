@@ -17,6 +17,7 @@ import {
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
+import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
   lightboxUrl$,
@@ -443,6 +444,9 @@ export function SitePreviewContent({
   title: string;
   unavailable?: ReactNode;
 }) {
+  // Resolve the publication ID for live updates independently of the cover.
+  // A screenshot from the preview grant can render even if metadata fails.
+  useLoadable(signals.artifactReads?.detail$ ?? emptyPreviewItem$);
   const image = useLastLoadable(signals.previewImageUrl$);
   if (unavailable) {
     return unavailable;

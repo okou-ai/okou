@@ -69,7 +69,7 @@ const readGallery$ = command(
     signal.throwIfAborted();
     const { candidates, shareAvailable } = gallery;
     const { threadId } = location;
-    const details = createMessageArtifactDetails(threadId, "snapshot");
+    const details = createMessageArtifactDetails(threadId);
 
     const entries = await Promise.allSettled(
       [...candidates].map(async ([id, item]) => {

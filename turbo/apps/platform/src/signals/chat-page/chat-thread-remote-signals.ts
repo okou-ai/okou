@@ -58,13 +58,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 
 interface ChatThreadRealtimeInvalidations {
   readonly usage: RealtimeInvalidationCommands;
+  readonly artifactCatalog: RealtimeInvalidationCommands;
 }
 
 interface ChatThreadRealtimeHandlers {
-  readonly onArtifactCatalogChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly onArtifactsChanged$: Command<boolean, [unknown]>;
   readonly onWorkflowsChanged$: Command<
     Promise<boolean> | boolean,
@@ -184,9 +181,10 @@ export const subscribeChatThreadRealtime$ = command(
   ): void => {
     const subscriptions: ChatRealtimeSubscription[] = [
       {
-        kind: "command",
+        kind: "invalidate",
+        scope: "member",
         topic: chatArtifactCatalogChangedEvent(threadId),
-        loopCommand$: handlers.onArtifactCatalogChanged$,
+        invalidations: invalidations.artifactCatalog,
       },
       {
         kind: "invalidate",
