@@ -76,8 +76,9 @@ private fun accountProfileClerkTheme(muted: Color, line: Color): ClerkTheme {
     return ClerkTheme(
         colors =
             ClerkColors(
-                primary = okou.primaryAction,
-                primaryForeground = okou.onPrimaryAction,
+                // Clerk shares primary between text actions (Add email) and filled buttons (Save).
+                primary = okou.tokens.brandText,
+                primaryForeground = colors.background,
                 background = colors.background,
                 foreground = colors.onBackground,
                 input = okou.fieldFill.compositeOver(colors.background),

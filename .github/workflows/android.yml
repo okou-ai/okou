@@ -12,7 +12,6 @@ permissions:
   contents: read
 
 env:
-  npm_config_audit: false
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
   OKOU_ANDROID_CI_VERSION_CODE: "1"
   # Match the hosted Android publishing build's Gradle heap and 4 CI workers.
@@ -52,12 +51,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 32
-          # The selector compares complete Git trees, so only its scripts and workflows need checkout.
+          # Check Web color drift even on CSS-only changes without starting the Android builds.
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            .github/actions/detect-release
-            .github/scripts/checks
-            .github/workflows
-            android/scripts
+            /.github/actions/detect-release/
+            /.github/scripts/checks/
+            /.github/workflows/
+            /android/scripts/
+            /android/core/ui/src/main/kotlin/ai/okou/android/designsystem/foundations/OkouColorTokens.generated.kt
+            /turbo/packages/ui/src/styles/globals.css
+            /turbo/apps/platform/src/views/css/index.css
           persist-credentials: false
       - uses: ./.github/actions/detect-release
         id: release
@@ -81,6 +84,9 @@ jobs:
           for script in android/scripts/*.sh; do bash -n "$script"; done
           shellcheck android/scripts/*.sh
           python3 android/scripts/ci-changed.test.py
+      - name: Verify generated Android palette
+        if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
+        run: python3 android/scripts/sync-design-tokens.py --check
       - name: Select Android checks
         id: changes
         if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
@@ -445,17 +451,6 @@ jobs:
       - *restore-android-r2
       - *start-r2-gradle-cache
       - *android-sdk
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: android/scripts/theme/package.json
-      - name: Verify generated Android palette
-        working-directory: android
-        run: |
-          pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
-          node scripts/theme/generate.mjs --check
       - name: Run source checks and Debug lint
         working-directory: android
         run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
