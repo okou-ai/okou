@@ -12,6 +12,7 @@ import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
@@ -120,8 +121,8 @@ fun OpenSourceLicensesReadStatus(failed: Boolean) {
 @Composable
 fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
     val catalog = visit.catalog
-    if (catalog == null) {
-        OpenSourceLicensesReadStatus(visit.result?.isFailure == true)
+    if (visit.result?.isFailure == true) {
+        OpenSourceLicensesReadStatus(failed = true)
         return
     }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
@@ -129,8 +130,8 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
         val query = search.committedText.trim()
         val entries =
             remember(catalog, query) {
-                if (query.isEmpty()) catalog.entries
-                else catalog.entries.filter { it.matches(query) }
+                val all = catalog?.entries.orEmpty()
+                if (query.isEmpty()) all else all.filter { it.matches(query) }
             }
         val searchFocus = remember { FocusRequester() }
         val rowFocus = remember { FocusRequester() }
@@ -147,7 +148,7 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
         val restore =
             Modifier.restoreDirectoryFocus(
                 visit.returnFocus,
-                ready = true,
+                ready = catalog != null,
                 visit.position,
                 rowFocus,
                 searchFocus,
@@ -166,7 +167,22 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                         if (search.clear()) visit.position.requestScrollToItem(0)
                     },
                 modifier = Modifier.padding(horizontal = 16.dp).focusRequester(searchFocus),
+                enabled = catalog != null,
             )
+            if (catalog == null) {
+                if (rememberPreparationSkeleton(preparing = true)) {
+                    Column(Modifier.padding(horizontal = OkouControl.pageInset)) {
+                        SettingsGroup {
+                            repeat(4) { index ->
+                                if (index > 0)
+                                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                                SettingsRowPlaceholder()
+                            }
+                        }
+                    }
+                }
+                return@Column
+            }
             val bottomInset = rememberPageBottomInset()
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
                 val viewport = maxHeight - bottomInset.height

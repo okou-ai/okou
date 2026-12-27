@@ -12,6 +12,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedback
@@ -69,6 +70,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
@@ -168,9 +170,8 @@ fun ConnectorDetails(
     val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
-    val showsAddAccount =
-        hasAccountContent &&
-            (detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true)
+    val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
+    val showsAddAccount = hasAccountContent && hasMethod
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
     val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
@@ -519,15 +520,14 @@ fun ConnectorDetails(
                         }
                         val accountsLoaded = detail != null && hasAccountContent
                         val showsPermissions = detail?.hasPermissions == true
+                        val awaitingAction =
+                            if (detail == null) detailFailure == null && startupRecovery == null
+                            else hasMethod && !hasAccountContent && state.accounts.failure == null
                         // iOS `ComposerConnectorDetail`'s hero card: the logo tile, the name and
                         // what the connector does, then Connect (or Add account) and Permissions.
                         OkouSurfaceCard {
                             Box(Modifier.fillMaxWidth()) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(OkouSpace.xl),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-                                ) {
+                                ConnectorHeroContent {
                                     ConnectorVisualIcon(entry.visual)
                                     Column(
                                         Modifier.fillMaxWidth(),
@@ -577,8 +577,20 @@ fun ConnectorDetails(
                                         )
                                     }
                                     val showsAccountAction = accountsLoaded && showsAddAccount
-                                    if (showsAccountAction || showsPermissions) {
+                                    if (showsAccountAction || showsPermissions || awaitingAction) {
                                         ConnectorHeroActions { buttonModifier ->
+                                            if (awaitingAction) {
+                                                val startedAt =
+                                                    if (detail == null) state.detail.startedAt
+                                                    else state.accounts.startedAt
+                                                ConnectorActionSkeleton(
+                                                    buttonModifier,
+                                                    visible =
+                                                        rememberContentPresentationSkeleton(
+                                                            startedAt,
+                                                        ),
+                                                )
+                                            }
                                             if (showsAccountAction) {
                                                 val first = accounts.isEmpty()
                                                 OkouActionButton(
@@ -1298,26 +1310,40 @@ private fun CustomConnectorDeleteDialog(
     }
 }
 
-/** The hero card's outline while the connector loads: tile, name and one line of description. */
+@Composable
+private fun ConnectorHeroContent(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(OkouSpace.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ConnectorActionSkeleton(modifier: Modifier, visible: Boolean = true) {
+    val slot = modifier.height(OkouControl.minimumTarget)
+    if (visible) OkouSkeletonBlock(slot, cornerRadius = OkouControl.minimumTarget / 2)
+    else Spacer(slot)
+}
+
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
     val tile = OkouControl.logoTileLarge
     OkouSurfaceCard(modifier.semantics { contentDescription = label }) {
-        Column(
-            Modifier.fillMaxWidth().padding(OkouSpace.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-        ) {
+        ConnectorHeroContent {
             OkouSkeletonBlock(Modifier.size(tile), cornerRadius = tile * 0.27f)
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             ) {
-                OkouSkeletonBlock(Modifier.widthIn(max = 160.dp).fillMaxWidth().height(20.dp))
-                OkouSkeletonBlock(Modifier.widthIn(max = 240.dp).fillMaxWidth().height(14.dp))
+                OkouSkeletonLine(okouTitle3(GeistFontFamily).lineHeight, Modifier.width(160.dp))
+                OkouSkeletonLine(connectorFeedbackType().lineHeight, Modifier.width(240.dp))
             }
+            ConnectorHeroActions { ConnectorActionSkeleton(it) }
         }
     }
 }

@@ -86,7 +86,10 @@ with destructive `Sign out` last.
     positions; Personal instructions opens as a sheet over Overview.
   - **Loading, empty, and failed states:** First loads use shared `skeleton`
     grey outlines matching real row metrics with one shared shimmer (static
-    under reduced motion). Empty child pages use the shared empty state (`24dp`
+    under reduced motion). Preserve the search area for licenses and the
+    search and maintainer controls for feature switches. Show icon and
+    switch slots for data tools and total, bar and breakdown slots for
+    credit balances. Empty child pages use the shared empty state (`24dp`
     `OnSurfaceVariant` glyph on a `52dp` `state-hover` circle, `bodyLarge`
     Medium title, `bodyMedium` `OnSurfaceVariant` description, centered up to
     `300dp` wide). Failed reads stay muted status (`OnSurfaceVariant`), never
@@ -305,6 +308,8 @@ ID is absent).
 
 ## Verification
 
+- On Android, check the loading and loaded search controls align at large
+  text sizes. Check data tools and balance cards retain their row structure.
 - Verify `Sign out` on both Android and iOS: destructive styling, `"Sign out of
   Okou?"` confirmation dialog, focus/state preservation after `Cancel`, and
   failure feedback when sign-out fails.

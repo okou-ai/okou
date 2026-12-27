@@ -3,7 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSegmentedItem
-import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -587,7 +587,7 @@ private fun SqliteTableDetailContent(
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (val state = loadState) {
-                    SqliteTableLoadState.Loading -> SqliteTableLoadingSkeleton()
+                    SqliteTableLoadState.Loading -> SqliteTableLoadingSkeleton(overlay.schemaObject)
                     SqliteTableLoadState.Failed ->
                         Box(
                             Modifier.fillMaxSize().pageBottomInset(),
@@ -862,28 +862,52 @@ private fun SqliteSchemaSheet(
 }
 
 @Composable
-private fun SqliteTableLoadingSkeleton() {
+private fun SqliteTableLoadingSkeleton(table: SqliteSchemaObject) {
     val visible = rememberPreparationSkeleton(preparing = true)
     if (!visible) return
     val interactive = LocalDestinationInteractive.current
     val loadingLabel = stringResource(MediaR.string.artifact_preview_loading)
+    val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
+    // Bound work on wide tables until actual cell values determine the column widths.
+    val columns = table.columns.size.coerceIn(1, 4)
     Column(
         Modifier.fillMaxSize()
-            .padding(16.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = loadingLabel
                 if (interactive) liveRegion = LiveRegionMode.Polite
             }
             .testTag("artifact_sqlite_table_loading"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        for (width in SqliteSkeletonLineWidths) {
-            OkouSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+        repeat(6) { index ->
+            val header = index == 0
+            if (!header)
+                HorizontalDivider(thickness = OkouSpace.hairline, color = colors.outlineVariant)
+            val fill =
+                when {
+                    header -> okou.fillSelected
+                    index % 2 == 0 -> okou.fillHover
+                    else -> colors.background
+                }
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(fill)
+                    .heightIn(
+                        min = if (header && table.rowCount != 1) TableHeaderMinHeight else 0.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(columns) {
+                    OkouSkeletonLine(
+                        MaterialTheme.typography.bodyMedium.lineHeight,
+                        Modifier.weight(1f).padding(StructuredTableCellPadding),
+                        Modifier.fillMaxWidth(if (header) .55f else .8f),
+                    )
+                }
+            }
         }
     }
 }
-
-private val SqliteSkeletonLineWidths = listOf(0.55f, 0.92f, 0.84f, 0.90f, 0.72f, 0.86f)
 
 private fun formatSqliteCellText(
     cell: SqliteCellValue,

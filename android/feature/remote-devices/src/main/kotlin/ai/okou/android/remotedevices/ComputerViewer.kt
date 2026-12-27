@@ -109,28 +109,37 @@ internal fun ComputerSessionActions(
     val modes = state.offeredSessions(device)
     if (modes.isEmpty()) return
     val ready = enabled && LocalDestinationInteractive.current && rememberDestinationResumed()
-    val button: @Composable (ComputerMode, Modifier) -> Unit = { mode, m ->
-        ComputerModeButton(
-            mode = mode,
-            filled = mode == ComputerMode.Desktop,
-            enabled = ready && state.sessionHost(device, mode) != null,
-            onClick = { onOpen(mode) },
-            modifier = m,
-        )
+    ComputerSessionLayout(modifier) { button ->
+        modes.forEach { mode ->
+            ComputerModeButton(
+                mode = mode,
+                filled = mode == ComputerMode.Desktop,
+                enabled = ready && state.sessionHost(device, mode) != null,
+                onClick = { onOpen(mode) },
+                modifier = button,
+            )
+        }
     }
+}
+
+@Composable
+internal fun ComputerSessionLayout(
+    modifier: Modifier = Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
     if (LocalDensity.current.fontScale > 1.3f) {
         Column(
             modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            modes.forEach { button(it, Modifier.fillMaxWidth()) }
+            content(Modifier.fillMaxWidth())
         }
     } else {
         Row(
             modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            modes.forEach { button(it, Modifier.weight(1f)) }
+            content(Modifier.weight(1f))
         }
     }
 }

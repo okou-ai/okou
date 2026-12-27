@@ -36,9 +36,9 @@ Both Android and iOS surface artifact search inside the `Artifacts` category of
     `file-archive`, SQLite database `database`.
   - Group artifacts newest-first by local generation day (`Today`, `Yesterday`,
     localized month/day, year when different; omitting weekdays and empty
-    groups), displaying local clock time per row. Initial loading uses a 4-row
-    segmented skeleton (`8dp` below filter strip); pagination appends a trailing
-    placeholder (`2dp` segmented gap).
+    groups), displaying local clock time per row. Initial loading shows a day
+    heading placeholder above four segmented rows. Pagination appends a
+    trailing placeholder (`2dp` segmented gap).
   - File-kind photos, videos, and PDFs returned under `All` or `Files` keep
     their file row type/icon and open in the image, video, or PDF viewer based
     on resolved media type. Audio remains reachable in `All`, search, and mixed
@@ -401,6 +401,8 @@ conversation's [composer draft](composer.md#quoted-passages).
 
 ## Verification
 
+- On Android, check that the first artifact starts at the same height before
+  and after its date arrives. Check that pagination adds no extra heading.
 - Verify shared artifact URL recognition (canonical, authenticated uploads, CDN,
   hosted sites, official templates), `Search` placeholder in Workspace Search
   `Artifacts` on both platforms, shared collapsed-work `Deliverables (N)` +

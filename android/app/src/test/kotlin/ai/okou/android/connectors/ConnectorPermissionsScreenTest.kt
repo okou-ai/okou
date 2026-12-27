@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.*
@@ -29,6 +30,24 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     private fun assertOtherUntouched(model: ConnectorModel) = onIdle {
         assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
+    }
+
+    @Test
+    fun permissionSearchEnablesInPlaceWhenTheCatalogArrives() {
+        val release = CountDownLatch(1)
+        releaseLatches(release) {
+            withEditor(animationScale = 0f, configure = { it.firewallCatalogGate = release }) {
+                fixture,
+                _ ->
+                compose.awaitNode(hasContentDescription("Loading permissions…"))
+                val search = desc("Search permissions")
+                val before = search.assertIsNotEnabled().bounds()
+                assertMissing("Apply")
+                release.signalAndAwait { compose.waitText("Calendar") }
+                assertEquals(before, search.assertIsEnabled().bounds())
+                assertTrue(fixture.firewallWrites.isEmpty())
+            }
+        }
     }
 
     @Test

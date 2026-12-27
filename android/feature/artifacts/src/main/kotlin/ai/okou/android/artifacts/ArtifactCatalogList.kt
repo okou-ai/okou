@@ -233,12 +233,16 @@ fun ArtifactCatalogBody(
                 contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
                 if (showSkeleton) {
+                    item {
+                        WorkspaceSearchGroupHeading(
+                            label = null,
+                            Modifier.padding(horizontal = 16.dp),
+                            topPadding = 8.dp,
+                        )
+                    }
                     val count = 4
                     items(count) { index ->
-                        ArtifactRowPlaceholder(
-                            segmented = SegmentedRowPosition(index, count),
-                            topOffset = 8.dp,
-                        )
+                        ArtifactRowPlaceholder(segmented = SegmentedRowPosition(index, count))
                     }
                 }
                 if (empty) {

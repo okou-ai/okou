@@ -238,6 +238,9 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             assertTrue("Large-font skeleton height was ${first.height}", first.height > 80.dp)
             releaseCatalog.signalAndAwait { awaitText(fixture.checklist.title) }
             assertFalse(hasSkeletons())
+            val loaded = compose.onAllNodes(hasTestTag("artifact_row"))[0].displayedBounds()
+            assertEquals(first.left, loaded.left)
+            assertEquals(first.top.value, loaded.top.value, 1f)
         }
     }
 

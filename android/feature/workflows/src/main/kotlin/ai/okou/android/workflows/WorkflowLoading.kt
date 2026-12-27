@@ -33,7 +33,10 @@ fun WorkflowDirectorySkeleton() {
     val count = 5
     Column(Modifier.workflowLoading()) {
         repeat(count) { index ->
-            OkouDirectoryCardSkeleton(position = SegmentedRowPosition(index, count))
+            OkouDirectoryCardSkeleton(
+                position = SegmentedRowPosition(index, count),
+                showDescription = true,
+            )
         }
     }
 }

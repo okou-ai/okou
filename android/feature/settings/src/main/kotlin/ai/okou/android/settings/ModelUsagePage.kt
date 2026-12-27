@@ -5,6 +5,7 @@ import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.core.ui.R as UiR

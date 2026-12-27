@@ -142,6 +142,7 @@ connectors).
 ### Platform differences (Service detail and accounts)
 
 - **Android:**
+  - Reserve the action area in the loading card below the service description.
   - Direct opens from a workflow use
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
     Keep
@@ -232,6 +233,8 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 ### Platform differences (Firewall permissions)
 
 - **Android:**
+  - Keep the search field above the scope row and segmented permission
+    placeholders during the first read.
   - Child page with `Permissions` `TopAppBar`, `720dp` cap,
     [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
     and predictive Back when clean/read-only (discard confirmation when dirty;
@@ -403,6 +406,8 @@ closing and reopening a modal:
 
 ## Verification
 
+- On Android, check cold detail and permissions opens. The search field stays
+  in place and no placeholder can change permissions or connect an account.
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
   secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),

@@ -321,7 +321,8 @@ queries.
   2D scrolling overlay using the detail top bar (table name,
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
-  action with Snackbar confirmation). Follow the shared
+  action with Snackbar confirmation). Show a header and rows of cell
+  placeholders while reading the table. Follow the shared
   [tabular data preview rules](#tabular-data-previews) (plus italic
   `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
   filter change, and Back precedence
@@ -335,6 +336,8 @@ queries.
 
 ## Verification
 
+- On Android, open a large SQLite table and check that the loading grid
+  aligns with the table origin and keeps the toolbar available.
 - Verify shared Markdown rendering, UTF-8 text and pretty-printed JSON reading,
   on-device CSV 2D tables, and ZIP `32 MiB` / `2,000`-entry limits, macOS
   metadata filtering, traversal rejection, and entry search on both platforms.

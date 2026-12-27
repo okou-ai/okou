@@ -37,6 +37,28 @@ class DirectoryCardAndEntryPageTest : CoreUiActivityFixture() {
     }
 
     @Test
+    fun workflowPlaceholderReservesBothDescriptionAndStatus() {
+        compose.setOkouContent {
+            Column {
+                OkouDirectoryCardSkeleton(Modifier.testTag("loading"), showDescription = true)
+                OkouDirectoryCard(
+                    "Report",
+                    selected = false,
+                    onClick = {},
+                    modifier = Modifier.testTag("loaded"),
+                    mark = {},
+                ) {
+                    Text("Daily summary")
+                    Text("Manual")
+                }
+            }
+        }
+        val loading = compose.onNodeWithTag("loading").bounds()
+        val loaded = compose.onNodeWithTag("loaded").bounds()
+        assertEquals(loaded.height.value, loading.height.value, 2f)
+    }
+
+    @Test
     fun anEntryPagesBrandAndReadingStayWhereTheyAreWhenMoreArrives() {
         val more = mutableStateOf(false)
         compose.setOkouContent {

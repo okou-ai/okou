@@ -12,10 +12,11 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +56,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
@@ -77,6 +80,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -124,6 +128,22 @@ internal fun ConnectorPermissionsScreen(
         if (canApply) confirmDiscard = true else onClose()
     }
     LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
+    val read =
+        when {
+            catalog == null -> state.permissions
+            !accountsKnown -> state.accounts
+            else -> state.permissionGrants
+        }
+    val search = remember { CommittedSearchInput() }
+    val list = rememberLazyListState()
+    val searchFocus = remember { FocusRequester() }
+    val clearSearch =
+        searchClearAction(searchFocus) {
+            if (search.clear()) list.requestScrollToItem(0)
+        }
+    ObserveCommittedSearchInput(search.state, search::onComposingChange) {
+        if (search.commit(it)) list.requestScrollToItem(0)
+    }
     Column(
         Modifier.fillMaxSize()
             .pageGround(LocalOkouColors.current.groupedBackground)
@@ -137,6 +157,20 @@ internal fun ConnectorPermissionsScreen(
             wrapTitle = true,
             containerColor = LocalOkouColors.current.groupedBackground,
         )
+        if (ready || read.failure == null) {
+            WorkspaceSearchInput(
+                search.state,
+                stringResource(R.string.connector_permissions_search),
+                onClear = clearSearch,
+                enabled = ready,
+                modifier =
+                    Modifier.align(Alignment.CenterHorizontally)
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
+                        .focusRequester(searchFocus),
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             if (ready) {
                 ConnectorPermissionList(
@@ -145,6 +179,9 @@ internal fun ConnectorPermissionsScreen(
                     if (readOnly) emptyMap() else grants.orEmpty(),
                     now,
                     readOnly,
+                    list = list,
+                    query = search.committedText.trim(),
+                    clearSearch = clearSearch,
                     grantAccessLost = access == ConnectorPermissionAccess.Denied,
                     editingEnabled = editable && !saving,
                     change = { permissions, choice ->
@@ -166,12 +203,6 @@ internal fun ConnectorPermissionsScreen(
                             }),
                 )
             } else {
-                val read =
-                    when {
-                        catalog == null -> state.permissions
-                        !accountsKnown -> state.accounts
-                        else -> state.permissionGrants
-                    }
                 val failure = read.failure
                 if (failure != null) {
                     val unavailable = failure == ConnectorReadFailure.Unavailable
@@ -185,15 +216,7 @@ internal fun ConnectorPermissionsScreen(
                             .padding(horizontal = 16.dp),
                     )
                 } else if (rememberContentReadSkeleton(read.startedAt)) {
-                    Box(Modifier.widthIn(max = 720.dp).padding(16.dp)) {
-                        SettingsGroup {
-                            ConnectorSkeleton(
-                                stringResource(R.string.connector_loading_permissions),
-                                rows = 3,
-                                visible = true,
-                            )
-                        }
-                    }
+                    PermissionListSkeleton()
                 }
                 PaneReadSnackbarHost(
                     snackbar,
@@ -237,12 +260,63 @@ internal fun ConnectorPermissionsScreen(
 }
 
 @Composable
+private fun PermissionScopeRow(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = OkouControl.minimumTarget)
+            .padding(start = OkouSpace.lg, end = OkouSpace.xs),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun PermissionListSkeleton() {
+    val label = stringResource(R.string.connector_loading_permissions)
+    val type = MaterialTheme.typography
+    Column(
+        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = OkouSpace.lg).semantics {
+            contentDescription = label
+        },
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        PermissionScopeRow {
+            OkouSkeletonLine(
+                type.bodySmall.lineHeight,
+                Modifier.weight(1f),
+                Modifier.fillMaxWidth(.85f),
+            )
+            OkouSkeletonLine(
+                type.labelLarge.lineHeight,
+                Modifier.size(64.dp, OkouControl.minimumTarget),
+            )
+        }
+        repeat(3) { index ->
+            OkouSegmentedItem(
+                position = SegmentedRowPosition(index, 3),
+                applyRowPadding = false,
+                supportingContent = {
+                    OkouSkeletonLine(type.bodyMedium.lineHeight, Modifier.fillMaxWidth(.8f))
+                },
+                trailingContent = { OkouSkeletonBlock(Modifier.size(OkouIconSize.inline)) },
+            ) {
+                OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.fillMaxWidth(.5f))
+            }
+        }
+    }
+}
+
+@Composable
 private fun ConnectorPermissionList(
     catalog: ConnectorPermissionCatalog,
     draft: ConnectorFirewallDraft,
     grants: Map<String, ConnectorPermissionGrant>,
     now: Instant,
     readOnly: Boolean,
+    list: LazyListState,
+    query: String,
+    clearSearch: () -> Unit,
     grantAccessLost: Boolean,
     editingEnabled: Boolean,
     change: (List<String>, ConnectorFirewallChoice) -> Unit,
@@ -251,17 +325,6 @@ private fun ConnectorPermissionList(
     readFeedback: @Composable () -> Unit,
     footer: (@Composable () -> Unit)?,
 ) {
-    val search = remember { CommittedSearchInput() }
-    val list = rememberLazyListState()
-    val searchFocus = remember { FocusRequester() }
-    val clearSearch =
-        searchClearAction(searchFocus) {
-            if (search.clear()) list.requestScrollToItem(0)
-        }
-    ObserveCommittedSearchInput(search.state, search::onComposingChange) {
-        if (search.commit(it)) list.requestScrollToItem(0)
-    }
-    val query = search.committedText.trim()
     val groups = catalog.groups
     val expanded = remember { mutableStateMapOf<String?, Boolean>() }
     val otherEndpoints =
@@ -291,15 +354,6 @@ private fun ConnectorPermissionList(
             }
         }
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-        WorkspaceSearchInput(
-            search.state,
-            stringResource(R.string.connector_permissions_search),
-            onClear = clearSearch,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
-                    .focusRequester(searchFocus),
-        )
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(bottomInset.modifier)) {
             val viewport = maxHeight - bottomInset.height
@@ -323,13 +377,7 @@ private fun ConnectorPermissionList(
                         item("permission-scope") {
                             // As iOS's first row: what the policies cover on the row text's edge,
                             // and Reset at the end of the same line.
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .heightIn(min = OkouControl.minimumTarget)
-                                    .padding(start = OkouSpace.lg, end = OkouSpace.xs),
-                                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            PermissionScopeRow {
                                 Text(
                                     stringResource(
                                         when {

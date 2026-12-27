@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
@@ -22,10 +23,13 @@ import ai.okou.android.searchClearAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -139,15 +143,11 @@ fun FeatureSwitchContent(
     var confirmDebugOff by remember { mutableStateOf(false) }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
-    if (catalog == null) {
-        if (state.catalog.initialFailure) SettingsReadError()
-        else
-            SettingsPlaceholder(
-                visible = rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt),
-            )
+    if (catalog == null && state.catalog.initialFailure) {
+        SettingsReadError()
         return
     }
-    val maintainers = catalog.items.map { it.maintainer }.distinct().sorted()
+    val maintainers = catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -156,10 +156,12 @@ fun FeatureSwitchContent(
             stringResource(R.string.settings_feature_switches_search),
             onClear = searchClearAction(inputFocus) { input.clearText() },
             modifier = Modifier.focusRequester(inputFocus),
+            enabled = catalog != null,
         )
         // A filter chip opening a themed menu of maintainers, the selected one checked.
         Box {
             SettingsMenuTrigger(
+                enabled = catalog != null,
                 menu = { expanded, dismiss ->
                     WorkspaceMenu(
                         expanded = expanded,
@@ -191,6 +193,7 @@ fun FeatureSwitchContent(
             ) { modifier, open ->
                 OkouFilterChip(
                     selected = selectedMaintainer != null,
+                    enabled = catalog != null,
                     onClick = open,
                     label = {
                         Text(
@@ -205,6 +208,18 @@ fun FeatureSwitchContent(
                 )
             }
         }
+    }
+    if (catalog == null) {
+        if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OkouListDefaults.HeaderSpacing)) {
+                OkouSkeletonLine(
+                    MaterialTheme.typography.titleSmall.lineHeight,
+                    Modifier.padding(horizontal = OkouListDefaults.RowEdge).width(96.dp),
+                )
+                SettingsSwitchGroupPlaceholder(leading = false)
+            }
+        }
+        return
     }
     val needle = query.trim()
     val filtered =

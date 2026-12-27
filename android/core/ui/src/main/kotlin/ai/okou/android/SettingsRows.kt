@@ -13,10 +13,12 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowValue
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.designsystem.components.listsandrows.OkouToggleRow
+import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.components.listsandrows.okouRowSelectable
 import ai.okou.android.designsystem.components.selectionandinput.OkouSwitchDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,6 +115,39 @@ fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
 @Composable
 internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
+}
+
+/** Reserve a two-line grouped row with the same leading and trailing slots as the content. */
+@Composable
+fun SettingsRowPlaceholder(
+    modifier: Modifier = Modifier,
+    leading: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    OkouListItem(
+        modifier = modifier.fillMaxWidth(),
+        leadingContent =
+            if (leading) {
+                {
+                    OkouRowLeading {
+                        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
+                    }
+                }
+            } else null,
+        supportingContent = {
+            OkouSkeletonLine(
+                MaterialTheme.typography.bodySmall.lineHeight,
+                Modifier.padding(top = OkouSpace.one),
+                Modifier.width(164.dp),
+            )
+        },
+        trailingContent = trailing,
+    ) {
+        OkouSkeletonLine(
+            MaterialTheme.typography.bodyLarge.lineHeight,
+            barModifier = Modifier.width(112.dp),
+        )
+    }
 }
 
 @Composable

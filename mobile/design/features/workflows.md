@@ -63,7 +63,8 @@ visible and manageable with its existing permissions.
   into two groups—`Only me` above `Workspace shared`—omitting empty groups. Each
   workflow is its own card, the connector catalog's
   ([Catalog cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile,
-  name, supporting lines, `16dp` chevron; skeletons are the same card. Show
+  name, supporting lines, `16dp` chevron. The Android loading card reserves
+  one line for the purpose and one for visibility and trigger. Show
   purpose, visibility, and trigger per row (single-trigger icons:
   schedule/calendar `calendar`, chat `message-square`, Gmail `mail`, other
   events `zap`; generic `workflow` for manual or mixed triggers, listing mixed
@@ -337,6 +338,8 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
 
 ## Verification
 
+- Check the Android loading cards against a workflow with a short purpose
+  and a single status line. Longer content can grow the card.
 - On Android: change sharing among all three roles. Downgrade and restore an
   editor with unsaved changes. Verify owner actions stay unavailable to
   non-owners.

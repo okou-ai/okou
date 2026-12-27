@@ -117,6 +117,8 @@ shared row never gets local controls. The active workspace is implicit.
 
 #### File access on this phone
 
+- While reading folders, show the grouped folder layout and reserve the
+  bottom action area.
 - Open **File access** from the local phone detail. Use the grouped settings
   page and standard Back action. For an empty list, show the Okou carrying a
   folder illustration, a brief explanation and **Add folder**. With folders,
@@ -339,6 +341,8 @@ probes.
 ### Platform differences (Computer detail)
 
 - **Android:**
+  - Show the loading picture, name, status and session action area in the
+    same inset card as the computer identity.
   - Full screen on phone with
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
     right pane on wide two-pane layouts with `Select a computer` placeholder
@@ -506,6 +510,8 @@ iOS, outdated computers surface the Help card message
 
 ## Verification
 
+- On Android, check the computer picture keeps its position on cold opens in
+  both pane sizes. Check folder loading gives way to the list or empty state.
 - Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,

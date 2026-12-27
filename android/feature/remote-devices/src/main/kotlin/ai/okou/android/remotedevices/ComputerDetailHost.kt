@@ -14,6 +14,7 @@ import ai.okou.android.OkouFieldCheckbox
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -47,6 +48,7 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpin
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.remotedevices.R
@@ -61,7 +63,6 @@ import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workspaceDetailHorizontalInset
-import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -191,7 +192,6 @@ fun ComputerDetailHost(
         val canManagePhone = phone == null || phone.link.canUnlink
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
-        val topPadding = workspaceDetailTopPadding(wide)
         val dates = rememberLocalActivityDates()
 
         val editor = model?.editor?.takeIf { it.availableFor(device) }
@@ -411,7 +411,7 @@ fun ComputerDetailHost(
                             Box(pane.padding(horizontal = inset)) { startupRecovery() }
                         showSkeleton ->
                             ComputerDetailSkeleton(
-                                pane.padding(horizontal = inset, vertical = topPadding),
+                                pane.padding(horizontal = inset).padding(top = OkouSpace.sm),
                             )
                     }
                 } else {
@@ -426,42 +426,35 @@ fun ComputerDetailHost(
                             .testTag("computer-detail"),
                         verticalArrangement = Arrangement.spacedBy(OkouSpace.xxl),
                     ) {
-                        SettingsGroup {
-                            Column(
-                                Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-                            ) {
-                                ComputerIdentityHeader(device, presence, dates, phone)
-                                if (phone != null) {
-                                    PhoneActions(
-                                        phone,
-                                        model,
-                                        deviceActionsEnabled,
-                                    )
-                                } else
-                                    ComputerSessionActions(
-                                        device = device,
-                                        state = displayedState,
-                                        onOpen = { mode ->
-                                            model?.openSession(
-                                                device.id,
-                                                mode,
-                                                ComputerSessionOrigin.Detail,
-                                            )
-                                        },
-                                        enabled =
-                                            model != null && deviceActionsEnabled && !openingChat,
-                                    )
-                                if (chatFailed) {
-                                    Text(
-                                        stringResource(R.string.computer_chat_failed),
-                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
+                        ComputerIdentityCard {
+                            ComputerIdentityHeader(device, presence, dates, phone)
+                            if (phone != null) {
+                                PhoneActions(
+                                    phone,
+                                    model,
+                                    deviceActionsEnabled,
+                                )
+                            } else
+                                ComputerSessionActions(
+                                    device = device,
+                                    state = displayedState,
+                                    onOpen = { mode ->
+                                        model?.openSession(
+                                            device.id,
+                                            mode,
+                                            ComputerSessionOrigin.Detail,
+                                        )
+                                    },
+                                    enabled = model != null && deviceActionsEnabled && !openingChat,
+                                )
+                            if (chatFailed) {
+                                Text(
+                                    stringResource(R.string.computer_chat_failed),
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center,
+                                )
                             }
                         }
 
@@ -722,6 +715,19 @@ fun ComputerDetailHost(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ComputerIdentityCard(content: @Composable () -> Unit) {
+    SettingsGroup {
+        Column(
+            Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        ) {
+            content()
         }
     }
 }
@@ -1424,17 +1430,30 @@ private fun ComputerRenameDialog(
 @Composable
 private fun ComputerDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.computers_loading)
-    // The outline of the centred identity header that replaces it.
-    Column(
-        modifier.fillMaxWidth().semantics { contentDescription = label },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-    ) {
-        OkouSkeletonBlock(
-            Modifier.width(ComputerDetailPictureWidth).aspectRatio(COMPUTER_PICTURE_RATIO),
-        )
-        OkouSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth(0.6f).height(24.dp))
-        OkouSkeletonBlock(Modifier.widthIn(max = 160.dp).fillMaxWidth(0.4f).height(14.dp))
+    Box(modifier.semantics { contentDescription = label }) {
+        ComputerIdentityCard {
+            OkouSkeletonBlock(
+                Modifier.width(ComputerDetailPictureWidth).aspectRatio(COMPUTER_PICTURE_RATIO),
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+            ) {
+                OkouSkeletonLine(okouTitle3(GeistFontFamily).lineHeight, Modifier.width(220.dp))
+                OkouSkeletonLine(
+                    MaterialTheme.typography.bodySmall.lineHeight,
+                    Modifier.width(160.dp),
+                )
+            }
+            ComputerSessionLayout { button ->
+                repeat(2) {
+                    OkouSkeletonBlock(
+                        button.height(OkouControl.minimumTarget),
+                        cornerRadius = OkouRadius.control,
+                    )
+                }
+            }
+        }
     }
 }
 
