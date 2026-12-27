@@ -1500,10 +1500,14 @@ class MailDraftModel(
     ): Boolean {
         val pending = unconfirmedWrites[id]
         val write = pending ?: activeWrites[id] ?: return false
-        // Another device can answer a Gmail prompt. Capture that result before closing the
-        // review resumes the batch, even if the prompt itself is still in flight.
-        val reviewing = write.batchId != null && reviewedSend.hasOpenBatchReview(id, write.batchId)
-        val started = pending != null || reviewing
+        // Another device can answer a pending Gmail prompt. Record its result before closing
+        // the prompt resumes the batch. During a local POST, SENDING is only a temporary claim
+        // that Gmail can roll back on a prompt, decline or rejection.
+        val awaitingAnswer =
+            pending == null &&
+                write.batchId != null &&
+                gmailReviews.value[id]?.batchId == write.batchId
+        val started = pending != null || awaitingAnswer
         val accepted =
             when (status) {
                 MailDraftStatus.SENT,
@@ -1511,10 +1515,10 @@ class MailDraftModel(
                 MailDraftStatus.QUEUED -> started && write.action == Write.Send
                 MailDraftStatus.DRAFT ->
                     pending?.outlookDeleteAcknowledged == true && canVerifyOutlookDelete
-                MailDraftStatus.SENDING -> reviewing && write.action == Write.Send
+                MailDraftStatus.SENDING -> awaitingAnswer && write.action == Write.Send
             }
         if (!accepted) return false
-        if (pending == null && reviewing) trackPendingWrite(id)
+        if (awaitingAnswer) trackPendingWrite(id)
         if (status != MailDraftStatus.SENDING) unconfirmedWrites.remove(id)
         write.observedStatus = status
         return true
@@ -2438,17 +2442,13 @@ class MailDraftModel(
                             write.receipt = if (sent) BatchOutcome.Sent else BatchOutcome.Deleted
                         }
                         MailDraftBatchSendOutcome.QUEUED -> {
-                            if (write.observedStatus?.isTerminal == true) continue
+                            if (write.observedStatus != null) continue
                             applyBatchMemberStatus(id, MailDraftStatus.QUEUED)
                             suppressPendingRefresh += id
                             write.receipt = BatchOutcome.Queued
                         }
                         MailDraftBatchSendOutcome.SENDING -> {
-                            if (
-                                write.observedStatus?.isTerminal == true ||
-                                    write.observedStatus == MailDraftStatus.QUEUED
-                            )
-                                continue
+                            if (write.observedStatus != null) continue
                             val draft = item.mailDraft
                             if (draft == null) {
                                 applyBatchMemberStatus(

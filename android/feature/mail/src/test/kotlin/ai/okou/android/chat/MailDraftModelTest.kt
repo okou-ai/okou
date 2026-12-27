@@ -1328,7 +1328,7 @@ class MailDraftBatchResultTest {
 
     @Test
     fun aLateGmailPromptCannotEraseASendObservedInDetail() = runTest {
-        for (status in listOf(Status.SENDING, Status.SENT)) {
+        for (status in listOf(Status.QUEUED, Status.SENT)) {
             withMailScope {
                 prepareSequentialSend()
                 val response = SuspendGate()
@@ -1344,17 +1344,48 @@ class MailDraftBatchResultTest {
                     activateReviewing(firstMailId)
                     idle { response.release.complete(Unit) }
                 }
-                if (status == Status.SENT) assertStatusClean(firstMailId, status)
-                else assertSendLocked(firstMailId, status)
+                assertStatusClean(firstMailId, status)
                 assertTrue(model.gmailReviews.value.isEmpty())
                 batchResult()
                     .assertFields(
                         sent = if (status == Status.SENT) 1 else 0,
-                        awaitingConfirmation = if (status == Status.SENDING) 1 else 0,
+                        queued = if (status == Status.QUEUED) 1 else 0,
                         skipped = 0,
                     )
             }
         }
+    }
+
+    @Test
+    fun aTemporaryGmailSendClaimDoesNotLockTheDraftAfterDeclining() = mailTest {
+        prepareSequentialSend()
+        val draft = fixture[firstMailId]
+        val claim = SuspendGate()
+        fixture.onReviewed = { id, _, answer ->
+            if (answer == null) gmailPrompt(id)
+            else {
+                fixture[id] = draft.copy(status = Status.SENDING)
+                claim.hold()
+                fixture[id] = draft
+                GmailSendResult.Declined
+            }
+        }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        completeOnExit(claim.release) {
+            step { selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            step { model.chooseGmail(prompt, prompt.approval.deny) }
+            claim.started.await()
+            activateReviewing(firstMailId)
+            assertEquals(Status.SENDING, statusOf(firstMailId))
+            idle { claim.release.complete(Unit) }
+        }
+        refreshIdle(firstMailId)
+        assertEditable(firstMailId, draft)
+        assertTrue(
+            model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId).canSend,
+        )
+        batchResult().assertFields(skipped = 1, awaitingConfirmation = 0)
     }
 
     @Test

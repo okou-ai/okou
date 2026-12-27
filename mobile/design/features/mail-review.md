@@ -253,9 +253,11 @@ that stops being ready.
     while later drafts are in progress. If another device completes Gmail
     approval, count the result even when a card or detail refresh arrives
     before the approval response. Close the stale prompt without submitting
-    again. Distinguish an interrupted request
-    with an unknown outcome from a draft that never started. An individual
-    retry does not change the result of the earlier batch attempt.
+    again. Gmail can show a temporary sending status during a local request.
+    If the user declines and the draft returns to an editable state, allow
+    a fresh confirmation. Distinguish an interrupted request with an unknown
+    outcome from a draft that never started. An individual retry does not
+    change the result of the earlier batch attempt.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
