@@ -310,6 +310,80 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
+    fun aSendRollbackNeedsFreshRecipientsBeforeTheRowCanBeSelectedAgain() {
+        val restored = mailDraft("Restored").copy(to = listOf("current@example.com"))
+        for (latest in listOf(restored, restored.asReconnect())) {
+            verifyRollback(latest, opened = true)
+            verifyRollback(latest, opened = false)
+            verifyRollbackWithSharedRead(latest)
+        }
+        verifyRollback(restored, opened = false, pause = true)
+    }
+
+    private fun verifyRollback(latest: MailDraft, opened: Boolean, pause: Boolean = false) {
+        val tail = SuspendGate()
+        withDelayedSummary(tail = { tail.hold() }) { release ->
+            if (opened) visitDetail()
+            completeOnExit(tail.release) {
+                step { release.complete(Unit) }
+                tail.started.await()
+                val seen = row().summary
+                val reads = fixture.reads.toList()
+                fixture.reviewStreamHandler = null
+                fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
+                step { fixture.emitDraftChange(firstMailId) }
+                assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
+
+                // The batch can report the rollback before its new headers arrive.
+                fixture[firstMailId] = latest
+                step { fixture.emitDraftChange(firstMailId) }
+                assertEquals(MailDraftStatus.DRAFT, batchDrafts().first().status)
+                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                assertTrue(review().selectedIds.isEmpty())
+                assertEquals(seen, row().summary)
+                assertTrue(row(secondMailId).canSend)
+                if (pause) {
+                    step { model.pauseBatch(mailBatchId) }
+                    fixture.beforeBatch = { throw httpError(503) }
+                    idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+                    assertTrue(row().failed)
+                    assertFalse(row().canSend)
+                    fixture.beforeBatch = {}
+                    step { fixture.emitDraftChange(firstMailId) }
+                }
+                idle { tail.release.complete(Unit) }
+
+                assertEquals(reads, fixture.reads)
+                assertNextConfirmation(latest, SummaryArrival.AfterBack)
+            }
+        }
+    }
+
+    private fun verifyRollbackWithSharedRead(latest: MailDraft) = withDelayedSummary { release ->
+        activate(firstMailId)
+        visitDetail(fixture[firstMailId])
+        val old = SuspendGate()
+        completeOnExit(old.release) {
+            fixture.beforeRead = { old.hold() }
+            step { model.refresh(firstMailId) }
+            old.started.await()
+            fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENDING)
+            step { fixture.emitDraftChange(firstMailId) }
+            assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
+
+            // A fresh header can confirm the rollback before the single card's old GET ends.
+            fixture.reviewStreamHandler = null
+            fixture[firstMailId] = latest
+            step { release.complete(Unit) }
+            assertEquals(latest.toReviewDraft(), row().summary)
+            withHeldRead({ old.release.complete(Unit) }) {
+                assertNextConfirmation(latest, SummaryArrival.AfterBack)
+            }
+            assertEquals(latest, entryOf(firstMailId).draft)
+        }
+    }
+
+    @Test
     fun aRecheckSharedWithASingleCardCannotReopenAQueuedSend() {
         val verified = mailDraft("Verified")
         for (edited in listOf(verified, verified.asReconnect())) {

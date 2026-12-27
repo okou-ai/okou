@@ -284,16 +284,24 @@ class MailDraftModel(
         Batch,
     }
 
+    enum class Recheck {
+        Summary,
+        Detail,
+    }
+
     data class BatchMemberReview(
         val summary: MailReviewDraft? = null,
         val accessLoss: AccessLoss? = null,
         val failed: Boolean = false,
-        val rechecking: Boolean = false,
+        val recheck: Recheck? = null,
         val error: Error? = null,
         val writing: Write? = null,
     ) {
         val unavailable: Boolean
             get() = accessLoss != null
+
+        val rechecking: Boolean
+            get() = recheck != null
 
         val busy: Boolean
             get() = writing != null
@@ -927,8 +935,7 @@ class MailDraftModel(
 
     // Starting a write or Gmail approval takes over the detail reader. Let the batch check
     // settle first, even if the user tapped before the controls were disabled.
-    private fun detailForAction(id: String) =
-        mutable.value[id]?.takeUnless { needsBatchRecheck(id) }
+    private fun detailForAction(id: String) = mutable.value[id]?.takeUnless { isRechecking(id) }
 
     internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
         val entry = detailForAction(id) ?: return
@@ -1376,7 +1383,7 @@ class MailDraftModel(
     }
 
     private fun BatchMemberReview.onSessionLoss(error: Error?) =
-        copy(summary = null, rechecking = false, failed = !unavailable, error = error)
+        copy(summary = null, recheck = null, failed = !unavailable, error = error)
 
     private fun acceptBatch(id: String, batch: MailDraftBatch, read: BatchRead) {
         val previous = batchEntries.value[id]?.batch
@@ -1448,9 +1455,7 @@ class MailDraftModel(
             val draft = mutable.value[member.mailDraftId]?.draft
             val status = member.status
             if (status != null && status != MailDraftStatus.DRAFT) {
-                // An older stream must not undo a send observed by a refreshed batch.
-                batchReviewStreams[id]?.writesAcknowledgedDuringStream?.add(member.mailDraftId)
-                reconcileBatchWrite(id, member.mailDraftId, status)
+                acceptBatchStatus(id, member.mailDraftId, status)
             }
             // Compare against the loaded detail before publishing the card's status.
             if (draft == null) continue
@@ -1461,6 +1466,21 @@ class MailDraftModel(
         if (id in reviewingBatches) {
             val forceStream = batchChanged || batchReviewNeedsRefresh.remove(id)
             startBatchReviewStream(id, force = forceStream)
+        }
+    }
+
+    private fun acceptBatchStatus(batchId: String, id: String, status: MailDraftStatus) {
+        // Neither an older stream nor a shared detail read can undo an observed send.
+        batchReviewStreams[batchId]?.writesAcknowledgedDuringStream?.add(id)
+        if (status.isInFlight) draftReads[id]?.observedSend = true
+        if (reconcileBatchWrite(batchId, id, status) || !status.isInFlight) return
+
+        // A rollback to DRAFT only verifies status. Keep the subject visible, but wait
+        // for fresh headers to verify recipients without opening an unread draft.
+        if (batchId !in reviewingBatches) return
+        val row = batchRowReview(batchId, id) ?: return
+        if (row.summary?.status == MailDraftStatus.DRAFT) {
+            putBatchMemberReview(batchId, id, row.copy(recheck = Recheck.Summary))
         }
     }
 
@@ -1641,7 +1661,9 @@ class MailDraftModel(
         // A policy check or preflight reserves the draft before dispatch. Retiring that
         // approval must not publish the conflicting header as the next reviewed draft.
         if (!resolved && recheckDetail) {
-            updateBatchMemberReview(batchId, id) { it.copy(rechecking = true, failed = false) }
+            updateBatchMemberReview(batchId, id) {
+                it.copy(recheck = Recheck.Detail, failed = false)
+            }
             pruneBatchReviewSelectionsForDraft(id)
             refresh(id)
             return true
@@ -1677,7 +1699,10 @@ class MailDraftModel(
     private val BatchMemberReview?.ignoreHeaderFailure: Boolean
         get() =
             this != null &&
-                (busy || rechecking || unavailable || summary?.status?.isTerminal == true)
+                (busy ||
+                    recheck == Recheck.Detail ||
+                    unavailable ||
+                    summary?.status?.isTerminal == true)
 
     private fun acceptBatchReviewItem(
         batchId: String,
@@ -1706,6 +1731,7 @@ class MailDraftModel(
             unavailableBatchMember(memberId, batchId)
             return
         }
+        if (incoming.status.isInFlight) draftReads[memberId]?.observedSend = true
         val overlapsDelete = memberId in stream.outlookDeletes
         if (isProvisionalDelete(memberId, incoming.provider, incoming.status, overlapsDelete))
             return
@@ -1741,7 +1767,7 @@ class MailDraftModel(
         val recheckDetail =
             summary.status == MailDraftStatus.DRAFT &&
                 existing?.summary?.status == MailDraftStatus.DRAFT &&
-                (existing.rechecking ||
+                (existing.recheck == Recheck.Detail ||
                     memberId in stream.verifiedDetails && existing.summary != summary) &&
                 !dispatched &&
                 currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT
@@ -1816,17 +1842,11 @@ class MailDraftModel(
     }
 
     private fun cancelBatchReviewStream(id: String, finishing: BatchReviewStream? = null) {
-        // The stream may already have ended while a conflicting row is still being checked.
-        val rows = mutableBatchMemberReviews.value[id]
-        if (rows != null) {
-            // A recheck deferred by a preflight has no reader until finishWrite.
-            for (draftId in draftReads.keys + activeWrites.keys) {
-                if (rows[draftId]?.rechecking != true) continue
-                updateBatchMemberReview(id, draftId) {
-                    it.copy(rechecking = false, failed = true)
-                }
-                if (!observesDraft(draftId)) cancelRead(draftId, keepPending = false)
-            }
+        // A row waiting for headers or a preflight may have no detail reader to cancel.
+        for ((draftId, row) in mutableBatchMemberReviews.value[id].orEmpty()) {
+            if (!row.rechecking) continue
+            updateBatchMemberReview(id, draftId) { it.copy(recheck = null, failed = true) }
+            if (!observesDraft(draftId)) cancelRead(draftId, keepPending = false)
         }
         batchReviewStarted.remove(id)
         val stream = batchReviewStreams.remove(id) ?: return
@@ -2002,8 +2022,12 @@ class MailDraftModel(
     private val Entry?.defersRefresh: Boolean
         get() = this?.draft != null && busy
 
+    private fun isRechecking(id: String): Boolean = reviewingBatches.any { batchId ->
+        mutableBatchMemberReviews.value[batchId]?.get(id)?.rechecking == true
+    }
+
     private fun needsBatchRecheck(id: String): Boolean = reviewingBatches.any { batchId ->
-        mutableBatchMemberReviews.value[batchId]?.get(id)?.rechecking == true &&
+        mutableBatchMemberReviews.value[batchId]?.get(id)?.recheck == Recheck.Detail &&
             canReadBatch(batchId) &&
             currentBatchMember(batchId, id)?.status == MailDraftStatus.DRAFT
     }
@@ -2023,11 +2047,13 @@ class MailDraftModel(
 
     private inner class DraftRead(private val id: String) {
         val changedConnectorSlugs = mutableSetOf<String>()
+        var observedSend = false
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
                 read = {
                     changedConnectorSlugs.clear()
+                    observedSend = false
                     service.get(id)
                 },
                 onSuccess = ::accept,
@@ -2035,7 +2061,8 @@ class MailDraftModel(
                     readFailure(id, error, fromDetailRead = true)
                     if (needsBatchRecheck(id)) {
                         updateAllBatchMemberReviews(id) {
-                            if (it.rechecking) it.copy(rechecking = false, failed = true) else it
+                            if (it.recheck == Recheck.Detail) it.copy(recheck = null, failed = true)
+                            else it
                         }
                     }
                 },
@@ -2062,7 +2089,8 @@ class MailDraftModel(
         }
 
         private fun conflictsWithBatch(draft: MailDraft): Boolean =
-            needsBatchRecheck(id) ||
+            observedSend ||
+                needsBatchRecheck(id) ||
                 batchEntries.value.keys.any { batchId ->
                     currentBatchMember(batchId, id).effectiveStatus(draft) != draft.status
                 }
@@ -2266,7 +2294,7 @@ class MailDraftModel(
         updateAllBatchMemberReviews(id) { existing ->
             existing.copy(
                 summary = existing.summary?.withStatus(status),
-                rechecking = false,
+                recheck = null,
                 error = error,
             )
         }

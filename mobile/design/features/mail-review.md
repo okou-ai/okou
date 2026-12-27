@@ -245,6 +245,9 @@ that stops being ready.
     remain usable. A new confirmation uses the refreshed recipients and
     subject. If the check fails, keep the row unselectable until a successful
     refresh. A missing draft or loss of access clears its content.
+    If a send returns to `Draft`, keep the row disabled until a fresh summary
+    or detail confirms the recipients and account access. A status change
+    alone cannot restore selection. Unopened rows use the summary stream.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
