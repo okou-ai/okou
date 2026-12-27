@@ -36,9 +36,11 @@ fun ConversationStopNotice(
                 val state = controls.value
                 val intent =
                     state.pending.lastOrNull {
+                        val phase = state.phases[it.id]
                         it.threadId == threadId &&
                             it.kind == RunControlKind.Interrupt &&
-                            state.phases[it.id] == RunControlPhase.Retryable
+                            (phase == RunControlPhase.Retryable ||
+                                phase == RunControlPhase.RecheckingStop)
                     }
                 intent?.id?.takeIf {
                     read.value.thread?.id == threadId &&
@@ -48,6 +50,7 @@ fun ConversationStopNotice(
             }
         }
     val intentId = unconfirmed ?: return
+    val enabled = controls.value.phases[intentId] == RunControlPhase.Retryable
     OkouBanner(
         stringResource(R.string.conversation_stop_unconfirmed),
         R.drawable.okou_ic_stop_circle,
@@ -59,11 +62,13 @@ fun ConversationStopNotice(
     ) {
         OkouBannerAction(
             stringResource(R.string.conversation_stop_check),
-            onClick = { model.check(threadId) },
+            onClick = { model.checkStop(intentId) },
+            enabled = enabled,
         )
         OkouBannerAction(
             stringResource(R.string.conversation_stop_again),
             onClick = { model.retry(intentId) },
+            enabled = enabled,
         )
     }
 }

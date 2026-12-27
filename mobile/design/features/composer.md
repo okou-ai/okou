@@ -825,6 +825,10 @@ syncs.
   failed or unconfirmed stops surface the shared `"Stopping has not been
   confirmed."` banner (`Check status` / `Stop again`) above the composer on both
   platforms.
+  - **Android:** `Check status` checks the displayed run without sending another
+    stop. Keep the banner in place with both actions disabled during the check.
+    If the run is still active or the check fails, enable both actions again.
+    Dismiss the banner when the stop is confirmed or the run ends.
 - **Automation Queue (currently implemented on Android):** Show `Queue` (`20dp`
   `clock` icon in a `48dp` floating circle + upper-end `OnSurface`/`Surface`
   numeric `Badge`, `99+` cap with exact TalkBack count) beside the `⋮` overflow
@@ -896,9 +900,12 @@ syncs.
     `200ms` exit/re-entry motion, `Accept suggestion` `300ms` guard, immediate
     per-chat model saves, mixed cross-device drafts (including retired video
     templates around quotes), system share into empty vs. non-empty drafts,
-    and Automation `Queue` badge/panel skip and `Stop` error recovery.
+    and Automation `Queue` badge/panel skip.
   - Verify the `Fork chat` adaptive panel and that `Open` leads to the latest
     chat after two quick forks. Leaving the source dismisses the notice.
+  - After an unconfirmed stop, check status while the run is active, after a
+    failed check, and after the run ends. Verify that only `Stop again` can
+    resubmit the stop from the banner.
   - Open and dismiss `Queue` with each combination of touch and keyboard.
     Check the button and the empty-queue timeline fallback. A touch return
     leaves both unfocused, including after switching back to the keyboard.

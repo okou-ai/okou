@@ -767,6 +767,28 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
 
 internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     @Test
+    fun onlyTheSelectedStopIsRecheckedAndRemainsRetryableWhenItsReaderLeaves() =
+        controlsTest(initial = twoRuns) { f ->
+            val accepted = f.accept(count = 2) { stopRuns(HISTORY_RUN, secondRun) }
+            val (first, second) = accepted.pending
+            val failed = f.controls.checkAndAwait(first.id, Phase.Retryable)
+            failed.actionFailures.forEach { f.controls.consumeActionFailure(it) }
+            val ready = f.controls.state
+            withPeer(f) { peer ->
+                peer.controls.check(CHAT_PERSONAL)
+                peer.controls.checkUnknown(CHAT_PERSONAL)
+                assertEquals(ready, peer.controls.state)
+                peer.controls.checkStop(second.id)
+                assertEquals(Phase.Retryable, peer.controls.state.phases[first.id])
+                assertEquals(Phase.RecheckingStop, peer.controls.state.phases[second.id])
+            }
+            assertEquals(ready, f.controls.state)
+            f.controls.checkStop(second.id)
+            assertEquals(ready, f.controls.awaitPhase(second.id, Phase.Retryable))
+            f.assertPosts(2)
+        }
+
+    @Test
     fun pendingControlsAreSharedUntilTheWorkspaceOwnerEnds() =
         controlsTest(initial = twoRuns) { f ->
             val first = f.acceptStop()

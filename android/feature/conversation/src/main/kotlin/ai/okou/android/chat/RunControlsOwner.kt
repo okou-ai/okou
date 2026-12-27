@@ -81,13 +81,13 @@ class RunControlsOwner {
             mutable.value.copy(
                 phases =
                     mutable.value.phases.mapValues { (id, phase) ->
-                        if (
-                            id in ids &&
-                                (phase == RunControlPhase.Sending ||
-                                    phase == RunControlPhase.Checking)
-                        )
-                            RunControlPhase.Unknown
-                        else phase
+                        when {
+                            id !in ids -> phase
+                            phase == RunControlPhase.RecheckingStop -> RunControlPhase.Retryable
+                            phase == RunControlPhase.Sending || phase == RunControlPhase.Checking ->
+                                RunControlPhase.Unknown
+                            else -> phase
+                        }
                     },
             )
     }
@@ -293,9 +293,22 @@ class RunControlsOwner {
         }
     }
 
+    fun checkStop(connection: Connection, id: String) {
+        val state = mutable.value
+        if (state.phases[id] != RunControlPhase.Retryable || id in writes) return
+        val intent =
+            state.pending.singleOrNull { it.id == id && it.kind == RunControlKind.Interrupt }
+                ?: return
+        read(
+            connection,
+            intent.threadId,
+            mapOf(id to RunControlPhase.RecheckingStop),
+            refreshUnchanged = false,
+        )
+    }
+
     /** Read-only reconciliation; foreground/navigation/reconnect never call sendControl. */
     fun check(connection: Connection, threadId: String, unknownOnly: Boolean = false) {
-        if (!current(connection) || threadId in reads) return
         val state = mutable.value
         val pending =
             state.pending.filter { intent ->
@@ -305,14 +318,26 @@ class RunControlsOwner {
                     (phase == RunControlPhase.Unknown ||
                         !unknownOnly && phase == RunControlPhase.Accepted)
             }
-        if (pending.isEmpty()) return
-        val checkedIds = pending.mapTo(hashSetOf()) { it.id }
+        read(
+            connection,
+            threadId,
+            pending.associate { it.id to RunControlPhase.Checking },
+            refreshUnchanged = !unknownOnly,
+        )
+    }
+
+    private fun read(
+        connection: Connection,
+        threadId: String,
+        checking: Map<String, RunControlPhase>,
+        refreshUnchanged: Boolean,
+    ) {
+        if (checking.isEmpty() || !current(connection) || threadId in reads) return
+        val checkedIds = checking.keys
         val reading = Read(connection, checkedIds)
         reads[threadId] = reading
-        mutable.value =
-            state.copy(
-                phases = state.phases + pending.associate { it.id to RunControlPhase.Checking },
-            )
+        val state = mutable.value
+        mutable.value = state.copy(phases = state.phases + checking)
         reading.job =
             connection.scope.launch {
                 try {
@@ -322,8 +347,7 @@ class RunControlsOwner {
                     currentCoroutineContext().ensureActive()
                     if (!current(connection) || reads[threadId] !== reading) return@launch
                     reconcile(connection, checkpoint, checkedIds)
-                    // After a history refresh, an unchanged checkpoint needs no new invalidation.
-                    if (!unknownOnly || checkpoint !== before) invalidate(threadId)
+                    if (refreshUnchanged || checkpoint !== before) invalidate(threadId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -373,7 +397,11 @@ class RunControlsOwner {
         // Only commands captured by this read receive request phases; newer writes keep theirs.
         for ((intent, evidence) in results) {
             if (intent.id !in checkedIds || intent.id in ids) continue
-            if (evidence == RunControlEvidence.Eligible) {
+            if (state.phases[intent.id] == RunControlPhase.RecheckingStop) {
+                // An unresolved status check leaves the original stop available without a new
+                // failure.
+                phases = phases + (intent.id to RunControlPhase.Retryable)
+            } else if (evidence == RunControlEvidence.Eligible) {
                 phases = phases + (intent.id to RunControlPhase.Retryable)
                 if (
                     hasFeedbackPane(threadId) &&

@@ -14,6 +14,7 @@ enum class RunControlPhase {
     Unknown,
     Checking,
     Retryable,
+    RecheckingStop,
 }
 
 data class RunControlsState(
@@ -71,6 +72,8 @@ class RunControlsModel(
     fun skip(threadId: String, eventId: String) = owner.skip(connection, threadId, eventId)
 
     fun retry(id: String) = owner.retry(connection, id)
+
+    fun checkStop(id: String) = owner.checkStop(connection, id)
 
     /** The history visit owns detail refreshes. Only pending controls need outcome readback. */
     fun check(threadId: String) = owner.check(connection, threadId)
