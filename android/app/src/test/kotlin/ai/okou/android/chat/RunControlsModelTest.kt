@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -356,6 +357,85 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
 }
 
 internal class RunControlsModelTest : RunControlsModelTestFixture() {
+    private val runWithQueue by lazy {
+        listOf(input("input", 1), input(automation, 2, run = null, type = "input.automation"))
+    }
+
+    private suspend fun Fixture.retryableStop(): RunControlIntent {
+        val stop = acceptStop()
+        val before = checkNotNull(history.state.confirmation).revision
+        val checked = controls.checkAndAwait(stop.id, Phase.Retryable)
+        controls.consumeActionFailure(checked.actionFailures.single())
+        history.uiState.first { (it.confirmation?.revision ?: 0) > before }
+        return stop
+    }
+
+    private suspend fun Fixture.acceptSkip(): RunControlIntent {
+        val before = checkNotNull(history.state.confirmation).revision
+        controls.skip(CHAT_PERSONAL, automation)
+        val skip = controls.awaitTargetAccepted(automation)
+        history.uiState.first { (it.confirmation?.revision ?: 0) > before }
+        return skip
+    }
+
+    @Test
+    fun stopStatusAndRecoveredSkipShareOneReadInEitherOrder() = runTest {
+        for (stopFirst in listOf(true, false)) withControls(initial = runWithQueue) { f ->
+            val stop = f.retryableStop()
+            val skip = f.acceptSkip()
+            f.remote.failRows.set(true)
+            f.controls.checkAndAwait(skip.id, Phase.Unknown)
+            f.remote.failRows.set(false)
+            val reads = AtomicInteger()
+            val rows = f.api.historyRows
+            f.api.historyRows = { request ->
+                reads.incrementAndGet()
+                rows(request)
+            }
+            f.withHeldEventRows { gate ->
+                fun checkStop() = f.controls.checkStop(stop.id)
+                fun checkSkip() = f.controls.checkUnknown(CHAT_PERSONAL)
+                if (stopFirst) checkStop() else checkSkip()
+                gate.awaitEntered()
+                if (stopFirst) checkSkip() else checkStop()
+                assertEquals(Phase.RecheckingStop, f.controls.state.phases[stop.id])
+                assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
+            }
+            val checked = f.controls.awaitAllPhase(Phase.Retryable)
+            assertEquals(setOf(automation), checked.visibleQueueIds(f.history.state, CHAT_PERSONAL))
+            assertEquals(skip, checked.actionFailures.single().value)
+            assertEquals(1, reads.get())
+            f.assertPosts(2)
+        }
+    }
+
+    @Test
+    fun aSkipSubmittedDuringAStopCheckNeedsEvidenceAfterItsOwnWrite() =
+        controlsTest(initial = runWithQueue) { f ->
+            val stop = f.retryableStop()
+            f.withHeldEventRows { gate ->
+                f.controls.checkStop(stop.id)
+                gate.awaitEntered()
+                val skip = f.acceptSkip()
+                f.controls.check(CHAT_PERSONAL)
+                assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
+                f.withHeldEventRows { next ->
+                    gate.open()
+                    next.awaitEntered()
+                    assertEquals(Phase.Retryable, f.controls.state.phases[stop.id])
+                    assertEquals(Phase.Checking, f.controls.state.phases[skip.id])
+                    assertTrue(f.controls.state.actionFailures.isEmpty())
+                    f.remote.set(
+                        *runWithQueue.toTypedArray(),
+                        controlEvent(skip.id, 3, "control.revoke", run = null, revoke = automation),
+                    )
+                }
+            }
+            val checked = f.controls.uiState.first { it.pending == listOf(stop) }
+            assertTrue(checked.actionFailures.isEmpty())
+            f.assertPosts(2)
+        }
+
     @Test
     fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =
         controlsTest(initial = twoRuns) { f ->

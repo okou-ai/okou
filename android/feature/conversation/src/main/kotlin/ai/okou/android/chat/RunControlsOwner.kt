@@ -37,7 +37,10 @@ class RunControlsOwner {
         var job: Job? = null
     }
 
-    private class Read(val connection: Connection, val checkedIds: Set<String>) {
+    private class Read(val connection: Connection) {
+        val checkedIds = mutableSetOf<String>()
+        val newerWrites = mutableSetOf<String>()
+        var refreshUnchanged = false
         var job: Job? = null
     }
 
@@ -213,6 +216,7 @@ class RunControlsOwner {
         if (!current(connection) || intent.id in writes) return
         val op = Operation(connection, intent)
         writes[intent.id] = op
+        reads[intent.threadId]?.newerWrites?.add(intent.id)
         op.job =
             connection.scope.launch {
                 try {
@@ -332,22 +336,18 @@ class RunControlsOwner {
         checking: Map<String, RunControlPhase>,
         refreshUnchanged: Boolean,
     ) {
-        if (checking.isEmpty() || !current(connection) || threadId in reads) return
-        val checkedIds = checking.keys
-        val reading = Read(connection, checkedIds)
-        reads[threadId] = reading
+        if (checking.isEmpty() || !current(connection)) return
+        val active = reads[threadId]
+        val reading = active ?: Read(connection).also { reads[threadId] = it }
+        reading.checkedIds += checking.keys
+        if (refreshUnchanged) reading.refreshUnchanged = true
         val state = mutable.value
         mutable.value = state.copy(phases = state.phases + checking)
+        if (active != null) return
         reading.job =
             connection.scope.launch {
                 try {
-                    val before = connection.history.checkpoint(threadId)
-                    val checkpoint =
-                        connection.history.readBackgroundHistory(threadId, connection.sync, before)
-                    currentCoroutineContext().ensureActive()
-                    if (!current(connection) || reads[threadId] !== reading) return@launch
-                    reconcile(connection, checkpoint, checkedIds)
-                    if (refreshUnchanged || checkpoint !== before) invalidate(threadId)
+                    readPending(threadId, reading)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -356,10 +356,30 @@ class RunControlsOwner {
                 } finally {
                     if (reads[threadId] === reading) {
                         reads.remove(threadId)
-                        markInterrupted(checkedIds.filterNot { it in writes }.toSet())
+                        markInterrupted(reading.checkedIds.filterNot { it in writes }.toSet())
                     }
                 }
             }
+    }
+
+    private suspend fun readPending(threadId: String, reading: Read) {
+        val connection = reading.connection
+        while (reading.checkedIds.isNotEmpty()) {
+            // Overlapping checks share the read. A write in progress or started later needs
+            // a fresh checkpoint if its own check joins this one.
+            reading.newerWrites.clear()
+            reading.newerWrites += writes.keys
+            val before = connection.history.checkpoint(threadId)
+            val checkpoint =
+                connection.history.readBackgroundHistory(threadId, connection.sync, before)
+            currentCoroutineContext().ensureActive()
+            if (!current(connection) || reads[threadId] !== reading) return
+            reconcile(connection, checkpoint, reading.checkedIds - reading.newerWrites)
+            reading.checkedIds.retainAll(reading.newerWrites)
+            reading.checkedIds.retainAll(mutable.value.phases.keys)
+            if (checkpoint !== before || reading.refreshUnchanged && reading.checkedIds.isEmpty())
+                invalidate(threadId)
+        }
     }
 
     fun reconcile(
