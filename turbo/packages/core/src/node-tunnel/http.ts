@@ -14,6 +14,7 @@ import {
 const encoder = new TextEncoder();
 const endOfHead = encoder.encode("\r\n\r\n");
 const MAX_HEAD_BYTES = 64 * 1024;
+const NODE_HOST = "okou-node";
 
 export interface NodeTunnelResponse {
   readonly status: number;
@@ -44,7 +45,7 @@ export function encodeRequestHead(
   path: string,
   headers: ReadonlyArray<readonly [string, string]>,
 ): Uint8Array {
-  const lines = [`${method} ${path} HTTP/1.1`, "Host: okou-node"];
+  const lines = [`${method} ${path} HTTP/1.1`, `Host: ${NODE_HOST}`];
   for (const [name, value] of headers) {
     lines.push(`${name}: ${headerValue(value)}`);
   }
@@ -220,12 +221,10 @@ async function writeBody(
 }
 
 function requiredFileFeature({ method, path }: NodeTunnelRequest) {
-  const separator = path.indexOf("?");
-  const route = separator < 0 ? path : path.slice(0, separator);
-  if (method === "PUT" && route === "/v1/fs/write" && separator >= 0) {
-    const values = new URLSearchParams(path.slice(separator + 1)).getAll(
-      "overwrite",
-    );
+  // The node routes both origin-form and absolute-form targets by pathname.
+  const { pathname, searchParams } = new URL(path, `http://${NODE_HOST}`);
+  if (method === "PUT" && pathname === "/v1/fs/write") {
+    const values = searchParams.getAll("overwrite");
     if (
       values.length > 1 ||
       values.some((value) => {
@@ -236,7 +235,7 @@ function requiredFileFeature({ method, path }: NodeTunnelRequest) {
     }
     return values[0] === "false" ? "writeNoOverwrite" : undefined;
   }
-  return /^\/v1\/fs\/(stat|entries|mkdir|remove|rename)$/.exec(route)?.[1];
+  return /^\/v1\/fs\/(stat|entries|mkdir|remove|rename)$/.exec(pathname)?.[1];
 }
 
 /** Sends one HTTP request to a `svc:*` target and returns the response. */

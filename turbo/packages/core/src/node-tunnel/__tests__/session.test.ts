@@ -251,6 +251,7 @@ describe("node tunnel session", () => {
       for (const path of [
         "/v1/fs/write?path=/a&overwrite=false",
         "/v1/fs/write?%6Fverwrite=f%61lse&path=/a",
+        "http://okou-node/v1/fs/write?path=/a&overwrite=false",
       ]) {
         await expect(
           nodeTunnelFetch(session, "svc:fs", {
