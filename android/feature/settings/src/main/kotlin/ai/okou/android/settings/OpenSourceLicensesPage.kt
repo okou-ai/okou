@@ -7,6 +7,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouMonoFontFamily
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsDivider
@@ -20,6 +21,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.feature.settings.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberPageBottomInset
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -121,10 +124,6 @@ fun OpenSourceLicensesReadStatus(failed: Boolean) {
 @Composable
 fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
     val catalog = visit.catalog
-    if (visit.result?.isFailure == true) {
-        OpenSourceLicensesReadStatus(failed = true)
-        return
-    }
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         val search = visit.search
         val query = search.committedText.trim()
@@ -170,13 +169,16 @@ fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> Unit) {
                 enabled = catalog != null,
             )
             if (catalog == null) {
-                if (rememberPreparationSkeleton(preparing = true)) {
+                if (visit.result?.isFailure == true) OpenSourceLicensesReadStatus(failed = true)
+                else if (rememberPreparationSkeleton(preparing = true)) {
                     Column(Modifier.padding(horizontal = OkouControl.pageInset)) {
                         SettingsGroup {
                             repeat(4) { index ->
                                 if (index > 0)
                                     SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                                SettingsRowPlaceholder()
+                                SettingsRowPlaceholder {
+                                    OkouSkeletonBlock(Modifier.size(OkouIconSize.inline))
+                                }
                             }
                         }
                     }

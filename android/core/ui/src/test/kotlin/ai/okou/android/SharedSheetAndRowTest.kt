@@ -78,6 +78,46 @@ class SharedSheetAndRowTest : CoreUiActivityFixture() {
     }
 
     @Test
+    fun placeholderValueFollowsTheLoadedRowsEdgeAtSmallWidthsAndLargeText() {
+        val width = mutableStateOf(380.dp)
+        val scale = mutableFloatStateOf(1f)
+        compose.setOkouContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, scale.floatValue)) {
+                Box(Modifier.width(width.value)) {
+                    SettingsGroup {
+                        SettingsRowPlaceholder(
+                            leading = true,
+                            value = {
+                                OkouSkeletonLine(22.dp, Modifier.width(64.dp).testTag("value"))
+                            },
+                        ) {
+                            OkouSkeletonBlock(Modifier.size(OkouIconSize.inline))
+                        }
+                        SettingsRow(
+                            "Folder",
+                            leading = { SettingsIcon(R.drawable.okou_ic_check) },
+                            value = "Read",
+                            supportingText = "Phone",
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        val placeholder = compose.onNodeWithTag("value")
+        val value = compose.onNodeWithText("Read", useUnmergedTree = true)
+        assertDp(value.bounds().right, placeholder.bounds().right)
+        compose.runOnIdle { width.value = 300.dp }
+        assertDp(value.bounds().left, placeholder.bounds().left)
+        compose.runOnIdle {
+            width.value = 380.dp
+            scale.floatValue = 2f
+        }
+        assertDp(value.bounds().left, placeholder.bounds().left)
+    }
+
+    @Test
     fun leadingIconsFollowTheTextUpToTheCapAndTheChevronKeepsItsSize() {
         val fontScale = mutableFloatStateOf(1f)
         compose.setContent {

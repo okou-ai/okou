@@ -128,12 +128,6 @@ internal fun ConnectorPermissionsScreen(
         if (canApply) confirmDiscard = true else onClose()
     }
     LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
-    val read =
-        when {
-            catalog == null -> state.permissions
-            !accountsKnown -> state.accounts
-            else -> state.permissionGrants
-        }
     val search = remember { CommittedSearchInput() }
     val list = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
@@ -157,20 +151,18 @@ internal fun ConnectorPermissionsScreen(
             wrapTitle = true,
             containerColor = LocalOkouColors.current.groupedBackground,
         )
-        if (ready || read.failure == null) {
-            WorkspaceSearchInput(
-                search.state,
-                stringResource(R.string.connector_permissions_search),
-                onClear = clearSearch,
-                enabled = ready,
-                modifier =
-                    Modifier.align(Alignment.CenterHorizontally)
-                        .widthIn(max = 720.dp)
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
-                        .focusRequester(searchFocus),
-            )
-        }
+        WorkspaceSearchInput(
+            search.state,
+            stringResource(R.string.connector_permissions_search),
+            onClear = clearSearch,
+            enabled = ready,
+            modifier =
+                Modifier.align(Alignment.CenterHorizontally)
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
+                    .focusRequester(searchFocus),
+        )
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             if (ready) {
                 ConnectorPermissionList(
@@ -203,6 +195,12 @@ internal fun ConnectorPermissionsScreen(
                             }),
                 )
             } else {
+                val read =
+                    when {
+                        catalog == null -> state.permissions
+                        !accountsKnown -> state.accounts
+                        else -> state.permissionGrants
+                    }
                 val failure = read.failure
                 if (failure != null) {
                     val unavailable = failure == ConnectorReadFailure.Unavailable

@@ -117,13 +117,15 @@ internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit)
     CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
 }
 
-/** Reserve a two-line grouped row with the same leading and trailing slots as the content. */
+/** Keep the value beside or below the supporting line just as [SettingsRow] does. */
 @Composable
 fun SettingsRowPlaceholder(
     modifier: Modifier = Modifier,
     leading: Boolean = false,
+    value: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val stacked = value != null && settingsDetailsStacked()
     OkouListItem(
         modifier = modifier.fillMaxWidth(),
         leadingContent =
@@ -135,13 +137,28 @@ fun SettingsRowPlaceholder(
                 }
             } else null,
         supportingContent = {
-            OkouSkeletonLine(
-                MaterialTheme.typography.bodySmall.lineHeight,
-                Modifier.padding(top = OkouSpace.one),
-                Modifier.width(164.dp),
-            )
+            Column {
+                OkouSkeletonLine(
+                    MaterialTheme.typography.bodySmall.lineHeight,
+                    Modifier.padding(top = OkouSpace.one),
+                    Modifier.width(164.dp),
+                )
+                if (stacked) value()
+            }
         },
-        trailingContent = trailing,
+        trailingContent =
+            if (value == null || stacked) trailing
+            else {
+                {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+                    ) {
+                        value()
+                        trailing?.invoke()
+                    }
+                }
+            },
     ) {
         OkouSkeletonLine(
             MaterialTheme.typography.bodyLarge.lineHeight,

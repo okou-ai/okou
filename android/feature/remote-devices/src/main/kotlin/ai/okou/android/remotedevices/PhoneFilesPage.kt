@@ -7,6 +7,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouLinearProgressIndicator
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -21,6 +22,7 @@ import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.pageBottomInset
@@ -40,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -290,11 +293,16 @@ internal fun PhoneFilesPage(
                             if (rows == null) {
                                 repeat(3) { index ->
                                     if (index > 0) SettingsDivider()
-                                    SettingsRowPlaceholder(leading = true) {
-                                        OkouSkeletonLine(
-                                            MaterialTheme.typography.bodyLarge.lineHeight,
-                                            Modifier.width(64.dp),
-                                        )
+                                    SettingsRowPlaceholder(
+                                        leading = true,
+                                        value = {
+                                            OkouSkeletonLine(
+                                                MaterialTheme.typography.bodyLarge.lineHeight,
+                                                Modifier.width(64.dp),
+                                            )
+                                        },
+                                    ) {
+                                        OkouSkeletonBlock(Modifier.size(OkouIconSize.inline))
                                     }
                                 }
                             } else

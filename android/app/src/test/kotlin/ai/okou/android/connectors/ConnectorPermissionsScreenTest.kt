@@ -250,6 +250,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
+            desc("Search permissions").assertIsDisplayed().assertIsNotEnabled()
             assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }

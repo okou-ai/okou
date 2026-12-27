@@ -141,10 +141,6 @@ fun FeatureSwitchContent(
     var confirmDebugOff by remember { mutableStateOf(false) }
     ObserveCommittedSearchInput(input) { query = it }
     val catalog = state.catalog.value
-    if (catalog == null && state.catalog.initialFailure) {
-        SettingsReadError()
-        return
-    }
     val maintainers = catalog?.items.orEmpty().map { it.maintainer }.distinct().sorted()
     val selectedMaintainer = maintainer.takeIf { it in maintainers }
     val all = stringResource(R.string.settings_feature_switches_all_maintainers)
@@ -208,7 +204,8 @@ fun FeatureSwitchContent(
         }
     }
     if (catalog == null) {
-        if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
+        if (state.catalog.initialFailure) SettingsReadError()
+        else if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
             Column {
                 WorkspaceSearchGroupHeading(
                     label = null,

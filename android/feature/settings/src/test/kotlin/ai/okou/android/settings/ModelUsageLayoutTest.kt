@@ -320,6 +320,10 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         val filter = compose.onNodeWithText("Maintainer: All maintainers")
         val searchBounds = search.assertIsNotEnabled().getUnclippedBoundsInRoot()
         val filterBounds = filter.assertIsNotEnabled().getUnclippedBoundsInRoot()
+        compose.runOnIdle { state.value = FeatureSwitchState(SettingsRead(unavailable = true)) }
+        text("Couldn’t load").assertExists()
+        assertEquals(searchBounds, search.assertIsNotEnabled().getUnclippedBoundsInRoot())
+        assertEquals(filterBounds, filter.assertIsNotEnabled().getUnclippedBoundsInRoot())
         compose.runOnIdle { state.value = FeatureSwitchState(SettingsRead(catalog)) }
         assertEquals(searchBounds, search.assertIsEnabled().getUnclippedBoundsInRoot())
         assertEquals(filterBounds, filter.assertIsEnabled().getUnclippedBoundsInRoot())

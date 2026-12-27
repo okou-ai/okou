@@ -118,7 +118,9 @@ shared row never gets local controls. The active workspace is implicit.
 #### File access on this phone
 
 - While reading folders, show the grouped folder layout and reserve the
-  bottom action area.
+  bottom action area. Keep the chevron slot at the end of each row and
+  move the access value below the folder source on narrow cards or at
+  large text sizes, just as in the loaded list.
 - Open **File access** from the local phone detail. Use the grouped settings
   page and standard Back action. For an empty list, show the Okou carrying a
   folder illustration, a brief explanation and **Add folder**. With folders,
