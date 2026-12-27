@@ -339,18 +339,15 @@ test.each([
   ["code", "wallet-code", "success", "Link connected"],
   ["error", "access_denied", "error", "Couldn’t connect Link"],
 ] as const)(
-  "the Link wallet handles its own %s callback",
+  "the Link wallet sends only its own %s callback fields",
   async (key, value, status, heading) => {
     const state = "w".repeat(43);
+    const requests: Record<string, string>[] = [];
     context.mocks.api(
       walletCallbackContract.callback,
-      ({ request, query, respond }) => {
+      ({ request, respond }) => {
         expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        expect(query).toStrictEqual({
-          state,
-          [key]: value,
-          responseMode: "json",
-        });
+        requests.push(Object.fromEntries(new URL(request.url).searchParams));
         return status === "success"
           ? respond(200, { status, username: null })
           : respond(200, {
@@ -362,14 +359,30 @@ test.each([
     await setupPage({
       context,
       host: "app.okou.ai",
-      path: `/connectors/link/callback?state=${state}&${key}=${value}`,
+      path: `/connectors/link/callback?state=${state}&${key}=${value}&scope=wallet`,
     });
     await screen.findByRole("heading", { name: heading });
+    expect(requests).toStrictEqual([
+      { state, [key]: value, responseMode: "json" },
+    ]);
     expect(location.pathname).toBe(`/connectors/link/callback/${status}`);
     expect(location.search).not.toContain(state);
     expect(location.search).not.toContain(value);
   },
 );
+
+test("an incomplete Link return shows the callback error", async () => {
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/connectors/link/callback?code=wallet-code",
+  });
+  await screen.findByRole("heading", { name: "Couldn’t connect Link" });
+  expect(
+    screen.getByText(/Invalid connector callback URL/u),
+  ).toBeInTheDocument();
+  expect(location.pathname).toBe("/connectors/link/callback/error");
+});
 
 test("connector-callbacks-005 a refreshed Link receipt identifies the wallet while services are pending", async () => {
   context.mocks.api(connectorCatalogContract.get, ({ never }) => {

@@ -16,6 +16,7 @@ import {
   type ConnectorNativeAppReturn,
 } from "@okouai/api-contracts/validators/connectors";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/client/custom-connectors";
+import { walletCallbackContract } from "@okouai/api-contracts/client/wallet";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { integrationOAuthCallbackProvider } from "@okouai/core/integration-routes";
 import {
@@ -188,6 +189,34 @@ function nativeBrowserReturnUrl(
     attemptId: nativeReturn.attemptId,
   });
 }
+
+function invalidCallback(): ConnectorOauthCallbackResult {
+  return {
+    status: "error",
+    message: i18n.t(($) => {
+      return $.connectors.callback.invalidUrl;
+    }),
+  };
+}
+
+const completeLinkWalletCallback$ = command(
+  async ({ get }, query: Record<string, string>, signal: AbortSignal) => {
+    const { state, code, error } = query;
+    if (!state) {
+      return invalidCallback();
+    }
+    const response = await accept(
+      get(apiClient$)(walletCallbackContract).callback({
+        query: { state, code, error, responseMode: "json" },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return response.body;
+  },
+);
 
 const completeConnectorCallback$ = command(
   async (
@@ -380,12 +409,7 @@ export const setupConnectorOAuthReturnPage$ = command(
       const label = connectorLabel(null);
       set(
         updatePage$,
-        callbackPageElement(undefined, null, label, {
-          status: "error",
-          message: i18n.t(($) => {
-            return $.connectors.callback.invalidUrl;
-          }),
-        }),
+        callbackPageElement(undefined, null, label, invalidCallback()),
       );
       await set(hideAppSkeleton$, signal);
       return;
@@ -431,14 +455,9 @@ export const setupConnectorCallbackPage$ = command(
 
     const initialResult =
       pathResult ??
-      (!callbackConnectorSlug
-        ? {
-            status: "error" as const,
-            message: i18n.t(($) => {
-              return $.connectors.callback.invalidUrl;
-            }),
-          }
-        : { status: "loading" as const });
+      (callbackConnectorSlug
+        ? { status: "loading" as const }
+        : invalidCallback());
     set(
       updatePage$,
       callbackPageElement(
@@ -466,9 +485,14 @@ export const setupConnectorCallbackPage$ = command(
       return;
     }
 
+    const callback = { connectorIcon, callbackConnectorSlug, label };
     const query = Object.fromEntries(searchParams);
-    // Link's authenticated wallet callback owns its state in a separate table.
-    if (query.state && callbackConnectorSlug !== "link") {
+    if (callbackConnectorSlug === "link") {
+      const result = await set(completeLinkWalletCallback$, query, signal);
+      set(showConnectorCallbackResult$, { ...callback, result });
+      return;
+    }
+    if (query.state) {
       const status = await set(
         stageConnectorReturn$,
         callbackConnectorSlug === "custom"
@@ -485,12 +509,12 @@ export const setupConnectorCallbackPage$ = command(
       if (status === "invalid") {
         set(
           updatePage$,
-          callbackPageElement(connectorIcon, callbackConnectorSlug, label, {
-            status: "error",
-            message: i18n.t(($) => {
-              return $.connectors.callback.invalidUrl;
-            }),
-          }),
+          callbackPageElement(
+            connectorIcon,
+            callbackConnectorSlug,
+            label,
+            invalidCallback(),
+          ),
         );
         return;
       }
@@ -504,11 +528,6 @@ export const setupConnectorCallbackPage$ = command(
             query,
             signal,
           );
-    set(showConnectorCallbackResult$, {
-      connectorIcon,
-      callbackConnectorSlug,
-      label,
-      result,
-    });
+    set(showConnectorCallbackResult$, { ...callback, result });
   },
 );
