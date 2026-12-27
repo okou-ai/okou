@@ -1833,14 +1833,15 @@ class MailDraftModel(
             recheckBatchDetail(batchId, memberId, summary.status)
             return
         }
+        // Dismissing a confirmation can leave a timed-out draft's manual retry in flight.
+        if (!dispatched && summary.status == MailDraftStatus.DRAFT) {
+            draftReads[memberId]?.batchesWithDraftHeaders?.add(batchId)
+        }
         if (resolved || retired && !hasDispatchedWrite(memberId)) {
             publishReview(memberId, summary, resolvedWrite = resolved, sourceBatchId = batchId)
             return
         }
         if (dispatched) return
-        if (summary.status == MailDraftStatus.DRAFT) {
-            draftReads[memberId]?.batchesWithDraftHeaders?.add(batchId)
-        }
         putBatchMemberReview(
             batchId,
             memberId,

@@ -247,8 +247,10 @@ that stops being ready.
     confirmation. Keep an open detail visible and disable Send, Discard,
     Move to Trash and Review access until the check finishes. A conflicting
     summary or a change in send status closes a pending Gmail read approval.
-    A late response cannot make the draft selectable again. Refreshing an
-    unchanged message keeps its approval open. If another update arrives
+    A late response cannot make the draft selectable again. This also
+    applies to a Gmail retry started before returning to the list, even
+    when a new summary has already dismissed a bulk confirmation.
+    Refreshing an unchanged message keeps its approval open. If another update arrives
     for that draft or account, wait for the latest details
     before enabling the row. Other rows remain usable. A new confirmation
     uses the refreshed recipients and subject. If the check fails, keep the

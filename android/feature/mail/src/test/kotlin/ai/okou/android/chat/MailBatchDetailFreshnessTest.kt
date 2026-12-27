@@ -23,6 +23,7 @@ class MailBatchDetailFreshnessTest {
         verifyOverlappingDetail(edited)
         verifyOverlappingDetail(edited, afterBack = true)
         verifyOverlappingDetail(edited, captured = edited)
+        verifyRetryAfterBack(edited)
     }
 
     @Test
@@ -31,6 +32,36 @@ class MailBatchDetailFreshnessTest {
         for (arrival in SummaryArrival.entries) verifyBatchAfterDetail(arrival, disconnected)
         verifyOverlappingDetail(disconnected)
         verifyOverlappingDetail(disconnected, afterBack = true)
+        verifyRetryAfterBack(disconnected)
+    }
+
+    private fun verifyRetryAfterBack(latest: MailDraft) = mailTest {
+        val original = fixture[firstMailId]
+        // The single card keeps the manual retry alive after leaving the batch detail.
+        fixture.readFailure = httpError(409, "GMAIL_DRAFT_READ_TIMEOUT")
+        activate(firstMailId)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+        fixture.readFailure = null
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        activateReviewing(firstMailId)
+        withHeldRead({ model.retryTimedOutDraft(firstMailId) }) {
+            model.selectBatchDraft(mailBatchId, null)
+            deactivate(firstMailId)
+            assertNextConfirmation(original, SummaryArrival.AfterBack)
+
+            // A sibling change refreshes the header and dismisses the old confirmation.
+            fixture[firstMailId] = latest
+            step { fixture.emitDraftChange(secondMailId) }
+            assertNull(review().dialog)
+            assertEquals(latest.toReviewDraft(), row().summary)
+            assertTrue(firstMailId in model.retrying.value)
+        }
+        assertNextConfirmation(latest, SummaryArrival.AfterBack)
+        assertEquals(latest, entryOf(firstMailId).draft)
+        assertFalse(firstMailId in model.retrying.value)
+        assertTrue(row(secondMailId).canSend)
+        assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
     }
 
     private fun verifyOverlappingDetail(
