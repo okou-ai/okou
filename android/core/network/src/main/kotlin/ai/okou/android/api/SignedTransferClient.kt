@@ -1,6 +1,5 @@
 package ai.okou.android.api
 
-import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -167,64 +166,36 @@ class SignedTransferClient(
         val call = http.newCall(request)
         return call.awaitResponse { response ->
             val body = checkNotNull(response.body)
-            val probeLimit = maximumBytes + 1L
-            val output = ByteArrayOutputStream()
-            val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
-            var kept = 0L
-            var totalRead = 0L
             val declaredBodyLength = body.contentLength()
-            var sawMoreBytes = false
-            body.byteStream().use { stream ->
-                while (totalRead < probeLimit) {
-                    val toRead = minOf(chunk.size.toLong(), probeLimit - totalRead).toInt()
-                    val read = stream.read(chunk, 0, toRead)
-                    if (read < 0) break
-                    if (read > 0) {
-                        val keep = minOf(read.toLong(), maximumBytes - kept).toInt()
-                        if (keep > 0) {
-                            output.write(chunk, 0, keep)
-                            kept += keep
-                        }
-                        totalRead += read
-                    }
+            val prefix =
+                body.byteStream().use { stream ->
+                    val result = stream.readBytePrefix(maximumBytes.toInt(), declaredBodyLength)
+                    if (result.hasMore && declaredBodyLength != result.bytesRead) call.cancel()
+                    result
                 }
-                sawMoreBytes = totalRead > maximumBytes
-                if (sawMoreBytes && declaredBodyLength != totalRead) {
-                    call.cancel()
-                }
-            }
             val encoding = response.header("Content-Encoding")?.trim()
             val uncompressed =
                 encoding.isNullOrEmpty() || encoding.equals("identity", ignoreCase = true)
-            if (response.code == 206) {
-                val contentRange = response.header("Content-Range")?.trim()
-                val match = contentRange?.let { partialContentRangePattern.matchEntire(it) }
-                if (contentRange != null && match == null) {
-                    throw IOException("Unexpected partial content range: $contentRange")
+            val partial = response.code == 206
+            val reportedLength =
+                if (partial) {
+                    val contentRange = response.header("Content-Range")?.trim()
+                    val match = contentRange?.let { partialContentRangePattern.matchEntire(it) }
+                    if (contentRange != null && match == null) {
+                        throw IOException("Unexpected partial content range: $contentRange")
+                    }
+                    match?.groupValues?.get(2)?.toLongOrNull()
+                } else {
+                    response.header("Content-Length")?.trim()?.toLongOrNull()
                 }
-                val parsedTotal = match?.groupValues?.get(2)?.takeIf { it != "*" }?.toLongOrNull()
-                val totalBytes = parsedTotal?.takeIf { uncompressed && it >= totalRead }
-                val truncated = sawMoreBytes || totalBytes == null || totalBytes > kept
-                BoundedBytes(
-                    bytes = output.toByteArray(),
-                    truncated = truncated,
-                    totalBytes = totalBytes,
-                )
-            } else {
-                val headerLength =
-                    if (uncompressed) {
-                        response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf {
-                            it >= 0L
-                        }
-                    } else null
-                val totalBytes = headerLength?.takeIf { it >= totalRead }
-                val truncated = sawMoreBytes || (totalBytes != null && totalBytes > kept)
-                BoundedBytes(
-                    bytes = output.toByteArray(),
-                    truncated = truncated,
-                    totalBytes = totalBytes,
-                )
-            }
+            val totalBytes = reportedLength?.takeIf { uncompressed && it >= prefix.bytesRead }
+            val truncated =
+                when {
+                    prefix.hasMore -> true
+                    totalBytes != null -> totalBytes > prefix.bytes.size
+                    else -> partial
+                }
+            BoundedBytes(prefix.bytes, truncated, totalBytes)
         }
     }
 
