@@ -147,7 +147,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
         try {
             val activeHistory = owners.testModel {
                 ConversationHistoryModel(
-                    service = api.service,
+                    service = api.service.conversation,
                     cache = lease,
                     authorized = authorized,
                     onFailure = { throw it },
@@ -158,7 +158,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
             activeHistory.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
             val controls =
                 RunControlsModel(
-                        api.service,
+                        api.service.conversation,
                         registry,
                         api.identity,
                         activeHistory,

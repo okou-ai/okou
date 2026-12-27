@@ -1147,7 +1147,7 @@ class SessionModel(
     ) =
         workspaceChats(
             service = owner.chatList,
-            historyService = owner,
+            historyService = owner.conversation,
             cache = cache,
             identity = identity,
             authorized = authorized,

@@ -50,7 +50,7 @@ internal fun ViewModelStore.workspaceRuns(
     val (chats, history) = chatModels
     val controls = workspaceModel {
         RunControlsModel(
-            owner,
+            owner.conversation,
             runControlOwners,
             identity,
             history,

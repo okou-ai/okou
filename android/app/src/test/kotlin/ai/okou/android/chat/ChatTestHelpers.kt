@@ -140,11 +140,18 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                 wrapApi(api)
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
                 val activeHistory =
-                    ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
+                    ConversationHistoryModel(
+                            api.service.conversation,
+                            activeLease,
+                            scope,
+                            { true },
+                            {},
+                            {},
+                        )
                         .also { history = it }
                 val controls =
                     RunControlsModel(
-                            api.service,
+                            api.service.conversation,
                             RunControlOwners(),
                             api.identity,
                             activeHistory,

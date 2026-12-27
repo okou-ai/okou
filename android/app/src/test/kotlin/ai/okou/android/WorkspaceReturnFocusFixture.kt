@@ -76,7 +76,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                 val (chats, history) =
                     owners.workspaceChats(
                         api.service.chatList,
-                        api.service,
+                        api.service.conversation,
                         owners.openChatCache(app.chatCache, api.identity),
                         api.identity,
                         { true },
@@ -84,7 +84,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                     )
                 val controls = owners.testModel {
                     RunControlsModel(
-                        api.service,
+                        api.service.conversation,
                         app.runControlOwners,
                         api.identity,
                         history,
