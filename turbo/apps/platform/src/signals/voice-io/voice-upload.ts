@@ -1,7 +1,8 @@
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
 import type { ApiClientFactory } from "../api-client.ts";
-import { createDeferredPromise } from "../utils.ts";
+import { createDeferredPromise, detach, Reason } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
+import { isNetworkRequestError } from "../../lib/network-error.ts";
 
 const batchSize = 250; // Five seconds of 20 ms packets.
 
@@ -91,14 +92,14 @@ function createPacketQueue(
       }
       return receipt;
     },
-    async discard(owner: AbortSignal) {
+    discard(owner: AbortSignal) {
       staging = false;
       if (!started || receipt) {
         return;
       }
-      // An offline discard also expires server-side.
-      await Promise.allSettled([
-        pending,
+      // Local removal must not wait for R2. The page owns the cleanup request,
+      // and the worker expires abandoned prefixes if it cannot be delivered.
+      detach(
         accept(
           client.voice({
             body: { recordingId, offset, packets: [], discard: true },
@@ -108,8 +109,9 @@ function createPacketQueue(
           owner,
           { showErrorToast: false },
         ),
-      ]);
-      owner.throwIfAborted();
+        Reason.Daemon,
+        "discard staged voice recording",
+      );
     },
   };
 }
@@ -182,25 +184,29 @@ export async function startVoiceUpload(
     },
     async finish(count: number, owner: AbortSignal) {
       if (!closed && !failed) {
-        // A failed PATCH leaves the exact batch queued for this send.
-        const [flushed] = await Promise.allSettled([
+        const [flushed, staged] = await Promise.allSettled([
           encoder.flush(),
           queue.drain(),
         ]);
         close();
         failed = failed || flushed.status === "rejected";
+        // Replay an unacknowledged batch on explicit Send only when the
+        // response was lost. A server rejection or cancellation must surface.
+        if (
+          staged.status === "rejected" &&
+          !isNetworkRequestError(staged.reason)
+        ) {
+          throw staged.reason;
+        }
       }
       owner.throwIfAborted();
       if (failed || count !== samples) {
         close();
-        await queue.discard(owner);
+        queue.discard(owner);
         return;
       }
       return queue.finish(count, owner);
     },
-    async discard(owner: AbortSignal) {
-      close();
-      await queue.discard(owner);
-    },
+    discard: queue.discard,
   };
 }

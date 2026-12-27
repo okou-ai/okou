@@ -108,8 +108,10 @@ function createVoiceDraftData(draftTarget: string) {
   );
   const capture = createVoiceDraftCaptureSignals();
   const upload$ = state<Awaited<ReturnType<typeof startVoiceUpload>>>(null);
+  const resetUpload$ = resetSignal();
   const startUpload$ = command(
-    async ({ get, set }, id: string, signal: AbortSignal) => {
+    async ({ get, set }, id: string, parentSignal: AbortSignal) => {
+      const signal = set(resetUpload$, parentSignal);
       const upload = await startVoiceUpload(id, get(apiClient$), signal);
       signal.throwIfAborted();
       set(upload$, upload);
@@ -117,13 +119,14 @@ function createVoiceDraftData(draftTarget: string) {
     },
   );
   const discardUpload$ = command(
-    async ({ get, set }, id: string, signal: AbortSignal) => {
+    ({ get, set }, id: string, signal: AbortSignal) => {
       const upload = get(upload$);
       if (upload?.recordingId !== id) {
         return;
       }
       set(upload$, null);
-      await upload.discard(signal);
+      set(resetUpload$);
+      upload.discard(signal);
     },
   );
   const providerUnavailable$ = state<{
@@ -251,8 +254,7 @@ function createVoiceDraftDelivery(
         if (get(composerVoiceOnly$)) {
           return;
         }
-        await set(data.discardUpload$, recording.id, signal);
-        signal.throwIfAborted();
+        set(data.discardUpload$, recording.id, signal);
         if (recording.asVoiceMessage) {
           const quota = await get(audioInputQuota$);
           signal.throwIfAborted();
@@ -334,8 +336,7 @@ function createVoiceDraftMutations(
     }
     const key = await get(storageKey$);
     signal.throwIfAborted();
-    await set(data.discardUpload$, recording.id, signal);
-    signal.throwIfAborted();
+    set(data.discardUpload$, recording.id, signal);
     await withRecordingFailureToast(
       deleteVoiceDraftRecording(key, recording.id),
       i18n.t(($) => {
