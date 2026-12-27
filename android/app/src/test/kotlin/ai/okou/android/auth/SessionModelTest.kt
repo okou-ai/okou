@@ -1805,6 +1805,101 @@ private suspend fun ChatCacheStore.seedStartupChat(
 
 class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     @Test
+    fun initialNotificationSharesTheMembershipReadAndSelectsOnceBeforeInvitationsReturn() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val memberships = gate()
+        val invitations = gate()
+        val activation = gate()
+        val taps = NotificationTapInbox()
+        val destination = notificationTap()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            memberships.await()
+            auth.available
+        }
+        auth.pendingInvitationsAction = {
+            invitations.await()
+            emptyList()
+        }
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps) { model, resources ->
+            runCurrent()
+            step { taps.submit(destination) }
+            assertEquals(1, reads)
+            assertTrue(selections.isEmpty())
+            open(memberships)
+            assertEquals(listOf("org-b"), selections)
+            open(invitations)
+            assertEquals(1, reads)
+            assertEquals(listOf("org-b"), selections)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("org-b", resources.single().identity.workspaceId)
+            assertEquals(destination, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun initialChatFailureIsNotRetriedWhenInvitationsReturn() =
+        checkInitialChatFailure(invitationsFirst = false)
+
+    @Test
+    fun queuedChatWinsOverAutomaticSelectionWhenInvitationsReturnFirst() =
+        checkInitialChatFailure(invitationsFirst = true)
+
+    private fun checkInitialChatFailure(invitationsFirst: Boolean) {
+        val auth = TestAuthentication(inactiveAuthState(choosingWorkspace = true))
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val delayed = gate()
+        val entries = AppEntryInbox()
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        val selections = mutableListOf<String>()
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            if (invitationsFirst) delayed.await()
+            auth.available
+        }
+        auth.pendingInvitationsAction = {
+            if (!invitationsFirst) delayed.await()
+            emptyList()
+        }
+        auth.selectAction = { _, id ->
+            selections += id
+            throw IOException("Selection failed")
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            step { entries.submit(request) }
+            if (invitationsFirst) {
+                assertTrue(selections.isEmpty())
+                open(delayed)
+            }
+            assertEquals(listOf("org-b"), selections)
+            assertEquals(request.id, model.notificationSwitchFailureId.value)
+            assertNull(entries.pending.value)
+            model.dismissNotificationSwitchFailure(request.id)
+            if (!invitationsFirst) open(delayed)
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertNull(model.state.entryFailure)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertEquals(1, reads)
+            assertEquals(listOf("org-b"), selections)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
     fun missingColdMembershipWithdrawsTheStartupDraftWhileInvitationsArePending() {
         val memberships = gate()
         val invitations = gate()

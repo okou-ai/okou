@@ -370,6 +370,7 @@ class SessionModel(
     private var presentation: ViewModelStore? = null
     private var requiredUpdate = false
     private var entrySelection: EntrySelection? = null
+    private var initialSwitchTarget: String? = null
     private var workspaceSetup: SessionWorkspaceSetupState? = null
     private var workspaceSwitchJob: Job? = null
     private val notificationSwitch = ExternalWorkspaceSwitchState()
@@ -448,6 +449,7 @@ class SessionModel(
         connectorAuthorizationReturns?.clear()
         pushForeground?.clearWorkspace(this)
         entrySelection = null
+        initialSwitchTarget = null
         workspaceSwitchJob?.cancel()
         workspaceSwitchJob = null
         operation?.cancel()
@@ -573,6 +575,15 @@ class SessionModel(
             }
             return
         }
+        switchState.track(request.id)
+        if (
+            state.stage == SessionStage.LoadingWorkspace &&
+                (!snapshot.complete || !session.active || session.workspaceId == null)
+        ) {
+            // With no active workspace, entry is already reading the full membership list.
+            if (state.memberships.none { it.id == request.workspaceId }) return
+            initialSwitchTarget = request.workspaceId
+        }
         if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
             workspaceSwitchJob?.cancel()
             workspaceSwitchJob = null
@@ -580,7 +591,6 @@ class SessionModel(
                 setUiState(mutable.value.copy(workspaceSwitch = null))
             }
         }
-        switchState.track(request.id)
         switchState.start(viewModelScope) {
             fun reportFailure() {
                 val current = authentication.state.value
@@ -1016,7 +1026,7 @@ class SessionModel(
             ensureCurrent()
             val canCreate = entry?.canCreateWorkspace ?: canCreateWorkspace(session)
             if (entry != null && invitations.isEmpty()) {
-                if (memberships.size == 1) {
+                if (memberships.size == 1 && !hasInitialSwitchTo(memberships.single().id)) {
                     autoSelectInitialWorkspace(ticket, session, memberships, canCreate)
                     return
                 }
@@ -1038,6 +1048,17 @@ class SessionModel(
                     entryPageGeneration = checkingFrom?.entryPageGeneration ?: ticket,
                 ),
             )
+        }
+
+        private fun hasInitialSwitchTo(workspaceId: String): Boolean {
+            // A launch can finish before invitations return or still be queued for dispatch.
+            fun matches(request: ExternalWorkspaceSwitchRequest?) =
+                request != null &&
+                    request.userId == session.userId &&
+                    request.workspaceId == workspaceId
+            return initialSwitchTarget == workspaceId ||
+                matches(notificationTaps?.switchRequest()) ||
+                matches(appEntries?.switchRequest())
         }
 
         private fun presentationStore() =
@@ -1302,6 +1323,10 @@ class SessionModel(
                     val memberships = async { authentication.memberships(session) }
                     val invitations = async { authentication.pendingInvitations(session) }
                     val resolvedMemberships = memberships.await()
+                    currentCoroutineContext().ensureActive()
+                    requireCurrent(ticket, snapshot)
+                    // Chat launches can proceed while automatic selection waits for invitations.
+                    setUiState(mutable.value.copy(memberships = resolvedMemberships))
                     val resolvedInvitations = invitations.await()
                     requireCurrent(ticket, snapshot)
                     EntryWorkspaces(
