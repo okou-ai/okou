@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.ShortBuffer
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -185,6 +186,43 @@ class VoiceMessageTest {
         assertTrue(List(31) { clip }.canAddVoice(maximum.size.toLong()))
         assertFalse(List(32) { clip }.canAddVoice(1))
         assertFalse(listOf(clip.copy(size = MaxVoiceBytes)).canAddVoice(1))
+    }
+
+    @Test
+    fun irregularMicrophoneReadsKeepWavAndOpusSamplesInSync() {
+        val source = ShortArray(VoiceSampleRate * VoiceCaptureSeconds) { (it * 37).toShort() }
+        source[VoiceSampleRate - 1] = Short.MIN_VALUE
+        val capture = VoiceCaptureBuffer()
+        val opus = ShortBuffer.allocate(source.size)
+        var position = 0
+
+        fun readUntil(end: Int): Int =
+            capture.read(
+                read = { block, offset, limit ->
+                    val count = minOf(997, limit, end - position)
+                    source.copyInto(block, offset, position, position + count)
+                    position += count
+                    count
+                },
+                push = { block, offset, count -> opus.put(block, offset, count) },
+            )
+
+        fun checkRecording(end: Int) {
+            while (position < end) assertTrue(readUntil(end) > 0)
+            assertEquals(end, opus.position())
+            assertArrayEquals(encodeVoiceWav(source, end), capture.wav())
+        }
+
+        checkRecording(VoiceSampleRate)
+        assertEquals(0, readUntil(VoiceSampleRate))
+        assertArrayEquals(encodeVoiceWav(source, VoiceSampleRate), capture.wav())
+        checkRecording(VoiceSampleRate + 73)
+        assertEquals(1f, capture.takeLevel(), 0f)
+        assertEquals(0f, capture.takeLevel(), 0f)
+        assertFalse(capture.full)
+        checkRecording(source.size)
+        assertTrue(capture.full)
+        assertArrayEquals(source, opus.array())
     }
 
     @Test
