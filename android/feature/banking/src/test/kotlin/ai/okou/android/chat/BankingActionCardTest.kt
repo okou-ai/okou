@@ -51,7 +51,7 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         }
 
     @Test
-    fun continueIsDisabledWhileTheOpenReviewChecksForRevocation() =
+    fun continueAndRevokeAreDisabledWhileTheOpenReviewChecksForRevocation() =
         withHeldSession(granted = true) { api, store, gate ->
             render(api, store)
             openManage()
@@ -62,6 +62,7 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             }
             compose.waitUntil(5_000) { gate.isEntered() }
             text("Continue").assertIsNotEnabled()
+            text("Revoke access").assertIsNotEnabled()
             text("Change").assertIsEnabled()
             gate.open()
             waitForSheetText("Allow selected accounts")
@@ -69,6 +70,56 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             text("Business checking").assertIsOff()
             assertMissing("Continue", "Revoke access")
             assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
+    fun replacingAccessDisablesTheOpenConfirmationAndRequiresAFreshDecision() =
+        withHeldSession(granted = true) { api, store, gate ->
+            api.addSecondAccount("Savings")
+            render(api, store)
+            openManage()
+            clickAndWait("Revoke access", "Revoke banking access?")
+            api.beforeRead = gate::hold
+            pushStatus(api) {
+                it.copy(
+                    grant =
+                        it.grant!!.copy(
+                            accountIds = listOf(BANK_REPAIR_ACCOUNT),
+                            purpose = "Review savings",
+                        ),
+                )
+            }
+            compose.waitUntil(5_000) { gate.isEntered() }
+            compose.onAllNodes(hasText("Revoke access") and isNotEnabled()).assertCountEquals(2)
+            text("Cancel").assertIsEnabled()
+            gate.open()
+            waitForSheetText("Allow selected accounts")
+            text("Revoke banking access?").assertDoesNotExist()
+            assertEquals(BankingGrantStatus.ACTIVE, api.status.grant?.status)
+            text("Revoke access").assertIsEnabled().performClick()
+            text("Revoke banking access?").assertIsDisplayed()
+            assertTrue(api.requests.none { it.method == "POST" })
+        }
+
+    @Test
+    fun failedVerificationKeepsConfirmationDisabledUntilAccessIsVerifiedAgain() =
+        withBankingSession(granted = true) { api, store ->
+            render(api, store)
+            openManage()
+            clickAndWait("Revoke access", "Revoke banking access?")
+            api.readStatus = 400
+            emitChange()
+            waitForSheetText("Couldn’t load banking access.")
+            compose.onAllNodes(hasText("Revoke access") and isNotEnabled()).assertCountEquals(2)
+
+            api.readStatus = 200
+            emitChange()
+            compose.waitUntilNodeCount(hasText("Revoke access") and isEnabled(), 2, 5_000)
+            assertTrue(api.requests.none { it.method == "POST" })
+            clickLast("Revoke access")
+            waitForSheetText("Allow selected accounts")
+            assertEquals(BankingGrantStatus.REVOKED, api.status.grant?.status)
+            assertEquals(1, api.requests.count { it.method == "POST" })
         }
 
     @Test

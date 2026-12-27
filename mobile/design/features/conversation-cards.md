@@ -431,8 +431,12 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     Failed writes
     keep drafts editable with no secondary re-read lock. After verified access,
     `Continue` explicitly sends the follow-up (never auto-sent on approval).
-    When banking access changes or the chat resyncs, keep the summary visible
-    but disable `Continue` until the latest status confirms matching access.
+    When banking access changes or the chat resyncs, keep the summary visible.
+    Disable `Continue` until the latest status confirms matching access.
+    Disable `Revoke access` in the sheet and any open confirmation until the
+    latest status verifies the grant, including after a failed check. The user
+    can still cancel. If the grant changes, close the old confirmation and
+    require a new one. An unchanged grant still needs an explicit click.
     A change during a send refreshes access when the send finishes, even if
     it failed. Revocation returns the open review to account selection.
     Expired grants return to account selection on refresh or before actions.
@@ -853,6 +857,11 @@ and a primary filled `Choose file` button:
     and verify the card and sheet return to account selection without sending.
     Repeat during a failing follow-up and verify no retry is offered after
     revocation.
+  - Open `Revoke banking access?` and replace the grant elsewhere. Hold the
+    status response and verify both `Revoke access` buttons are disabled.
+    Release it and verify the dialog closes without revoking the replacement.
+    Repeat with a failed check and unchanged access. Verify the buttons stay
+    disabled until a successful check and only explicit confirmation revokes.
   - In a Cloud Browser form, check that an ineligible file blocks the whole
     selection and that a subsequent valid selection can be applied.
   - Hold a connector submission open and revoke access. Verify that the

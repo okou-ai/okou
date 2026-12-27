@@ -65,7 +65,7 @@ fun BankingAccessSheet(
                     OkouActionButton(
                         label = if (revoking) revokingLabel else revokeLabel,
                         onClick = { model.beginRevoke(key, activeGrant) },
-                        enabled = enabled,
+                        enabled = state.canRevoke(activeGrant),
                         treatment = OkouActionTreatment.Outline,
                         destructive = true,
                         layoutLabels = listOf(revokeLabel, revokingLabel),
@@ -202,7 +202,7 @@ fun BankingAccessSheet(
             confirm = stringResource(BankingR.string.banking_revoke),
             onDismiss = { model.dismissRevoke(key) },
             onConfirm = { model.confirmRevoke(key, confirmingRevoke) },
-            confirmEnabled = enabled,
+            confirmEnabled = state.canRevoke(confirmingRevoke),
             destructive = true,
         ) {
             Text(stringResource(BankingR.string.banking_revoke_body))
