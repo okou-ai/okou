@@ -732,10 +732,7 @@ const completeBootstrap$ = command(
     // switches fails. Leave the rejection intact for the entrance handler.
     let view: BootstrapView = "error";
     const prepareApp = async () => {
-      await Promise.all([
-        set(loadFeatureSwitches$, signal),
-        set(initializeUserPreferences$, signal),
-      ]);
+      await set(loadFeatureSwitches$, signal);
       signal.throwIfAborted();
       set(setupAuthenticatedRealtime$, signal);
       view = "app";
@@ -748,7 +745,11 @@ const completeBootstrap$ = command(
     signal.throwIfAborted();
 
     set(handleSlackRedirect$);
-    await set(registerFriendReferral$, signal);
+    // Render the shell before waiting on the signed-in member's preferences.
+    await Promise.all([
+      set(registerFriendReferral$, signal),
+      set(initializeUserPreferences$, signal),
+    ]);
     signal.throwIfAborted();
 
     await Promise.all([
