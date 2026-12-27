@@ -5944,7 +5944,6 @@
         "disconnectTitle": "Disconnettere {{account}}?",
         "loadError": "Impossibile caricare i tuoi account.",
         "loadingAccounts": "Caricamento degli account…",
-        "managePlans": "Gestisci piani",
         "noAccounts": "Nessun account collegato.",
         "ownPlan": "Usa il tuo piano",
         "reconnectAccount": "Riconnetti",

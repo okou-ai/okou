@@ -5890,7 +5890,6 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
-        "managePlans": "Manage plans",
         "noAccounts": "No accounts connected.",
         "ownPlan": "Run on your own plan",
         "reconnectAccount": "Reconnect",

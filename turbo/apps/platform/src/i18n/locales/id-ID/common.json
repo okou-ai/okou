@@ -5862,7 +5862,6 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
-        "managePlans": "Kelola paket",
         "noAccounts": "Belum ada akun terhubung.",
         "ownPlan": "Jalankan dengan paket Anda sendiri",
         "reconnectAccount": "Hubungkan ulang",
