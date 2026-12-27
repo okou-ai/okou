@@ -29,6 +29,7 @@ export const googleMapsProvider: AuthCodeConnectorAuthProvider<"google-maps"> =
           clientSecret,
           args.code,
           args.redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

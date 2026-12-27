@@ -1,5 +1,10 @@
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
+  boundBrowserAuthorization,
+  prepareConnectorBinding$,
+  setConnectorProofCookie$,
+} from "../services/connector-oauth-binding.service";
+import {
   connectedSkillBundle,
   connectedSkillSlugs,
 } from "../services/connector-skill.service";
@@ -30,9 +35,9 @@ import {
   oauthRequestMethod,
 } from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
-import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import { insertConnectorOAuthState$ } from "../services/connector-oauth-state.service";
 
-import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
+import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
@@ -43,7 +48,7 @@ import {
   providerUnavailable,
 } from "../../lib/error";
 import { env, optionalEnv } from "../../lib/env";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import { logger } from "../../lib/log";
 import {
   connectManualGrantBuiltinConnector$,
@@ -413,6 +418,7 @@ async function prepareAuthorization(
     return {
       url: authResult.url,
       nativeAppAuthorization: undefined,
+      platform: undefined,
       stored: {
         state: prepared.state,
         redirectUri: prepared.returnTo,
@@ -459,14 +465,19 @@ async function prepareAuthorization(
     nativeAppClientId: body.nativeAppClientId,
   });
 
+  const browser =
+    body.completion && !authResult.nativeAppAuthorization
+      ? boundBrowserAuthorization(authResult)
+      : authResult;
   return {
-    url: authResult.url,
+    url: browser.url,
     nativeAppAuthorization: authResult.nativeAppAuthorization,
+    platform: body.nativeAppAuthorization,
     stored: {
       state: authResult.state ?? state,
       redirectUri: authResult.redirectUri ?? prepared.redirectUri,
-      authorizationUrl: authResult.url,
-      codeVerifier: authResult.codeVerifier,
+      authorizationUrl: browser.url,
+      codeVerifier: browser.codeVerifier,
       oauthContext: authResult.oauthContext,
     },
   };
@@ -486,12 +497,7 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const auth = get(authContext$);
-    if (!auth.orgId) {
-      return badRequestMessage(
-        "Explicit org context required — ensure active org in session",
-      );
-    }
+    const auth = get(organizationAuthContext$);
     const resolver = await set(readConnectorResolver$, [connectorSlug]);
     signal.throwIfAborted();
     const { authMethod, account } = bodyResult.data;
@@ -528,6 +534,16 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     if ("status" in attempt) {
       return attempt;
     }
+    const binding = set(prepareConnectorBinding$, {
+      completion: bodyResult.data.completion,
+      family: expectedGrantKind === "openid-auth" ? "openid" : "builtin",
+      nativeCallback: bodyResult.data.nativeCallback,
+      provider: attempt.nativeAppAuthorization?.provider,
+      platform: attempt.platform,
+    });
+    if (!binding.ok) {
+      return binding.response;
+    }
     // Reconnect selects the exact account. Add only reports sibling cardinality.
     const selected = await get(db$)
       .select({ id: connectors.id })
@@ -563,10 +579,11 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     if (missing) {
       return connectorAccountMutationFailureResponse("missing");
     }
-    const [oauthState] = await set(writeDb$)
-      .insert(connectorOauthStates)
-      .values({
+    const attemptId = await set(
+      insertConnectorOAuthState$,
+      {
         ...attempt.stored,
+        completionBinding: binding.binding,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         userId: auth.userId,
@@ -574,23 +591,21 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
         oauthRequestedScopes: requestedScopeSnapshot(method.grant),
         accountMutation: account,
         expiresAt: connectorOAuthStateExpiresAt(),
-      })
-      .returning({ id: connectorOauthStates.id });
-    signal.throwIfAborted();
-    if (!oauthState) {
-      throw new Error("Failed to create connector OAuth state");
-    }
+      },
+      signal,
+    );
+    set(setConnectorProofCookie$, attemptId, binding.cookie);
     return {
       status: 200 as const,
       body: {
         authorizationUrl: attempt.url,
         nativeCallbackUrl: connectorHttpsCallbackUrl(
           attempt.stored.state,
-          oauthState.id,
+          attemptId,
         ),
         nativeAppAuthorization: attempt.nativeAppAuthorization,
-        connectionId: account.intent === "add" ? oauthState.id : undefined,
-        oauthAttemptId: oauthState.id,
+        connectionId: account.intent === "add" ? attemptId : undefined,
+        oauthAttemptId: attemptId,
       },
     };
   });

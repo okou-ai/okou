@@ -31,6 +31,7 @@ export const googleAdsProvider: AuthCodeConnectorAuthProvider<"google-ads"> = {
         clientSecret,
         code,
         redirectUri,
+        args.codeVerifier,
       );
       return {
         outputs: {

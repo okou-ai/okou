@@ -500,6 +500,89 @@ data class CustomConnectorShareRequest(
     val `mode`: CustomConnectorShareRequestMode,
 )
 
+@Serializable(with = ConnectorOAuthBindingRequestSerializer::class)
+sealed interface ConnectorOAuthBindingRequest
+
+@Serializable
+enum class ConnectorOAuthBindingRequestVariant1Mode {
+    @SerialName("web") WEB,
+}
+
+@Serializable
+data class ConnectorOAuthBindingRequestVariant1(
+    val `mode`: ConnectorOAuthBindingRequestVariant1Mode,
+) : ConnectorOAuthBindingRequest
+
+@Serializable
+enum class ConnectorOAuthBindingRequestVariant2Mode {
+    @SerialName("native") NATIVE,
+}
+
+@Serializable
+data class ConnectorOAuthBindingRequestVariant2(
+    val `mode`: ConnectorOAuthBindingRequestVariant2Mode,
+    val `proofHash`: String,
+) : ConnectorOAuthBindingRequest
+
+object ConnectorOAuthBindingRequestSerializer : KSerializer<ConnectorOAuthBindingRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.ConnectorOAuthBindingRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): ConnectorOAuthBindingRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorOAuthBindingRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for ConnectorOAuthBindingRequest")
+        val matches =
+            listOf(
+                (value["mode"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("web")
+                } == true,
+                (value["mode"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("native")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorOAuthBindingRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorOAuthBindingRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorOAuthBindingRequestVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ConnectorOAuthBindingRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorOAuthBindingRequest) {
+        when (value) {
+            is ConnectorOAuthBindingRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorOAuthBindingRequestVariant1.serializer(),
+                    value,
+                )
+            is ConnectorOAuthBindingRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorOAuthBindingRequestVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
 @Serializable(with = CustomConnectorOauthStartRequestAccountSerializer::class)
 sealed interface CustomConnectorOauthStartRequestAccount
 
@@ -593,6 +676,7 @@ object CustomConnectorOauthStartRequestAccountSerializer :
 @Serializable
 data class CustomConnectorOauthStartRequest(
     val `account`: CustomConnectorOauthStartRequestAccount,
+    val `completion`: ConnectorOAuthBindingRequest? = null,
 )
 
 @Serializable(with = CustomConnectorOauthStartSerializer::class)
@@ -3095,6 +3179,7 @@ data class ConnectorOauthStartRequest(
     val `nativeAppAuthorization`: ConnectorOauthStartRequestNativeAppAuthorization? = null,
     val `nativeAppClientId`: String? = null,
     val `account`: ConnectorOauthStartRequestAccount,
+    val `completion`: ConnectorOAuthBindingRequest? = null,
 )
 
 @Serializable(with = ConnectorOauthCallbackSerializer::class)
@@ -3306,6 +3391,7 @@ data class ConnectorOpenIdStartRequest(
     val `authMethod`: String,
     val `account`: ConnectorOpenIdStartRequestAccount,
     val `nativeCallback`: ConnectorOpenIdStartRequestNativeCallback? = null,
+    val `completion`: ConnectorOAuthBindingRequest? = null,
 )
 
 @Serializable(with = ConnectorAutomaticStartSerializer::class)
@@ -3486,6 +3572,7 @@ data class ConnectorAutomaticStartRequest(
     val `authMethod`: String,
     val `account`: ConnectorAutomaticStartRequestAccount,
     val `nativeCallback`: ConnectorAutomaticStartRequestNativeCallback? = null,
+    val `completion`: ConnectorOAuthBindingRequest? = null,
 )
 
 @Serializable

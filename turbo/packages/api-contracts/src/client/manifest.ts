@@ -228,6 +228,10 @@ export const clientDescriptorManifest = [
     contracts: ["connectorCheckContract"],
   },
   {
+    module: "connector-oauth-completion",
+    contracts: ["connectorOAuthCompletionContract"],
+  },
+  {
     module: "connector-permissions",
     contracts: ["connectorPermissionsContract"],
   },

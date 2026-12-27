@@ -1,3 +1,4 @@
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
@@ -728,6 +729,7 @@ interface FeishuOAuthStartContext {
 }
 
 interface StartCustomConnectorOAuth2Args {
+  readonly completionBinding?: ConnectorOAuthBinding;
   readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
@@ -1062,6 +1064,7 @@ const persistCustomConnectorOAuthStart$ = command(
     const expiresAt = connectorOAuthStateExpiresAt();
     const allowSiblings = !isIntegrationManagedCustomConnector(connector);
     const query = customConnectorOAuthStartSql({
+      completionBinding: args.completionBinding,
       orgId: args.orgId,
       userId: args.userId,
       connectorId: connector.id,

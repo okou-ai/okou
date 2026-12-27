@@ -579,6 +579,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "connector-oauth-completion",
+    contracts: ["connectorOAuthCompletionContract"],
+    bindings: [],
+  },
+  {
     module: "connector-permissions",
     contracts: ["connectorPermissionsContract"],
     bindings: [],

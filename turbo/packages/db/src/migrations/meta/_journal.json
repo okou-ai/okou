@@ -5314,6 +5314,13 @@
       "when": 1798170358019,
       "tag": "1837_connector_environment_names",
       "breakpoints": true
+    },
+    {
+      "idx": 1838,
+      "version": "7",
+      "when": 1798347684645,
+      "tag": "1838_connector_oauth_completion_binding",
+      "breakpoints": true
     }
   ]
 }

@@ -66,6 +66,7 @@ import { builtinConnectorsAutomaticRoutes } from "./routes/connectors-automatic"
 import { builtinConnectorsExternalCodeRoutes } from "./routes/connectors-external-code";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "./routes/connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "./routes/connectors-slug-callback";
+import { connectorOAuthCompletionRoutes } from "./routes/connector-oauth-completion";
 import { cronBrowserReconcileRoutes } from "./routes/cron-browser-reconcile";
 import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
@@ -307,6 +308,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...walletRoutes,
   ...linkApprovalWorkflowRoutes,
   ...builtinConnectorsSlugCallbackRoutes,
+  ...connectorOAuthCompletionRoutes,
   ...cronCompactChatThreadSnapshotsRoutes,
   ...cronProjectChatEventSearchRoutes,
   ...cronSnapshotChatEventsRoutes,

@@ -60,6 +60,7 @@ export async function exchangeGmailCode(
   clientSecret: string,
   code: string,
   redirectUri: string,
+  codeVerifier?: string,
 ): Promise<GmailTokenResult> {
   const response = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
     method: "POST",
@@ -71,6 +72,7 @@ export async function exchangeGmailCode(
       client_secret: clientSecret,
       code,
       redirect_uri: redirectUri,
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
       grant_type: "authorization_code",
     }),
   });

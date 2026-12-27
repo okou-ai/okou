@@ -1,7 +1,12 @@
 import { command, computed, type Computed } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
-import { and, eq, gt, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { array, enum as zEnum, object, string } from "zod";
+import {
+  pgBooleanDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -219,6 +224,7 @@ const claimOAuthStateRow$ = command(
         and(
           eq(connectorOauthStates.state, args.state),
           ...oauthStateTargetConditions(args.target),
+          isNull(connectorOauthStates.completionBinding),
           isNull(connectorOauthStates.consumedAt),
           gt(connectorOauthStates.expiresAt, nowDate()),
         ),
@@ -235,6 +241,149 @@ const claimOAuthStateRow$ = command(
       .limit(1);
     signal.throwIfAborted();
     return existingState ? { kind: "invalid" } : { kind: "missing" };
+  },
+);
+
+const bindingDecoder = zodDriverValueDecoder(
+  object({
+    family: zEnum(["builtin", "openid", "automatic", "custom"]),
+    mode: zEnum(["web", "native", "sdk"]),
+    proofHash: string(),
+  }),
+);
+
+const returnsDecoder = zodDriverValueDecoder(
+  array(
+    object({
+      ticketHash: string(),
+      encryptedResult: string(),
+    }),
+  ).nullable(),
+);
+
+const boundOAuthSelection = Object.freeze({
+  id: connectorOauthStates.id,
+  state: connectorOauthStates.state,
+  connectorSlug: connectorOauthStates.connectorSlug,
+  customConnectorId: connectorOauthStates.customConnectorId,
+  binding: sql`${connectorOauthStates.completionBinding}`.mapWith(
+    bindingDecoder,
+  ),
+});
+
+export const hasReturnCapacity = sql`coalesce(jsonb_array_length(${connectorOauthStates.pendingReturns}), 0) < 8`;
+
+export const readReturnTarget$ = command(
+  async ({ set }, state: string, signal: AbortSignal) => {
+    const [row] = await set(writeDb$)
+      .select({
+        ...boundOAuthSelection,
+        hasCapacity: hasReturnCapacity.mapWith(pgBooleanDecoder),
+      })
+      .from(connectorOauthStates)
+      .where(
+        and(
+          eq(connectorOauthStates.state, state),
+          isNotNull(connectorOauthStates.completionBinding),
+          isNull(connectorOauthStates.consumedAt),
+          gt(connectorOauthStates.expiresAt, nowDate()),
+        ),
+      );
+    signal.throwIfAborted();
+    return row;
+  },
+);
+
+interface CompletionIdentity {
+  readonly attemptId: string;
+  readonly userId: string;
+  readonly orgId: string;
+}
+
+function liveAttempt(identity: CompletionIdentity) {
+  return and(
+    eq(connectorOauthStates.id, identity.attemptId),
+    eq(connectorOauthStates.userId, identity.userId),
+    eq(connectorOauthStates.orgId, identity.orgId),
+    isNotNull(connectorOauthStates.completionBinding),
+    isNull(connectorOauthStates.consumedAt),
+    gt(connectorOauthStates.expiresAt, nowDate()),
+  );
+}
+
+export const readBoundOAuthAttempt$ = command(
+  async ({ set }, identity: CompletionIdentity, signal: AbortSignal) => {
+    const [row] = await set(writeDb$)
+      .select({
+        ...storedOAuthStateSelection,
+        ...boundOAuthSelection,
+        pendingReturns: sql`${connectorOauthStates.pendingReturns}`.mapWith(
+          returnsDecoder,
+        ),
+      })
+      .from(connectorOauthStates)
+      .where(liveAttempt(identity));
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    const target =
+      row.connectorSlug === null
+        ? ({ kind: "custom" } as const)
+        : ({ kind: "builtin", connectorSlug: row.connectorSlug } as const);
+    const { binding, pendingReturns, ...state } = row;
+    const stored = narrowStoredOAuthState(state, target);
+    return (
+      stored && {
+        stored,
+        binding,
+        pendingReturns,
+      }
+    );
+  },
+);
+
+// The provider result is checked before this point. Recheck the live owner,
+// proof and exact ticket under the row lock. Deleting the attempt invalidates
+// every sibling ticket without a separate transaction or cleanup task.
+export const claimBoundOAuthAttempt$ = command(
+  async (
+    { set },
+    args: CompletionIdentity & {
+      readonly stored:
+        StoredBuiltinOAuthState | StoredCustomConnectorOAuthState;
+      readonly binding: NonNullable<
+        typeof connectorOauthStates.$inferSelect.completionBinding
+      >;
+      readonly ticketHash: string | undefined;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { stored, binding, ticketHash } = args;
+    if (binding.mode !== "sdk" && !ticketHash) {
+      return false;
+    }
+    const [winner] = await set(writeDb$)
+      .delete(connectorOauthStates)
+      .where(
+        and(
+          liveAttempt(args),
+          eq(connectorOauthStates.state, stored.state),
+          eq(connectorOauthStates.completionBinding, binding),
+          stored.connectorSlug === null
+            ? eq(
+                connectorOauthStates.customConnectorId,
+                stored.customConnectorId,
+              )
+            : eq(connectorOauthStates.connectorSlug, stored.connectorSlug),
+          binding.mode === "sdk"
+            ? undefined
+            : sql`${connectorOauthStates.pendingReturns} @> ${JSON.stringify([{ ticketHash }])}::jsonb`,
+        ),
+      )
+      .returning({ id: connectorOauthStates.id });
+    signal.throwIfAborted();
+    return !!winner;
   },
 );
 
@@ -304,7 +453,12 @@ export function customConnectorOAuthStateByState(
     const [storedState] = await db
       .select(storedOAuthStateSelection)
       .from(connectorOauthStates)
-      .where(eq(connectorOauthStates.state, state))
+      .where(
+        and(
+          eq(connectorOauthStates.state, state),
+          isNull(connectorOauthStates.completionBinding),
+        ),
+      )
       .limit(1);
     return storedState;
   });

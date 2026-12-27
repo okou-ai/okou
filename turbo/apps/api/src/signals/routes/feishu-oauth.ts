@@ -1117,6 +1117,35 @@ const completeClaimedCustomFeishuOAuth$ = command(
   },
 );
 
+// Managed connectors use the same installation and identity checks as the
+// dedicated Feishu flow. Only a custom start may publish a connector receipt.
+export const finishBoundFeishuConnector$ = command(
+  async (
+    { set },
+    state: StoredCustomConnectorOAuthState,
+    context: FeishuCustomConnectorOAuthContext,
+    code: string,
+    signal: AbortSignal,
+  ) => {
+    if (context.providerContext.completionTarget !== "custom") {
+      throw new Error("Expected a managed connector authorization");
+    }
+    const result = await set(
+      completeClaimedCustomFeishuOAuth$,
+      {
+        state,
+        context,
+        query: { state: state.state, code, responseMode: "json" },
+      },
+      signal,
+    );
+    if (result instanceof Response) {
+      throw new Error("Expected a managed connector result");
+    }
+    return new URL(result.body.redirectUrl);
+  },
+);
+
 const customConnectorOAuthState$ = customConnectorOAuthStateByState(
   computed((get) => {
     return get(queryOf(feishuOauthContract.callback)).state;

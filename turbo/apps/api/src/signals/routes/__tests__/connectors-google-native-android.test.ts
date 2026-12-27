@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import {
   connectorAccountsContract,
@@ -14,6 +14,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
@@ -164,6 +166,7 @@ async function startAndroidGoogleOAuth(
     readonly nativeAppAuthorization?: "ios" | "android";
     readonly nativeCallback?: "ios-https" | "android-https";
     readonly account?: ConnectorAccountMutationIntent;
+    readonly proofHash?: string;
   } = {},
 ) {
   const response = await accept(
@@ -183,6 +186,9 @@ async function startAndroidGoogleOAuth(
             : {}
           : { nativeAppAuthorization: "android" as const }),
         account: options.account ?? { intent: "add" },
+        completion: options.proofHash
+          ? { mode: "native", proofHash: options.proofHash }
+          : undefined,
       },
     }),
     [200],
@@ -245,6 +251,101 @@ function requireUrlState(authorizationUrl: string): string {
 }
 
 describe("Android Google AuthorizationClient native OAuth", () => {
+  it("keeps the registered Google browser redirect URI and exchanges with the matching S256 verifier", async () => {
+    const member = newMember();
+    const captures = mockGoogleOAuthEndpoints({
+      expectedRedirectUri: `${APP_ORIGIN}/connectors/youtube/callback`,
+      grantedScope: YOUTUBE_FULL_SCOPES,
+    });
+    const proof = randomBytes(32).toString("base64url");
+    const started = await startAndroidGoogleOAuth(member, "youtube", {
+      nativeAppAuthorization: undefined,
+      proofHash: createHash("sha256").update(proof).digest("hex"),
+    });
+    const url = new URL(started.authorizationUrl);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    const query = {
+      state: requireUrlState(started.authorizationUrl),
+      code: "browser-code",
+    };
+    const client = setupApp({
+      context,
+      routes: connectorOAuthCompletionRoutes,
+    })(connectorOAuthCompletionContract);
+    const staged = await accept(
+      client.submitReturn({
+        body: { target: { kind: "builtin", connectorSlug: "youtube" }, query },
+      }),
+      [200],
+    );
+    const result = await accept(
+      client.complete({
+        headers: as(member),
+        body: {
+          kind: "return",
+          attemptId: started.oauthAttemptId,
+          ticket: staged.body.ticket,
+          proof,
+        },
+      }),
+      [200],
+    );
+    expect(result.body.status).toBe("success");
+    const verifier = captures[0]?.body.get("code_verifier");
+    if (!verifier) {
+      throw new Error("Missing Google code verifier");
+    }
+    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(
+      url.searchParams.get("code_challenge"),
+    );
+  });
+
+  it("accepts a direct result only for the registered SDK and initiating client", async () => {
+    const member = newMember();
+    const captures = mockGoogleOAuthEndpoints({
+      expectedRedirectUri: "",
+      grantedScope: YOUTUBE_FULL_SCOPES,
+    });
+    const proof = randomBytes(32).toString("base64url");
+    const started = await startAndroidGoogleOAuth(member, "youtube", {
+      proofHash: createHash("sha256").update(proof).digest("hex"),
+    });
+    const attemptId = started.oauthAttemptId;
+    const query = { state: requireNativeState(started), code: "sdk-code" };
+    const client = setupApp({
+      context,
+      routes: connectorOAuthCompletionRoutes,
+    })(connectorOAuthCompletionContract);
+    await accept(
+      client.submitReturn({
+        body: { target: { kind: "builtin", connectorSlug: "youtube" }, query },
+      }),
+      [400],
+    );
+    const headers = as(member);
+    const body = { kind: "sdk", attemptId, proof, query } as const;
+    await accept(
+      client.complete({
+        headers,
+        body: { ...body, proof: randomBytes(32).toString("base64url") },
+      }),
+      [400],
+    );
+    await accept(
+      client.complete({
+        headers,
+        body: { ...body, query: { ...query, state: randomUUID() } },
+      }),
+      [400],
+    );
+    expect(captures).toHaveLength(0);
+    const result = await accept(client.complete({ headers, body }), [200]);
+    expect(result.body.status).toBe("success");
+    await accept(client.complete({ headers, body }), [400]);
+    expect(captures).toHaveLength(1);
+    expect(captures[0]?.body.get("code")).toBe(query.code);
+    expect(captures[0]?.body.has("code_verifier")).toBeFalsy();
+  });
   it("negotiates google nativeAppAuthorization for seeded Google connectors without leaking client_secret", async () => {
     mockGoogleEnv();
     const member = newMember();

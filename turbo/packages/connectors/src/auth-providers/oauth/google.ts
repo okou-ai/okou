@@ -98,6 +98,7 @@ export async function exchangeGoogleOAuthCode(
   clientSecret: string,
   code: string,
   redirectUri: string,
+  codeVerifier?: string,
 ): Promise<GoogleTokenResult> {
   const response = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
     method: "POST",
@@ -109,6 +110,7 @@ export async function exchangeGoogleOAuthCode(
       client_secret: clientSecret,
       code,
       redirect_uri: redirectUri,
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
       grant_type: "authorization_code",
     }),
   });

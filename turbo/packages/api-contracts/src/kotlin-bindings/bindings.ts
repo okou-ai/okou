@@ -135,6 +135,7 @@ import {
 } from "../contracts/workflows";
 import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
+import { connectorOAuthBindingRequestSchema } from "../contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
@@ -1965,6 +1966,13 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "connectors",
     schema: customConnectorByIdContract.share.body,
     direction: "input",
+  },
+  {
+    name: "ConnectorOAuthBindingRequest",
+    domain: "connectors",
+    schema: connectorOAuthBindingRequestSchema,
+    direction: "input",
+    reusableInput: true,
   },
   {
     name: "CustomConnectorOauthStartRequest",

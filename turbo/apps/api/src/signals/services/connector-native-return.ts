@@ -63,7 +63,7 @@ export function connectorHttpsCallbackUrl(
     : undefined;
 }
 
-/** Only a claimed, unexpired state may opt a callback into a native return. */
+/** The server selects the platform at start, before issuing a ticket or receipt. */
 export function connectorHttpsReturn(
   state: Pick<StoredBuiltinOAuthState, "id" | "state">,
 ): ConnectorNativeAppReturn | undefined {
