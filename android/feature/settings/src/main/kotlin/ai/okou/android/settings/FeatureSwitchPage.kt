@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
-import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsMenuTrigger
@@ -12,6 +11,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -24,12 +24,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -211,10 +209,12 @@ fun FeatureSwitchContent(
     }
     if (catalog == null) {
         if (rememberContentPresentationSkeleton(state.catalog.initialReadStartedAt)) {
-            Column(verticalArrangement = Arrangement.spacedBy(OkouListDefaults.HeaderSpacing)) {
-                OkouSkeletonLine(
-                    MaterialTheme.typography.titleSmall.lineHeight,
-                    Modifier.padding(horizontal = OkouListDefaults.RowEdge).width(96.dp),
+            Column {
+                WorkspaceSearchGroupHeading(
+                    label = null,
+                    modifier = Modifier.padding(horizontal = OkouListDefaults.RowEdge),
+                    topPadding = 0.dp,
+                    bottomPadding = OkouListDefaults.HeaderSpacing,
                 )
                 SettingsSwitchGroupPlaceholder(leading = false)
             }
