@@ -724,7 +724,8 @@ moves into or out of it.
   empty folders and links. Stat and entries do not follow final links. Private
   upload names are excluded. Listing metadata comes from the scan, without a
   stat per child. Use each returned path verbatim, including for same-named
-  Android mounts.
+  Android mounts. On native hosts each page requires both read and search
+  (execute) permission on the directory so the returned paths work with `stat`.
   - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
     `nextCursor` as `cursor` with the same path on the next request. Every
     page scans again and checks the current result against the cursor. A

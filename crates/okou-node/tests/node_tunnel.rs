@@ -1384,6 +1384,35 @@ async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filt
 }
 
 #[tokio::test]
+async fn fs_entries_rechecks_directory_search_permission_on_each_page() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("a"), []).unwrap();
+    std::fs::write(root.join("b"), []).unwrap();
+    let route = format!("entries?path={}&limit=1", encoded_path(root));
+    let first = file_request(&mut client, "GET", &route, 200).await;
+    let next = format!("{route}&cursor={}", first["nextCursor"].as_str().unwrap());
+
+    // A directory can remain readable even when stat on its children is denied.
+    // Privileged processes may still have search access regardless of mode bits.
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o400)).unwrap();
+    let status = if root.join("b").symlink_metadata().is_ok() {
+        200
+    } else {
+        403
+    };
+    file_request(&mut client, "GET", &next, status).await;
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let last = file_request(&mut client, "GET", &next, 200).await;
+    assert_eq!(last["entries"][0]["name"], "b");
+}
+
+#[tokio::test]
 async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_links() {
     use std::os::unix::fs::symlink;
     let node = start_node().await;

@@ -67,9 +67,13 @@ fn metadata(path: String, local: &Path) -> Result<Entry> {
 }
 
 fn scan(path: String, root: &Path) -> Result<Listing> {
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+
     if !fs::symlink_metadata(root)?.is_dir() {
         return Err(Error::BadRequest("Expected a directory"));
     }
+    // Reading names alone doesn't imply permission to stat paths under this directory.
+    accessat(CWD, root, Access::EXEC_OK, AtFlags::EACCESS).map_err(io::Error::from)?;
     // stat uses the expanded local path. Count its parent and separator once.
     let prefix_len = root.join("").as_os_str().len();
     let mut listing = Listing::default();
