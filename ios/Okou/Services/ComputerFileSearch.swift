@@ -117,7 +117,7 @@ enum ComputerFileSearch {
 
   static func listing(from response: Data) throws -> ComputerFolderListing {
     let result = try JSONDecoder().decode(ComputerFolderListing.self, from: responseBody(response))
-    guard result.path.hasPrefix("/"), result.directories.count <= 200 else {
+    guard result.path.unicodeScalars.first == "/", result.directories.count <= 200 else {
       throw ComputerConnectionFailure.disconnected
     }
     return result

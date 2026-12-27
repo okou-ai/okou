@@ -52,7 +52,7 @@ public struct ChatProjectFolder: Sendable, Equatable {
   public let path: String
 
   public init?(connectionID: UUID, path: String) {
-    guard path.hasPrefix("/"), path.unicodeScalars.count <= 1_024,
+    guard path.unicodeScalars.first == "/", path.unicodeScalars.count <= 1_024,
       path.trimmingCharacters(in: .ecmaScriptWhitespace) == path,
       !path.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
     else { return nil }

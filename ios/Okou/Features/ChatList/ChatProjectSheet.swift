@@ -26,8 +26,9 @@ struct ProjectCreationDraft {
     revoked = false
     let path = choice.path
     let inHome = path.utf8.elementsEqual(home.utf8) || path.utf8.starts(with: (home + "/").utf8)
-    displayPath = inHome ? "~" + path.dropFirst(home.count) : path
-    guard trimmed.isEmpty, let component = path.split(separator: "/").last else { return }
+    displayPath =
+      inHome ? "~" + String(decoding: path.utf8.dropFirst(home.utf8.count), as: UTF8.self) : path
+    guard trimmed.isEmpty, let component = ComputerFolderListing.name(of: path) else { return }
     name = ""
     for character in component {
       if name.utf16.count + String(character).utf16.count > 120 { break }

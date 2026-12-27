@@ -229,6 +229,29 @@ struct ProjectFolderBrowser {
   }
 }
 
+extension ComputerFolderListing {
+  // A combining mark can join a slash into one Swift Character. Split at the slash scalar.
+  static func name(of path: String) -> String? {
+    path.unicodeScalars.split(separator: "/").last.map(String.init)
+  }
+
+  func isHome(_ path: String) -> Bool {
+    path.utf8.elementsEqual(homePath.utf8)
+  }
+
+  var breadcrumbs: [String] {
+    var current = path
+    var paths = [current]
+    while !isHome(current) && current != "/" {
+      let scalars = current.unicodeScalars
+      guard let slash = scalars.lastIndex(of: "/") else { break }
+      current = slash == scalars.startIndex ? "/" : String(scalars[..<slash])
+      paths.append(current)
+    }
+    return paths.reversed()
+  }
+}
+
 struct ProjectDirectoryPicker: View {
   let resources: RemoteDeviceResources
   let target: ProjectFolderTarget
@@ -318,9 +341,9 @@ struct ProjectDirectoryPicker: View {
       HStack {
         ScrollView(.horizontal) {
           HStack(spacing: OkouSpace.xs) {
-            ForEach(components, id: \.self) { path in
+            ForEach(listing?.breadcrumbs ?? ["~"], id: \.self) { path in
               let label =
-                isHome(path) ? "~" : String(path.split(separator: "/").last ?? "/")
+                listing?.isHome(path) == true ? "~" : ComputerFolderListing.name(of: path) ?? "/"
               if path == listing?.path || listing == nil {
                 Text(verbatim: label)
               } else {
@@ -346,23 +369,6 @@ struct ProjectDirectoryPicker: View {
       .buttonStyle(.plain)
       .disabled(browser.request != nil)
     }
-  }
-
-  private func isHome(_ path: String) -> Bool {
-    guard let listing = browser.listing else { return false }
-    return path.utf8.elementsEqual(listing.homePath.utf8)
-  }
-
-  private var components: [String] {
-    guard let listing = browser.listing else { return ["~"] }
-    var path = listing.path
-    var paths = [path]
-    while !isHome(path) && path != "/" {
-      guard let slash = path.lastIndex(of: "/") else { break }
-      path = slash == path.startIndex ? "/" : String(path[..<slash])
-      paths.append(path)
-    }
-    return paths.reversed()
   }
 
   @ViewBuilder private func children(_ current: ComputerFolderListing) -> some View {
@@ -405,7 +411,7 @@ struct ProjectDirectoryPicker: View {
         .disabled(!canOpenAddress)
         .padding(OkouSpace.lg)
     } else if let listing = browser.listing {
-      let component = listing.path.split(separator: "/").last.map { String($0) } ?? "/"
+      let component = ComputerFolderListing.name(of: listing.path) ?? "/"
       Button(computerText("Select “\(component)”")) {
         if let selection = browser.selection { choose(selection, listing.homePath) }
       }

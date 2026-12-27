@@ -143,6 +143,22 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(draft.displayPath, sibling.path)
   }
 
+  func testFolderSeparatorsSurviveAdjacentCombiningCharacters() throws {
+    let home = "/\u{301}team\u{600}"
+    let name = "\u{301}Work"
+    let path = home + "/" + name
+    let body =
+      #"{"path":"\#(path)","parentPath":"\#(home)","homePath":"\#(home)","directories":[],"truncated":false}"#
+    let response = "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
+    let listing = try ComputerFileSearch.listing(from: Data(response.utf8))
+    XCTAssertEqual(listing.breadcrumbs, [home, path])
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: listing.path))
+    var draft = ProjectCreationDraft()
+    draft.select(folder, on: "Studio", home: listing.homePath)
+    XCTAssertEqual(draft.name, name)
+    XCTAssertEqual(draft.displayPath, "~/" + name)
+  }
+
   func testBrowseRequestsHomeAndEncodesOnePath() throws {
     let initial = try ComputerFileSearch.directoryRequest(nil)
     XCTAssertTrue(
