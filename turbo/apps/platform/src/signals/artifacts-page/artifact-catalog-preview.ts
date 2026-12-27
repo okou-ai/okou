@@ -46,10 +46,12 @@ export function createCatalogPreviewSessionsRefresh$(
       {
         url,
         artifactId: detail.id,
-        deletionIdentity: { artifactId: detail.id },
+        deletionIdentity: {
+          artifactId: detail.id,
+          catalogDetail$: catalog.selectedArtifactDetail$,
+        },
         managementAvailable:
-          detail.accessRole !== "editor" &&
-          (!("isOwner" in detail) || detail.isOwner !== false),
+          detail.accessRole !== "editor" && detail.isOwner !== false,
         favoriteTarget:
           "isOwner" in detail ? { artifactId: detail.id } : undefined,
         fileId: "file" in detail ? detail.file.id : undefined,

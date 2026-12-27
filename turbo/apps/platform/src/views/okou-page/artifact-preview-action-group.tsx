@@ -54,9 +54,9 @@ export function ArtifactPreviewActionGroup({
       : undefined,
   );
   const sharing = getArtifactShareScope(surface);
-  const shareSession = useGet(sharing.session$);
+  const shareView = useGet(sharing.view$);
   const artifactSharePending = usePreviewActionPending(
-    shareSession?.source.url === url ? shareSession.details$ : undefined,
+    shareView?.source.url === url ? sharing.session.details$ : undefined,
   );
   const hostedSite = getHostedSiteShareScope(surface);
   const siteSession = useGet(hostedSite.session$);

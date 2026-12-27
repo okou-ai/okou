@@ -23,50 +23,19 @@ import {
 } from "../okou-page/artifact-deletion.tsx";
 import { Link } from "../router/link.tsx";
 
-type FavoriteStatus = Computed<Promise<boolean | undefined>>;
-
-/** The only subscriber to the artifact's status, so a change renders it alone. */
-function CatalogFavoriteButton({
-  artifactId,
-  favorited$,
-}: {
-  readonly artifactId: string;
-  readonly favorited$: FavoriteStatus;
-}) {
-  const favorited = useLastResolved(favorited$);
-  return favorited === undefined ? null : (
-    <ArtifactFavoriteButton artifactId={artifactId} favorited={favorited} />
-  );
-}
-
-function CatalogFavoriteMenuItem({
-  artifactId,
-  favorited$,
-}: {
-  readonly artifactId: string;
-  readonly favorited$: FavoriteStatus;
-}) {
-  const favorited = useLastResolved(favorited$);
-  return favorited === undefined ? null : (
-    <ArtifactFavoriteMenuItem
-      artifactId={artifactId}
-      favorited={favorited}
-      dismiss$={artifactCatalogRowDeletionScope.dismiss$}
-    />
-  );
-}
-
 /** Favorites verify ownership before exposing the owner-scoped catalog actions. */
 export function ArtifactCatalogRowActions({
   artifact,
-  favorited$,
+  statuses$,
   verifyOwnership = false,
 }: {
   readonly artifact: ArtifactSummary;
-  readonly favorited$: FavoriteStatus;
+  readonly statuses$: Computed<Promise<Readonly<Record<string, boolean>>>>;
   readonly verifyOwnership?: boolean;
 }) {
   const { t } = useTranslation();
+  const statuses = useLastResolved(statuses$);
+  const favorited = verifyOwnership ? true : statuses?.[artifact.id];
   const scope = artifactCatalogRowDeletionScope;
   const viewSignal = useViewSignal();
   const triggerRef = useSet(scope.menuTriggerRef$);
@@ -90,7 +59,12 @@ export function ArtifactCatalogRowActions({
 
   return (
     <div className="inline-flex items-center gap-1">
-      <CatalogFavoriteButton artifactId={artifact.id} favorited$={favorited$} />
+      {favorited !== undefined && (
+        <ArtifactFavoriteButton
+          artifactId={artifact.id}
+          favorited={favorited}
+        />
+      )}
       <ArtifactDeleteMoreMenu
         triggerRef={triggerRef}
         onOpenChange={(open, details) => {
@@ -113,10 +87,13 @@ export function ArtifactCatalogRowActions({
             : undefined
         }
       >
-        <CatalogFavoriteMenuItem
-          artifactId={artifact.id}
-          favorited$={favorited$}
-        />
+        {favorited !== undefined && (
+          <ArtifactFavoriteMenuItem
+            artifactId={artifact.id}
+            favorited={favorited}
+            dismiss$={scope.dismiss$}
+          />
+        )}
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {

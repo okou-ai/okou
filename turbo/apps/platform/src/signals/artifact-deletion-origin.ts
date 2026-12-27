@@ -5,6 +5,7 @@ import {
   type ArtifactDeletionSession,
 } from "./artifact-deletion.ts";
 import { artifactCatalogRowDeletionScope } from "./artifacts-page/artifact-catalog-row-actions.ts";
+import { libraryArtifactId$ } from "./artifacts-page/artifact-location.ts";
 import { closeArtifactCatalogPreview$ } from "./artifacts-page/artifact-catalog-signals.ts";
 import {
   currentLeftThread$,
@@ -85,6 +86,7 @@ export const confirmArtifactDeletion$ = command(
     if (get(artifactDeletionSession(origin)) !== session) {
       return;
     }
+    const target = get(session.target$);
     await set(
       session.confirm$,
       () => {
@@ -93,9 +95,10 @@ export const confirmArtifactDeletion$ = command(
         }
         switch (origin.kind) {
           case "catalog-row": {
-            // Catalog invalidation reloads an active preview's detail. A row action
-            // must not close a different artifact's sidebar.
             set(artifactCatalogRowDeletionScope.dismiss$);
+            if (target?.id === get(libraryArtifactId$)) {
+              set(closeArtifactCatalogPreview$, surfaceSignal);
+            }
             return;
           }
           case "image-panel": {

@@ -133,7 +133,6 @@ function createMyOkouSignals(
         scope: "member",
         topic: "personalInstructionsChanged",
         invalidations: [retry$],
-        options: { onSubscribed: refresh },
       },
       signal,
     );
@@ -202,7 +201,6 @@ export const watchMyInstructions$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const signals = await get(myOkouSignals$);
     signal.throwIfAborted();
-    set(signals.retry$);
     set(signals.watch$, signal);
     window.addEventListener(
       "beforeunload",

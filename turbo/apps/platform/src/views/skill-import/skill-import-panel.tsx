@@ -477,12 +477,11 @@ export function SkillImportPanel({
   const results = useLoadable(signals.imported$);
   const prompt = session?.prompt ?? null;
   const { t } = useTranslation();
-  const pending =
-    session === null ? (
-      <SkillImportPromptFailed embedded={compact} />
-    ) : (
-      <SkillImportPromptPending embedded={compact} />
-    );
+  const pending = useGet(signals.preparing$) ? (
+    <SkillImportPromptPending embedded={compact} />
+  ) : (
+    <SkillImportPromptFailed embedded={compact} />
+  );
 
   if (compact && promptToggle) {
     return (

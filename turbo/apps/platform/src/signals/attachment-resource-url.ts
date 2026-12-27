@@ -21,7 +21,7 @@ import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifa
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
-import { apiClient$ } from "./api-client.ts";
+import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -62,66 +62,60 @@ function withFragment(url: string, fragment: string): string {
   return parsed.href;
 }
 
-function createArtifactReferencePresignedToken$(
+async function readArtifactReferenceToken(
+  client: ApiClientFactory,
   reference: ArtifactReference,
-  refreshVersion$: State<number>,
   showErrorToast: boolean,
-): Computed<Promise<AttachmentPresignedToken | null>> {
-  return computed(async (get) => {
-    get(refreshVersion$);
-    const response = await accept(
-      get(apiClient$)(artifactReferencesContract).resolve({
-        params: { reference: `${reference.hash}${reference.extension}` },
-        fetchOptions: { cache: "no-store" },
-      }),
-      [200],
-      undefined,
-      { showErrorToast },
-    );
-    return {
-      token: withFragment(response.body.url, reference.fragment),
-      expiresAt: response.body.expiresAt,
-      contentType: response.body.contentType,
-      previewImageUrl: response.body.previewImageUrl,
-      artifactShareIdentity: {
-        ...(response.body.artifactId
-          ? { artifactId: response.body.artifactId }
-          : {}),
-        target: response.body.target,
-        ...(response.body.sharedThreadSnapshot
-          ? { sharedThreadSnapshot: true as const }
-          : {}),
-      },
-      publicUrl: null,
-    };
-  });
+): Promise<AttachmentPresignedToken> {
+  const response = await accept(
+    client(artifactReferencesContract).resolve({
+      params: { reference: `${reference.hash}${reference.extension}` },
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200],
+    undefined,
+    { showErrorToast },
+  );
+  return {
+    token: withFragment(response.body.url, reference.fragment),
+    expiresAt: response.body.expiresAt,
+    contentType: response.body.contentType,
+    previewImageUrl: response.body.previewImageUrl,
+    artifactShareIdentity: {
+      ...(response.body.artifactId
+        ? { artifactId: response.body.artifactId }
+        : {}),
+      target: response.body.target,
+      ...(response.body.sharedThreadSnapshot
+        ? { sharedThreadSnapshot: true as const }
+        : {}),
+    },
+    publicUrl: null,
+  };
 }
 
-function createWebFilePresignedToken$(
+async function readWebFileToken(
+  createClient: ApiClientFactory,
   fileId: string,
-  refreshVersion$: State<number>,
   showErrorToast: boolean,
-): Computed<Promise<AttachmentPresignedToken | null>> {
-  return computed(async (get) => {
-    get(refreshVersion$);
-    const client = get(apiClient$)(webFilesContract);
-    const response = await accept(
-      client.fileUrl({
-        query: { file_id: fileId },
-        fetchOptions: { cache: "no-store" },
-      }),
-      [200],
-      undefined,
-      { showErrorToast },
-    );
-    return {
-      token: response.body.url,
-      expiresAt: response.body.expiresAt,
-      voiceDurationSeconds: response.body.voiceDurationSeconds,
-      previewImageUrl: response.body.previewImageUrl,
-      publicUrl: response.body.publicUrl,
-    };
-  });
+): Promise<AttachmentPresignedToken> {
+  const client = createClient(webFilesContract);
+  const response = await accept(
+    client.fileUrl({
+      query: { file_id: fileId },
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200],
+    undefined,
+    { showErrorToast },
+  );
+  return {
+    token: response.body.url,
+    expiresAt: response.body.expiresAt,
+    voiceDurationSeconds: response.body.voiceDurationSeconds,
+    previewImageUrl: response.body.previewImageUrl,
+    publicUrl: response.body.publicUrl,
+  };
 }
 
 function isEditableHostedSiteUrl(source: URL): boolean {
@@ -147,19 +141,21 @@ function createAttachmentPresignedToken$(
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   const reference = parseArtifactReference(url, location.origin);
   if (reference) {
-    return createArtifactReferencePresignedToken$(
-      reference,
-      refreshVersion$,
-      showErrorToast,
-    );
+    return computed((get) => {
+      get(refreshVersion$);
+      return readArtifactReferenceToken(
+        get(apiClient$),
+        reference,
+        showErrorToast,
+      );
+    });
   }
   const file = authenticatedWebFile(url);
   if (file) {
-    return createWebFilePresignedToken$(
-      file.id,
-      refreshVersion$,
-      showErrorToast,
-    );
+    return computed((get) => {
+      get(refreshVersion$);
+      return readWebFileToken(get(apiClient$), file.id, showErrorToast);
+    });
   }
   if (URL.canParse(url)) {
     const source = new URL(url);
@@ -224,6 +220,25 @@ export function attachmentThumbnailUrl(
     source.url,
     { ...size, contentType: source.contentType },
     resolveArtifactImageTransformOrigin(),
+  );
+}
+
+/** Covers only need an image URL, never the interactive preview's controls. */
+export async function readAttachmentThumbnail(
+  client: ApiClientFactory,
+  url: string,
+  size: AttachmentThumbnailSize,
+) {
+  const reference = parseArtifactReference(url, location.origin);
+  const file = authenticatedWebFile(url);
+  const token = reference
+    ? await readArtifactReferenceToken(client, reference, false)
+    : file
+      ? await readWebFileToken(client, file.id, false)
+      : null;
+  return attachmentThumbnailUrl(
+    { url: token?.token ?? url, contentType: token?.contentType },
+    size,
   );
 }
 

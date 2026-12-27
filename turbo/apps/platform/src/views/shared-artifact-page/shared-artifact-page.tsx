@@ -213,7 +213,8 @@ function ArtifactVisibilityLabel({
   artifact: SharedArtifactPreview;
 }) {
   const { t } = useTranslation();
-  const session = useGet(getArtifactShareScope("viewer").session$);
+  const sharing = getArtifactShareScope("viewer");
+  const view = useGet(sharing.view$);
   if (artifact.sharedThreadSnapshot) {
     return null;
   }
@@ -227,7 +228,12 @@ function ArtifactVisibilityLabel({
       </>
     );
   }
-  return session ? <ArtifactShareAudienceLabel session={session} /> : null;
+  return view ? (
+    <ArtifactShareAudienceLabel
+      session={sharing.session}
+      key={view.source.url}
+    />
+  ) : null;
 }
 
 export function SharedArtifactPage({

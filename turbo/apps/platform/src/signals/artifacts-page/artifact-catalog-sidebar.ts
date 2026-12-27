@@ -25,7 +25,6 @@ export function createArtifactCatalogSidebarSignals() {
       : undefined;
   });
   const catalog = createCatalogSelectionSignals(libraryArtifactId$, {
-    reloadVersion$: state(0),
     favoritePreview$,
   });
   const preview = createCatalogArtifactPreviewSignals(catalog, diagram.open$);
@@ -72,7 +71,6 @@ export function createArtifactCatalogSidebarSignals() {
         set(imageCanvas.reset$);
 
         set(session$, { id: artifactId, ownerSignal: openSignal });
-        set(catalog.reloadSelectedArtifactDetail$);
         const detail = await get(catalog.selectedArtifactDetail$);
         signal.throwIfAborted();
         openSignal.throwIfAborted();

@@ -22,7 +22,10 @@ function createArtifactCatalogRowDeletionScope() {
   const session$ = computed((get) => {
     const row = get(activeRow$);
     return row
-      ? createArtifactDeletionSession(row.artifactId, "catalog-row")
+      ? createArtifactDeletionSession(
+          { artifactId: row.artifactId },
+          "catalog-row",
+        )
       : null;
   });
   const confirmationActive$ = state(false);

@@ -46,7 +46,8 @@ function sameDeletionIdentity(
       "artifactId" in current &&
       "artifactId" in identity &&
       current.artifactId === identity.artifactId &&
-      current.sourceKind === identity.sourceKind)
+      current.sourceKind === identity.sourceKind &&
+      current.catalogDetail$ === identity.catalogDetail$)
   );
 }
 
@@ -103,7 +104,7 @@ export const selectArtifactPreviewSessions$ = command(
       );
     }
     const sharing = getArtifactShareScope(surface);
-    const currentShare = get(sharing.session$)?.source;
+    const currentShare = get(sharing.view$)?.source;
     const shareable =
       managementAvailable &&
       source.shareAvailable !== false &&

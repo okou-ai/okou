@@ -3,6 +3,7 @@ import {
   reloadCatalog$,
 } from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state, type Computed } from "ccstate";
+import type { CatalogArtifactDetail } from "./artifacts-page/create-artifact-catalog-signals.ts";
 import { animationFrame } from "signal-timers";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
@@ -22,6 +23,7 @@ export type ArtifactDeletionSourceKind = "shared-thread" | "reference";
 export interface ArtifactDeletionIdentity {
   readonly artifactId: string;
   readonly sourceKind?: ArtifactDeletionSourceKind;
+  readonly catalogDetail$?: Computed<Promise<CatalogArtifactDetail | null>>;
 }
 type PreviewDeletionIdentity = Computed<
   Promise<ArtifactDeletionIdentity | null>
@@ -72,15 +74,12 @@ const deleteOwnedArtifact$ = command(
 );
 
 function createArtifactDeletionDetails(
-  source: string | PreviewDeletionIdentity,
+  source: ArtifactDeletionIdentity | PreviewDeletionIdentity,
   surface: "dialog" | "sidebar" | "page" | "catalog-row",
-  sourceKind?: ArtifactDeletionSourceKind,
 ) {
   const identity$ = computed(
     async (get): Promise<ArtifactDeletionIdentity | null> => {
-      return typeof source === "string"
-        ? { artifactId: source, sourceKind }
-        : await get(source);
+      return "artifactId" in source ? source : await get(source);
     },
   );
   const verifyOwnership$ = state(surface !== "catalog-row");
@@ -89,6 +88,14 @@ function createArtifactDeletionDetails(
   const detail$ = computed(async (get) => {
     if (!get(verifyOwnership$)) {
       return null;
+    }
+    if ("artifactId" in source && source.catalogDetail$) {
+      const detail = await get(source.catalogDetail$);
+      return detail?.id === source.artifactId &&
+        detail.accessRole !== "editor" &&
+        detail.isOwner !== false
+        ? detail
+        : null;
     }
     get(artifactCatalogReload$);
     // A token refresh must not reload the action and unmount its focus target.
@@ -147,12 +154,11 @@ function createArtifactDeletionDetails(
 }
 
 export function createArtifactDeletionSession(
-  source: string | PreviewDeletionIdentity,
+  source: ArtifactDeletionIdentity | PreviewDeletionIdentity,
   surface: "dialog" | "sidebar" | "page" | "catalog-row",
-  sourceKind?: ArtifactDeletionSourceKind,
 ) {
   const { identity$, detail$, verifyOwnership$ } =
-    createArtifactDeletionDetails(source, surface, sourceKind);
+    createArtifactDeletionDetails(source, surface);
   const target$ = state<ArtifactSummary | null>(null);
   const trigger$ = state<HTMLElement | null>(null);
   const completed$ = state(false);
@@ -253,15 +259,7 @@ function createPreviewDeletionScope(surface: "dialog" | "sidebar" | "page") {
   const session$ = computed((get) => {
     const source = get(source$);
     return source
-      ? createArtifactDeletionSession(
-          "artifactId" in source.identity
-            ? source.identity.artifactId
-            : source.identity,
-          surface,
-          "artifactId" in source.identity
-            ? source.identity.sourceKind
-            : undefined,
-        )
+      ? createArtifactDeletionSession(source.identity, surface)
       : null;
   });
   const resetSession$ = resetSignal();

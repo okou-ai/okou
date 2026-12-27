@@ -4,13 +4,19 @@ import {
   type ArtifactDetail,
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { findNamedMenuItem } from "../../okou-page/__tests__/chat-attachment-test-helpers.ts";
+import {
+  click,
+  setupPage,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   fileArtifactDetail,
@@ -90,6 +96,55 @@ test("An editor previews the original from the catalog and can return to the lis
     expect(lightbox).not.toBeInTheDocument();
   });
   expect(getButtonByName("Preview launch-plan.txt")).toBeEnabled();
+});
+
+test("An open preview loses Delete when its owner becomes an editor", async () => {
+  const item = artifact({ title: "Draft.txt" });
+  const { detail, url } = storedFile(item, item.title, "text/plain");
+  let current = detail;
+  let reads = 0;
+  serveCatalog(item);
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    reads++;
+    return respond(200, current);
+  });
+  context.mocks.api(artifactFavoritesContract.resolve, ({ respond }) => {
+    return respond(200, { artifactId: item.id, favorited: false });
+  });
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Shared text");
+  });
+  await openCatalog();
+  click(await findArtifactAction(item.title));
+  const openActions = async () => {
+    const preview = await screen.findByTestId("artifact-sidebar");
+    await expect(
+      within(preview).findByText("Shared text"),
+    ).resolves.toBeVisible();
+    click(
+      await waitFor(() => {
+        return getButtonByName("More artifact actions", preview);
+      }),
+    );
+  };
+  await openActions();
+  await expect(findNamedMenuItem("Delete")).resolves.toBeVisible();
+
+  current = { ...detail, accessRole: "editor" };
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: item.id });
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+  await openActions();
+  await expect(findNamedMenuItem("Add to favorites")).resolves.toBeVisible();
+  expect(
+    queryAllByRoleFast("menuitem").map((item) => {
+      return item.textContent?.trim();
+    }),
+  ).toStrictEqual(["Add to favorites"]);
+  expect(reads).toBe(2);
 });
 
 test("A routed website preview opens in the sidebar and Close returns to its catalog", async () => {
@@ -175,7 +230,9 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [first, second], nextCursor: null });
   });
+  const detailReads: string[] = [];
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
+    detailReads.push(params.artifactId);
     const site = sites.find((site) => {
       return site.item.id === params.artifactId;
     })!;
@@ -281,6 +338,7 @@ test("Switching catalog websites keeps a late domain read from changing the sele
   await expect(
     within(secondMenu).findByRole("switch", { name: "Show Okou banner" }),
   ).resolves.not.toBeChecked();
+  expect(detailReads).toStrictEqual([first.id, second.id]);
 });
 
 test("Binary artifacts open a download-capable sidebar instead of downloading on click", async () => {

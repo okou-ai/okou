@@ -172,24 +172,29 @@ async function loadShareDetails(
     copyUrl: new URL(source.copyUrl ?? source.url, location.origin).href,
   };
 }
-function createAudienceSignals(source: ArtifactShareSource) {
-  const initialRead$ = computed(async (get) => {
+function createAudienceSignals(
+  view$: Computed<{ source: ArtifactShareSource } | null>,
+) {
+  const saved$ = state<ReturnType<typeof ownedShareDetails> | null>(null);
+  const details$ = computed(async (get) => {
+    const source = get(view$)?.source;
+    if (!source) {
+      return null;
+    }
     const identity = source.artifactShareIdentity$
       ? ((await get(source.artifactShareIdentity$)) ?? undefined)
       : undefined;
-    return loadShareDetails(get(apiClient$), source, identity);
-  });
-  const saved$ = state<{
-    readonly initial: Awaited<ReturnType<typeof loadShareDetails>>;
-    readonly details: ReturnType<typeof ownedShareDetails>;
-  } | null>(null);
-  const current$ = computed(async (get) => {
-    const initial = await get(initialRead$);
     const saved = get(saved$);
-    return saved?.initial === initial ? saved : { initial, details: initial };
-  });
-  const details$ = computed(async (get) => {
-    return (await get(current$)).details;
+    if (
+      saved &&
+      (!identity ||
+        (!identity.sharedThreadSnapshot &&
+          identity.target.id === saved.target.id &&
+          (source.artifactId ?? identity.artifactId) === saved.artifactId))
+    ) {
+      return saved;
+    }
+    return loadShareDetails(get(apiClient$), source, identity);
   });
   // Permission selection comes from server details, not submitted arguments.
   const persist$ = command(
@@ -200,7 +205,7 @@ function createAudienceSignals(source: ArtifactShareSource) {
     ) => {
       const audience = audienceOf(choice);
       const role = typeof choice === "string" ? undefined : choice.role;
-      const { initial, details } = await get(current$);
+      const details = await get(details$);
       signal.throwIfAborted();
       if (!details?.status) {
         return;
@@ -228,15 +233,15 @@ function createAudienceSignals(source: ArtifactShareSource) {
         signal,
       );
       signal.throwIfAborted();
-      set(saved$, {
-        initial,
-        details: ownedShareDetails(
+      set(
+        saved$,
+        ownedShareDetails(
           details.target,
           updated.body.artifactId,
           visibilityToShareStatus(details.target, updated.body),
           new URL(details.copyUrl).hash,
         ),
-      });
+      );
       toast.success(
         i18n.t(($) => {
           return $.artifacts.sharing.permissionsUpdated;
@@ -244,11 +249,24 @@ function createAudienceSignals(source: ArtifactShareSource) {
       );
     },
   );
-  return { details$, persist$ };
+  return {
+    details$,
+    persist$,
+    clear$: command(({ set }) => {
+      set(saved$, null);
+    }),
+  };
 }
 
-function createArtifactShareSession(source: ArtifactShareSource) {
-  const { details$, persist$ } = createAudienceSignals(source);
+function createArtifactShareScope() {
+  const selection$ = state<{
+    readonly source: ArtifactShareSource;
+    readonly signal: AbortSignal;
+  } | null>(null);
+  const view$ = computed((get) => {
+    return get(selection$);
+  });
+  const { details$, persist$, clear$ } = createAudienceSignals(view$);
   const open$ = state(false);
   const peopleTarget$ = computed(async (get) => {
     const details = await get(details$);
@@ -291,8 +309,7 @@ function createArtifactShareSession(source: ArtifactShareSource) {
     persist$,
     linkCopy.clear$,
   );
-  return {
-    source,
+  const session = {
     details$,
     pendingAudience$,
     open$: computed((get) => {
@@ -306,44 +323,27 @@ function createArtifactShareSession(source: ArtifactShareSource) {
     peopleInputId: `artifact-people-${crypto.randomUUID()}`,
     change$,
   };
-}
-export type ArtifactShareSession = ReturnType<
-  typeof createArtifactShareSession
->;
-
-function createArtifactShareScope() {
-  const selection$ = state<{
-    readonly session: ArtifactShareSession;
-    readonly signal: AbortSignal;
-  } | null>(null);
-  const view$ = computed((get) => {
-    return get(selection$);
-  });
-  const session$ = computed((get) => {
-    return get(view$)?.session ?? null;
-  });
   const resetSession$ = resetSignal();
   const select$ = command(
     (
-      { get, set },
+      { set },
       source: ArtifactShareSource | null,
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
       const signal = set(resetSession$, parentSignal);
       if (!source || !isShareableArtifactReference(source.url)) {
-        set(selection$, null);
         return;
       }
-      const selection = { session: createArtifactShareSession(source), signal };
-      set(selection$, selection);
-
+      set(selection$, { source, signal });
       signal.addEventListener(
         "abort",
         () => {
-          if (get(selection$) === selection) {
-            set(selection$, null);
-          }
+          set(selection$, null);
+          set(clear$);
+          set(close$);
+          set(people.clear$);
+          set(people.chooseInviteRole$, "viewer");
         },
         { once: true },
       );
@@ -351,10 +351,14 @@ function createArtifactShareScope() {
   );
   return {
     view$,
-    session$,
+    session,
     select$,
   };
 }
+
+export type ArtifactShareSession = ReturnType<
+  typeof createArtifactShareScope
+>["session"];
 
 // These are the singleton preview surfaces, not a URL cache.
 const shareScopes = Object.freeze({

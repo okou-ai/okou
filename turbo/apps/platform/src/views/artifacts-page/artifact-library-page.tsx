@@ -1,6 +1,9 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
+import type {
+  ArtifactCatalogCategory,
+  ArtifactSummary,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   useGet,
   useLastLoadable,
@@ -54,6 +57,7 @@ import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-ca
 import {
   artifactCatalogFirstPage$,
   artifactLibraryResults$,
+  mountedArtifactDetails$,
   artifactLibraryContentRef$,
   artifactLibraryContentCommitted$,
   artifactCatalogSearch$,
@@ -77,10 +81,7 @@ import {
   setArtifactLibraryView$,
   type ArtifactLibraryView as LibraryView,
 } from "../../signals/artifacts-page/artifact-library-view.ts";
-import type {
-  CatalogArtifact,
-  CatalogArtifactSignal,
-} from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
+import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
@@ -286,7 +287,7 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
   }
 }
 
-function useArtifactPreview(artifact: CatalogArtifact) {
+function useArtifactPreview(artifact: ArtifactSummary) {
   const { t } = useTranslation();
   const openArtifact = useSet(openArtifactFromTrigger$);
   return {
@@ -303,8 +304,8 @@ function useArtifactPreview(artifact: CatalogArtifact) {
 }
 
 interface ArtifactLibraryItemProps {
-  readonly entry: CatalogArtifactSignal;
-  readonly artifact: CatalogArtifact;
+  readonly entry: CatalogRow;
+  readonly artifact: ArtifactSummary;
   readonly selected: boolean;
   readonly scrollIntoView: boolean;
   readonly renderDetails: boolean;
@@ -335,7 +336,10 @@ function ArtifactLibraryCard({
         )}
       >
         {renderDetails ? (
-          <ArtifactCatalogCover artifact={artifact} />
+          <ArtifactCatalogCover
+            artifact={artifact}
+            covers$={entry.batch.covers$}
+          />
         ) : (
           <span
             className={cn("block aspect-[16/10] w-full", TEMPLATE_TILE_MEDIA)}
@@ -392,7 +396,7 @@ function ArtifactLibraryCard({
         {renderDetails && (
           <ArtifactCatalogRowActions
             artifact={artifact}
-            favorited$={entry.favorited$}
+            statuses$={entry.batch.statuses$}
             verifyOwnership={entry.favoritedAt !== undefined}
           />
         )}
@@ -528,7 +532,7 @@ function ArtifactLibraryRow({
         {renderDetails && (
           <ArtifactCatalogRowActions
             artifact={artifact}
-            favorited$={entry.favorited$}
+            statuses$={entry.batch.statuses$}
             verifyOwnership={entry.favoritedAt !== undefined}
           />
         )}
@@ -890,11 +894,11 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
 function ArtifactLibraryItem({
   entry,
   view,
+  renderDetails,
   ...state
-}: Omit<ArtifactLibraryItemProps, "artifact" | "renderDetails"> & {
+}: Omit<ArtifactLibraryItemProps, "artifact"> & {
   readonly view: LibraryView;
 }) {
-  const renderDetails = useGet(entry.renderDetails$);
   const { artifact } = entry;
   if (!artifact) {
     return (
@@ -1075,7 +1079,7 @@ function ArtifactLibraryEmpty() {
 interface ArtifactDateGroup {
   readonly day: number;
   readonly date: Date;
-  readonly artifacts: CatalogArtifactSignal[];
+  readonly artifacts: CatalogRow[];
 }
 
 function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
@@ -1092,7 +1096,7 @@ function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
 }
 
 function groupArtifactsByDate(
-  artifacts: readonly CatalogArtifactSignal[],
+  artifacts: readonly CatalogRow[],
   formatter: Intl.DateTimeFormat,
 ): ArtifactDateGroup[] {
   const groups = new Map<number, ArtifactDateGroup>();
@@ -1164,21 +1168,17 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
   );
 }
 
-/**
- * The loaded artifacts, one card or row per artifact signal. Load more renders
- * this list again with the appended artifacts; a favorite change renders only
- * the favorite controls of the artifact it changed.
- */
 function ArtifactLibraryArtifacts({
   scrollTargetId,
   view,
   artifacts,
 }: {
-  readonly artifacts: readonly CatalogArtifactSignal[];
+  readonly artifacts: readonly CatalogRow[];
   readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
+  const mounted = useGet(mountedArtifactDetails$);
   const contentRef = useSet(artifactLibraryContentRef$);
   const onContentCommit = useSet(artifactLibraryContentCommitted$);
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
@@ -1190,19 +1190,21 @@ function ArtifactLibraryArtifacts({
     return null;
   }
   const contentRevision = JSON.stringify([
-    artifacts.at(-1)?.renderDetails$.id,
+    artifacts.length,
+    artifacts.at(-1)?.id,
     view,
     open,
     open ? previewWidth : null,
   ]);
   const selectedId =
     open && detail.state === "hasData" ? detail.data?.id : undefined;
-  const renderItem = (entry: CatalogArtifactSignal) => {
+  const renderItem = (entry: CatalogRow) => {
     return (
       <ArtifactLibraryItem
         key={entry.id}
         entry={entry}
         view={view}
+        renderDetails={mounted.has(entry.id)}
         selected={selectedId === entry.id}
         scrollIntoView={scrollTargetId === entry.id}
       />

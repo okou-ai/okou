@@ -189,6 +189,7 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
   set(pageCatalog.cancelQuery$);
 });
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
+export const mountedArtifactDetails$ = pageCatalog.mountedDetails$;
 export const artifactLibraryResults$ = pageCatalog.list$;
 export const artifactLibraryContentRef$ = pageCatalog.contentRef$;
 export const artifactLibraryContentCommitted$ = pageCatalog.contentCommitted$;
