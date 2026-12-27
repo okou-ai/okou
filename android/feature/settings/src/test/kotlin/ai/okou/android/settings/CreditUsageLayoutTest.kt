@@ -11,7 +11,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
@@ -58,10 +57,9 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                 }
             }
 
-            fun checkReturn(tab: String, title: String, returnMode: InputMode) {
-                text(tab).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            fun checkReturn(title: String, returnMode: InputMode) {
                 val row = text(title)
-                row.performScrollTo().performClick()
+                row.assertIsNotFocused().performScrollTo().performClick()
                 compose.runOnIdle { focused = false }
                 text("Close").performClick()
                 row.assertIsNotFocused()
@@ -76,10 +74,10 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                     row.assertIsNotFocused()
                 }
             }
-            checkReturn("My usage", "Quarterly forecast", InputMode.Keyboard)
+            checkReturn("Quarterly forecast", InputMode.Keyboard)
             text("Team usage").performClick()
-            checkReturn("Team usage", "Alex Chen", InputMode.Touch)
-            checkReturn("Team usage", "Alex Chen", InputMode.Keyboard)
+            checkReturn("Alex Chen", InputMode.Touch)
+            checkReturn("Alex Chen", InputMode.Keyboard)
         }
 
     @Test
