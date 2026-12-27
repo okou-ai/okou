@@ -1774,13 +1774,32 @@ class MailDraftModel(
         )
 
     private fun setMemberError(batchId: String, draftId: String, error: Error) {
+        val member = currentBatchMember(batchId, draftId)
+        if (member?.isAvailable == false) return
         // A rejected batch action cannot validate a timed-out detail. The row shows the rejection.
         mutable.value[draftId]?.let {
-            if (it.error != Error.GmailReadTimeout) put(draftId, it.copy(error = error))
+            val status = member.effectiveStatus(it.draft)
+            if (
+                it.error != Error.GmailReadTimeout &&
+                    !it.unavailable &&
+                    (status == null || status == MailDraftStatus.DRAFT)
+            ) {
+                put(draftId, it.copy(error = error))
+            }
         }
-        updateBatchMemberReview(batchId, draftId) { it.copy(error = error) }
+        updateBatchMemberReview(batchId, draftId) {
+            val status = member.effectiveReviewStatus(it.summary)
+            if (!it.unavailable && (status == null || status == MailDraftStatus.DRAFT)) {
+                it.copy(error = error)
+            } else {
+                it
+            }
+        }
         pruneBatchReviewSelectionsForDraft(draftId)
     }
+
+    private fun MailDraft.isReviewableDraft(effectiveStatus: MailDraftStatus? = status): Boolean =
+        effectiveStatus == MailDraftStatus.DRAFT && detailAvailable && !needsReconnect
 
     fun activate(ids: List<String>, reviewing: Boolean = false) {
         for (id in ids) {
@@ -2671,8 +2690,9 @@ class MailDraftModel(
                 fresh.provider == MailDraftProvider.GMAIL && fresh.gmailMessageId.isNullOrBlank()
         ) {
             acceptWriteDraft(id, fresh)
-            if (effectiveStatus == MailDraftStatus.DRAFT)
+            if (fresh.isReviewableDraft(effectiveStatus)) {
                 setMemberError(batchId, id, Error.ReviewChanged)
+            }
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
         }
         val result =
@@ -2695,7 +2715,9 @@ class MailDraftModel(
                     if (!result.needsReconnect && result != fresh) {
                         unconfirmedWrites.remove(id)
                         acceptWriteDraft(id, result)
-                        setMemberError(batchId, id, Error.ReviewChanged)
+                        if (result.isReviewableDraft()) {
+                            setMemberError(batchId, id, Error.ReviewChanged)
+                        }
                         MailDraftBatchSendOutcome.SKIPPED
                     } else MailDraftBatchSendOutcome.SENDING
                 }
@@ -2772,7 +2794,7 @@ class MailDraftModel(
                                     !Entry(fresh).canDelete
                             ) {
                                 acceptWriteDraft(id, fresh)
-                                if (effectiveStatus == MailDraftStatus.DRAFT) {
+                                if (fresh.isReviewableDraft(effectiveStatus)) {
                                     setMemberError(batchId, id, Error.ReviewChanged)
                                 }
                                 write.receipt = BatchOutcome.Skipped
@@ -3042,11 +3064,7 @@ class MailDraftModel(
                 if (!write.approved) return@launch
                 if (fresh != reviewed) {
                     acceptWriteDraft(id, fresh)
-                    if (
-                        fresh.status == MailDraftStatus.DRAFT &&
-                            fresh.detailAvailable &&
-                            !fresh.needsReconnect
-                    ) {
+                    if (fresh.isReviewableDraft()) {
                         put(id, Entry(fresh, Error.ReviewChanged, writing = writing))
                         updateAllBatchMemberReviews(id) { it.copy(error = Error.ReviewChanged) }
                     }
@@ -3086,7 +3104,9 @@ class MailDraftModel(
                     ) {
                         unconfirmedWrites.remove(id)
                         acceptWriteDraft(id, result)
-                        put(id, Entry(result, Error.ReviewChanged, writing = writing))
+                        if (result.isReviewableDraft()) {
+                            put(id, Entry(result, Error.ReviewChanged, writing = writing))
+                        }
                         return@launch
                     }
                     if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {

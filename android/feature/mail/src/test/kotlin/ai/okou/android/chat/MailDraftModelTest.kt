@@ -1706,6 +1706,142 @@ class MailDraftBatchResultTest {
             }
         }
     }
+
+    @Test
+    fun batchSendItemErrorsDoNotStampAlreadySentDraft() {
+        val cases =
+            listOf(
+                MailDraftBatchSendOutcome.RATE_LIMITED to MailDraftBatchSendOutcome.NOT_STARTED,
+                MailDraftBatchSendOutcome.FAILED to MailDraftBatchSendOutcome.RATE_LIMITED,
+            )
+        for ((firstOutcome, secondOutcome) in cases) {
+            mailTest {
+                fixture[firstMailId] = outlookDraft("First")
+                fixture[secondMailId] = outlookDraft("Second")
+                val gate = SuspendGate()
+                fixture.onSendBatch = {
+                    gate.hold()
+                    MailDraftBatchSendResponse(
+                        listOf(
+                            MailDraftBatchSendResult(firstMailId, firstOutcome),
+                            MailDraftBatchSendResult(secondMailId, secondOutcome),
+                        ),
+                    )
+                }
+                activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+                completeOnExit(gate.release) {
+                    step {
+                        selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId, secondMailId)
+                    }
+                    gate.started.await()
+                    fixture[firstMailId] = fixture[firstMailId].copy(status = Status.SENT)
+                    idle { fixture.emitDraftChange(firstMailId) }
+                    assertEquals(Status.SENT, statusOf(firstMailId))
+                    idle { gate.release.complete(Unit) }
+                }
+                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                assertStatusClean(firstMailId, Status.SENT)
+                assertNull(rows.getValue(firstMailId).error)
+                if (secondOutcome == MailDraftBatchSendOutcome.RATE_LIMITED) {
+                    assertEquals(MailError.RateLimited, rows.getValue(secondMailId).error)
+                    batchResult().assertFields(failed = 1, notStarted = 1, rateLimited = true)
+                } else {
+                    batchResult().assertFields(notStarted = 2, rateLimited = true)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun nonReviewableDraftTransitionsDoNotStampReviewChanged() {
+        mailTest {
+            val ready =
+                mailDraft("First")
+                    .copy(gmailMessageId = "rev-1", gmailReview = GmailReviewState.READY)
+            val trashing =
+                ready.copy(gmailReview = GmailReviewState.TRASHING, detailAvailable = false)
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            fixture[firstMailId] = ready
+            fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+            activateReviewing(firstMailId)
+            idle { model.delete(firstMailId, ready) }
+            fixture[firstMailId] = trashing
+            idle { fixture.emitDraftChange(firstMailId) }
+            assertEquals(GmailReviewState.TRASHING, entryOf(firstMailId).draft?.gmailReview)
+            assertNull(errorOf(firstMailId))
+        }
+
+        // Queued batch send/discard preflight seeing needsReconnect or TRASHING skips cleanly.
+        for (write in listOf(MailDraftModel.Write.Send, MailDraftModel.Write.Delete)) {
+            mailTest {
+                val draftA =
+                    mailDraft("A")
+                        .copy(gmailMessageId = "rev-a", gmailReview = GmailReviewState.READY)
+                val draftB =
+                    mailDraft("B")
+                        .copy(
+                            gmailMessageId = "rev-b",
+                            gmailReview =
+                                if (write == MailDraftModel.Write.Delete) GmailReviewState.READY
+                                else null,
+                        )
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture[firstMailId] = draftA
+                fixture[secondMailId] = draftB
+                val firstGate = SuspendGate()
+                fixture.onReviewed = { id, _, answer ->
+                    if (id == firstMailId && answer != null) {
+                        firstGate.hold()
+                        val done =
+                            if (write == MailDraftModel.Write.Send) {
+                                draftA.copy(status = Status.SENT)
+                            } else {
+                                draftA.copy(
+                                    status = Status.DELETED,
+                                    gmailReview = GmailReviewState.TRASHED,
+                                    detailAvailable = false,
+                                )
+                            }
+                        fixture[id] = done
+                        GmailSendResult.Updated(done)
+                    } else {
+                        gmailPrompt(id)
+                    }
+                }
+                if (write == MailDraftModel.Write.Send) {
+                    activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+                    idle { model.pauseDrafts(listOf(secondMailId)) }
+                } else {
+                    idle { model.activateBatch(mailBatchId, reviewing = true) }
+                }
+                completeOnExit(firstGate.release) {
+                    idle { selectAndConfirmBatch(write, firstMailId, secondMailId) }
+                    val promptA = model.gmailReviews.value.getValue(firstMailId)
+                    step { model.chooseGmail(promptA, promptA.approval.allow) }
+                    firstGate.started.await()
+                    fixture[secondMailId] =
+                        if (write == MailDraftModel.Write.Send) draftB.asReconnect()
+                        else
+                            draftB.copy(
+                                gmailReview = GmailReviewState.TRASHING,
+                                detailAvailable = false,
+                            )
+                    idle { firstGate.release.complete(Unit) }
+                }
+                val row =
+                    model.batchMemberReviews.value.getValue(mailBatchId).getValue(secondMailId)
+                assertNull(row.error)
+                if (write == MailDraftModel.Write.Send) {
+                    assertTrue(entryOf(secondMailId).draft?.needsReconnect == true)
+                    assertNull(errorOf(secondMailId))
+                    batchResult().assertFields(sent = 1, skipped = 1)
+                } else {
+                    assertEquals(GmailReviewState.TRASHING, row.summary?.gmailReview)
+                    batchResult().assertFields(discarded = 1, skipped = 1)
+                }
+            }
+        }
+    }
 }
 
 class MailDraftBulkModelTest {
