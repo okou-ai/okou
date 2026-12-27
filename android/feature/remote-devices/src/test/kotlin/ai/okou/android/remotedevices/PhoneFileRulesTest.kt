@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +35,9 @@ internal class PhoneFileRulesTest {
         AtomicPhoneWrite(target).use {
             it.finish()
             assertFalse(target.exists())
-            it.commit()
+            it.commit { source, destination ->
+                Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
         }
         assertEquals("", target.readText())
         target.writeText("keep")
@@ -46,7 +50,9 @@ internal class PhoneFileRulesTest {
             it.append(" second".encodeToByteArray())
             it.finish()
             assertEquals("keep", target.readText())
-            it.commit()
+            it.commit { source, destination ->
+                Files.move(source.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            }
         }
         assertEquals("first second", target.readText())
         assertEquals(listOf(target), folder.root.listFiles()?.toList())

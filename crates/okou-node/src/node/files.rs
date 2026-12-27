@@ -4,7 +4,11 @@
 #[cfg(not(target_os = "android"))]
 mod native;
 #[cfg(not(target_os = "android"))]
-pub(super) use native::Native;
+pub(super) use native::{Native, staging};
+
+mod entries;
+pub mod local;
+pub use entries::{Entry, Kind, Listing, SCAN_LIMIT};
 
 use bytes::Bytes;
 use hyper::{
@@ -18,6 +22,23 @@ use super::http::{self, Request, Response, ResponseBody};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub(super) const FEATURES: &[&str] = &[
+    "stat",
+    "entries",
+    "mkdir",
+    "remove",
+    "rename",
+    "writeNoOverwrite",
+];
+
+#[derive(serde::Serialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum Mutation {
+    Mkdir { path: String },
+    Remove { path: String },
+    Rename { source: String, destination: String },
+}
+
 pub trait Backend: Send + Sized {
     type Reader: Reader;
     type Writer: Writer;
@@ -29,8 +50,15 @@ pub trait Backend: Send + Sized {
         query: String,
         limit: usize,
     ) -> impl Future<Output = Result<Value>> + Send;
+    fn stat(self, path: String) -> impl Future<Output = Result<Entry>> + Send;
+    fn entries(self, path: String) -> impl Future<Output = Result<Listing>> + Send;
+    fn mutate(self, change: Mutation) -> impl Future<Output = Result<Option<Entry>>> + Send;
     fn open_read(self, path: String) -> impl Future<Output = Result<Self::Reader>> + Send;
-    fn open_write(self, path: String) -> impl Future<Output = Result<Self::Writer>> + Send;
+    fn open_write(
+        self,
+        path: String,
+        overwrite: bool,
+    ) -> impl Future<Output = Result<Self::Writer>> + Send;
 }
 
 pub trait Reader: Send {
@@ -60,6 +88,7 @@ pub enum Error {
     PermissionDenied,
     NotFound(&'static str),
     Conflict(&'static str),
+    Unsupported,
     Internal(String),
 }
 
@@ -79,6 +108,11 @@ impl Error {
             ),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
             Self::Conflict(message) => (StatusCode::CONFLICT, "conflict", *message),
+            Self::Unsupported => (
+                StatusCode::NOT_IMPLEMENTED,
+                "unsupported",
+                "Storage cannot guarantee this operation",
+            ),
             Self::Internal(message) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
@@ -113,6 +147,43 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             let hits = backend.search(workspace, query, limit).await?;
             Ok(http::json_response(StatusCode::OK, &hits))
         }
+        (&Method::GET, "/v1/fs/stat") => {
+            let entry = backend.stat(file_path()?).await?;
+            Ok(http::json_response(
+                StatusCode::OK,
+                &serde_json::json!(entry),
+            ))
+        }
+        (&Method::GET, "/v1/fs/entries") => {
+            let path = directory_address(path_parameter(uri, "path")?)?;
+            let page = entries::Page::parse(uri)?;
+            let listing = backend.entries(path.clone()).await?;
+            Ok(http::json_response(
+                StatusCode::OK,
+                &page.select(&path, listing)?,
+            ))
+        }
+        (&Method::POST, route @ ("/v1/fs/mkdir" | "/v1/fs/remove" | "/v1/fs/rename")) => {
+            let change = match route {
+                "/v1/fs/mkdir" => Mutation::Mkdir {
+                    path: target(uri, "path")?,
+                },
+                "/v1/fs/remove" => Mutation::Remove {
+                    path: target(uri, "path")?,
+                },
+                _ => Mutation::Rename {
+                    source: target(uri, "source")?,
+                    destination: target(uri, "destination")?,
+                },
+            };
+            match backend.mutate(change).await? {
+                Some(entry) => Ok(http::json_response(
+                    StatusCode::CREATED,
+                    &serde_json::json!(entry),
+                )),
+                None => Ok(http::empty_response(StatusCode::NO_CONTENT)),
+            }
+        }
         (&Method::GET, "/v1/fs/read") => {
             let mut ranges = req.headers().get_all(header::RANGE).iter();
             let range = ranges.next();
@@ -122,7 +193,7 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             read(backend.open_read(file_path()?).await?, range).await
         }
         (&Method::PUT, "/v1/fs/write") => {
-            let mut writer = backend.open_write(file_path()?).await?;
+            let mut writer = backend.open_write(file_path()?, overwrite(uri)?).await?;
             let mut body = req.into_body();
             loop {
                 match http::next_body_chunk(&mut body).await {
@@ -136,6 +207,59 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
         }
         _ if uri.path().starts_with("/v1/fs/") => Err(Error::MethodNotAllowed),
         _ => Err(Error::NotFound("Route is not served by this target")),
+    }
+}
+
+fn option(uri: &hyper::Uri, name: &str) -> Result<Option<String>> {
+    let mut values = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .filter(|(key, _)| key == name);
+    let value = values.next().map(|(_, v)| v.into_owned());
+    if values.next().is_some() {
+        return Err(Error::BadRequest("Duplicate option"));
+    }
+    Ok(value)
+}
+
+fn target(uri: &hyper::Uri, name: &str) -> Result<String> {
+    option(uri, name)?;
+    let path = address(path_parameter(uri, name)?)?;
+    if matches!(path.as_str(), "/" | "~" | "~/") {
+        return Err(Error::PermissionDenied);
+    }
+    Ok(path)
+}
+
+fn overwrite(uri: &hyper::Uri) -> Result<bool> {
+    match option(uri, "overwrite")?.as_deref() {
+        None | Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        _ => Err(Error::BadRequest("Invalid overwrite option")),
+    }
+}
+
+// Gate the request before opening a stream. Older peers ignore unknown PUT options.
+pub(super) fn check_support(
+    method: &Method,
+    uri: &hyper::Uri,
+    features: &[String],
+) -> std::result::Result<(), String> {
+    let Some(route) = uri.path().strip_prefix("/v1/fs/") else {
+        return Ok(());
+    };
+    let feature = match route {
+        "stat" | "entries" | "mkdir" | "remove" | "rename" => route,
+        "write"
+            if method == Method::PUT
+                && !overwrite(uri).map_err(|_| "Invalid overwrite option")? =>
+        {
+            "writeNoOverwrite"
+        }
+        _ => return Ok(()),
+    };
+    if features.iter().any(|f| f == feature) {
+        Ok(())
+    } else {
+        Err(format!("Node does not support {feature}"))
     }
 }
 
@@ -262,6 +386,22 @@ fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::parse_range;
+
+    #[test]
+    fn legacy_and_partial_peers_cannot_receive_an_unnegotiated_create_only_put() {
+        use super::check_support;
+        use hyper::Method;
+        let request = |path: &str, features: &[String]| {
+            check_support(&Method::PUT, &path.parse().unwrap(), features)
+        };
+        let create = "/v1/fs/write?path=/a&over%77rite=false";
+        assert!(request(create, &[]).is_err());
+        assert!(request(create, &["stat".into()]).is_err());
+        assert!(request(create, &["writeNoOverwrite".into()]).is_ok());
+        assert!(request("/v1/fs/write?path=/a", &[]).is_ok());
+        assert!(request("/v1/fs/write?path=/a&overwrite=true", &[]).is_ok());
+        assert!(request("/v1/fs/write?path=/a&overwrite=false&overwrite=true", &[]).is_err());
+    }
 
     #[test]
     fn parses_single_byte_ranges() {

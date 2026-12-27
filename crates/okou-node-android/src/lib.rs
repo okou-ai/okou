@@ -45,6 +45,35 @@ fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
     Ok(())
 }
 
+// Only Kotlin-resolved names under pinned local directories cross this boundary.
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    move_file(source: [jbyte], destination: [jbyte], overwrite: jboolean) -> jint
+);
+fn move_file(
+    env: &mut Env,
+    _: JObject,
+    source: JByteArray,
+    destination: JByteArray,
+    overwrite: jboolean,
+) -> Result<jint> {
+    use okou_node::node::files::{Error, local};
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+    let from = env.convert_byte_array(source)?;
+    let to = env.convert_byte_array(destination)?;
+    let from = Path::new(OsStr::from_bytes(&from));
+    let to = Path::new(OsStr::from_bytes(&to));
+    Ok(match local::publish(from, to, overwrite) {
+        Ok(()) => 204,
+        Err(Error::BadRequest(_)) => 400,
+        Err(Error::PermissionDenied) => 403,
+        Err(Error::NotFound(_)) => 404,
+        Err(Error::Conflict(_)) => 409,
+        Err(Error::Unsupported) => 501,
+        Err(_) => 500,
+    })
+}
+
 export!(
     "ai.okou.android.remotedevices.NodeCall",
     connect(offer: [jbyte]) -> jlong

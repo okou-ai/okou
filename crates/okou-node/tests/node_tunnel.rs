@@ -279,7 +279,10 @@ async fn ticket_keys_come_from_the_api_and_tickets_fail_closed_without_them() {
     let node = start_node_with(TicketKeys::from_api(&api.base_url())).await;
     let mut client = Client::connect(&node).await;
     let welcome = client.hello(&ticket(&["svc:meta"]), "web").await;
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+    assert!(
+        matches!(&welcome, Control::Welcome { fs_features, .. } if fs_features.is_empty()),
+        "{welcome:?}"
+    );
 
     // An API from before the keys route answers 404: no ticket verifies.
     let old_api = httpmock::MockServer::start_async().await;
@@ -300,6 +303,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         Control::Welcome {
             node_id,
             services,
+            fs_features,
             version,
             kind,
             ..
@@ -308,6 +312,17 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             assert_eq!(version, 3);
             assert_eq!(kind, "desktop");
             assert_eq!(services, vec!["svc:control"]);
+            assert_eq!(
+                fs_features,
+                [
+                    "stat",
+                    "entries",
+                    "mkdir",
+                    "remove",
+                    "rename",
+                    "writeNoOverwrite"
+                ]
+            );
         }
         other => panic!("expected welcome, got {other:?}"),
     }
@@ -1294,6 +1309,245 @@ async fn service_requests_use_only_the_authorized_stream() {
     assert!(cross_service.starts_with("HTTP/1.1 404"), "{cross_service}");
 }
 
+async fn file_request(client: &mut Client, method: &str, route: &str, status: u16) -> Value {
+    let response = client
+        .http(
+            "svc:fs",
+            format!("{method} /v1/fs/{route} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"),
+        )
+        .await;
+    assert!(
+        response.starts_with(&format!("HTTP/1.1 {status} ")),
+        "{route}: {response}"
+    );
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(body).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn fs_entries_page_all_files_and_directories_without_picker_or_search_filters() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    for (count, kind) in [(0, "file"), (101, "file"), (201, "directory")] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = encoded_path(dir.path());
+        for i in 0..count {
+            let path = dir.path().join(format!("item-{i:03}"));
+            if kind == "file" {
+                std::fs::write(path, []).unwrap();
+            } else {
+                std::fs::create_dir(path).unwrap();
+            }
+        }
+        let mut cursor = String::new();
+        let mut seen = 0;
+        loop {
+            let page = file_request(
+                &mut client,
+                "GET",
+                &format!("entries?path={root}&limit=50{cursor}"),
+                200,
+            )
+            .await;
+            assert_eq!(page["incomplete"], false);
+            let entries = page["entries"].as_array().unwrap();
+            assert!(entries.len() <= 50);
+            for entry in entries {
+                assert_eq!(entry["name"], format!("item-{seen:03}"));
+                assert_eq!(entry["kind"], kind);
+                if seen == 0 {
+                    let path = encoded_path(entry["path"].as_str().unwrap());
+                    let stat =
+                        file_request(&mut client, "GET", &format!("stat?path={path}"), 200).await;
+                    assert_eq!(stat["name"], entry["name"]);
+                    assert_eq!(stat["kind"], kind);
+                    assert!(stat["modifiedAt"].is_i64());
+                    if kind == "file" {
+                        assert_eq!(stat["size"], 0);
+                    }
+                }
+                seen += 1;
+            }
+            let Some(next) = page["nextCursor"].as_str() else {
+                break;
+            };
+            assert!(!entries.is_empty());
+            cursor = format!("&cursor={next}");
+        }
+        assert_eq!(seen, count);
+    }
+}
+
+#[tokio::test]
+async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_links() {
+    use std::os::unix::fs::symlink;
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let file = dir.path().join("secret");
+    std::fs::write(&file, "private").unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "secret\n!.okou-tmp-*\n").unwrap();
+    std::fs::write(
+        dir.path()
+            .join(format!(".okou-tmp-{}", uuid::Uuid::new_v4())),
+        [],
+    )
+    .unwrap();
+    symlink(&file, dir.path().join("link")).unwrap();
+    let hits = file_request(
+        &mut client,
+        "GET",
+        &format!("search?workspace={root}&q=okou-tmp"),
+        200,
+    )
+    .await;
+    assert_eq!(hits["items"], json!([]));
+    let page = file_request(&mut client, "GET", &format!("entries?path={root}"), 200).await;
+    let entries = page["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["name"], ".gitignore");
+    assert_eq!(entries[1]["kind"], "symlink");
+    assert_eq!(entries[2]["name"], "secret");
+    let page = file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={root}&limit=1"),
+        200,
+    )
+    .await;
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    file_request(
+        &mut client,
+        "GET",
+        &format!(
+            "entries?path={}&cursor={cursor}",
+            encoded_path(other.path())
+        ),
+        409,
+    )
+    .await;
+    for option in ["limit=0", "limit=201", "cursor=garbage"] {
+        file_request(
+            &mut client,
+            "GET",
+            &format!("entries?path={root}&{option}"),
+            400,
+        )
+        .await;
+    }
+    let stat = file_request(&mut client, "GET", &format!("stat?path={root}/link"), 200).await;
+    assert_eq!(stat["kind"], "symlink");
+    file_request(
+        &mut client,
+        "POST",
+        &format!("remove?path={root}/link"),
+        204,
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "private");
+    file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={root}&cursor={cursor}"),
+        409,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn fs_changes_are_exact_nonrecursive_and_refresh_search() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    std::fs::write(dir.path().join("note"), "keep").unwrap();
+    let search = format!("search?workspace={root}&q=note");
+    let before = file_request(&mut client, "GET", &search, 200).await;
+    assert_eq!(before["items"][0]["path"], "note");
+    let made = file_request(&mut client, "POST", &format!("mkdir?path={root}/new"), 201).await;
+    assert_eq!(made["kind"], "directory");
+    assert_eq!(made["name"], "new");
+    for (route, status) in [
+        (format!("mkdir?path={root}/new"), 409),
+        (format!("mkdir?path={root}/missing/x"), 404),
+        (format!("mkdir?path={root}/note/x"), 400),
+        (format!("mkdir?path={root}/.."), 400),
+        ("remove?path=/".to_owned(), 403),
+        (
+            format!("rename?source={root}/note&destination={root}/new"),
+            409,
+        ),
+        (
+            format!("rename?source={root}/note&destination={root}/new/note"),
+            204,
+        ),
+        (format!("remove?path={root}/new"), 409),
+        (
+            format!("rename?source={root}/new&destination={root}/moved"),
+            204,
+        ),
+    ] {
+        file_request(&mut client, "POST", &route, status).await;
+    }
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("moved/note")).unwrap(),
+        "keep"
+    );
+    let after = file_request(&mut client, "GET", &search, 200).await;
+    assert_eq!(after["items"][0]["path"], "moved/note");
+    for item in ["moved/note", "moved"] {
+        file_request(
+            &mut client,
+            "POST",
+            &format!("remove?path={root}/{item}"),
+            204,
+        )
+        .await;
+    }
+    assert_eq!(
+        file_request(&mut client, "GET", &search, 200).await["items"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn fs_create_only_and_replacement_preserve_competing_files_and_modes() {
+    use std::os::unix::fs::PermissionsExt;
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("note");
+    let route = format!("write?path={}", encoded_path(&note));
+    file_request(&mut client, "PUT", &format!("{route}&overwrite=false"), 204).await;
+    std::fs::write(&note, "keep").unwrap();
+    for (value, status) in [("false", 409), ("0", 400), ("false&overwrite=true", 400)] {
+        file_request(
+            &mut client,
+            "PUT",
+            &format!("{route}&overwrite={value}"),
+            status,
+        )
+        .await;
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep");
+    }
+    for (mode, option) in [(0o600, ""), (0o755, "&overwrite=true")] {
+        std::fs::set_permissions(&note, std::fs::Permissions::from_mode(mode)).unwrap();
+        file_request(&mut client, "PUT", &format!("{route}{option}"), 204).await;
+        assert_eq!(note.metadata().unwrap().permissions().mode() & 0o7777, mode);
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
 #[tokio::test]
 async fn fs_shared_request_contract_preserves_the_last_committed_file() {
     let node = start_node().await;
@@ -2194,6 +2448,22 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
         )
         .await;
     assert!(wrote.starts_with("HTTP/1.1 204"), "{wrote}");
+    let stat = file_request(&mut client, "GET", &format!("stat?path={tilde_file}"), 200).await;
+    assert_eq!(stat["size"], 5);
+    let page = file_request(
+        &mut client,
+        "GET",
+        &format!("entries?path={tilde_repo}"),
+        200,
+    )
+    .await;
+    assert!(
+        page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == stat["path"])
+    );
 
     let refreshed = decode(
         client

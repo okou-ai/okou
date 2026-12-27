@@ -30,6 +30,7 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -92,6 +93,7 @@ internal class PhoneFilesTest {
     private val flags =
         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
+    private var documentQueries = 0
     private var extraRows = 0
     private var rootFiles = 0
     private var loadingDirectory: String? = null
@@ -164,6 +166,7 @@ internal class PhoneFilesTest {
                     documentId: String,
                     projection: Array<out String>?,
                 ): MatrixCursor {
+                    documentQueries++
                     if (documentId == "r") onRootQuery?.invoke()
                     return MatrixCursor(requireNotNull(projection)).apply { document(documentId) }
                 }
@@ -618,6 +621,82 @@ internal class PhoneFilesTest {
     }
 
     @Test
+    fun entriesUseOnlyTheParentCursorAndNeverPublishAmbiguousOrPartialNames() = runTest {
+        installProvider(listedSize = 0)
+        val phone = PhoneFolders({ context }, "test-entries")
+        val mount = phone.addReadOnly(tree)
+        val path = "/$mount/Reports"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun listing(limit: Int = 8192) =
+            session.transfer().open("entries", path, ""","limit":$limit""").body
+        try {
+            documentQueries = 0
+            val entries = listing()
+            assertEquals(1, documentQueries)
+            assertFalse(entries.toString().contains(authority))
+            assertEquals(listOf("note.txt"), entries.names)
+            val item = entries.getValue("entries").jsonArray.single().jsonObject
+            assertEquals("$path/note.txt", item.getValue("path").jsonPrimitive.content)
+            assertEquals(0, item.getValue("size").jsonPrimitive.int)
+            assertTrue(item.getValue("readOnly").jsonPrimitive.boolean)
+            assertEquals(item, session.transfer().open("stat", "$path/note.txt").body)
+            for (op in listOf("mkdir", "write", "remove")) {
+                assertEquals(403, session.transfer().open(op, "$path/note.txt").status)
+            }
+            assertEquals(
+                403,
+                session
+                    .transfer()
+                    .open(
+                        "rename",
+                        path,
+                        ""","source":"$path/note.txt","destination":"$path/changed"""",
+                    )
+                    .status,
+            )
+            duplicate = true
+            assertTrue(listing().names.isEmpty())
+            assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
+            assertEquals(409, session.transfer().open("stat", "$path/note.txt").status)
+            assertTrue(listing(1).getValue("incomplete").jsonPrimitive.boolean)
+            duplicate = false
+            loadingDirectory = "sub"
+            assertTrue(listing().getValue("incomplete").jsonPrimitive.boolean)
+            assertTrue(listing().names.isEmpty())
+            phone.remove(mount)
+            assertEquals(403, session.transfer().open("stat", "$path/note.txt").status)
+            assertEquals(403, session.transfer().open("entries", path, ""","limit":10""").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun aReadOnlyDescriptorCanSeekBeyondTwoGiBWithoutReadingThePrefix() = runTest {
+        installProvider()
+        val offset = (1L shl 31) + 37
+        val note = File(context.cacheDir, "note.txt")
+        RandomAccessFile(note, "rw").use {
+            it.seek(offset)
+            it.writeBytes("tail")
+        }
+        val phone = PhoneFolders({ context }, "test-large-range")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val read = checkNotNull(phone.session).transfer()
+        try {
+            assertEquals(200, read.open("read", path).status)
+            assertEquals(200, read.selectRange(offset, 3))
+            assertEquals("tai", checkNotNull(read.read()).decodeToString())
+            assertNull(read.read())
+        } finally {
+            read.cancel()
+            phone.deactivate()
+        }
+    }
+
+    @Test
     fun searchChecksGrantsWithoutWalkingAndCapsColdReadsAt128Directories() = runTest {
         installProvider(siblings = List(128) { "folder$it" to Document.MIME_TYPE_DIR })
         val phone = PhoneFolders({ context }, "test-directory-budget")
@@ -814,6 +893,14 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         val transfer = session.transfer()
+        val mounted = session.transfer().open("entries", "~", ""","limit":8192""").body
+        assertEquals(listOf("Projects", "Projects"), mounted.names)
+        assertEquals(
+            listOf("/$firstMount", "/$secondMount"),
+            mounted.getValue("entries").jsonArray.map {
+                it.jsonObject.getValue("path").jsonPrimitive.content
+            },
+        )
         val scope = transfer.open("search", "~").body
         assertEquals(listOf(firstMount, secondMount), scope.mounts)
         val reports = transfer.page().body.handle("Reports")

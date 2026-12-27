@@ -2,13 +2,22 @@
 
 use bytes::Bytes;
 use serde_json::Value;
-use std::{io, path::PathBuf, sync::Arc};
+use std::{
+    fs, io,
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
-use super::{Backend, ByteRange, Error, Reader, ResponseBody, Result, Writer};
+use super::{
+    Backend, ByteRange, Entry, Error, Kind, Listing, Mutation, Reader, ResponseBody, Result,
+    SCAN_LIMIT, Writer, local,
+};
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
+use crate::directories::DirectoryBrowser;
 use crate::node::context::NodeContext;
 use crate::node::fs_search::WorkspaceFileIndex;
 
@@ -17,29 +26,83 @@ pub(crate) struct Native<'a> {
     pub labels: ActivityLabels,
 }
 
-impl From<io::Error> for Error {
-    fn from(err: io::Error) -> Self {
-        match err.kind() {
-            io::ErrorKind::NotFound => Self::NotFound("File does not exist"),
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-                Self::PermissionDenied
-            }
-            io::ErrorKind::InvalidFilename => Self::BadRequest("Invalid file name"),
-            io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory => {
-                Self::BadRequest("Unexpected file type")
-            }
-            _ => Self::Internal(err.to_string()),
-        }
+pub(crate) fn staging(name: &str) -> bool {
+    name.strip_prefix(".okou-tmp-")
+        .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+}
+
+fn kind(file_type: fs::FileType) -> Kind {
+    if file_type.is_dir() {
+        Kind::Directory
+    } else if file_type.is_file() {
+        Kind::File
+    } else if file_type.is_symlink() {
+        Kind::Symlink
+    } else {
+        Kind::Other
     }
 }
 
-impl Native<'_> {
-    fn resolve(&self, address: &str) -> Result<PathBuf> {
-        self.ctx
-            .directories
-            .resolve_path(address)
-            .ok_or(Error::BadRequest("path must be an absolute or ~ path"))
+fn metadata(path: String, local: &Path) -> Result<Entry> {
+    let meta = fs::symlink_metadata(local)?;
+    let name = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("/")
+        .to_owned();
+    Ok(Entry {
+        path,
+        name,
+        kind: kind(meta.file_type()),
+        size: meta.is_file().then_some(meta.len()),
+        modified_at: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|d| d.as_millis().try_into().ok()),
+        read_only: meta.permissions().readonly(),
+    })
+}
+
+fn scan(path: String, root: &Path) -> Result<Listing> {
+    if !fs::symlink_metadata(root)?.is_dir() {
+        return Err(Error::BadRequest("Expected a directory"));
     }
+    let mut listing = Listing::default();
+    for (i, item) in fs::read_dir(root)?.enumerate() {
+        if i == SCAN_LIMIT {
+            listing.incomplete = true;
+            break;
+        }
+        let item = item?;
+        let Ok(name) = item.file_name().into_string() else {
+            listing.incomplete = true;
+            continue;
+        };
+        if staging(&name) {
+            continue;
+        }
+        listing.entries.push(Entry {
+            path: format!("{}/{name}", path.trim_end_matches('/')),
+            name,
+            kind: kind(item.file_type()?),
+            size: None,
+            modified_at: None,
+            read_only: false,
+        });
+    }
+    Ok(listing)
+}
+
+fn resolve(directories: &DirectoryBrowser, address: &str) -> Result<PathBuf> {
+    if address.split('/').any(staging) {
+        return Err(Error::PermissionDenied);
+    }
+    directories
+        .resolve_path(address)
+        .ok_or(Error::BadRequest("path must be an absolute or ~ path"))
 }
 
 impl Backend for Native<'_> {
@@ -47,7 +110,7 @@ impl Backend for Native<'_> {
     type Writer = Upload;
 
     async fn list(self, path: String) -> Result<Value> {
-        let path = self.resolve(&path)?;
+        let path = resolve(&self.ctx.directories, &path)?;
         let directories = self.ctx.directories.clone();
         tokio::task::spawn_blocking(move || directories.list(path))
             .await
@@ -56,7 +119,7 @@ impl Backend for Native<'_> {
     }
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
-        let root = self.resolve(&path)?;
+        let root = resolve(&self.ctx.directories, &path)?;
         // Stat can succeed after directory read access is revoked. Check the
         // same access as list before serving even a warm search, without walking it.
         tokio::fs::OpenOptions::new()
@@ -68,8 +131,71 @@ impl Backend for Native<'_> {
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
 
+    async fn stat(self, path: String) -> Result<Entry> {
+        let local = resolve(&self.ctx.directories, &path)?;
+        tokio::task::spawn_blocking(move || metadata(path, &local))
+            .await
+            .map_err(io::Error::from)?
+    }
+
+    async fn entries(self, path: String) -> Result<Listing> {
+        let root = resolve(&self.ctx.directories, &path)?;
+        tokio::task::spawn_blocking(move || scan(path, &root))
+            .await
+            .map_err(io::Error::from)?
+    }
+
+    async fn mutate(self, change: Mutation) -> Result<Option<Entry>> {
+        let directories = self.ctx.directories.clone();
+        let index = self.ctx.fs_index.clone();
+        tokio::task::spawn_blocking(move || {
+            let target = |address: &str| {
+                let path = resolve(&directories, address)?;
+                if Some(&path) == directories.resolve_path("~").as_ref() {
+                    return Err(Error::PermissionDenied);
+                }
+                Ok(path)
+            };
+            match change {
+                Mutation::Mkdir { path } => {
+                    let dir = target(&path)?;
+                    fs::create_dir(&dir)?;
+                    index.invalidate();
+                    return metadata(path, &dir).map(Some);
+                }
+                Mutation::Remove { path } => {
+                    let path = target(&path)?;
+                    let meta = fs::symlink_metadata(&path)?;
+                    if meta.is_dir() {
+                        fs::remove_dir(path)?;
+                    } else if meta.is_file() || meta.is_symlink() {
+                        fs::remove_file(path)?;
+                    } else {
+                        return Err(Error::Unsupported);
+                    }
+                }
+                Mutation::Rename {
+                    source,
+                    destination,
+                } => {
+                    let from = target(&source)?;
+                    let to = target(&destination)?;
+                    let meta = fs::symlink_metadata(&from)?;
+                    if !meta.is_dir() && !meta.is_file() && !meta.is_symlink() {
+                        return Err(Error::Unsupported);
+                    }
+                    local::rename_exclusive(&from, &to)?;
+                }
+            }
+            index.invalidate();
+            Ok(None)
+        })
+        .await
+        .map_err(io::Error::from)?
+    }
+
     async fn open_read(self, path: String) -> Result<LocalFile> {
-        let path = self.resolve(&path)?;
+        let path = resolve(&self.ctx.directories, &path)?;
         let opened = tokio::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
@@ -95,8 +221,8 @@ impl Backend for Native<'_> {
         })
     }
 
-    async fn open_write(self, path: String) -> Result<Upload> {
-        let path = self.resolve(&path)?;
+    async fn open_write(self, path: String, overwrite: bool) -> Result<Upload> {
+        let path = resolve(&self.ctx.directories, &path)?;
         if path.file_name().is_none() {
             return Err(Error::BadRequest("path must name a file"));
         }
@@ -104,7 +230,11 @@ impl Backend for Native<'_> {
         let temp = path.with_file_name(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
         let started_at = now_iso8601();
         let (file, temp) = tokio::task::spawn_blocking(move || {
-            let file = std::fs::File::create_new(&temp)?;
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temp)?;
             Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
         })
         .await
@@ -113,6 +243,7 @@ impl Backend for Native<'_> {
             index: self.ctx.fs_index.clone(),
             file: tokio::fs::File::from_std(file),
             temp,
+            overwrite,
             path,
             started_at,
             labels: self.labels,
@@ -148,6 +279,7 @@ pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
     file: tokio::fs::File,
     temp: tempfile::TempPath,
+    overwrite: bool,
     path: PathBuf,
     started_at: String,
     labels: ActivityLabels,
@@ -170,15 +302,7 @@ impl Writer for Upload {
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
-            // Rename replaces the final entry itself, even for a link to a directory.
-            match std::fs::symlink_metadata(&self.path) {
-                Ok(meta) if !meta.is_file() => {
-                    return Err(Error::BadRequest("Destination is not a regular file"));
-                }
-                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err.into()),
-                _ => {}
-            }
-            std::fs::rename(&self.temp, &self.path)?;
+            local::publish(&self.temp, &self.path, self.overwrite)?;
             self.index.invalidate();
             let _ = self.temp.keep();
             append_activity_record(&PipeActivityRecord {
@@ -212,6 +336,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_competing_create_wins_even_after_the_upload_has_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        let (file, temp) = tempfile::NamedTempFile::new_in(dir.path())
+            .unwrap()
+            .into_parts();
+        let mut upload = Upload {
+            index: Arc::default(),
+            file: tokio::fs::File::from_std(file),
+            temp,
+            overwrite: false,
+            path: path.clone(),
+            started_at: now_iso8601(),
+            labels: ActivityLabels::default(),
+            written: 0,
+        };
+        upload.append(Bytes::from_static(b"upload")).await.unwrap();
+        std::fs::write(&path, b"competing").unwrap();
+        assert!(matches!(upload.commit().await, Err(Error::Conflict(_))));
+        assert_eq!(std::fs::read(path).unwrap(), b"competing");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
     async fn a_deferred_write_error_preserves_the_destination() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
@@ -224,6 +372,7 @@ mod tests {
             index: Arc::default(),
             file: tokio::fs::File::open(&temp).await.unwrap(),
             temp,
+            overwrite: true,
             path: path.clone(),
             started_at: now_iso8601(),
             labels: ActivityLabels::default(),

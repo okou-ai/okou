@@ -17,7 +17,7 @@ use jni::{
 use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
-    files::{self, Backend, ByteRange, Error, Reader, Writer},
+    files::{self, Backend, ByteRange, Entry, Error, Listing, Mutation, Reader, Writer},
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
     iroh::stream::IrohBiStream,
@@ -210,7 +210,8 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
         400 => Err(Error::BadRequest("Invalid file request")),
         403 => Err(Error::PermissionDenied),
         404 => Err(Error::NotFound("File does not exist")),
-        409 => Err(Error::Conflict("Ambiguous document name")),
+        409 => Err(Error::Conflict("Ambiguous name or conflicting entry")),
+        501 => Err(Error::Unsupported),
         _ => Err(unavailable()),
     }
 }
@@ -270,6 +271,38 @@ impl<T: Operation> Backend for Saf<T> {
         .await
     }
 
+    async fn stat(self, path: String) -> files::Result<Entry> {
+        self.call(move |file| {
+            let opened = open(file, json!({"op": "stat", "path": path}))?;
+            serde_json::from_value(opened.body.ok_or_else(unavailable)?).map_err(|_| unavailable())
+        })
+        .await
+    }
+
+    async fn entries(self, path: String) -> files::Result<Listing> {
+        self.call(move |file| {
+            let opened = open(
+                file,
+                json!({"op": "entries", "path": path, "limit": files::SCAN_LIMIT}),
+            )?;
+            serde_json::from_value(opened.body.ok_or_else(unavailable)?).map_err(|_| unavailable())
+        })
+        .await
+    }
+
+    async fn mutate(self, change: Mutation) -> files::Result<Option<Entry>> {
+        self.call(move |file| {
+            let opened = open(file, json!(change))?;
+            file.index().invalidate();
+            opened
+                .body
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| unavailable())
+        })
+        .await
+    }
+
     async fn open_read(self, path: String) -> files::Result<Document<T>> {
         let opened = self
             .call(move |file| open(file, json!({"op": "read", "path": path})))
@@ -280,9 +313,14 @@ impl<T: Operation> Backend for Saf<T> {
         })
     }
 
-    async fn open_write(self, path: String) -> files::Result<Self> {
-        self.call(move |file| open(file, json!({"op": "write", "path": path})))
-            .await?;
+    async fn open_write(self, path: String, overwrite: bool) -> files::Result<Self> {
+        self.call(move |file| {
+            open(
+                file,
+                json!({"op": "write", "path": path, "overwrite": overwrite}),
+            )
+        })
+        .await?;
         Ok(self)
     }
 }

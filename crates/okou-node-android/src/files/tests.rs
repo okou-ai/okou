@@ -24,7 +24,62 @@ impl Operation for Documents {
     }
 
     fn begin(&self, req: Value) -> io::Result<Opened> {
+        let path = req["path"].as_str().unwrap_or_default();
+        if path.starts_with("/drives/")
+            || req["source"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("/drives/"))
+        {
+            match req["op"].as_str() {
+                Some("stat") => {
+                    return Ok(Opened {
+                        status: 200,
+                        body: Some(
+                            json!({"name":"junction","path":path,"kind":"symlink","readOnly":false}),
+                        ),
+                        length: None,
+                    });
+                }
+                Some("mkdir" | "rename" | "remove") => {
+                    // Simulate a backend whose path syntax and name equivalence differ from Unix.
+                    let target = req["destination"].as_str().unwrap_or(path);
+                    let name = target.rsplit('/').next().unwrap();
+                    let status = if target == "/drives/C" || target.contains("/denied/") {
+                        403
+                    } else if !target.starts_with("/drives/C/") {
+                        501
+                    } else if name.eq_ignore_ascii_case("con") || name.ends_with([' ', '.']) {
+                        400
+                    } else if name.eq_ignore_ascii_case("existing")
+                        || matches!(name, "é" | "e\u{301}")
+                    {
+                        409
+                    } else {
+                        200
+                    };
+                    return Ok(Opened {
+                        status,
+                        body: None,
+                        length: None,
+                    });
+                }
+                _ => {}
+            }
+        }
         let body = match req["op"].as_str() {
+            Some("entries") => Some(json!({
+                "entries":[
+                    {"name":"note","path":format!("{path}/note"),"kind":"file","size":0,"readOnly":true},
+                    {"name":"unknown","path":format!("{path}/unknown"),"kind":"file","readOnly":true}
+                ],
+                "incomplete":true
+            })),
+            Some("stat") => {
+                Some(json!({"name":"note","path":path,"kind":"file","size":0,"readOnly":true}))
+            }
+            Some("mkdir") => {
+                Some(json!({"name":"sub","path":path,"kind":"directory","readOnly":false}))
+            }
             Some("list") => {
                 let (path, directories) = match req["path"].as_str().unwrap() {
                     "~" | "/" => ("/", json!([{"name":"Reports","mount":"f1"}])),
@@ -372,4 +427,125 @@ async fn wire_addresses_reach_the_provider_without_native_path_expansion() {
             "op":"search","path":"/drives/C/Users/Ada L"
         }))
     );
+}
+
+#[tokio::test]
+async fn provider_metadata_keeps_incomplete_zero_and_unknown_distinct() {
+    let docs = Arc::new(Documents::default());
+    let page = exchange(
+        &docs,
+        "GET /v1/fs/entries?path=/f1 HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    let body: Value = serde_json::from_str(page.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["incomplete"], true);
+    assert!(body["nextCursor"].is_null());
+    assert_eq!(body["entries"][0]["size"], 0);
+    assert_eq!(body["entries"][1]["size"], Value::Null);
+    assert_eq!(body["entries"][1]["readOnly"], true);
+    let stat = exchange(
+        &docs,
+        "GET /v1/fs/stat?path=/f1/note HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(stat.contains("\"size\":0"));
+    let denied = Arc::new(Documents {
+        status: StatusCode::FORBIDDEN,
+        ..Default::default()
+    });
+    let page = exchange(
+        &denied,
+        "GET /v1/fs/entries?path=/f1 HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(page.starts_with("HTTP/1.1 403"));
+    assert!(!page.contains("note"));
+}
+
+#[tokio::test]
+async fn mutations_forward_both_paths_and_keep_provider_status() {
+    for (route, op, expected) in [
+        (
+            "POST /v1/fs/mkdir?path=/f1/sub",
+            json!({"op":"mkdir","path":"/f1/sub"}),
+            201,
+        ),
+        (
+            "POST /v1/fs/rename?source=/f1/a&destination=/f1/sub/b",
+            json!({"op":"rename","source":"/f1/a","destination":"/f1/sub/b"}),
+            204,
+        ),
+        (
+            "POST /v1/fs/remove?path=/f1/a",
+            json!({"op":"remove","path":"/f1/a"}),
+            204,
+        ),
+        (
+            "PUT /v1/fs/write?path=/f1/a&overwrite=false",
+            json!({"op":"write","path":"/f1/a","overwrite":false}),
+            204,
+        ),
+    ] {
+        for status in [200, 403, 404, 409, 501] {
+            let docs = Arc::new(Documents {
+                status: StatusCode::from_u16(status).unwrap(),
+                ..Default::default()
+            });
+            let reply = exchange(
+                &docs,
+                &format!("{route} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"),
+                u64::MAX,
+            )
+            .await;
+            let code = if status == 200 { expected } else { status };
+            assert!(reply.starts_with(&format!("HTTP/1.1 {code} ")), "{reply}");
+            assert_eq!(docs.request.lock().unwrap().as_ref(), Some(&op));
+        }
+    }
+}
+
+#[tokio::test]
+async fn drive_and_component_rules_belong_to_the_storage_provider() {
+    let docs = Arc::new(Documents::default());
+    let response = exchange(
+        &docs,
+        "GET /v1/fs/stat?path=/drives/C/junction HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(response.contains("\"kind\":\"symlink\""));
+    for (query, status) in [
+        ("remove?path=/drives/C", 403),
+        ("mkdir?path=/drives/C/CON", 400),
+        ("mkdir?path=/drives/C/name%20", 400),
+        ("mkdir?path=/drives/C/name.", 400),
+        (
+            "rename?source=/drives/C/a&destination=/drives/C/EXISTING",
+            409,
+        ),
+        (
+            "rename?source=/drives/C/a&destination=/drives/C/%C3%A9",
+            409,
+        ),
+        (
+            "rename?source=/drives/C/a&destination=/drives/C/e%CC%81",
+            409,
+        ),
+        (
+            "rename?source=/drives/C/a&destination=/drives/C/denied/a",
+            403,
+        ),
+        ("rename?source=/drives/C/a&destination=/drives/D/a", 501),
+    ] {
+        let request = format!("POST /v1/fs/{query} HTTP/1.1\r\n\r\n");
+        let reply = exchange(&docs, &request, u64::MAX).await;
+        assert!(
+            reply.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{query}: {reply}"
+        );
+    }
+    assert!(docs.written.lock().unwrap().is_empty());
 }

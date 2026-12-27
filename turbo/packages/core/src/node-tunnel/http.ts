@@ -219,12 +219,39 @@ async function writeBody(
   await writer.write(encoder.encode("0\r\n\r\n"));
 }
 
+function requiredFileFeature({ method, path }: NodeTunnelRequest) {
+  const separator = path.indexOf("?");
+  const route = separator < 0 ? path : path.slice(0, separator);
+  if (method === "PUT" && route === "/v1/fs/write" && separator >= 0) {
+    const values = new URLSearchParams(path.slice(separator + 1)).getAll(
+      "overwrite",
+    );
+    if (
+      values.length > 1 ||
+      values.some((v) => v !== "true" && v !== "false")
+    ) {
+      throw new NodeTunnelError("bad_request", "Invalid overwrite option");
+    }
+    return values[0] === "false" ? "writeNoOverwrite" : undefined;
+  }
+  return /^\/v1\/fs\/(stat|entries|mkdir|remove|rename)$/.exec(route)?.[1];
+}
+
 /** Sends one HTTP request to a `svc:*` target and returns the response. */
 export async function nodeTunnelFetch(
   session: NodeTunnelSession,
   target: "svc:meta" | "svc:fs" | "svc:resources",
   request: NodeTunnelRequest,
 ): Promise<NodeTunnelResponse> {
+  if (target === "svc:fs") {
+    const feature = requiredFileFeature(request);
+    if (feature && !session.welcome.fsFeatures?.includes(feature)) {
+      throw new NodeTunnelError(
+        "unsupported",
+        `Node does not support ${feature}`,
+      );
+    }
+  }
   const stream: NodeTunnelStream = await session.openStream(target, {
     signal: request.signal,
     pipelined: true,

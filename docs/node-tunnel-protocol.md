@@ -273,6 +273,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "kind": "desktop",
   "nodeVersion": "1.33.3",
   "services": ["svc:control"],
+  "fsFeatures": ["stat", "entries", "mkdir", "remove", "rename", "writeNoOverwrite"],
   "limits": {
     "maxStreams": 128
   },
@@ -682,18 +683,59 @@ requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
-For list, search, read and write, use `/`, `~`, `~/` or a path starting with
-`/` or `~/` followed by nonempty components. List and search accept one trailing
+The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
+`mkdir`, `remove`, `rename` and `writeNoOverwrite` independently for sessions
+with file access. Ignore unknown flags. Require the matching flag before using
+an extension, regardless of host kind or version. Absence leaves list, search,
+read and ordinary PUT available. The flags describe protocol support. Every
+request and page still needs current access under the same Control grant.
+
+Use `/`, `~`, `~/` or a path starting with
+`/` or `~/` followed by nonempty components. List, search and entries accept one trailing
 slash on a directory. Names retain their whitespace. Decoded paths must be
 valid UTF-8 and cannot contain NUL or the components `.` and `..`. A picker
 or search skips names it cannot represent as UTF-8 and marks the scan
 incomplete. Storage-specific name and depth constraints still apply.
 Invalid paths and wrong entry types return
 `400 bad_request`. Missing entries return `404 not_found`, denied access
-`403 permission_denied` and ambiguous names `409 conflict`. An unsupported
-file operation returns `405 bad_request`. The Android virtual root has no file
-grant, so direct reads and writes there return `403 permission_denied`.
+`403 permission_denied` and ambiguous names, occupied destinations and
+nonempty directory removal `409 conflict`. Unknown routes or methods return
+`405 bad_request`. A recognized operation whose guarantees storage cannot
+provide returns `501 unsupported`. The Android virtual root and mount roots
+cannot be changed. A read-only selection rejects all mutations, including
+moves into or out of it.
 
+- `GET /v1/fs/stat?path=%2Fwork%2Fnote` → `200` with
+  `{"path":"/work/note","name":"note","kind":"file","size":0,"modifiedAt":1767225600000,"readOnly":false}`.
+  Kinds are `file`, `directory`, `symlink` and `other`. Size is in bytes
+  and modification time in Unix milliseconds. Unknown values are `null`.
+  `readOnly` reports known restrictions. A false value never guarantees that
+  a particular mutation will succeed.
+- `GET /v1/fs/entries?path=%2Fwork&limit=100` → `200` with
+  `{"entries":[{"path":"/work/note","name":"note","kind":"file","size":null,"modifiedAt":null,"readOnly":false}],"nextCursor":null,"incomplete":false}`.
+  Lists one level in wire-path order, including hidden and ignored files,
+  empty folders and links. Stat and entries do not follow final links. Private
+  upload names are excluded. Listing metadata comes from the scan, without a
+  stat per child. Use each returned path verbatim, including for same-named
+  Android mounts.
+  - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
+    `nextCursor` as `cursor` with the same path on the next request. Every
+    page scans again and checks the current result against the cursor. A
+    malformed cursor returns `400`. A changed listing or a different directory
+    returns `409`. Restart at the first page in that case.
+  - `nextCursor: null` ends pagination. Only `incomplete: false` on a
+    finished scan means all entries were returned. A scan can stop at 8,192
+    children or omit unrepresentable or ambiguous names. A partial Android
+    cursor cannot prove uniqueness, so it returns no entries and
+    `incomplete: true`. The phone also enforces its 32-component depth limit.
+- `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with stat metadata. Create
+  exactly one named directory under an existing parent.
+- `POST /v1/fs/remove?path=%2Fwork%2Fnote` → `204`. Remove one file or empty
+  directory. Native hosts unlink a final symlink itself. Never recurse.
+- `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
+  → `204`. Move one entry to an unoccupied path on the same storage. Both
+  paths need access. Android requires one selected writable tree and checks
+  provider flags and local directory descriptors. Never copy and delete.
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint. An omitted or empty path selects home. The picker
   omits dot directories and keeps explicitly shared mounts by ID. It sorts
@@ -749,15 +791,27 @@ grant, so direct reads and writes there return `403 permission_denied`.
   `416`. If the opened file has no known length, a full read streams to EOF
   without `Accept-Ranges` and a range request returns `416` without
   `Content-Range`.
+- `PUT /v1/fs/write?path=&overwrite=false` requires `writeNoOverwrite`
+  **before opening the upload**. It commits only if the destination is still
+  absent. An occupied name returns `409`, even if it appeared mid-transfer.
+  Never probe by writing or retry as ordinary PUT. An omitted `overwrite` or
+  `overwrite=true` retains create-or-replace behavior. Any other value or
+  repeated option returns `400`.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
   committed by atomic rename (`204`). Read-only folders reject writes.
   Desktop and standalone nodes allow links in parent directories. If the
   destination itself is a link or another non-regular entry, the upload
   fails with `400 bad_request` before rename.
-  Committing a write invalidates the host's search snapshots, including
-  aliases and Android home. The next search rebuilds its index. Older scans
-  cannot repopulate the cache after invalidation.
+  Replacement preserves ordinary permission and executable bits. Refuse
+  replacement if ownership or access restrictions cannot be preserved.
+  Android uses exact local operations only where a pinned parent directory
+  and live write access are available. Cancelling before commit discards
+  the temporary file.
+
+Every successful change invalidates the host's search snapshots, including
+both paths of a rename, aliases and Android home. The next search rebuilds
+its index. Older scans cannot repopulate the cache after invalidation.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are

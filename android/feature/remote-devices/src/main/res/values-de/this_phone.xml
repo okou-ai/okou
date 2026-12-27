@@ -42,7 +42,7 @@
     <string name="phone_files_reading">Dateien werden gelesen</string>
     <string name="phone_files_writing">Dateien werden geschrieben</string>
     <string name="phone_files_read_note">Agenten können Dateien durchsuchen und lesen.</string>
-    <string name="phone_files_write_note">Agenten können Dateien lesen, erstellen und bearbeiten.</string>
+    <string name="phone_files_write_note">Agenten können Dateien lesen und bearbeiten, Dateien und Ordner erstellen, verschieben und umbenennen sowie Dateien und leere Ordner löschen.</string>
     <string name="phone_files_system">Dieser Speicherort erlaubt nur Lesezugriff.</string>
     <string name="phone_files_unsafe">Hier können Dateien nicht sicher ersetzt werden.</string>
     <string name="phone_files_lost">Zugriff verloren</string>

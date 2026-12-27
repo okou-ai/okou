@@ -3,18 +3,25 @@ package ai.okou.android.remotedevices
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.annotation.Keep
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.AccessDeniedException
+import java.nio.file.DirectoryNotEmptyException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.NoSuchFileException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -85,9 +92,23 @@ private fun reply(
 
 private fun status(error: Exception) =
     when (error) {
-        is SecurityException -> 403
-        is FileNotFoundException -> 404
-        is AmbiguousDocument -> 409
+        is FileOperationFailure -> error.status
+        is SecurityException,
+        is AccessDeniedException -> 403
+        is FileNotFoundException,
+        is NoSuchFileException -> 404
+        is AmbiguousDocument,
+        is DirectoryNotEmptyException,
+        is FileAlreadyExistsException -> 409
+        is UnsupportedOperationException -> 501
+        is ErrnoException ->
+            when (error.errno) {
+                OsConstants.ENOENT -> 404
+                OsConstants.EACCES,
+                OsConstants.EPERM,
+                OsConstants.EROFS -> 403
+                else -> 500
+            }
         is IllegalArgumentException -> 400
         else -> 500
     }
@@ -169,34 +190,47 @@ internal class PhoneFileTransfer(
 
     private fun checkGrant(): FolderEntry {
         val entry = access()
-        if (
-            owner.resolver.persistedUriPermissions.none {
-                it.uri == entry.folder.uri &&
-                    it.isReadPermission &&
-                    (!writing || it.isWritePermission)
-            }
-        )
-            throw SecurityException()
-        return entry
+        val grant =
+            owner.resolver.persistedUriPermissions.find {
+                it.uri == entry.folder.uri && it.isReadPermission
+            } ?: throw SecurityException()
+        if (writing && !grant.isWritePermission) throw SecurityException()
+        return if (grant.isWritePermission) entry else entry.copy(mode = FolderMode.ReadOnly)
     }
 
-    private fun readableRoots(): List<PhoneFolder> {
+    private fun readableEntries(): List<FolderEntry> {
         val allowed =
             owner.resolver.persistedUriPermissions
                 .filter { it.isReadPermission }
-                .map { it.uri }
-                .toSet()
-        return selectedFolders().filter { it.visible && it.folder.uri in allowed }.map { it.folder }
+                .associateBy { it.uri }
+        return selectedFolders().mapNotNull { entry ->
+            val grant = allowed[entry.folder.uri]
+            when {
+                !entry.visible || grant == null -> null
+                grant.isWritePermission -> entry
+                else -> entry.copy(mode = FolderMode.ReadOnly)
+            }
+        }
     }
+
+    private fun readableRoots() = readableEntries().map { it.folder }
 
     private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
 
     private fun browseHome(op: String): ByteArray {
-        if (op != "list") throw SecurityException()
-        val roots = readableRoots()
+        if (op == "stat") return reply(200, fileMetadata("/", true, name = "/"))
+        if (op != "list" && op != "entries") throw SecurityException()
+        val entries = readableEntries()
+        val roots = entries.map { it.folder }
         homeMounts = roots.map { it.mount }.toSet()
         checkSelection(owner.state.value)
         checkSession()
+        if (op == "entries") {
+            val mounts = entries.map {
+                fileMetadata("/${it.folder.mount}", !it.writable, name = it.folder.name)
+            }
+            return reply(200, fileListing(mounts, false))
+        }
         return reply(200, directoryListing("/", roots.mountEntries(), false))
     }
 
@@ -269,7 +303,7 @@ internal class PhoneFileTransfer(
                         validateSearch()
                         reply(200)
                     }
-                    else -> open(op, phonePath(request.getValue("path").jsonPrimitive.content))
+                    else -> open(op, request)
                 }
             checkSession()
             if (activeMount != null) owner.updateActivity(session)
@@ -278,15 +312,54 @@ internal class PhoneFileTransfer(
             reply(status(error))
         }
 
-    private fun open(op: String, parts: List<String>): ByteArray {
+    private fun commit(operation: () -> Unit) {
+        checkGrant()
+        synchronized(owner.commitLock) {
+            access()
+            operation()
+            session.invalidateSearch()
+        }
+    }
+
+    private fun open(op: String, request: JsonObject): ByteArray {
+        val parts =
+            phonePath(
+                request.getValue(if (op == "rename") "source" else "path").jsonPrimitive.content,
+            )
         if (parts.isEmpty()) return browseHome(op)
-        writing = op == "write"
+        writing = op == "write" || op == "mkdir" || op == "rename" || op == "remove"
+        if (writing && parts.size == 1) throw SecurityException()
         mount = parts.first()
         val entry = checkGrant()
         val tree = treeFor(entry.folder)
         val relative = parts.drop(1)
+        val path = "/" + parts.joinToString("/")
         return when (op) {
-            "list" -> reply(200, tree.listFolders("/" + parts.joinToString("/"), relative))
+            "list" -> reply(200, tree.listFolders(path, relative))
+            "stat" -> reply(200, fileMetadata(path, !entry.writable, tree.resolve(relative)))
+            "entries" ->
+                reply(
+                    200,
+                    tree.listEntries(
+                        path,
+                        relative,
+                        request.getValue("limit").jsonPrimitive.int,
+                        !entry.writable,
+                    ),
+                )
+            "mkdir",
+            "remove",
+            "rename" -> {
+                val destination =
+                    if (op == "rename") {
+                        val target =
+                            phonePath(request.getValue("destination").jsonPrimitive.content)
+                        if (target.size < 2 || target.first() != mount) throw SecurityException()
+                        target.drop(1)
+                    } else null
+                tree.change(op, relative, destination, ::commit)
+                reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
+            }
             "read" -> {
                 require(relative.isNotEmpty())
                 openRead(tree, tree.resolve(relative))
@@ -296,7 +369,12 @@ internal class PhoneFileTransfer(
                 parent = relative.dropLast(1)
                 val destination = tree.resolve(parent)
                 checkGrant()
-                val upload = tree.upload(destination, relative.last())
+                val upload =
+                    tree.upload(
+                        destination,
+                        relative.last(),
+                        request.getValue("overwrite").jsonPrimitive.boolean,
+                    )
                 synchronized(this) {
                     if (cancelled.get()) {
                         upload.close()
@@ -384,10 +462,10 @@ internal class PhoneFileTransfer(
                 upload.write.finish()
                 val tree = DocumentTree(owner.resolver, folder.uri, signal)
                 tree.verifyParent(tree.resolve(parent), upload)
-                checkGrant()
-                synchronized(owner.commitLock) {
-                    access()
-                    upload.write.commit()
+                commit {
+                    upload.write.commit { source, target ->
+                        movePhoneFile(source, target, upload.overwrite)
+                    }
                 }
                 204
             }

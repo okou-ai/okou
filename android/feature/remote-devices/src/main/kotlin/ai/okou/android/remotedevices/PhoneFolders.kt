@@ -117,7 +117,7 @@ internal constructor(
         if (source === session) mutableActivity.value = source.activity()
     }
 
-    // Only the final local rename and permission publication share this lock.
+    // Only final local file changes and permission publication share this lock.
     internal val commitLock = Any()
     @Volatile
     internal var session: PhoneFileSession? = null

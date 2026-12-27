@@ -243,6 +243,61 @@ describe("node tunnel session", () => {
     });
   });
 
+  it("requires explicit file features before opening a stream", async () => {
+    for (const flags of [undefined, ["stat", "future", 1]]) {
+      const link = fakeNode(undefined, { ...WELCOME, fsFeatures: flags });
+      const session = await start(link);
+      expect(session.welcome.fsFeatures).toEqual(flags ? ["stat"] : []);
+      for (const path of [
+        "/v1/fs/write?path=/a&overwrite=false",
+        "/v1/fs/write?%6Fverwrite=f%61lse&path=/a",
+      ]) {
+        await expect(
+          nodeTunnelFetch(session, "svc:fs", {
+            method: "PUT",
+            path,
+            body: encoder.encode("private"),
+          }),
+        ).rejects.toMatchObject({ code: "unsupported" });
+      }
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", {
+          method: "GET",
+          path: "/v1/fs/entries?path=/",
+        }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+      expect(link.opens).toHaveLength(0);
+    }
+  });
+
+  it("keeps ordinary PUT compatible and negotiates create-only separately", async () => {
+    for (const createOnly of [true, false]) {
+      const path =
+        "/v1/fs/write?path=/note" + (createOnly ? "&overwrite=false" : "");
+      let request = "";
+      const link = fakeNode(
+        async (stream) => {
+          await stream.accept();
+          for await (const bytes of stream.body().readable) {
+            request += decoder.decode(bytes);
+          }
+          stream.send(httpResponse(200, "ok"));
+          stream.end();
+        },
+        { ...WELCOME, fsFeatures: createOnly ? ["writeNoOverwrite"] : [] },
+      );
+      const session = await start(link);
+      const response = await nodeTunnelFetch(session, "svc:fs", {
+        method: "PUT",
+        path,
+        body: encoder.encode("test"),
+      });
+      await expect(response.text()).resolves.toBe("ok");
+      expect(request).toContain(`PUT ${path} HTTP/1.1`);
+      expect(request.endsWith("test")).toBe(true);
+    }
+  });
+
   it("rejects a node whose ID does not match the expected device", async () => {
     const link = fakeNode(undefined, { ...WELCOME, nodeId: "other" });
     await expect(start(link)).rejects.toMatchObject({ code: "node_mismatch" });
