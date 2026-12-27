@@ -105,9 +105,12 @@ shared row never gets local controls. The active workspace is implicit.
   change access as a result of visiting settings.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
-  confirmation as the overflow menu. Keep a failed removal retryable. Remove
-  the entry only after confirmed deletion. If the phone then fails to clear
-  its saved link, keep the detail open and retry only local cleanup.
+  confirmation as the overflow menu. On cancellation, return keyboard focus
+  to the entry that opened the dialog once it is available again. If the
+  phone is no longer linked, cancel the return. Keep a failed removal
+  retryable. Remove the entry only after confirmed deletion. If the phone
+  then fails to clear its saved link, keep the detail open and retry only
+  local cleanup.
   Switching workspaces, signing out and expiry end the session. Opening the
   page never restarts it.
 
@@ -417,7 +420,8 @@ probes.
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
   the choices. On Android, restore keyboard focus to the selected duration
-  if it is still available. After applying a choice, return keyboard focus
+  if it is still offered. If the choices are temporarily disabled, wait
+  until they are enabled again. After applying a choice, return keyboard focus
   to the access row once the save finishes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.

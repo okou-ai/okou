@@ -748,6 +748,30 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
 
     @Test
     @KeyboardInput
+    fun returningFromAccessReviewWaitsForTheChosenDurationToBeEnabled() {
+        var enabled by mutableStateOf(true)
+        val service = screenDirectoryService(listOf(ownedDevice()))
+        mountHub(
+            computers = buildModel(service),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { enabled },
+        )
+        tag("computer-agent-access-row").scrollAndClick()
+        val duration = text("Allow for 24 hours")
+        duration.performClick()
+        tag("computer-access-confirm").assertIsEnabled()
+        onIdle { enabled = false }
+        tag("computer-access-confirm").assertIsNotEnabled()
+        pressDialogBack()
+        tag("computer-access-confirm").assertDoesNotExist()
+        duration.assertIsNotEnabled().assert(!isFocused())
+        onIdle { enabled = true }
+        duration.assertIsEnabled().assertIsFocused()
+        assertTrue(service.accessCalls.isEmpty())
+    }
+
+    @Test
+    @KeyboardInput
     fun dismissedAccessAndSharingSheetsWaitForTheirRowsToBeEnabled() {
         var enabled by mutableStateOf(true)
         mountHub(

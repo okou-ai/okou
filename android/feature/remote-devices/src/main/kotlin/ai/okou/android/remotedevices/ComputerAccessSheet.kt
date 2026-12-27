@@ -102,8 +102,8 @@ internal fun ComputerAccessSheet(
             val origin = returnTo
             val focus = remember { FocusRequester() }
             val input = LocalInputModeManager.current
-            LaunchedWhenInteractive(origin, enabled = origin != null) {
-                if (enabled) focus.restoreFocusIfKeyboard(input)
+            LaunchedWhenInteractive(origin, enabled = origin != null && enabled) {
+                focus.restoreFocusIfKeyboard(input)
                 returnTo = null
             }
             OkouSectionHeader(

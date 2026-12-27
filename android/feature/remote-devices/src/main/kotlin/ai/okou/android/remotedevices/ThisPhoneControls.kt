@@ -364,7 +364,7 @@ internal fun PhoneConnection(
                         val open =
                             rememberModalOpener(
                                 focus,
-                                unlinkOpen || !LocalWindowInfo.current.isWindowFocused,
+                                unlinkOpen || !enabled || !LocalWindowInfo.current.isWindowFocused,
                                 onUnlink,
                             )
                         val modifier = Modifier.focusRequester(focus)
