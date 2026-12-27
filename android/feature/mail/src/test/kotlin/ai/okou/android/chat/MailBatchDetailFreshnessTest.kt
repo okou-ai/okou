@@ -311,11 +311,14 @@ class MailBatchDetailFreshnessTest {
 
     @Test
     fun aRecheckSharedWithASingleCardCannotReopenAQueuedSend() {
-        verifySharedRecheck(fromStream = false)
-        verifySharedRecheck(fromStream = true)
+        val verified = mailDraft("Verified")
+        for (edited in listOf(verified, verified.asReconnect())) {
+            verifySharedRecheck(edited, fromStream = false)
+            verifySharedRecheck(edited, fromStream = true)
+        }
     }
 
-    private fun verifySharedRecheck(fromStream: Boolean) {
+    private fun verifySharedRecheck(edited: MailDraft, fromStream: Boolean) {
         val queued = mailDraft("Queued elsewhere").copy(status = MailDraftStatus.QUEUED)
         val tail = SuspendGate()
         withDelayedSummary(
@@ -324,7 +327,6 @@ class MailBatchDetailFreshnessTest {
                 if (fromStream) emit(MailReviewItem(firstMailId, queued.toReviewDraft()))
             },
         ) { release ->
-            val edited = mailDraft("Verified")
             fixture[firstMailId] = edited
             activate(firstMailId)
             visitDetail(edited)
@@ -345,9 +347,12 @@ class MailBatchDetailFreshnessTest {
                 step { old.release.complete(Unit) }
                 fresh.started.await()
 
+                val member = batchDrafts().first()
+                assertFalse(member.needsReconnect(entryOf(firstMailId).draft))
+                assertFalse(member.reviewNeedsReconnect(row().summary))
                 model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
                 assertTrue(review().selectedIds.isEmpty())
-                assertEquals(MailDraftStatus.QUEUED, batchDrafts().first().status)
+                assertEquals(MailDraftStatus.QUEUED, member.status)
                 step { fresh.release.complete(Unit) }
                 idle { tail.release.complete(Unit) }
                 assertEquals(queued, entryOf(firstMailId).draft)

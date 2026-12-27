@@ -1646,12 +1646,7 @@ class MailDraftModel(
             refresh(id)
             return true
         }
-        // A batch refresh or a streamed row can report a send from another device.
-        // Retire the older detail read even if a single card still observes it.
-        val supersedesDraft =
-            status != MailDraftStatus.DRAFT &&
-                batchRowReview(batchId, id)?.summary?.status == MailDraftStatus.DRAFT
-        if (!resolved && (hasDispatchedWrite(id) || !retired && !supersedesDraft)) return false
+        if (!resolved && (!retired || hasDispatchedWrite(id))) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
         else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
         return true
@@ -2055,12 +2050,22 @@ class MailDraftModel(
         private fun accept(draft: MailDraft) {
             // Applying the draft releases the batch observer. Queue a matching change first.
             if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
-            // An overlapping read can establish a send or deletion, but only a read
-            // dispatched after the conflicting headers can make the draft actionable.
-            if (draft.status == MailDraftStatus.DRAFT && request.pending && needsBatchRecheck(id))
+            // A send can retire the batch check while a card still observes this read.
+            // Only the follow-up can restore a draft that conflicts with the batch.
+            if (
+                draft.status == MailDraftStatus.DRAFT &&
+                    request.pending &&
+                    conflictsWithBatch(draft)
+            )
                 return
             applyDraft(id, draft)
         }
+
+        private fun conflictsWithBatch(draft: MailDraft): Boolean =
+            needsBatchRecheck(id) ||
+                batchEntries.value.keys.any { batchId ->
+                    currentBatchMember(batchId, id).effectiveStatus(draft) != draft.status
+                }
     }
 
     private fun cancelRead(id: String, keepPending: Boolean = true) {
