@@ -1800,6 +1800,35 @@ private suspend fun ChatCacheStore.seedStartupChat(
 
 class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     @Test
+    fun missingColdMembershipWithdrawsTheStartupDraftWhileInvitationsArePending() {
+        val memberships = gate()
+        val invitations = gate()
+        val auth = TestAuthentication()
+        auth.available = auth.available.filterNot { it.id == "org-a" }
+        auth.membershipsAction = {
+            memberships.await()
+            auth.available
+        }
+        auth.pendingInvitationsAction = {
+            invitations.await()
+            emptyList()
+        }
+        check(auth) { model, resources ->
+            runCurrent()
+            val initial = model.state
+            assertNotNull((initial.opening as OpeningWorkspace.CheckingAccess).draftComposer)
+            open(memberships)
+            val loading = model.assertRetired(Stage.LoadingWorkspace)
+            assertNull(loading.opening)
+            assertNull(loading.cachedPreferences)
+            assertFalse(model.isPresentationCurrent(initial.generation))
+            assertTrue(resources.isEmpty())
+            open(invitations)
+            assertEquals(auth.available, model.assertRetired(Stage.ChooseWorkspace).memberships)
+        }
+    }
+
+    @Test
     fun membershipRemovalRetiresTheOpeningBeforeInvitationsOrLatePreferencesReturn() {
         val memberships = gate()
         val preferences = gate()

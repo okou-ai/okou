@@ -1013,26 +1013,13 @@ class SessionModel(
             entry: EntryWorkspaces?,
             memberships: List<WorkspaceMembership>,
         ) {
-            identity?.let {
-                evictWorkspaceMemory(it)
-                composerJournal.discardFirstInputs(it)
-                instructionsDrafts.forgetWorkspace(it)
+            if (identity != null && checkingFrom == null) {
+                returnToPickerAfterRemoval(snapshot, memberships)
+                return
             }
+            identity?.let(::discardFirstInputsAndInstructions)
             entrySelection = null
-            val invitations =
-                when {
-                    entry != null -> entry.invitations
-                    checkingFrom != null -> authentication.pendingInvitations(session)
-                    else ->
-                        try {
-                            authentication.pendingInvitations(session)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            if (error is ApiFailure.Unauthenticated) throw error
-                            emptyList()
-                        }
-                }
+            val invitations = entry?.invitations ?: authentication.pendingInvitations(session)
             ensureCurrent()
             val canCreate = entry?.canCreateWorkspace ?: canCreateWorkspace(session)
             if (entry != null && invitations.isEmpty()) {
@@ -1547,15 +1534,20 @@ class SessionModel(
         request.start()
     }
 
+    private fun discardFirstInputsAndInstructions(identity: WorkspaceIdentity) {
+        composerJournal.discardFirstInputs(identity)
+        instructionsDrafts.forgetWorkspace(identity)
+    }
+
     private fun returnToPickerAfterRemoval(
         snapshot: AuthenticationState,
         memberships: List<WorkspaceMembership>,
     ) {
         val session = checkNotNull(snapshot.session)
-        session.workspaceIdentity()?.let {
-            composerJournal.discardFirstInputs(it)
-            instructionsDrafts.forgetWorkspace(it)
-        }
+        session.workspaceIdentity()?.let(::discardFirstInputsAndInstructions)
+        val failure =
+            entrySelection?.failure
+                ?: mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
         // The workspace is already revoked. Only the picker needs the invitation request.
         retire(retainWorkspaceMemory = false)
         val loading =
@@ -1565,6 +1557,7 @@ class SessionModel(
                 memberships = memberships,
                 invitations = mutable.value.invitations,
                 working = true,
+                entryFailure = failure,
             )
         publishSessionState(loading)
         homeScreenSync?.update(this, HomeScreenSource.Clear)
@@ -1852,10 +1845,7 @@ class SessionModel(
                     SessionStage.AccessRemoved
                 else -> return false
             }
-        snapshot.session?.workspaceIdentity()?.let {
-            composerJournal.discardFirstInputs(it)
-            instructionsDrafts.forgetWorkspace(it)
-        }
+        snapshot.session?.workspaceIdentity()?.let(::discardFirstInputsAndInstructions)
         if (stage == SessionStage.AccessRemoved) {
             val session = snapshot.session
             if (error is ApiFailure.Unauthenticated) {
