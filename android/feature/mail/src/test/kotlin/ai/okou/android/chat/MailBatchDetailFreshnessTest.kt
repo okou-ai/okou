@@ -107,38 +107,62 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun conflictBlocksConfirmationWhileSiblingsStreamAndAcceptsALaterEdit() =
-        withEachNonterminalSummary { release ->
-            val seen = visitDetail()
-            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(firstMailId to seen),
-            )
-            assertNotNull(review().dialog)
-
-            val later = mailDraft("Edited again").copy(to = listOf("later@example.com"))
-            fixture[firstMailId] = later
-            val (_, finishRead) = fixture.holdReadGate()
-            completeOnExit(finishRead) {
-                step { release.complete(Unit) }
-                assertEquals(seen, row().summary)
-                assertFalse(row().canSend)
-                assertFalse(row().canDelete)
-                assertTrue(row(secondMailId).canSend)
-                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-                assertTrue(review().selectedIds.isEmpty())
-                assertNull(review().dialog)
-                idle { finishRead.complete(Unit) }
-            }
-
-            assertEquals(later.toReviewDraft(), row().summary)
-            assertTrue(row().canSend)
-            assertTrue(review().selectedIds.isEmpty())
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+    fun conflictingReadsRequireANewConfirmationForTheLatestEditInEitherOrder() {
+        val edited = mailDraft("Edited").copy(to = listOf("edited@example.com"))
+        withEachNonterminalSummary { header ->
+            visitDetail(edited)
+            verifyConflict(header, SummaryArrival.AfterBack)
             assertNull(model.state.value[firstMailId])
         }
+
+        withDelayedSummary { header ->
+            // A separate card starts reading the edit before the original header arrives.
+            fixture[firstMailId] = edited
+            val (started, detail) = fixture.holdReadGate()
+            completeOnExit(detail) {
+                activate(firstMailId)
+                started.await()
+                step { header.complete(Unit) }
+                verifyConflict(detail, SummaryArrival.BeforeDetail)
+            }
+        }
+    }
+
+    private suspend fun MailTestScope.verifyConflict(
+        delayed: CompletableDeferred<Unit>,
+        arrival: SummaryArrival,
+    ) {
+        val seen = checkNotNull(row().summary)
+        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(firstMailId to seen),
+        )
+        val dialog = checkNotNull(review().dialog)
+
+        val later = mailDraft("Edited again").copy(to = listOf("later@example.com"))
+        fixture[firstMailId] = later
+        withHeldRead({ delayed.complete(Unit) }) {
+            assertEquals(seen, row().summary)
+            assertFalse(row().canSend)
+            assertFalse(row().canDelete)
+            assertTrue(row(secondMailId).canSend)
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            assertTrue(review().selectedIds.isEmpty())
+            assertNull(review().dialog)
+        }
+
+        assertEquals(later.toReviewDraft(), row().summary)
+        assertTrue(row().canSend)
+        assertTrue(review().selectedIds.isEmpty())
+        assertNextConfirmation(later, arrival)
+        val fresh = checkNotNull(review().dialog)
+        idle { model.confirmBatch(mailBatchId, dialog) }
+        assertSame(fresh, review().dialog)
+        assertTrue(fixture.batchSends.isEmpty())
+        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+    }
 
     @Test
     fun aConflictDuringTheGmailPolicyCheckRequiresANewReviewOfTheVerifiedRecipients() {

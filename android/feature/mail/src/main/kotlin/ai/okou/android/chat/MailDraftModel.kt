@@ -113,6 +113,38 @@ internal fun resolveBatchRowReview(
         else -> null
     }
 
+private enum class ReviewOverlap {
+    HeaderAfterDetail,
+    DetailAfterHeader,
+}
+
+private enum class ReviewDecision {
+    Accept,
+    Ignore,
+    WaitForSummary,
+    RecheckDetail,
+}
+
+// Progress alone cannot verify recipients if the send rolls back to a draft.
+// Overlapping reads have no shared revision, so compare the same fields in either order.
+private fun MailDraftModel.BatchMemberReview?.decideReview(
+    incoming: MailReviewDraft?,
+    overlap: ReviewOverlap? = null,
+): ReviewDecision {
+    val current = this?.summary
+    val hasDraft = current?.status == MailDraftStatus.DRAFT
+    return when {
+        incoming == null -> if (hasDraft) ReviewDecision.WaitForSummary else ReviewDecision.Ignore
+        incoming.status.isTerminal -> ReviewDecision.Accept
+        // A later send can supersede a check, but another draft header cannot.
+        overlap != ReviewOverlap.DetailAfterHeader &&
+            this?.recheck == MailDraftModel.Recheck.Detail ->
+            if (incoming.status.isInFlight) ReviewDecision.Accept else ReviewDecision.RecheckDetail
+        overlap != null && hasDraft && current != incoming -> ReviewDecision.RecheckDetail
+        else -> ReviewDecision.Accept
+    }
+}
+
 internal fun MailDraftBatchMember?.canWriteBatchMember(
     review: MailDraftModel.BatchMemberReview?,
     action: MailDraftModel.Write,
@@ -1478,13 +1510,16 @@ class MailDraftModel(
     private fun acceptBatchStatus(batchId: String, id: String, status: MailDraftStatus) {
         // An older stream cannot undo an observed send.
         batchReviewStreams[batchId]?.writesAcknowledgedDuringStream?.add(id)
-        if (reconcileBatchWrite(batchId, id, status) || !status.isInFlight) return
+        val resolved = recordWriteStatus(id, status, canVerifyOutlookDelete = false)
+        val retired = retireApproval(id)
+        if (resolved || retired && !hasDispatchedWrite(id)) {
+            publishBatchMemberStatus(id, status, error = null)
+            return
+        }
 
-        // A rollback to DRAFT only verifies status. Keep the subject visible, but wait
-        // for fresh headers to verify recipients without opening an unread draft.
-        if (batchId !in reviewingBatches) return
+        if (!status.isInFlight || batchId !in reviewingBatches) return
         val row = batchRowReview(batchId, id) ?: return
-        if (row.summary?.status == MailDraftStatus.DRAFT) {
+        if (row.decideReview(incoming = null) == ReviewDecision.WaitForSummary) {
             putBatchMemberReview(batchId, id, row.copy(recheck = Recheck.Summary))
         }
     }
@@ -1645,36 +1680,6 @@ class MailDraftModel(
         return true
     }
 
-    // A refresh can settle a dispatched write or retire an earlier confirmation. Intermediate
-    // states must not replace the row once a request has been submitted.
-    private fun reconcileBatchWrite(
-        batchId: String,
-        id: String,
-        status: MailDraftStatus,
-        summary: MailReviewDraft? = null,
-        canVerifyOutlookDelete: Boolean = false,
-        recheckDetail: Boolean = false,
-    ): Boolean {
-        val resolved =
-            recordWriteStatus(
-                id,
-                status,
-                canVerifyOutlookDelete,
-                gmailReview = summary?.gmailReview,
-            )
-        val retired = retireApproval(id, summary)
-        // A policy check or preflight reserves the draft before dispatch. Retiring that
-        // approval must not publish the conflicting header as the next reviewed draft.
-        if (!resolved && recheckDetail) {
-            recheckBatchDetail(batchId, id, status)
-            return true
-        }
-        if (!resolved && (!retired || hasDispatchedWrite(id))) return false
-        if (summary == null) publishBatchMemberStatus(id, status, error = null)
-        else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
-        return true
-    }
-
     private fun recheckBatchDetail(batchId: String, id: String, status: MailDraftStatus) {
         // A shared card read can finish after the batch paused. Only an active batch
         // can keep a row loading until the next result.
@@ -1782,29 +1787,27 @@ class MailDraftModel(
         // A cancelled preflight still holds its reservation. Keep the row busy, but let a
         // fresh stream update it on resume. Only a submitted write needs its result protected.
         val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
-        // The first conflicting header may have been buffered before a send rolled back.
-        // Once a check is running, a later send can supersede it but a draft cannot.
-        val recheckDetail =
-            when {
-                dispatched || summary.status.isTerminal -> false
-                existing?.recheck == Recheck.Detail -> summary.status == MailDraftStatus.DRAFT
-                else ->
-                    memberId in stream.verifiedDetails &&
-                        existing?.summary?.status == MailDraftStatus.DRAFT &&
-                        existing.summary != summary &&
-                        member?.status == MailDraftStatus.DRAFT
+        val overlap =
+            ReviewOverlap.HeaderAfterDetail.takeIf {
+                memberId in stream.verifiedDetails && member?.status == MailDraftStatus.DRAFT
             }
-        if (
-            reconcileBatchWrite(
-                batchId,
+        val decision = existing.decideReview(summary, overlap)
+        val resolved =
+            recordWriteStatus(
                 memberId,
                 summary.status,
-                summary,
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
-                recheckDetail = recheckDetail,
+                gmailReview = summary.gmailReview,
             )
-        )
+        val retired = retireApproval(memberId, summary)
+        if (!resolved && !dispatched && decision == ReviewDecision.RecheckDetail) {
+            recheckBatchDetail(batchId, memberId, summary.status)
             return
+        }
+        if (resolved || retired && !hasDispatchedWrite(memberId)) {
+            publishReview(memberId, summary, resolvedWrite = resolved, sourceBatchId = batchId)
+            return
+        }
         if (dispatched) return
         if (summary.status == MailDraftStatus.DRAFT) {
             draftReads[memberId]?.batchesWithDraftHeaders?.add(batchId)
@@ -2132,8 +2135,9 @@ class MailDraftModel(
                 return false
             val summary = draft.toReviewDraft()
             val conflicts = batchesWithDraftHeaders.filter { batchId ->
-                val row = mutableBatchMemberReviews.value[batchId]?.get(id)?.summary
-                row?.status == MailDraftStatus.DRAFT && row != summary
+                val row = mutableBatchMemberReviews.value[batchId]?.get(id)
+                row.decideReview(summary, ReviewOverlap.DetailAfterHeader) ==
+                    ReviewDecision.RecheckDetail
             }
             if (conflicts.isEmpty()) return false
             retireApproval(id, summary, draft)
