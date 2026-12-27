@@ -352,6 +352,9 @@ class ChatComposerModel(
 
     fun addVoice(input: DraftInput, wav: ByteArray) = owner.addVoice(connection, input, wav)
 
+    internal fun addVoice(input: DraftInput, wav: ByteArray, upload: VoiceOpusUpload?) =
+        owner.addVoice(connection, input, wav, upload)
+
     internal fun addCapturedPhoto(
         selection: DraftInput,
         file: File,

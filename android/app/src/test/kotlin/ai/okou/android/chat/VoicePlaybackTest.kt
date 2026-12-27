@@ -24,7 +24,6 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CompletableDeferred
-import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -66,6 +65,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
     private fun withMessage(
         ids: List<String>,
         localSeconds: Int? = null,
+        recordedSeconds: Double? = null,
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = {},
         fileUrlResponse: ((String) -> MockResponse?)? = null,
@@ -82,7 +82,9 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                     fileUrlResponse?.invoke(id)
                         ?: run {
                             val signed = api.server.url("/audio/$id")
-                            """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                            val timing =
+                                recordedSeconds?.let { ""","voiceDurationSeconds":$it""" }.orEmpty()
+                            """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null$timing}"""
                                 .toJsonResponse()
                         }
                 } else null
@@ -148,6 +150,16 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             }
             clip("0:05").assertIsDisplayed()
             assertEquals(bounds, play().bounds())
+        }
+    }
+
+    @Test
+    fun recordedDurationSurvivesAnInaccuratePlayerEstimate() {
+        players.defaultDurationMs = 704_000L
+        withMessage(listOf(first), recordedSeconds = 308.544) {
+            playFirstAndAwaitPlayback()
+            compose.runOnIdle { checkNotNull(players.current).emitEnded() }
+            clip("5:08").assertIsDisplayed()
         }
     }
 
@@ -320,14 +332,14 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         val authorized = AtomicBoolean(true)
         val failures = CopyOnWriteArrayList<Exception>()
         val started = CompletableDeferred<Unit>()
-        val pending = CompletableDeferred<HttpUrl>()
+        val pending = CompletableDeferred<VoicePlaybackSource>()
         withMessage(
             listOf(first),
             authorized = authorized::get,
             onSessionFailure = failures::add,
             wrapService = { delegate ->
                 object : VoiceService {
-                    override suspend fun resolve(fileId: String): HttpUrl {
+                    override suspend fun resolve(fileId: String): VoicePlaybackSource {
                         started.complete(Unit)
                         return pending.await()
                     }

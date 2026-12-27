@@ -177,7 +177,8 @@ final class VoiceClipControl: UIControl {
       accessibilityLabel = String(localized: "Retry voice recording")
     }
     accessibilityValue = visibleTime.map {
-      Duration.seconds($0).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+      Duration.seconds($0.rounded(.down)).formatted(
+        .units(allowed: [.minutes, .seconds], width: .wide))
     }
     updateColors()
   }

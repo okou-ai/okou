@@ -674,6 +674,7 @@ export const iosClientContracts: readonly {
     id: "ios.uploadsContract.preparePrivate",
     route: uploadsContract.preparePrivate,
   },
+  { id: "ios.uploadsContract.voice", route: uploadsContract.voice },
   {
     id: "ios.userModelPreferenceContract.get",
     route: userModelPreferenceContract.get,

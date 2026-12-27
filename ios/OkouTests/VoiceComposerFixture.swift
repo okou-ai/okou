@@ -68,6 +68,9 @@ final class VoiceComposerState: Sendable {
     var quotaAllowed = true
     var quotaApproved = false
     var audioUploads = 0
+    var staged: XCTestExpectation?
+    var packetOffsets: [Int] = []
+    var samples: Int?
     var uploadedAudioBytes: [Int] = []
     var uploadedBeforeQuota = false
     var transcriptionRequested: XCTestExpectation?
@@ -77,6 +80,26 @@ final class VoiceComposerState: Sendable {
     var gate: VoiceResponseGate?
   }
   let value = Mutex(State())
+
+  func uploadVoice(_ request: URLRequest) throws -> ChatHTTPResponse {
+    struct Patch: Decodable {
+      let offset: Int
+      let packets: [String]
+      let samples: Int?
+      let discard: Bool
+    }
+    let patch = try JSONDecoder().decode(Patch.self, from: chatRequestBody(request))
+    if patch.discard { return ChatHTTPResponse(body: #"{"offset":0}"#) }
+    value.withLock {
+      $0.packetOffsets.append(patch.offset)
+      $0.samples = patch.samples
+      if patch.samples == nil { $0.staged?.fulfill() }
+    }
+    let offset = patch.offset + patch.packets.count
+    if patch.samples == nil { return ChatHTTPResponse(body: #"{"offset":\#(offset)}"#) }
+    return ChatHTTPResponse(
+      body: #"{"offset":\#(offset),"fileId":"\#(VoiceComposerFixture.voiceClipID)"}"#)
+  }
 }
 
 final class VoiceComposerFixture: Sendable {
@@ -102,6 +125,8 @@ final class VoiceComposerFixture: Sendable {
       case ("GET", "/api/chat-drafts/composer", nil):
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
+      case ("PATCH", "/api/uploads/voice", nil):
+        return try state.uploadVoice(request)
       case ("POST", "/api/uploads/prepare/private", nil):
         let uploadURL = try XCTUnwrap(
           URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
@@ -132,12 +157,15 @@ final class VoiceComposerFixture: Sendable {
             query: ["file_id": VoiceComposerFixture.voiceClipID]),
           let recording
         else { throw URLError(.unsupportedURL) }
-        return try ChatHTTPResponse(
-          didDeliver: delivered,
-          json: [
-            "url": recording.absoluteString, "downloadUrl": recording.absoluteString,
-            "publicUrl": nil, "expiresAt": "2099-01-01T00:00:00Z"
-          ])
+        var file: [String: MessageJSON] = [
+          "url": .string(recording.absoluteString),
+          "downloadUrl": .string(recording.absoluteString),
+          "publicUrl": .null, "expiresAt": .string("2099-01-01T00:00:00Z")
+        ]
+        if let samples = state.value.withLock({ $0.samples }) {
+          file["voiceDurationSeconds"] = .number(Decimal(samples) / 16_000)
+        }
+        return try ChatHTTPResponse(didDeliver: delivered, json: file)
       case ("GET", "/api/voice-io/quota", nil):
         let quota = state.value.withLock { value in
           value.quotaApproved = false

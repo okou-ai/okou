@@ -281,12 +281,26 @@ test("Keep genuine transcription failures actionable", async () => {
   });
 });
 
-test("Discarding mid-recording stops the microphone and keeps no voice draft", async () => {
+test("Discarding during a stalled upload lets the user record again before server cleanup finishes", async () => {
   const microphone: {
     captures: number;
     emit?: (samples: Float32Array) => void;
   } = { captures: 0 };
+  const staged = context.mocks.deferred<string>();
+  const discarded = context.mocks.deferred<string>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(uploadsContract.voice, async ({ body, respond }) => {
+    if (body.discard) {
+      discarded.resolve(body.recordingId);
+      await release.promise;
+      return respond(200, { offset: 0 });
+    }
+    staged.resolve(body.recordingId);
+    await release.promise;
+    return respond(200, { offset: body.packets.length });
+  });
   context.mocks.browser.voiceInput({
+    opus: true,
     rms: 0.2,
     onPcmCapture(emit) {
       microphone.captures += 1;
@@ -299,10 +313,17 @@ test("Discarding mid-recording stops the microphone and keeps no voice draft", a
     expect(microphone.captures).toBe(1);
   });
   act(() => {
-    microphone.emit?.(new Float32Array(4096).fill(0.25));
+    microphone.emit?.(new Float32Array(80_000).fill(0.25));
   });
 
+  await waitFor(() => {
+    expect(staged.settled()).toBeTruthy();
+  });
   click(await findEnabledControl("Discard recording"));
+  await waitFor(() => {
+    expect(discarded.settled()).toBeTruthy();
+  });
+  await expect(discarded.promise).resolves.toBe(await staged.promise);
 
   // Nothing is left to restore: the next start records afresh instead of
   // reopening the discarded audio.
@@ -310,6 +331,7 @@ test("Discarding mid-recording stops the microphone and keeps no voice draft", a
   await waitFor(() => {
     expect(microphone.captures).toBe(2);
   });
+  release.resolve();
   expect(screen.queryByText("Your recording is saved.")).toBeNull();
   act(() => {
     microphone.emit?.(new Float32Array(4096).fill(0.25));
@@ -448,6 +470,84 @@ test("chat-capability-voice-input-006 preserves the selected draft on a no-conte
   await userEvent.keyboard("New words.");
   expect(editor.textContent).toBe("New words.");
 });
+
+test.each(["acknowledged", "lost", "rejected"] as const)(
+  "voice-draft-opus-001 attaches the full recording after a %s first PATCH response",
+  async (outcome) => {
+    const fileId = "b0000000-0000-4000-a000-000000000619";
+    const requests: unknown[] = [];
+    const first = context.mocks.deferred<string>();
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for Opus."),
+    });
+    mockPrivateUrlSequence(context, {
+      [fileId]: ["https://private-files.example/recording.ogg"],
+    });
+    context.mocks.browser.voiceInput({
+      opus: true,
+      rms: 0.2,
+      onPcmCapture(emit) {
+        emit(new Float32Array(80_000));
+      },
+      finalPcmSamples: new Float32Array(0),
+    });
+    context.mocks.http.patch(
+      "*" + uploadsContract.voice.path,
+      async ({ request }) => {
+        const body = uploadsContract.voice.body.parse(await request.json());
+        requests.push(body);
+        if (requests.length === 1) {
+          first.resolve(body.recordingId);
+          if (outcome === "lost") {
+            return HttpResponse.error();
+          }
+          if (outcome === "rejected") {
+            return HttpResponse.json(
+              { error: { code: "FORBIDDEN", message: "Upload denied" } },
+              { status: 403 },
+            );
+          }
+        }
+        return HttpResponse.json({
+          offset: body.offset + body.packets.length,
+          ...(body.samples === undefined ? {} : { fileId, size: 960 }),
+        });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for Opus.");
+    click(await findEnabledButton("Voice input"));
+    const attach = await findEnabledButton("Attach audio");
+    await waitFor(() => {
+      expect(first.settled()).toBeTruthy();
+    });
+    const recordingId = await first.promise;
+    const prefix = {
+      recordingId,
+      offset: 0,
+      packets: Array.from({ length: 250 }, () => {
+        return "+P/+";
+      }),
+    };
+    expect(requests).toStrictEqual([prefix]);
+    expect(queryAction("button", "Play voice message")).toBeNull();
+    click(attach);
+    if (outcome === "rejected") {
+      await screen.findByText("Your recording is saved.");
+      click(await findEnabledButton("Attach audio"));
+    }
+    await findAction("button", "Play voice message");
+    const tail = {
+      recordingId,
+      offset: 250,
+      packets: ["+P/+"],
+      samples: 80_000,
+    };
+    expect(requests).toStrictEqual(
+      outcome === "acknowledged" ? [prefix, tail] : [prefix, prefix, tail],
+    );
+  },
+);
 
 test("voice-draft-audio-015 sends the recorded worklet samples as a playable voice-only message", async () => {
   const fileId = "b0000000-0000-4000-a000-000000000611";

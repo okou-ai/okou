@@ -1086,6 +1086,7 @@ internal class ChatComposerOwner(
         connection: Connection,
         input: DraftInput,
         wav: ByteArray,
+        upload: VoiceOpusUpload? = null,
     ): String? {
         if (!connection.current()) return null
         val journal = mutable.value.journal ?: return null
@@ -1104,7 +1105,7 @@ internal class ChatComposerOwner(
                 voice = true,
             )
         putAttachments(connection, draftKey, draft, draft.attachments + clip, input)
-        attachmentUploads.stageVoice(clip, wav)
+        attachmentUploads.stageVoice(clip, wav, upload)
         return clip.key
     }
 

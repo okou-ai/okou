@@ -41,6 +41,7 @@ internal class AttachmentUploadCoordinator(
     private val jobs = store.attachmentJobs
     private val activeRetainers = mutableMapOf<String, Any>()
     private val slots = Semaphore(2)
+    private val voiceUploads = mutableMapOf<String, VoiceOpusUpload>()
 
     fun file(key: String): File =
         store.attachmentDirectory(identity).resolve(UUID.fromString(key).toString())
@@ -54,6 +55,7 @@ internal class AttachmentUploadCoordinator(
     }
 
     fun discard(key: String) {
+        voiceUploads.remove(key)?.discard()
         val work = jobs.remove(workspaceKey to key)
         work?.cancel()
         setProgress(key, null)
@@ -80,8 +82,10 @@ internal class AttachmentUploadCoordinator(
             store.contentResolver.stageChatAttachment(source, file)
         }
 
-    fun stageVoice(attachment: DraftChatAttachment, wav: ByteArray) =
+    fun stageVoice(attachment: DraftChatAttachment, wav: ByteArray, upload: VoiceOpusUpload?) {
+        if (upload != null) voiceUploads[attachment.key] = upload
         stage(attachment, null, false) { file -> stageChatAttachment(file) { wav.inputStream() } }
+    }
 
     private fun stage(
         attachment: DraftChatAttachment,
@@ -148,6 +152,7 @@ internal class AttachmentUploadCoordinator(
                         activeRetainers.remove(key)
                         jobs.remove(jobKey, self)
                     }
+                    if (stagedForUpload == null) voiceUploads.remove(key)?.discard()
                     val ready = stagedForUpload ?: return@launch
                     uploadConnection()?.let { start(it, ready) }
                 } finally {
@@ -215,11 +220,16 @@ internal class AttachmentUploadCoordinator(
                     val reference = slots.withPermit {
                         if (!current()) return@launch
                         progress.value = 0
-                        service.uploadChatAttachment(file, staged) { percent ->
-                            progress.value = percent.coerceIn(0, 100)
-                        }
+                        // Keep the exact final PATCH available for retries until acknowledged.
+                        val voice = voiceUploads[key]?.finish(size)
+                        if (voice != null) voiceReference(voice)
+                        else
+                            service.uploadChatAttachment(file, staged) { percent ->
+                                progress.value = percent.coerceIn(0, 100)
+                            }
                     }
                     if (current()) {
+                        voiceUploads.remove(key)
                         val _ =
                             updateAttachment(connection, key) {
                                 it.copy(
@@ -253,7 +263,10 @@ internal class AttachmentUploadCoordinator(
             } finally {
                 if (jobs.remove(jobKey, self)) {
                     setProgress(key, null)
-                    if (!connection.current()) store.resumeAttachment(workspaceKey, key)
+                    if (!connection.current()) {
+                        voiceUploads.remove(key)?.discard()
+                        store.resumeAttachment(workspaceKey, key)
+                    }
                 }
             }
         }

@@ -19,7 +19,6 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import okhttp3.HttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -43,7 +42,8 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         private val transcript: suspend () -> String? = { null },
         private val clip: suspend () -> ByteArray = { error("Unexpected download") },
     ) : VoiceService {
-        override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
+        override suspend fun resolve(fileId: String): VoicePlaybackSource =
+            error("Unexpected playback")
 
         override suspend fun readClip(file: File?, fileId: String?): ByteArray = clip()
 

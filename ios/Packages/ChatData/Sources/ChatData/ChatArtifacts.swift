@@ -10,6 +10,7 @@ public struct ChatArtifactResolution: Sendable {
   public let expiresAt: Date?
   /// Canonical identity supplied by the authority, including files reached through a reference.
   public var fileID: String?
+  public internal(set) var voiceDurationSeconds: TimeInterval?
   public internal(set) var downloadAllowed = true
 }
 
@@ -102,7 +103,8 @@ public struct ChatArtifacts: Sendable {
         "/api/web/file-url", query: [URLQueryItem(name: "file_id", value: id)])
       return ChatArtifactResolution(
         artifact: artifact, contentURL: response.url, downloadURL: response.downloadUrl,
-        previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt, fileID: id)
+        previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt, fileID: id,
+        voiceDurationSeconds: response.voiceDurationSeconds)
     case .hostedSite(let url):
       guard let hostname = url.host, let slug = hostname.split(separator: ".").first,
         let source = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -349,6 +351,7 @@ public struct ChatArtifacts: Sendable {
   private struct FileResponse: Decodable, Sendable {
     let url: URL
     let downloadUrl: URL
+    let voiceDurationSeconds: TimeInterval?
     let previewImageUrl: URL?
     let expiresAt: Date?
   }

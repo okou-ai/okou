@@ -34,6 +34,7 @@ export interface ArtifactShareIdentity {
 }
 
 interface AttachmentPresignedToken {
+  readonly voiceDurationSeconds?: number;
   /** The temporary URL that authorizes this browser to load the resource. */
   readonly token: string;
   readonly expiresAt: string | null;
@@ -116,6 +117,7 @@ function createWebFilePresignedToken$(
     return {
       token: response.body.url,
       expiresAt: response.body.expiresAt,
+      voiceDurationSeconds: response.body.voiceDurationSeconds,
       previewImageUrl: response.body.previewImageUrl,
       publicUrl: response.body.publicUrl,
     };

@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.PolishVoiceRequest
+import ai.okou.android.api.generated.VoicePacketRequest
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.validateTransportUrl
 import java.io.File
@@ -17,8 +18,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
+data class VoicePlaybackSource(val url: HttpUrl, val durationSeconds: Double?)
+
 interface VoiceService {
-    suspend fun resolve(fileId: String): HttpUrl
+    suspend fun resolve(fileId: String): VoicePlaybackSource
 
     suspend fun readClip(file: File?, fileId: String?): ByteArray
 
@@ -39,11 +42,19 @@ class CanonicalVoiceService(
     fun withReadGate(canRead: () -> Boolean): CanonicalVoiceService =
         CanonicalVoiceService(api, transfers, canRead, allowLoopbackCleartext)
 
-    override suspend fun resolve(fileId: String): HttpUrl {
+    internal suspend fun patchVoice(body: VoicePacketRequest) = api.write { token ->
+        check(canRead())
+        uploadVoicePackets(token, body)
+    }
+
+    override suspend fun resolve(fileId: String): VoicePlaybackSource {
         val response = readWithBoundedRetry(canRead) { api.resolveChatUpload(fileId) }
         val url = response.downloadUrl.toHttpUrl()
         validateTransportUrl(url, allowLoopbackCleartext = allowLoopbackCleartext)
-        return url
+        return VoicePlaybackSource(
+            url,
+            response.voiceDurationSeconds?.takeIf { it.isFinite() && it > 0 },
+        )
     }
 
     override suspend fun readClip(file: File?, fileId: String?): ByteArray {
@@ -54,7 +65,11 @@ class CanonicalVoiceService(
                 }
             if (local != null) return local
         }
-        return transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+        val audio = transfers.download(resolve(checkNotNull(fileId)).url, MaxVoiceBytes)
+        // Synced clips may be Opus. The transcription API still takes 16 kHz PCM WAV.
+        return if (audio.size >= 4 && audio.copyOf(4).contentEquals("OggS".toByteArray())) {
+            withContext(Dispatchers.IO) { decodeVoiceWav(audio) }
+        } else audio
     }
 
     override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int): String? {

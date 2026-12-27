@@ -1373,6 +1373,7 @@ function mockAudioContext(signal: AbortSignal): void {
 }
 
 interface VoiceInputMockOptions {
+  readonly opus?: boolean;
   readonly vadModelReady?: () => Promise<void>;
   readonly vadProbability?:
     number | ((frame: Float32Array) => number | Promise<number>);
@@ -1394,6 +1395,57 @@ function mockVoiceInput(
   signal: AbortSignal,
   options: VoiceInputMockOptions = {},
 ): void {
+  if (options.opus) {
+    class TestAudioData {
+      constructor(readonly init: AudioDataInit) {}
+      close() {}
+    }
+    class TestAudioEncoder {
+      static isConfigSupported() {
+        return Promise.resolve({ supported: true });
+      }
+      constructor(
+        private readonly callbacks: {
+          output(chunk: {
+            byteLength: number;
+            copyTo(to: Uint8Array): void;
+          }): void;
+        },
+      ) {}
+      private samples = 0;
+      configure() {}
+      close() {}
+      encode(data: TestAudioData) {
+        this.samples += data.init.numberOfFrames;
+        while (this.samples >= 320) {
+          this.samples -= 320;
+          this.packet();
+        }
+      }
+      private packet() {
+        this.callbacks.output({
+          byteLength: 3,
+          copyTo(to) {
+            to.set([248, 255, 254]);
+          },
+        });
+      }
+      flush() {
+        this.packet();
+        return Promise.resolve();
+      }
+    }
+    const encoder = defineWindowProperty(
+      window,
+      "AudioEncoder",
+      TestAudioEncoder,
+    );
+    const data = defineWindowProperty(window, "AudioData", TestAudioData);
+    restoreOnAbort(signal, () => {
+      restoreWindowProperty(window, "AudioEncoder", encoder);
+      restoreWindowProperty(window, "AudioData", data);
+    });
+  }
   // Mock the third-party inference boundary, not the application's gate or
   // Silero's framing/state adapter. Default recorded fixtures contain speech.
   const vadMock = vi.spyOn(Silero, "new").mockImplementation(async () => {
