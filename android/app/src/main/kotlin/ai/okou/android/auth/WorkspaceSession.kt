@@ -554,7 +554,8 @@ private constructor(
 
     override suspend fun createThread(request: CreateThreadRequest) = api.createThread(request)
 
-    override suspend fun composerDraft(target: ServerDraftTarget) = api.composerDraft(target)
+    override suspend fun composerDraft(target: ServerDraftTarget, replacementId: String?) =
+        api.composerDraft(target, replacementId)
 
     override suspend fun projectSkills(projectId: String) = api.read {
         projectSkills(it, projectId)

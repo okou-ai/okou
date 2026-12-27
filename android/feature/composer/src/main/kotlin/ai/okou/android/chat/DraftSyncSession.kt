@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.ConditionalThreadDraftReplacement
 import ai.okou.android.api.generated.DraftReceipt
+import ai.okou.android.api.generated.DraftReplacementReceipt
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -72,15 +73,21 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         this["draftAttachments"] == document["draftAttachments"] &&
             messageParts() == document.messageParts()
 
-    private fun ComposerDraft.replacementRevision(
+    internal fun pendingReplacementId(draft: EditableComposerDraft?) =
+        draft?.replacementId ?: submission?.replacementId
+
+    private fun ComposerDraft.replacementReceipt(
         id: String?,
         base: JsonObject?,
-        snapshot: JsonObject?,
-    ): Long? {
-        if (id == null || base == null || snapshot == null || !snapshot.follows(base)) return null
+    ): DraftReplacementReceipt? {
+        if (id == null || base == null) return null
         val marker = this["replacement"] ?: return null
-        val saved = Json.decodeFromJsonElement<ConditionalThreadDraftReplacement>(marker)
-        return saved.revision.takeIf { saved.id == id }
+        val saved = Json.decodeFromJsonElement<DraftReplacementReceipt>(marker)
+        return saved.takeIf {
+            it.id == id &&
+                it.sync.epoch == base.getValue("epoch").jsonPrimitive.long &&
+                it.sync.revision == base.getValue("revision").jsonPrimitive.long + 1
+        }
     }
 
     fun read(
@@ -97,25 +104,24 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         // If Send freed the editor, the write belongs to the submission until acceptance
         // transfers its version to the journal for a conditional clear.
         val base = current.sync ?: submission?.threadSnapshot
-        val saved =
-            document.replacementRevision(
-                current.replacementId ?: submission?.replacementId,
-                base,
-                snapshot,
-            )
+        // Confirm the original save first. Later edits use its signed branch, even if
+        // the latest draft has since changed or been erased on another device.
+        val saved = document.replacementReceipt(pendingReplacementId(current), base)
+        val confirmedBase = saved?.let { Json.encodeToJsonElement(it.sync).jsonObject } ?: base
         val local =
             when {
                 confirmed != null -> current.acknowledged(confirmed)
                 saved != null && current.replacementId != null ->
                     current.copy(
-                        sync = snapshot,
-                        dirty = current.dirty && current.revision != saved,
+                        sync = confirmedBase,
+                        dirty = current.dirty && current.revision != saved.revision,
                         replacementId = null,
                     )
                 else -> current
             }
+        // A receipt for an earlier version never authorizes clearing a later one.
         val sameBase =
-            if (snapshot != null) base == snapshot || saved != null
+            if (snapshot != null) confirmedBase == snapshot
             else confirmed != null || patchBase?.matches(document) == true
         // Sending frees the editor. Even after rejection, a refresh of the same baseline
         // can read the handoff we already loaded, without adopting unrelated hidden parts.
@@ -211,11 +217,6 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             resetAfterSend = true,
         )
     }
-
-    private fun JsonObject.follows(base: JsonObject) =
-        this["epoch"] == base["epoch"] &&
-            getValue("revision").jsonPrimitive.long ==
-                base.getValue("revision").jsonPrimitive.long + 1
 
     sealed interface Step
 

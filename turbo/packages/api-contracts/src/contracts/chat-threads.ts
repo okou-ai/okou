@@ -716,6 +716,7 @@ export const chatThreadDraftContract = c.router({
     path: "/api/chat-threads/:id/draft",
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
+    query: object({ replacementId: uuid().optional() }).optional(),
     responses: {
       200: chatThreadDraftSchema,
       400: apiErrorSchema,

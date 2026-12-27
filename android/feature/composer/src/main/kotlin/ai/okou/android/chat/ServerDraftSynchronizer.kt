@@ -201,14 +201,17 @@ internal class ServerDraftSynchronizer(
     }
 
     private suspend fun DraftWork.fetch(): DraftRead {
-        session(target.key).readable = false
+        val session = session(target.key)
+        session.readable = false
         while (true) {
             val read =
                 ChatDependencyRetry().read(isCurrent = { current() }) {
                     // Each attempt covers refreshes received during the preceding backoff.
                     refresh = false
+                    val draft = state.value.journal?.drafts?.get(target.key)
+                    val replacementId = session.pendingReplacementId(draft)
                     val order = ChatDraftOrder.next()
-                    DraftRead(order, connection.service.composerDraft(target))
+                    DraftRead(order, connection.service.composerDraft(target, replacementId))
                 }
             currentCoroutineContext().ensureActive()
             if (!current()) throw CancellationException("Draft connection retired")

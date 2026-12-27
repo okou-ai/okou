@@ -27,8 +27,10 @@ private class DraftOrderingComposerService : ChatComposerService by TestChatComp
     val savedTexts = CopyOnWriteArrayList<String>()
     @Volatile var lastSortEventId: String? = null
 
-    override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
-        drafts[target] ?: plainDraftDocument("")
+    override suspend fun composerDraft(
+        target: ServerDraftTarget,
+        replacementId: String?,
+    ): ComposerDraft = drafts[target] ?: plainDraftDocument("")
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
         drafts[target] = plainDraftDocument(text)

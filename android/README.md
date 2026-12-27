@@ -1855,16 +1855,24 @@ If it reads the submitted version, the journal assigns the new input a
 replacement ID. The ID survives edits and restarts. Each conditional PUT
 sends that ID and the local edit revision with `sent: "replaceIfUnchanged"`.
 At commit the server checks the submitted version again. A match saves the
-draft and replacement identity together in the same epoch. Later ordinary
-writes clear the identity. A conflict leaves the winning draft untouched.
+draft and a receipt with the ID, local edit revision and signed snapshot in
+one operation. A conflict leaves the winning draft untouched. Ordinary edits
+and erasures preserve the receipt. Each thread draft keeps at most one
+receipt. Another conditional replacement overwrites it. Delivery resets and
+legacy draft writes discard it.
 
-After a conflict or lost response, Android checks the next saved version
-for its replacement ID. A match confirms the recorded edit revision. Later
-typing or an explicit erase continues from that version, even after a restart.
+After a conflict or lost response, Android includes the pending ID in the
+next draft GET. Only a matching request returns the receipt alongside the
+current draft. If the acknowledged edit is still the last local edit, Android
+adopts the current draft, including a later deletion. Newer typing or an
+explicit erase merges from the signed snapshot in the receipt, even after
+a restart.
+
 If the user sends the replacement before the save response arrives, the
 pending send keeps the replacement ID. On acceptance Android records it
 alongside the version to clear in the journal. A read can then confirm the
-save without restoring sent text. The same text from a different writer
+save without restoring sent text. Only an exact match between the current
+and submitted snapshots permits a clear. The same text from a different writer
 remains independent. An unreadable success response stops automatic retries
 and leaves the save pending for the next read.
 

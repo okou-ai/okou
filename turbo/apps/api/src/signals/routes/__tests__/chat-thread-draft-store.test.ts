@@ -59,6 +59,22 @@ function readDraft(member: Member, threadId: string) {
   });
 }
 
+async function recoverDraft(
+  member: Member,
+  id: string,
+  replacementId?: string,
+) {
+  const { body } = await accept(
+    threadsClient(member)(chatThreadDraftContract).get({
+      headers: sessionHeaders,
+      params: { id },
+      query: { replacementId },
+    }),
+    [200],
+  );
+  return body;
+}
+
 function saveDraft(
   member: Member,
   threadId: string,
@@ -484,17 +500,18 @@ test("an independent follow-up cannot merge away a completed edit of the rejecte
     }),
     [200],
   );
+  const replacement = { id: randomUUID(), revision: 1 };
   const stale = await accept(
     syncDraft(member, id, {
       sync: original.body.sync,
       sent: "replaceIfUnchanged",
-      replacement: { id: randomUUID(), revision: 1 },
+      replacement,
       draftUserMessage: textDocument("C"),
     }),
     [200],
   );
   expect(stale.body).toStrictEqual({ sync: remote.body.sync, refresh: true });
-  const current = (await accept(readDraft(member, id), [200])).body;
+  const current = await recoverDraft(member, id, replacement.id);
   expect(current.draftUserMessage).toStrictEqual(textDocument("B"));
   expect(current.sync).toStrictEqual(remote.body.sync);
   expect(current.replacement).toBeUndefined();
@@ -525,10 +542,13 @@ test("an uncontested replacement is saved once and remains editable in the same 
   expect(saved.body.sync.epoch).toBe(original.body.sync.epoch);
   const replay = await accept(syncDraft(member, id, replacement), [200]);
   expect(replay.body).toStrictEqual({ sync: saved.body.sync, refresh: true });
-  const current = (await accept(readDraft(member, id), [200])).body;
+  const current = await recoverDraft(member, id, replacement.replacement.id);
   expect(current.draftUserMessage).toStrictEqual(replacement.draftUserMessage);
   expect(current.sync).toStrictEqual(saved.body.sync);
-  expect(current.replacement).toStrictEqual(replacement.replacement);
+  expect(current.replacement).toStrictEqual({
+    ...replacement.replacement,
+    sync: saved.body.sync,
+  });
 
   // Both editors saw ABC. Their ordinary edits should keep both deletions.
   for (const text of ["AB", "BC"]) {
@@ -541,10 +561,70 @@ test("an uncontested replacement is saved once and remains editable in the same 
       [200],
     );
   }
-  const merged = (await accept(readDraft(member, id), [200])).body;
+  const merged = await recoverDraft(member, id, replacement.replacement.id);
   expect(merged.draftUserMessage).toStrictEqual(textDocument("B"));
-  expect(merged.replacement).toBeUndefined();
+  expect(merged.replacement).toStrictEqual(current.replacement);
+  expect(merged.sync).not.toStrictEqual(current.sync);
   await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
+});
+
+test("a lost replacement receipt survives ordinary erasure until delivery resets the draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = await recoverDraft(member, id);
+  const replacement = { id: randomUUID(), revision: 3 };
+  const saved = await accept(
+    syncDraft(member, id, {
+      sync,
+      sent: "replaceIfUnchanged",
+      replacement,
+      draftUserMessage: textDocument("C"),
+    }),
+    [200],
+  );
+  const other = await recoverDraft(member, id);
+  expect(other.replacement).toBeUndefined();
+  expect(
+    (await recoverDraft(member, id, randomUUID())).replacement,
+  ).toBeUndefined();
+  expect(
+    (await accept(readDraft(member, id), [200])).body.replacement,
+  ).toBeUndefined();
+  await accept(
+    syncDraft(member, id, { sync: other.sync, draftUserMessage: null }),
+    [200],
+  );
+  const erased = await recoverDraft(member, id, replacement.id);
+  expect(erased.draftUserMessage).toBeNull();
+  expect(erased.replacement).toStrictEqual({
+    ...replacement,
+    sync: saved.body.sync,
+  });
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+
+  // Android can continue its own edit against C after another device removed C.
+  await accept(
+    syncDraft(member, id, {
+      sync: erased.replacement?.sync,
+      draftUserMessage: textDocument("CD"),
+    }),
+    [200],
+  );
+  const updated = await recoverDraft(member, id, replacement.id);
+  expect(updated.draftUserMessage).toStrictEqual(textDocument("D"));
+  expect(updated.replacement).toStrictEqual(erased.replacement);
+  await accept(
+    syncDraft(member, id, {
+      sync: updated.sync,
+      sent: "ifUnchanged",
+      draftUserMessage: null,
+    }),
+    [200],
+  );
+  const reset = await recoverDraft(member, id, replacement.id);
+  expect(reset.draftUserMessage).toBeNull();
+  expect(reset.replacement).toBeUndefined();
 });
 
 test("equal replacements keep the winning writer, including on an explicit erase", async () => {
@@ -569,15 +649,11 @@ test("equal replacements keep the winning writer, including on an explicit erase
     [200],
   );
   expect(stale.body).toStrictEqual({ sync: saved.body.sync, refresh: true });
-  // Android reads /draft after a lost response from the private composer PUT.
-  const { body: current } = await accept(
-    threadsClient(member)(chatThreadDraftContract).get({
-      headers: sessionHeaders,
-      params: { id },
-    }),
-    [200],
-  );
-  expect(current.replacement).toStrictEqual(replacement);
+  const current = await recoverDraft(member, id, replacement.id);
+  expect(current.replacement).toStrictEqual({
+    ...replacement,
+    sync: saved.body.sync,
+  });
   expect(current.sync).toStrictEqual(saved.body.sync);
 
   const erase = { id: randomUUID(), revision: 2 };
@@ -590,9 +666,12 @@ test("equal replacements keep the winning writer, including on an explicit erase
     }),
     [200],
   );
-  const cleared = (await accept(readDraft(member, id), [200])).body;
+  const cleared = await recoverDraft(member, id, erase.id);
   expect(cleared.draftUserMessage).toBeNull();
-  expect(cleared.replacement).toStrictEqual(erase);
+  expect(cleared.replacement).toStrictEqual({ ...erase, sync: cleared.sync });
+  expect(
+    (await recoverDraft(member, id, replacement.id)).replacement,
+  ).toBeUndefined();
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
 });
 

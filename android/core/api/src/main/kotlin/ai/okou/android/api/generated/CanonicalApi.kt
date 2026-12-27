@@ -62,6 +62,7 @@ interface CanonicalApi {
     suspend fun `threadDraft`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+        @Query("replacementId") `queryReplacementId`: String? = null,
     ): Response<ThreadDraft>
 
     @PATCH("/api/chat-drafts/composer")

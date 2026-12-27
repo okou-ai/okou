@@ -197,8 +197,10 @@ open class FreshWorkspaceAccessApplication : PendingWorkspaceApplication() {
 
                 override suspend fun newChatReady() = true
 
-                override suspend fun composerDraft(target: ServerDraftTarget) =
-                    drafts[target] ?: plainDraftDocument("")
+                override suspend fun composerDraft(
+                    target: ServerDraftTarget,
+                    replacementId: String?,
+                ) = drafts[target] ?: plainDraftDocument("")
 
                 override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
                     drafts[target] = plainDraftDocument(text)

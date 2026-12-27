@@ -1,6 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { command, computed } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, getTableColumns } from "drizzle-orm";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -76,7 +76,7 @@ function signed(
   return { ...state, signature: signature(target, state) };
 }
 
-async function readRow(db: ReadonlyDb, target: Target) {
+async function readRow(db: ReadonlyDb, target: Target, replacementId?: string) {
   if (target.threadId === null) {
     const [draft] = await db
       .select()
@@ -87,10 +87,15 @@ async function readRow(db: ReadonlyDb, target: Target) {
           eq(composerDrafts.userId, target.userId),
         ),
       );
-    return { draft };
+    return { draft, replacement: null };
   }
+  // Do not fetch a second Y.Doc for ordinary reads or compare-and-swap attempts.
+  const { draftReplacement, ...draft } = getTableColumns(chatThreadDrafts);
   const [row] = await db
-    .select({ draft: chatThreadDrafts })
+    .select({
+      draft,
+      ...(replacementId ? { replacement: draftReplacement } : {}),
+    })
     .from(chatThreads)
     .leftJoin(
       chatThreadDrafts,
@@ -111,8 +116,12 @@ async function readRow(db: ReadonlyDb, target: Target) {
   return row;
 }
 
-async function readSnapshot(db: ReadonlyDb, target: Target) {
-  const row = await readRow(db, target);
+async function readSnapshot(
+  db: ReadonlyDb,
+  target: Target,
+  replacementId?: string,
+) {
+  const row = await readRow(db, target, replacementId);
   if (!row) {
     return null;
   }
@@ -135,8 +144,8 @@ async function readSnapshot(db: ReadonlyDb, target: Target) {
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
-    ...(draft && "draftReplacement" in draft && draft.draftReplacement
-      ? { replacement: draft.draftReplacement }
+    ...(row.replacement && row.replacement.id === replacementId
+      ? { replacement: row.replacement }
       : {}),
     draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
@@ -148,9 +157,9 @@ async function readSnapshot(db: ReadonlyDb, target: Target) {
   };
 }
 
-export function realtimeDraft(target: Target) {
+export function realtimeDraft(target: Target, replacementId?: string) {
   return computed((get) => {
-    return readSnapshot(get(db$), target);
+    return readSnapshot(get(db$), target, replacementId);
   });
 }
 
@@ -244,6 +253,20 @@ type DraftEdit =
     }
   | { kind: "ios"; readSignature: string; body: ThreadComposerDraftRequest };
 
+// An ordinary edit (including an iOS PATCH or erasure) omits the column
+// from the update. A delivery ends the epoch and retires its receipt.
+function replacementUpdate(edit: DraftEdit, sync: DraftSnapshot) {
+  if (edit.kind === "sync") {
+    if (edit.sent) {
+      return { draftReplacement: null };
+    }
+    if (edit.replacement) {
+      return { draftReplacement: { ...edit.replacement, sync } };
+    }
+  }
+  return {};
+}
+
 const publishDraftChanged$ = command(
   ({ set }, target: Target, { epoch, revision, signature }: DraftSnapshot) => {
     return set(
@@ -304,10 +327,16 @@ const writeDraft$ = command(
         sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
       );
+      const committed = signed(
+        target,
+        sent ? epoch + 1 : epoch,
+        revision + 1,
+        merged.bytes,
+      );
       const fields = {
-        draftEpoch: sent ? epoch + 1 : epoch,
-        draftRevision: revision + 1,
-        draftYdoc: Buffer.from(merged.bytes).toString("base64"),
+        draftEpoch: committed.epoch,
+        draftRevision: committed.revision,
+        draftYdoc: committed.ydoc,
       };
       const { draftUserMessage, draftAttachments, suggestionPreset } =
         merged.content;
@@ -321,10 +350,7 @@ const writeDraft$ = command(
             draftUserMessage: draftUserMessage ?? { version: 1, parts: [] },
             draftAttachments: draftAttachments ?? null,
             suggestionPreset,
-            snapshot: {
-              ...fields,
-              draftReplacement: edit.kind === "sync" ? edit.replacement : null,
-            },
+            snapshot: { ...fields, ...replacementUpdate(edit, committed) },
           },
           signal,
         );
@@ -353,27 +379,13 @@ const writeDraft$ = command(
       }
       // When a concurrent edit merged, the typing device still has its own
       // branch on screen. Keep that baseline until it installs the merged view.
-      const local = signed(
-        target,
-        fields.draftEpoch,
-        fields.draftRevision,
-        branch,
-      );
-      const refresh = local.ydoc !== fields.draftYdoc;
+      const refresh = Buffer.compare(branch, merged.bytes) !== 0;
+      const local = refresh
+        ? signed(target, committed.epoch, committed.revision, branch)
+        : committed;
       // Subscribers compare against the committed document, even when the
       // writer's receipt has the same revision but a different branch.
-      await set(
-        publishDraftChanged$,
-        target,
-        refresh
-          ? signed(
-              target,
-              fields.draftEpoch,
-              fields.draftRevision,
-              merged.bytes,
-            )
-          : local,
-      );
+      await set(publishDraftChanged$, target, committed);
       signal.throwIfAborted();
       return {
         status: 200 as const,

@@ -778,7 +778,15 @@ export const draftReplacementSchema = object({
 });
 export type DraftReplacement = zInfer<typeof draftReplacementSchema>;
 
+// The acknowledged branch remains the editor's merge base after later saves.
+export const draftReplacementReceiptSchema = draftReplacementSchema.extend({
+  sync: draftSnapshotSchema,
+});
+export type DraftReplacementReceipt = zInfer<
+  typeof draftReplacementReceiptSchema
+>;
+
 export const chatThreadDraftSchema = composerDraftSchema.safeExtend({
   suggestionPreset: suggestionPresetSchema.optional(),
-  replacement: draftReplacementSchema.optional(),
+  replacement: draftReplacementReceiptSchema.optional(),
 });

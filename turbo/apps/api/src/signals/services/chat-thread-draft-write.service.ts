@@ -23,7 +23,8 @@ interface ChatThreadDraftWrite {
     draftYdoc: string;
     draftEpoch: number;
     draftRevision: number;
-    draftReplacement: ChatThreadDraftReplacement | null;
+    // Omit on ordinary updates, replace on a new win and clear on delivery.
+    draftReplacement?: ChatThreadDraftReplacement | null;
   };
   readonly legacyMemberDraft?: boolean;
   readonly orgId: string;
@@ -159,7 +160,7 @@ export const persistChatThreadDraft$ = command(
               .mapWith(chatThreadDrafts.draftRevision)
               .as("draft_revision"),
             draftReplacement:
-              sql`${sql.param(snapshot.draftReplacement, chatThreadDrafts.draftReplacement)}::jsonb`
+              sql`${sql.param(snapshot.draftReplacement ?? null, chatThreadDrafts.draftReplacement)}::jsonb`
                 .mapWith(chatThreadDrafts.draftReplacement)
                 .as("draft_replacement"),
             createdAt: sql`now()`

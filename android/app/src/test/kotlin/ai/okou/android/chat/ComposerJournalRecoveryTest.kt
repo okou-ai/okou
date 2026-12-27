@@ -832,7 +832,7 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
         val saved = syncSnapshot(5)
         f.api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             f.api.requests += request
-            f.api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            f.api.drafts[path] = request.jsonBody().savedReplacement(saved)
             """{"sync":$saved,"refresh":""".toJsonResponse()
         }
         model.edit(target, "C")
@@ -862,7 +862,7 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
         val saving = RequestBarrier(timeoutSeconds = 15)
         api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
-            api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            api.drafts[path] = request.jsonBody().savedReplacement(saved)
             saving.hold()
             """{"sync":$saved,"refresh":""".toJsonResponse()
         }
@@ -887,7 +887,7 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
         val saved = syncSnapshot(5)
         f.api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             f.api.requests += request
-            f.api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            f.api.drafts[path] = request.jsonBody().savedReplacement(saved)
             f.api.draftReadStatus = 400
             MockResponse().setResponseCode(502)
         }
@@ -1316,8 +1316,7 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
         persistNextSave(syncSnapshot(6))
         api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
-            if (!retry)
-                api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            if (!retry) api.drafts[path] = request.jsonBody().savedReplacement(saved)
             saving.hold()
             MockResponse().setResponseCode(502)
         }
@@ -1329,11 +1328,14 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
                 // The recovery GET still sees ABC. A commit wins before the retry arrives.
                 val winner =
                     if (remoteWinner == null)
-                        api.requests.single { it.method == "PUT" }.jsonBody() - "sent"
-                    else plainDraftDocument(remoteWinner)
+                        api.requests
+                            .single { it.method == "PUT" }
+                            .jsonBody()
+                            .savedReplacement(saved)
+                    else JsonObject(plainDraftDocument(remoteWinner) + ("sync" to saved))
                 api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
                     api.requests += request
-                    api.drafts[path] = JsonObject(winner + ("sync" to saved))
+                    api.drafts[path] = winner
                     """{"sync":$saved,"refresh":true}""".toJsonResponse()
                 }
             }
@@ -1429,8 +1431,9 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
             if (body["sent"] != JsonPrimitive("replaceIfUnchanged"))
                 return@interceptCommandPath null
             api.requests += request
-            val winner = if (otherDevice) plainDraftDocument("C") else body - "sent"
-            api.drafts[path] = JsonObject(winner + ("sync" to saved))
+            api.drafts[path] =
+                if (otherDevice) JsonObject(plainDraftDocument("C") + ("sync" to saved))
+                else body.savedReplacement(saved)
             saving.hold()
             if (acceptBeforeRead) """{"sync":$saved,"refresh":""".toJsonResponse()
             else MockResponse().setResponseCode(502)
@@ -1573,6 +1576,100 @@ internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
         }
         assertEquals("From Web", model.awaitSync(durable = true).entry(target).text)
         assertSignedDraftReset(f)
+    }
+}
+
+internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
+    @Test
+    fun reopeningUsesTheOtherEditorsChangesWithoutAppendingTheSavedInput() = check { f ->
+        f.recoverAfterEdit(remote = "CX")
+    }
+
+    @Test
+    fun reopeningDoesNotRestoreACopyDeletedByTheOtherEditor() = check { f ->
+        f.recoverAfterEdit(remote = "")
+    }
+
+    @Test
+    fun laterTypingMergesAgainstTheAcknowledgedVersion() = check { f ->
+        f.recoverAfterEdit(remote = "CX", local = "CD", expected = "CXD")
+    }
+
+    @Test
+    fun localErasureOnlyRemovesTheInputSeenByThisEditor() = check { f ->
+        f.recoverAfterEdit(remote = "CX", local = "", expected = "X")
+    }
+
+    @Test
+    fun anAcceptedSendDoesNotClearALaterEditOfItsSavedInput() = check { f ->
+        f.recoverAfterEdit(remote = "CX", send = true)
+    }
+
+    private suspend fun Fixture.recoverAfterEdit(
+        remote: String,
+        local: String = "C",
+        expected: String = remote,
+        send: Boolean = false,
+    ) {
+        val (model, _) = rejectOriginal(this, "ABC")
+        val saved = syncSnapshot(5)
+        val newer = syncSnapshot(6)
+        val saving = RequestBarrier(timeoutSeconds = 15)
+        api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            api.requests += request
+            val receipt = request.jsonBody().savedReplacement(saved).getValue("replacement")
+            api.drafts[path] =
+                JsonObject(
+                    plainDraftDocument(remote) + ("sync" to newer) + ("replacement" to receipt),
+                )
+            saving.hold()
+            """{"sync":$saved,"refresh":""".toJsonResponse()
+        }
+        saving.run {
+            model.edit(target, "C")
+            saving.await()
+            if (send) {
+                api.rejectSend = false
+                model.send(target)
+                model.uiState.first {
+                    it.entry(target).receipt?.disposition == TextDisposition.Accepted
+                }
+            } else if (local != "C") model.editDurable(local)
+        }
+        model.awaitSync(ComposerSync.Failed, durable = true)
+        val attempt = api.requests.single { it.method == "PUT" }.jsonBody()
+        val id = attempt.getValue("replacement").jsonObject.getValue("id").jsonPrimitive.content
+        reopen()
+        val merged = syncSnapshot(7)
+        api.chats.interceptCommandPath(path, "PUT") { request ->
+            api.requests += request
+            api.drafts[path] = JsonObject(plainDraftDocument(expected) + ("sync" to merged))
+            """{"sync":$merged,"refresh":true}""".toJsonResponse()
+        }
+        val restored = open().awaitSync(durable = true)
+        val reads = api.requests.filter { it.method == "GET" && it.requestUrl?.encodedPath == path }
+        assertEquals(
+            listOf(id),
+            reads.mapNotNull { it.requestUrl?.queryParameter("replacementId") },
+        )
+        val edits = api.requests.filter { it.method == "PUT" }.drop(1)
+        if (local == "C") {
+            assertTrue(edits.isEmpty())
+            assertEquals(newer, restored.draft(target)?.sync)
+        } else {
+            val edit = edits.single().jsonBody()
+            assertEquals(saved, edit["sync"])
+            assertEquals(JsonPrimitive(false), edit["sent"])
+            assertEquals(local, edit.plainText())
+            assertEquals(merged, restored.draft(target)?.sync)
+        }
+        assertEquals(expected, restored.entry(target).text)
+        assertEquals(expected, serverText())
+        assertEquals(
+            expected.isNotEmpty(),
+            CHAT_PERSONAL in draftThreadIdsFromFlags(emptySet(), restored.listDraftFlags()),
+        )
+        assertEquals(if (send) 2 else 1, posts())
     }
 }
 

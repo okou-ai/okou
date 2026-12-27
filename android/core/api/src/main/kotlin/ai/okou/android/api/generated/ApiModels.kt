@@ -658,6 +658,21 @@ typealias ComposerDraft = Map<String, JsonElement>
 typealias ThreadDraft = Map<String, JsonElement>
 
 @Serializable
+data class DraftReplacementReceiptSync(
+    val `epoch`: Long,
+    val `revision`: Long,
+    val `ydoc`: String,
+    val `signature`: String,
+)
+
+@Serializable
+data class DraftReplacementReceipt(
+    val `id`: String,
+    val `revision`: Long,
+    val `sync`: DraftReplacementReceiptSync,
+)
+
+@Serializable
 data class DraftReceiptSync(
     val `epoch`: Long,
     val `revision`: Long,
