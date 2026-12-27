@@ -343,6 +343,10 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
   byte limits, same-size changes, and incomplete reads. Confirm that editing
   instructions leaves files intact and editing one file preserves newly
   edited siblings.
+- On Android, cancel Discard using touch and a hardware keyboard. Verify the
+  field selection and keyboard visibility. Refresh to a matching draft and
+  check that Discard closes without leaving the editor. Check that a refused
+  action does not signal success and a write failure appears above the actions.
 - On Android: reject and confirm owner deletion from the catalog and a chat
   trigger. Check the original chat, command list, and personal rules after
   navigation.

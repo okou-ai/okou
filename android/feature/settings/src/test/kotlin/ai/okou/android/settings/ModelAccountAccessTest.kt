@@ -302,6 +302,31 @@ class ModelAccountAccessTest {
         assertTrue(changes.isEmpty())
     }
 
+    @Test
+    fun disconnectRequiresTheReviewedIdentityEvenBeforeReconciliation() =
+        withAccess { server, access ->
+            val original = google.copy(accountEmail = "first@example.com")
+            val replacement = google.copy(accountEmail = "second@example.com")
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.requestDisconnect(original.id)
+            state =
+                state.copy(accounts = SettingsRead(listOf(original.copy(needsReconnect = false))))
+            access.reconcileAccounts()
+            assertEquals(AccountPrompt.Disconnect(original), access.prompt.value)
+
+            state = state.copy(accounts = SettingsRead(listOf(replacement)))
+            access.reconcileAccounts()
+            assertNull(access.prompt.value)
+
+            access.requestDisconnect(replacement.id)
+            state = state.copy(accounts = SettingsRead(listOf(original)))
+            access.disconnect()
+            runCurrent()
+            assertNull(access.prompt.value)
+            assertEquals(0, server.requestCount)
+            assertTrue(changes.isEmpty())
+        }
+
     private fun refreshDuringDisconnect(status: Int, expectedChanges: List<String?>) =
         withAccess { server, access ->
             access.requestDisconnect(google.id)

@@ -480,6 +480,15 @@ data class ArtifactLinkState(
     val accessUnconfirmed: Boolean = false,
     val refreshing: Boolean = false,
 ) {
+    internal fun statusIsError(actionFailed: Boolean): Boolean =
+        when (phase) {
+            ArtifactLinkPhase.SaveFailed -> !accessUnconfirmed
+            ArtifactLinkPhase.Unavailable,
+            ArtifactLinkPhase.ReadFailed,
+            ArtifactLinkPhase.AccessChanged -> false
+            else -> actionFailed
+        }
+
     val busy: Boolean
         get() = phase == ArtifactLinkPhase.Saving
 

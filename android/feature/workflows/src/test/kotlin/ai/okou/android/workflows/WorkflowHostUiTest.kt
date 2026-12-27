@@ -117,7 +117,7 @@ class WorkflowHostUiTest {
                         restoreEditorFocus = false,
                         onEditorFocusRestored = {},
                         onToggle = {},
-                        onDelete = {},
+                        onDelete = { false },
                         onViewConnection = { _, _ -> },
                         restoreConnectionFocus = pending.value,
                         onConnectionFocusRestored = { pending.value = false },
@@ -595,6 +595,9 @@ class WorkflowHostUiTest {
         compose.onNodeWithContentDescription("Actions for $path").performClick()
         compose.onNodeWithText("Delete").performClick()
         val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        // The row is visible but the model has no active detail to mutate.
+        compose.onNodeWithText("Delete").performClick()
         dialog.assertExists()
         compose.runOnIdle { current.value = detail("one", "two") }
         dialog.assertExists()

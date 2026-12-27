@@ -17,6 +17,28 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
     @Test
+    fun shareStatusDistinguishesReconciliationFromRejectedWritesAndLocalActions() {
+        val link = ConversationShareLink("share", ShareAudience.PRIVATE)
+        val ready = ConversationShareState(progress = null, link = link)
+        assertTrue(ready.statusIsError(actionFailed = true))
+        assertFalse(ready.statusIsError())
+        for (problem in
+            listOf(
+                Problem.ChangedSelection,
+                Problem.AccessChanged,
+                Problem.Unavailable,
+                Problem.Unconfirmed,
+            )) {
+            assertFalse(ready.copy(problem = problem).statusIsError(actionFailed = true))
+        }
+        assertTrue(ready.copy(problem = Problem.TooLarge).statusIsError())
+        assertTrue(ready.copy(problem = Problem.CreateFailed).statusIsError())
+        val failed = ready.copy(problem = Problem.AccessFailed)
+        assertTrue(failed.statusIsError())
+        assertFalse(failed.copy(link = link.copy(accessConfirmed = false)).statusIsError())
+    }
+
+    @Test
     fun sharingRequiresAccessAndEligibleHistoryForTheSelectedThread() {
         val prompt = message(1, HistoryRole.User)
         val ready = ConversationUiState(testConfirmedChat(), transcript(prompt), HistoryPhase.Ready)

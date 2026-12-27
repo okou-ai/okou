@@ -7,6 +7,7 @@ import ai.okou.android.connectors.ConnectorTarget as Target
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import java.util.concurrent.CountDownLatch
@@ -524,10 +525,14 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 )
                 .scrollAndAssertDisplayed()
             // Dirty the form, then attempt switching to another connector in the left pane.
-            replaceEditorField("custom-connector-name", "Advanced API Edited")
+            val name = editorField("custom-connector-name")
+            name.performScrollTo().performClick().performTextReplacement("Advanced API Edited")
+            val selection = TextRange(3, 7)
+            name.performTextInputSelection(selection)
             clickTag(otherTag, scroll = true)
             confirmDiscardDialog(action = "Keep editing")
-            tag("custom-connector-editor").assertIsDisplayed()
+            name.assertIsFocused()
+            assertEquals(selection, name.selectionRange())
             // Attempt again and confirm Discard -> switches cleanly to Other API.
             clickTag(otherTag, scroll = true)
             confirmDiscardDialog()

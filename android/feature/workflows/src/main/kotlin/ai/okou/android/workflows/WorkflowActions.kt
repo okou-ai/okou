@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun WorkflowOverflow(
@@ -52,7 +56,7 @@ internal fun WorkflowChangeDialog(
     state: WorkflowState,
     title: String,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: () -> Boolean,
     enabled: Boolean = true,
     destructive: Boolean = true,
     body: @Composable () -> Unit,
@@ -75,15 +79,22 @@ internal fun WorkflowChangeDialog(
         dismissEnabled = !state.writing,
         destructive = destructive,
         onDismiss = onDismiss,
-        onConfirm = {
-            submitted = true
-            onConfirm()
+        onConfirm = { submitted = onConfirm() },
+        actionStatus = {
+            if (submitted && state.issue != null) {
+                Text(
+                    stringResource(R.string.workflow_change_failed),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color =
+                        if (state.issue.failure == WorkflowWriteFailure.Network)
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
+                )
+            }
         },
     ) {
-        Column {
-            body()
-            if (submitted && state.issue != null) WorkflowNotice(R.string.workflow_change_failed)
-        }
+        Column { body() }
     }
 }
 
@@ -152,9 +163,8 @@ internal fun WorkflowOwnerActions(
             stringResource(R.string.workflow_sharing),
             { sharing = false },
             {
-                if (shareForm.canSave) {
-                    shareForm.selected?.let { model.share(detail.id, it.request()) }
-                }
+                shareForm.canSave &&
+                    shareForm.selected?.let { model.share(detail.id, it.request()) } == true
             },
             enabled = shareForm.canSave,
             destructive = false,

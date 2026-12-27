@@ -377,8 +377,7 @@ fun ConversationShareActions(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.labelMedium,
             color =
-                if (state.problem != null && !state.outcomeUnconfirmed)
-                    MaterialTheme.colorScheme.error
+                if (state.statusIsError()) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
@@ -603,10 +602,7 @@ fun ConversationShareSheet(
                 actionLabels = actionLabels,
                 status = state.problem?.label() ?: linkNotice?.message,
                 statusLabels = statusLabels,
-                statusIsError =
-                    if (state.problem != null)
-                        !state.outcomeUnconfirmed && state.link?.accessConfirmed != false
-                    else linkNotice?.isError == true,
+                statusIsError = state.statusIsError(actionFailed = linkNotice?.isError == true),
                 pending = busy,
                 onClick =
                     when (panel) {

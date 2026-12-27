@@ -379,8 +379,7 @@ private fun ArtifactLinkPanel(
                 enabled = if (manage) state.canSave else usable != null && !copying,
                 pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,
                 status = message,
-                statusIsError =
-                    state.phase != ArtifactLinkPhase.SaveFailed || !state.accessUnconfirmed,
+                statusIsError = state.statusIsError(actionFailed = actionFailure != null),
                 statusLabels =
                     listOf(
                         UiR.string.okou_link_unavailable,

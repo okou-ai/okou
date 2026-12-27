@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.FormFieldValidation
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
@@ -24,6 +25,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.TrustedPlatformUrls
+import ai.okou.android.collectFocusedSelection
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
@@ -33,6 +35,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.pageGround
+import ai.okou.android.restoreFormSelection
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberSavedBoolean
@@ -50,8 +53,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +91,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -95,6 +101,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
@@ -193,6 +200,21 @@ internal fun CustomConnectorEditorScreen(
     }
 
     var confirmDiscard by key(session.editingId ?: "create") { rememberSavedBoolean() }
+    val fieldFocus = remember(session) { CustomEditorFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var restore by remember(session) { mutableStateOf<CustomEditorFocus.Target?>(null) }
+    LaunchedWhenInteractive(restore) {
+        val target = restore ?: return@LaunchedWhenInteractive
+        restore = null
+        if (
+            editable &&
+                target.requester === fieldFocus.target?.requester &&
+                target.requester.requestFocus()
+        ) {
+            target.input.restoreFormSelection(target.selection)
+            if (target.keyboardVisible) keyboard?.show() else keyboard?.hide()
+        }
+    }
     LaunchedEffect(session.isDirty) {
         if (!session.isDirty) confirmDiscard = false
     }
@@ -327,7 +349,7 @@ internal fun CustomConnectorEditorScreen(
                         state = session.displayName,
                         label = stringResource(R.string.connector_custom_display_name),
                         modifier =
-                            Modifier.then(displayNameValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(displayNameValidation))
                                 .testTag("custom-connector-name"),
                         enabled = editable,
                         placeholder = {
@@ -364,7 +386,7 @@ internal fun CustomConnectorEditorScreen(
                                 label = stringResource(R.string.connector_custom_prefixes),
                                 modifier =
                                     Modifier.focusRequester(prefixesFocusRequester)
-                                        .then(prefixesValidation.focusModifier)
+                                        .then(fieldFocus.modifier(prefixesValidation))
                                         .testTag("custom-connector-prefixes"),
                                 enabled = editable,
                                 placeholder = {
@@ -412,7 +434,7 @@ internal fun CustomConnectorEditorScreen(
                                 state = session.mcpEndpoint,
                                 label = stringResource(R.string.connector_custom_mcp_endpoint),
                                 modifier =
-                                    Modifier.then(mcpEndpointValidation.focusModifier)
+                                    Modifier.then(fieldFocus.modifier(mcpEndpointValidation))
                                         .testTag("custom-connector-mcp-endpoint"),
                                 enabled = editable,
                                 placeholder = {
@@ -465,12 +487,14 @@ internal fun CustomConnectorEditorScreen(
                             CustomConnectorAuthMode.Manual -> {
                                 CustomConnectorManualAuthSection(
                                     session = session,
+                                    fieldFocus = fieldFocus,
                                     enabled = editable,
                                 )
                             }
                             CustomConnectorAuthMode.OAuth -> {
                                 CustomConnectorOAuthSection(
                                     session = session,
+                                    fieldFocus = fieldFocus,
                                     enabled = editable,
                                     redirectUrl = redirectUrl,
                                     onCopyRedirectUrl = {
@@ -568,12 +592,18 @@ internal fun CustomConnectorEditorScreen(
         }
     }
 
-    if (LocalDestinationInteractive.current && (confirmDiscard || pendingExit != null)) {
+    if (
+        LocalDestinationInteractive.current &&
+            session.isDirty &&
+            (confirmDiscard || pendingExit != null)
+    ) {
+        val previous = remember { fieldFocus.target }
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
             dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
+                restore = previous
                 confirmDiscard = false
                 onDismissPendingExit()
             },
@@ -819,6 +849,7 @@ private fun CustomConnectorAuthModeSelector(
 @Composable
 private fun CustomConnectorManualAuthSection(
     session: CustomConnectorEditorSession,
+    fieldFocus: CustomEditorFocus,
     enabled: Boolean,
 ) {
     if (session.advancedApiPreserved) {
@@ -958,7 +989,7 @@ private fun CustomConnectorManualAuthSection(
                                 },
                             ),
                         modifier =
-                            Modifier.then(nameValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(nameValidation))
                                 .testTag("custom-connector-injection-name-$index"),
                         enabled = enabled,
                         supportingText = nameValidation.errorMessage,
@@ -977,7 +1008,7 @@ private fun CustomConnectorManualAuthSection(
                                 },
                             ),
                         modifier =
-                            Modifier.then(valueValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(valueValidation))
                                 .testTag("custom-connector-injection-value-$index"),
                         enabled = enabled,
                         supportingText = valueValidation.errorMessage,
@@ -1027,6 +1058,7 @@ private fun CustomConnectorManualAuthSection(
 @Composable
 private fun CustomConnectorOAuthSection(
     session: CustomConnectorEditorSession,
+    fieldFocus: CustomEditorFocus,
     enabled: Boolean,
     redirectUrl: String,
     onCopyRedirectUrl: () -> Unit,
@@ -1156,7 +1188,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthAuthorizationUrl,
             label = stringResource(R.string.connector_custom_oauth_authorization_url),
             modifier =
-                Modifier.then(authUrlValidation.focusModifier)
+                Modifier.then(fieldFocus.modifier(authUrlValidation))
                     .testTag("custom-connector-oauth-auth-url"),
             enabled = enabled,
             placeholder = {
@@ -1175,7 +1207,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthTokenUrl,
             label = stringResource(R.string.connector_custom_oauth_token_url),
             modifier =
-                Modifier.then(tokenUrlValidation.focusModifier)
+                Modifier.then(fieldFocus.modifier(tokenUrlValidation))
                     .testTag("custom-connector-oauth-token-url"),
             enabled = enabled,
             placeholder = {
@@ -1194,7 +1226,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthClientId,
             label = stringResource(R.string.connector_custom_oauth_client_id),
             modifier =
-                Modifier.then(clientIdValidation.focusModifier)
+                Modifier.then(fieldFocus.modifier(clientIdValidation))
                     .testTag("custom-connector-oauth-client-id"),
             enabled = enabled,
             supportingText = clientIdValidation.errorMessage,
@@ -1269,7 +1301,7 @@ private fun CustomConnectorOAuthSection(
                 state = session.oauthClientSecret,
                 label = secretLabel,
                 modifier =
-                    Modifier.then(secretValidation.focusModifier)
+                    Modifier.then(fieldFocus.modifier(secretValidation))
                         .testTag("custom-connector-oauth-client-secret"),
                 enabled = enabled,
                 trailingIcon = {
@@ -1307,7 +1339,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthScopesRaw,
             label = stringResource(R.string.connector_custom_oauth_scopes),
             modifier =
-                Modifier.then(scopesValidation.focusModifier)
+                Modifier.then(fieldFocus.modifier(scopesValidation))
                     .testTag("custom-connector-oauth-scopes"),
             enabled = enabled,
             placeholder = {
@@ -1466,7 +1498,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthResource,
                         label = stringResource(R.string.connector_custom_oauth_resource),
                         modifier =
-                            Modifier.then(resourceValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(resourceValidation))
                                 .testTag("custom-connector-oauth-resource"),
                         enabled = enabled,
                         supportingText = resourceValidation.errorMessage,
@@ -1478,7 +1510,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthAudience,
                         label = stringResource(R.string.connector_custom_oauth_audience),
                         modifier =
-                            Modifier.then(audienceValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(audienceValidation))
                                 .testTag("custom-connector-oauth-audience"),
                         enabled = enabled,
                         supportingText = audienceValidation.errorMessage,
@@ -1490,7 +1522,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthAccessType,
                         label = stringResource(R.string.connector_custom_oauth_access_type),
                         modifier =
-                            Modifier.then(accessTypeValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(accessTypeValidation))
                                 .testTag("custom-connector-oauth-access-type"),
                         enabled = enabled,
                         supportingText = accessTypeValidation.errorMessage,
@@ -1502,7 +1534,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthPrompt,
                         label = stringResource(R.string.connector_custom_oauth_prompt),
                         modifier =
-                            Modifier.then(promptValidation.focusModifier)
+                            Modifier.then(fieldFocus.modifier(promptValidation))
                                 .testTag("custom-connector-oauth-prompt"),
                         enabled = enabled,
                         supportingText = promptValidation.errorMessage,
@@ -1516,10 +1548,45 @@ private fun CustomConnectorOAuthSection(
     }
 }
 
+private class CustomEditorFocus {
+    class Target(
+        val input: TextFieldState,
+        val requester: FocusRequester,
+        val selection: TextRange,
+        val keyboardVisible: Boolean,
+    )
+
+    var target: Target? = null
+        private set
+
+    @Composable
+    fun modifier(validation: BlurFieldValidation): Modifier {
+        val input = validation.input
+        val requester = remember(input) { FocusRequester() }
+        var focused by remember(input) { mutableStateOf(false) }
+        DisposableEffect(input) {
+            onDispose { if (target?.requester === requester) target = null }
+        }
+        if (focused) {
+            val visible = WindowInsets.isImeVisible
+            LaunchedWhileInteractive(input, visible) {
+                input.collectFocusedSelection({ focused }) {
+                    target = Target(input, requester, it, visible)
+                }
+            }
+        }
+        return Modifier.focusRequester(requester).onFocusChanged {
+            if (focused && !it.isFocused) validation.onBlur()
+            focused = it.isFocused
+        }
+    }
+}
+
 private class BlurFieldValidation(
+    val input: TextFieldState,
     val errorMessage: String?,
     val inputTransformation: InputTransformation,
-    val focusModifier: Modifier,
+    val onBlur: () -> Unit,
 )
 
 @Composable
@@ -1528,18 +1595,12 @@ private fun rememberBlurValidation(
     errorProvider: () -> String?,
 ): BlurFieldValidation {
     val disclosure = remember(state) { FormFieldValidation() }
-    var focused by remember(state) { mutableStateOf(false) }
     val currentErrorProvider by rememberUpdatedState(errorProvider)
     val errorMessage = if (disclosure.showError) errorProvider() else null
     return BlurFieldValidation(
+        input = state,
         errorMessage = errorMessage,
         inputTransformation = disclosure.trackEdits,
-        focusModifier =
-            Modifier.onFocusChanged {
-                if (focused && !it.isFocused) {
-                    disclosure.blur { currentErrorProvider() != null }
-                }
-                focused = it.isFocused
-            },
+        onBlur = { disclosure.blur { currentErrorProvider() != null } },
     )
 }

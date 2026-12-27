@@ -805,6 +805,58 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         }
 
     @Test
+    fun oauthConfirmationOnlySurvivesAnUnchangedDefinition() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, initial) = model.selectCustom(CUSTOM_HTTP_ID)
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            val edited = "https://shared.example.com/v2"
+            session.prefixesRaw.setTextAndPlaceCursorAtEnd(edited)
+            assertTrue(model.requestCustomEditorSave())
+
+            model.invalidateTarget(target)
+            val same = model.await { it.detail.confirmedAt != initial.detail.confirmedAt }
+            assertTrue(same.customEditor!!.oauthConfirmPending)
+
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
+                it.copy(prefixTemplates = listOf("https://shared.example.com/v3"))
+            }
+            model.invalidateTarget(target)
+            val changed = model.await { it.customEditor?.oauthConfirmPending == false }
+            assertEquals(edited, session.prefixesRaw.text.toString())
+            assertTrue(changed.customEditor!!.session.canSubmit)
+            assertFalse(model.confirmCustomEditorOAuthSave())
+
+            assertTrue(model.requestCustomEditorSave())
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
+                it.copy(prefixTemplates = listOf(edited))
+            }
+            model.invalidateTarget(target)
+            model.await { it.customEditor?.oauthConfirmPending == false }
+            assertFalse(session.canSubmit)
+            assertFalse(model.confirmCustomEditorOAuthSave())
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+        }
+
+    @Test
+    fun oauthConfirmationRejectsAnInvalidOrReplacedDraft() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            model.selectCustom(CUSTOM_HTTP_ID)
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
+            assertTrue(model.requestCustomEditorSave())
+            session.displayName.setTextAndPlaceCursorAtEnd("")
+            assertFalse(model.confirmCustomEditorOAuthSave())
+            assertFalse(model.uiState.value.customEditor!!.oauthConfirmPending)
+
+            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
+            assertTrue(model.requestCustomEditorSave())
+            session.displayName.setTextAndPlaceCursorAtEnd("Another name")
+            assertFalse(model.confirmCustomEditorOAuthSave())
+            assertFalse(model.uiState.value.customEditor!!.oauthConfirmPending)
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+        }
+
+    @Test
     fun realtimeRevocationAndUnavailableDismissOAuthConfirmationAndRecoverWhenRestored() =
         withCustomModel(oauthHttpConnector()) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)

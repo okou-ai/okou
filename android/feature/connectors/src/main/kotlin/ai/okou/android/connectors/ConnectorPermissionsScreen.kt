@@ -210,6 +210,7 @@ internal fun ConnectorPermissionsScreen(
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
+            dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
                 confirmDiscard = false
                 onDismissPendingExit()

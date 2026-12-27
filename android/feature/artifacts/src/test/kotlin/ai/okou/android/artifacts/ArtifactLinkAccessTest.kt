@@ -766,3 +766,23 @@ class ArtifactLinkAccessTest {
     private fun TestScope.editor(api: ArtifactsTestApi, source: ArtifactLinkSource) =
         ArtifactLinkCache(api.artifacts.links, backgroundScope, {}).editor(source)
 }
+
+class ArtifactLinkStatusTest {
+    @Test
+    fun linkStatusPrioritizesReadbackOverEarlierActionFailures() {
+        val ready = ArtifactLinkState(phase = ArtifactLinkPhase.Ready)
+        assertFalse(ready.statusIsError(actionFailed = false))
+        assertTrue(ready.statusIsError(actionFailed = true))
+        for (phase in
+            listOf(
+                ArtifactLinkPhase.ReadFailed,
+                ArtifactLinkPhase.Unavailable,
+                ArtifactLinkPhase.AccessChanged,
+            )) {
+            assertFalse(ready.copy(phase = phase).statusIsError(actionFailed = true))
+        }
+        val failed = ready.copy(phase = ArtifactLinkPhase.SaveFailed)
+        assertTrue(failed.statusIsError(actionFailed = false))
+        assertFalse(failed.copy(accessUnconfirmed = true).statusIsError(actionFailed = true))
+    }
+}

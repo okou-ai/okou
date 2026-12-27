@@ -582,19 +582,21 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val newer = target.copy(content = "new")
         service.detail = service.detail.copy(fileContents = listOf(newer))
         val reads = service.detailReads
-        model.deleteFile(workflowId, target.path, target.content)
+        assertTrue(model.deleteFile(workflowId, target.path, target.content))
         model.state.first { !it.writing }
         runCurrent()
         assertEquals(reads + 1, service.detailReads)
         assertTrue(service.workflowUpdates.isEmpty())
         assertEquals(newer, ui.detail?.fileContents?.single())
+        assertFalse(model.deleteFile(workflowId, target.path, target.content))
+        assertFalse(ui.writing)
         val sibling = WorkflowDetailFileContentsItem("b", "added")
         service.detail =
             service.detail.copy(
                 files = service.detail.files.orEmpty() + FileItem("b", 5.0),
                 fileContents = listOf(newer, sibling),
             )
-        model.deleteFile(workflowId, newer.path, newer.content)
+        assertTrue(model.deleteFile(workflowId, newer.path, newer.content))
         model.state.first { !it.writing }
         val kept = checkNotNull(service.workflowUpdates.single().files).single()
         assertEquals(sibling.path, kept.path)

@@ -73,8 +73,6 @@ class ConnectorModel(
     private var matchesDebouncePending = false
     private var customEditorIconJob: Job? = null
     private var customEditorSaveJob: Job? = null
-    private var pendingOAuthWrite: Pair<CustomConnectorEditorSession, CustomConnectorWriteInput>? =
-        null
     private var open = false
     private var loadBrowse = true
     private var loadCustom = true
@@ -482,18 +480,6 @@ class ConnectorModel(
                     }
                 }
                 val unavailableCustom = (target as? ConnectorTarget.Custom)?.takeIf { denied }
-                if (
-                    unavailableCustom != null &&
-                        mutableState.value.customEditor?.let {
-                            !it.saving &&
-                                it.session.editingId?.equals(
-                                    unavailableCustom.id,
-                                    ignoreCase = true,
-                                ) == true
-                        } == true
-                ) {
-                    pendingOAuthWrite = null
-                }
                 mutableState.update { state ->
                     state.copy(
                         detail = read.retaining(state.detail),
@@ -676,8 +662,8 @@ class ConnectorModel(
     override fun onCleared() {
         renameEditor = null
         customAuthorization.clear()
-        pendingOAuthWrite = null
         mutableState.value.customEditor?.session?.clearSensitiveInput()
+        mutableState.update { it.copy(customEditor = null) }
     }
 
     fun setOpen(open: Boolean, loadBrowse: Boolean = true, loadCustom: Boolean = loadBrowse) {
@@ -1152,7 +1138,6 @@ class ConnectorModel(
         customAuthorization.clear()
         customEditorIconJob?.cancel()
         customEditorIconJob = null
-        pendingOAuthWrite = null
         mutableState.update {
             it.copy(
                 customEditor = CustomConnectorEditorState(CustomConnectorEditorSession.forCreate()),
@@ -1173,7 +1158,6 @@ class ConnectorModel(
         customAuthorization.clear()
         customEditorIconJob?.cancel()
         customEditorIconJob = null
-        pendingOAuthWrite = null
         mutableState.update {
             it.copy(
                 customEditor =
@@ -1193,7 +1177,6 @@ class ConnectorModel(
             customEditorSaveJob?.cancel()
             customEditorSaveJob = null
         }
-        pendingOAuthWrite = null
         mutableState.update { it.copy(customEditor = null) }
     }
 
@@ -1289,14 +1272,15 @@ class ConnectorModel(
         if (editor.session.isEditing && editor.session.baseline?.canEdit == false) return false
         if (!editor.session.canSubmit) return false
         val input = editor.session.buildWriteInput()
-        if (editor.session.isEditing && editor.session.disconnectsOAuthConnections(input)) {
-            pendingOAuthWrite = editor.session to input
+        val baseline = editor.session.baseline
+        if (baseline != null && editor.session.disconnectsOAuthConnections(input)) {
+            val pending = PendingOAuthWrite(baseline, input)
             mutableState.update { state ->
                 val current =
                     state.customEditor?.takeIf { it.session === editor.session }
                         ?: return@update state
                 state.copy(
-                    customEditor = current.copy(oauthConfirmPending = true, problem = null),
+                    customEditor = current.copy(pendingOAuthWrite = pending, problem = null),
                 )
             }
             return true
@@ -1307,21 +1291,27 @@ class ConnectorModel(
     fun confirmCustomEditorOAuthSave(): Boolean {
         if (!authorized()) return false
         val editor = mutableState.value.customEditor ?: return false
-        if (editor.saving || editor.iconLoading || !editor.oauthConfirmPending) return false
-        if (editor.problem == CustomConnectorSaveProblem.Unavailable) return false
-        if (editor.session.isEditing && editor.session.baseline?.canEdit == false) return false
-        val pending = pendingOAuthWrite?.takeIf { it.first === editor.session } ?: return false
-        return submitCustomEditorWrite(editor.session, pending.second)
+        val pending = editor.pendingOAuthWrite ?: return false
+        if (editor.saving || editor.iconLoading) return false
+        val session = editor.session
+        if (
+            session.baseline != pending.baseline ||
+                !session.canSubmit ||
+                session.buildWriteInput() != pending.input
+        ) {
+            dismissCustomEditorOAuthConfirm()
+            return false
+        }
+        return submitCustomEditorWrite(session, pending.input)
     }
 
     fun dismissCustomEditorOAuthConfirm() {
         val editor = mutableState.value.customEditor ?: return
         if (editor.saving) return
-        pendingOAuthWrite = null
         mutableState.update { state ->
             val current =
                 state.customEditor?.takeIf { it.session === editor.session } ?: return@update state
-            state.copy(customEditor = current.copy(oauthConfirmPending = false))
+            state.copy(customEditor = current.copy(pendingOAuthWrite = null))
         }
     }
 
@@ -1350,7 +1340,6 @@ class ConnectorModel(
                         service.updateCustomConnector(checkNotNull(session.editingId), input)
                     }
                 if (!authorized()) return@launch
-                pendingOAuthWrite = null
                 session.clearSensitiveInput()
                 invalidateConnectionReads()
                 if (session.isCreate) {
@@ -1370,7 +1359,6 @@ class ConnectorModel(
             } catch (error: Exception) {
                 reportSessionFailure(error, callerJob)
                 if (!authorized()) return@launch
-                pendingOAuthWrite = null
                 val problem = mapCustomEditorSaveProblem(error)
                 if (session.isEditing) {
                     val target = ConnectorTarget.Custom(checkNotNull(session.editingId))
@@ -1402,7 +1390,7 @@ class ConnectorModel(
                         customEditor =
                             current.copy(
                                 saving = false,
-                                oauthConfirmPending = false,
+                                pendingOAuthWrite = null,
                                 problem = problem,
                             ),
                     )
@@ -1493,7 +1481,7 @@ class ConnectorModel(
     private data class ConfirmedCustomEditorUpdate(
         val session: CustomConnectorEditorSession,
         val restoredEditAccess: Boolean,
-        val canEdit: Boolean,
+        val definition: CustomConnectorDefinition,
     )
 
     private fun receiveConfirmedCustomEditor(
@@ -1502,13 +1490,10 @@ class ConnectorModel(
         val session = mutableState.value.customEditor?.session ?: return null
         val wasRevoked = session.baseline?.canEdit == false
         if (!session.receiveConfirmed(definition)) return null
-        if (!definition.canEdit && pendingOAuthWrite?.first === session) {
-            pendingOAuthWrite = null
-        }
         return ConfirmedCustomEditorUpdate(
             session = session,
             restoredEditAccess = wasRevoked && definition.canEdit,
-            canEdit = definition.canEdit,
+            definition = definition,
         )
     }
 
@@ -1517,37 +1502,29 @@ class ConnectorModel(
         confirmed: ConfirmedCustomEditorUpdate? = null,
         unavailableTarget: ConnectorTarget.Custom? = null,
     ): CustomConnectorEditorState? {
-        if (editor == null) return null
+        if (editor == null || editor.saving) return editor
         if (
             unavailableTarget != null &&
-                !editor.saving &&
                 editor.session.editingId?.equals(unavailableTarget.id, ignoreCase = true) == true
         ) {
             return editor.copy(
-                oauthConfirmPending = false,
+                pendingOAuthWrite = null,
                 problem = CustomConnectorSaveProblem.Unavailable,
             )
         }
         if (confirmed == null || editor.session !== confirmed.session) return editor
-        if (!confirmed.canEdit) {
-            val nextProblem =
-                if (editor.problem == CustomConnectorSaveProblem.Unavailable) null
-                else editor.problem
-            return if (
-                !editor.saving && (editor.oauthConfirmPending || nextProblem != editor.problem)
-            ) {
-                editor.copy(oauthConfirmPending = false, problem = nextProblem)
-            } else {
-                editor
-            }
-        }
-        val clearedProblem =
+        val problem =
             when (editor.problem) {
-                CustomConnectorSaveProblem.Forbidden -> confirmed.restoredEditAccess
-                CustomConnectorSaveProblem.Unavailable -> true
-                else -> false
+                CustomConnectorSaveProblem.Forbidden ->
+                    editor.problem.takeUnless { confirmed.restoredEditAccess }
+                CustomConnectorSaveProblem.Unavailable -> null
+                else -> editor.problem
             }
-        return if (clearedProblem) editor.copy(problem = null) else editor
+        return editor.copy(
+            pendingOAuthWrite =
+                editor.pendingOAuthWrite?.takeIf { it.baseline == confirmed.definition },
+            problem = problem,
+        )
     }
 
     private fun mapCustomEditorSaveProblem(error: Exception): CustomConnectorSaveProblem =
@@ -2164,7 +2141,6 @@ class ConnectorModel(
     private fun evictConnectorSnapshots(callerJob: Job? = null, evictPolicies: Boolean = true) {
         renameEditor = null
         customAuthorization.clear()
-        pendingOAuthWrite = null
         mutableState.value.customEditor?.session?.clearSensitiveInput()
         permissions.resetOnEviction()
         cancelWorkExcept(callerJob)

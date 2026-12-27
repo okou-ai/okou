@@ -70,8 +70,13 @@ internal class ModelAccountAccess(
     fun reconcileAccounts() {
         val current = mutable.value ?: return
         val accounts = settings().accounts.value
-        val id = current.account?.id
-        if (accounts == null || (!awaitingReceipt && id != null && accounts.none { it.id == id })) {
+        val reviewed = current.account
+        if (
+            accounts == null ||
+                (!awaitingReceipt &&
+                    reviewed != null &&
+                    accounts.none { it.matchesReviewedAccount(reviewed) })
+        ) {
             dismiss()
         }
     }
@@ -215,6 +220,7 @@ internal class ModelAccountAccess(
     }
 
     fun disconnect() {
+        reconcileAccounts()
         val request = mutable.value as? AccountPrompt.Disconnect ?: return
         if (request.pending || !available()) return
         val id = request.account.id

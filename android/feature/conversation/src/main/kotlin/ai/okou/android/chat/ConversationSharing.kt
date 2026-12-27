@@ -84,6 +84,18 @@ data class ConversationShareState(
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
 ) {
+    internal fun statusIsError(actionFailed: Boolean = false): Boolean =
+        when (problem) {
+            ConversationShareProblem.CreateFailed,
+            ConversationShareProblem.TooLarge -> true
+            ConversationShareProblem.AccessFailed -> link?.accessConfirmed == true
+            ConversationShareProblem.ChangedSelection,
+            ConversationShareProblem.Unconfirmed,
+            ConversationShareProblem.Unavailable,
+            ConversationShareProblem.AccessChanged -> false
+            null -> actionFailed
+        }
+
     val outcomeUnconfirmed: Boolean
         get() = problem == ConversationShareProblem.Unconfirmed
 

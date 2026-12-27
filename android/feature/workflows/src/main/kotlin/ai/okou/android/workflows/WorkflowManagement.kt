@@ -49,8 +49,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -88,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -132,7 +135,7 @@ internal fun WorkflowRuleRow(
     restoreEditorFocus: Boolean,
     onEditorFocusRestored: () -> Unit,
     onToggle: (WorkflowAutomation) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: () -> Boolean,
     onViewConnection: ((String, String?) -> Unit)?,
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
@@ -1395,14 +1398,18 @@ private class WorkflowFieldFocus(
     // Take a new restore target on reattachment or after dismissing the discard dialog.
     private var pending = editing.focusTarget.takeUnless { discarding || returningFromConnection }
 
-    fun restore(input: TextFieldState, requester: FocusRequester) {
+    fun restore(input: TextFieldState, requester: FocusRequester, afterDiscard: Boolean): Boolean {
         val retained =
             (pending as? WorkflowEditSession.FocusTarget.Field)?.takeIf { it.field === input }
-                ?: return
-        if (requester.restoreFocusIfKeyboard(inputMode)) {
+                ?: return false
+        val restored =
+            if (afterDiscard) requester.requestFocus()
+            else requester.restoreFocusIfKeyboard(inputMode)
+        if (restored) {
             input.restoreFormSelection(retained.range)
             pending = null
         }
+        return restored
     }
 
     fun restoreControl(control: WorkflowRuleControl, requester: FocusRequester) {
@@ -1493,8 +1500,22 @@ private fun WorkflowField(
             if (singleLine) TextFieldLineLimits.SingleLine
             else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
     )
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeVisible = fieldFocus.discarding && WindowInsets.isImeVisible
+    var keyboardBeforeDiscard by remember(input) { mutableStateOf<Boolean?>(null) }
     LaunchedWhenInteractive(input, fieldFocus) {
-        if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
+        if (fieldFocus.discarding) {
+            keyboardBeforeDiscard = imeVisible
+        } else {
+            val visible = keyboardBeforeDiscard
+            keyboardBeforeDiscard = null
+            if (
+                fieldFocus.restore(input, requester, afterDiscard = visible != null) &&
+                    visible != null
+            ) {
+                if (visible) keyboard?.show() else keyboard?.hide()
+            }
+        }
     }
     LaunchedWhileInteractive(input, fieldFocus) {
         if (!fieldFocus.discarding) {

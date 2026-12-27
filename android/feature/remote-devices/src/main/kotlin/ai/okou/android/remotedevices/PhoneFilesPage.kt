@@ -335,6 +335,7 @@ internal fun PhoneFilesPage(
             dismissEnabled = !pending,
             confirmPending = pending,
             onDismiss = { if (!pending) confirmingRemoval = false },
+            actionStatus = { problem?.Note() },
             onConfirm = {
                 runAction {
                     files.remove(folder.mount)
@@ -343,7 +344,6 @@ internal fun PhoneFilesPage(
             },
         ) {
             Text(stringResource(R.string.phone_files_remove_note))
-            problem?.Note()
         }
         return
     }
