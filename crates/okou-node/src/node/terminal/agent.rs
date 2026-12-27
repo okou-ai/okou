@@ -20,7 +20,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite},
-    sync::{Mutex, OnceCell, watch},
+    sync::{Mutex, OnceCell, broadcast, watch},
     task::JoinHandle,
     time::timeout,
 };
@@ -97,15 +97,18 @@ impl Tools {
         cmd
     }
 
-    async fn list(&self) -> io::Result<Value> {
+    async fn installed(&self) -> io::Result<Vec<Value>> {
         let installed = run(self.command("agents")).await?;
-        let agents: Vec<_> = rows(&installed)?
+        Ok(rows(&installed)?
             .iter()
             .filter(|agent| agent["executable"].is_string())
-            .map(|agent| &agent["agent"])
-            .collect();
+            .map(|agent| agent["agent"].clone())
+            .collect())
+    }
+
+    async fn sessions(&self) -> io::Result<Vec<Entry>> {
         let list = run(self.command("list")).await?;
-        let sessions: Vec<_> = rows(&list)?
+        Ok(rows(&list)?
             .iter()
             .map(|s| {
                 let state = if s["state"] != "live" {
@@ -116,11 +119,62 @@ impl Tools {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown")
                 };
-                json!({"name":s["name"], "agent":s["agent"], "cwd":s["cwd"],
-                   "state":state, "resumable":s["native_id"].is_string()})
+                Entry {
+                    address: s["address"].as_str().map(str::to_owned),
+                    name: s["name"].clone(),
+                    agent: s["agent"].clone(),
+                    cwd: s["cwd"].clone(),
+                    state: state.to_owned(),
+                    resumable: s["native_id"].is_string(),
+                }
             })
-            .collect();
-        Ok(json!({"type":"agents","agents":agents,"sessions":sessions}))
+            .collect())
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+struct Entry {
+    #[serde(skip)]
+    address: Option<String>,
+    name: Value,
+    agent: Value,
+    cwd: Value,
+    state: String,
+    resumable: bool,
+}
+
+#[derive(Default, Serialize)]
+#[serde(tag = "type", rename = "agents")]
+struct Catalog {
+    agents: Vec<Value>,
+    sessions: Vec<Entry>,
+}
+
+impl Catalog {
+    async fn apply(&mut self, change: &Change, tools: &Tools) -> io::Result<bool> {
+        match change {
+            Change::Status { address, state } => {
+                let Some(entry) = self
+                    .sessions
+                    .iter_mut()
+                    .find(|s| s.address.as_ref() == Some(address) && s.state != "ended")
+                else {
+                    return Ok(false);
+                };
+                if entry.state == *state {
+                    return Ok(false);
+                }
+                entry.state.clone_from(state);
+            }
+            Change::Reload(cell) => {
+                let sessions = cell.get_or_try_init(|| tools.sessions()).await?;
+                if self.sessions == *sessions {
+                    return Ok(false);
+                }
+                self.sessions.clone_from(sessions);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -149,11 +203,41 @@ async fn run(mut cmd: Command) -> io::Result<Value> {
     .await?
 }
 
-// A notification only invalidates the catalog. Never send Core's raw
-// terminal metadata (including argv) to the browser. Coalesce bursts and
-// share one kantutani lookup across streams observing the same change.
+// Core addresses stay local. Only kantutani can establish session identity.
+// Share a single read for structural changes, never launch a CLI for status.
+enum Change {
+    Status { address: String, state: String },
+    Reload(OnceCell<Vec<Entry>>),
+}
+
+impl Change {
+    fn parse(event: &Value) -> Option<Self> {
+        let params = &event["params"];
+        if event.get("terminals").is_some()
+            || event["method"] == "missed"
+            || matches!(
+                params["type"].as_str(),
+                Some("created" | "finished" | "lost" | "restarted" | "removed" | "labels")
+            )
+        {
+            return Some(Self::Reload(OnceCell::new()));
+        }
+        if params["type"] != "status" {
+            return None;
+        }
+        Some(Self::Status {
+            address: params["terminal"].as_str()?.to_owned(),
+            state: params
+                .pointer("/data/status/state")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .to_owned(),
+        })
+    }
+}
+
 struct Monitor {
-    changes: watch::Receiver<Arc<OnceCell<Value>>>,
+    changes: broadcast::WeakSender<Arc<Change>>,
     task: AbortOnDropHandle<()>,
 }
 
@@ -168,30 +252,16 @@ impl Monitor {
             ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
         let stdout = group.take_stdout().ok_or(io::ErrorKind::BrokenPipe)?;
         let mut lines = FramedRead::new(stdout, LinesCodec::new_with_max_length(32 * 1024 * 1024));
-        let (tx, changes) = watch::channel(Arc::new(OnceCell::new()));
+        let (tx, _) = broadcast::channel(32);
+        let changes = tx.downgrade();
         let task = tokio::spawn(async move {
             let _group = group;
             while let Some(Ok(line)) = lines.next().await {
                 let Ok(event) = serde_json::from_str::<Value>(&line) else {
                     break;
                 };
-                // The first snapshot closes the race with the initial list.
-                if event.get("terminals").is_some()
-                    || event.get("method").and_then(Value::as_str) == Some("missed")
-                    || matches!(
-                        event.pointer("/params/type").and_then(Value::as_str),
-                        Some(
-                            "created"
-                                | "finished"
-                                | "lost"
-                                | "restarted"
-                                | "removed"
-                                | "labels"
-                                | "status"
-                        )
-                    )
-                {
-                    tx.send_replace(Arc::new(OnceCell::new()));
+                if let Some(change) = Change::parse(&event) {
+                    let _ = tx.send(Arc::new(change));
                 }
             }
         });
@@ -365,7 +435,12 @@ async fn serve_tools(
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
     let monitor = agents.subscribe(&tools)?;
-    let mut changes = monitor.changes.clone();
+    let mut changes = monitor
+        .changes
+        .upgrade()
+        .ok_or(io::ErrorKind::BrokenPipe)?
+        .subscribe();
+    let mut catalog = Catalog::default();
     let mut watching = false;
     loop {
         // Keep a partially received frame alive while forwarding native output.
@@ -374,11 +449,18 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
-                changed = changes.changed(), if watching => {
-                    changed.map_err(|_| io::ErrorKind::BrokenPipe)?;
-                    let pending = changes.borrow_and_update().clone();
-                    let catalog = pending.get_or_try_init(|| tools.list()).await?;
-                    write_json(&mut out, catalog).await?;
+                changed = changes.recv(), if watching => {
+                    match changed {
+                        Ok(change) => {
+                            if !catalog.apply(&change, &tools).await? { continue; }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            changes = changes.resubscribe();
+                            catalog.sessions = tools.sessions().await?;
+                        }
+                        Err(broadcast::error::RecvError::Closed) => return Err(io::ErrorKind::BrokenPipe.into()),
+                    }
+                    write_json(&mut out, &catalog).await?;
                 }
                 event = next_event(&mut viewer) => match event {
                     Some(Event::Output { bytes, alternate }) => {
@@ -424,10 +506,13 @@ async fn serve_tools(
             }
             Request::List => {
                 watching = true;
-                changes.borrow_and_update();
-                write_json(&mut out, &tools.list().await?).await?;
+                changes = changes.resubscribe();
+                catalog.agents = tools.installed().await?;
+                catalog.sessions = tools.sessions().await?;
+                write_json(&mut out, &catalog).await?;
             }
             other => {
+                let attach = matches!(other, Request::Attach { .. });
                 viewer = None;
                 match change_session(&tools, directories, agents, other).await {
                     Ok(Some((name, session))) => {
@@ -439,8 +524,11 @@ async fn serve_tools(
                         write_json(&mut out, &json!({"type":"unavailable"})).await?;
                     }
                 }
-                changes.borrow_and_update();
-                write_json(&mut out, &tools.list().await?).await?;
+                if !attach || viewer.is_none() {
+                    changes = changes.resubscribe();
+                    catalog.sessions = tools.sessions().await?;
+                    write_json(&mut out, &catalog).await?;
+                }
             }
         }
     }
@@ -450,7 +538,7 @@ async fn serve_tools(
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
-    use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+    use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
     use tokio::io::DuplexStream;
 
     fn executable(path: &Path, script: &str) {
@@ -490,12 +578,24 @@ mod tests {
             r#"#!/bin/sh
 case "$1" in
     agents) echo '[{"agent":"claude","executable":"/bin/claude"}]' ;;
-    list) echo '[{"name":"one","agent":"claude","cwd":"/","state":"live","status":{"state":"blocked"}}]' ;;
+    list) echo '[{"address":"t1","name":"one","agent":"claude","cwd":"/","state":"live","status":{"state":"blocked"}}]' ;;
     attach) stty -echo; echo "attached $3"; read -r line; echo "received $line"; read -r more ;;
     *) exit 1 ;;
 esac"#,
         );
-        executable(&dir.join("herdr-core"), "#!/bin/sh\nkill -STOP $$\n");
+        let fifo = dir.join("herdr-core.events");
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let mut events = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(fifo)
+            .unwrap();
+        executable(
+            &dir.join("herdr-core"),
+            r#"#!/bin/sh
+exec cat "$KANTUTANI_HC.events"
+"#,
+        );
         let agents = Agents::default();
         let tools = Tools {
             dir: dir.to_owned(),
@@ -512,6 +612,7 @@ esac"#,
                 .unwrap();
             let list = receive(&mut client, "agents").await;
             assert_eq!(list["sessions"][0]["state"], "blocked");
+            assert!(list["sessions"][0].get("address").is_none());
             let attach = json!({"type":"attach","name":"one"});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
@@ -529,6 +630,18 @@ esac"#,
             }
             let screen = displayed(&mut client, "received fresh").await;
             assert!(screen.contains("received fresh"), "{screen}");
+
+            // A redundant list on attach or status would return the old blocked state.
+            for (terminal, state) in [("other", "done"), ("t1", "blocked"), ("t1", "done")] {
+                let event = json!({"method":"event","params":{
+                    "type":"status","terminal":terminal,
+                    "data":{"status":{"state":state,"kind":"private"}}
+                }});
+                writeln!(events, "{event}").unwrap();
+            }
+            let update = receive(&mut client, "agents").await;
+            assert_eq!(update["sessions"][0]["state"], "done");
+            assert!(update["sessions"][0].get("kind").is_none());
         };
         tokio::select! {
             result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),

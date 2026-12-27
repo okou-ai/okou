@@ -1,6 +1,7 @@
 import { workspaceComputers$ } from "../external/feature-switch.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
+import { standaloneTerminal, terminalConnection$ } from "../remote-terminal.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
@@ -12,12 +13,20 @@ import { resetConnectorAccountDialogs$ } from "../okou-page/settings/connector-a
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 import { openLinkedCustomConnector$ } from "../okou-page/settings/custom-connectors.ts";
 
+const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
+  set(updatePage$, createElement(ConnectorsPage), "sidebar");
+  const terminal = get(terminalConnection$);
+  if (terminal) {
+    set(standaloneTerminal.open$, terminal, signal);
+  }
+});
+
 export const setupConnectorsPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     set(subscribeBuiltinConnectorChanges$, signal);
     set(resetConnectorAccountDialogs$);
     const customInitialization = set(openLinkedCustomConnector$, signal);
-    set(updatePage$, createElement(ConnectorsPage), "sidebar");
+    set(showConnectors$, signal);
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
@@ -37,7 +46,7 @@ export const setupComputersPage$ = command(
     if (!separate) {
       set(reloadQueueData$);
     }
-    set(updatePage$, createElement(ConnectorsPage), "sidebar");
+    set(showConnectors$, signal);
     set(
       updateDocumentTitle$,
       i18n.t(($) => {

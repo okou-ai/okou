@@ -54,7 +54,9 @@ function createNodePanel(connectionId: string) {
   });
   const dashboard = createResourceMonitor();
   const desktop = createDesktopSignals();
+  const agent = createAgentSignals(connectionId);
   const terminal = createTerminalSignals({
+    cwd$,
     dashboard,
     active$: computed((get) => {
       return get(tab$) === "terminal";
@@ -80,7 +82,7 @@ function createNodePanel(connectionId: string) {
   });
   return {
     connectionId,
-    agent: createAgentSignals(connectionId),
+    agent,
     dashboard,
     terminal,
     desktop,
@@ -93,7 +95,7 @@ function createNodePanel(connectionId: string) {
     terminalOpen$: computed((get) => {
       // A folded deep link must not start a shell. Keep an existing session alive.
       return (
-        get(terminal.opened$) ||
+        get(terminal.retained$) ||
         (get(tab$) === "terminal" && !get(panelCollapsed$))
       );
     }),
@@ -117,4 +119,21 @@ export const nodePanel$ = computed((get) => {
   get(rootVersion$);
   const id = get(selectedConnectionId$);
   return id ? createNodePanel(id) : null;
+});
+
+export const syncNodePanel$ = command(({ get, set }, signal: AbortSignal) => {
+  const panel = get(nodePanel$);
+  if (!panel) {
+    return;
+  }
+  if (get(panel.agentOpen$)) {
+    set(panel.agent.sync$, signal);
+  } else {
+    set(panel.agent.close$);
+  }
+  if (get(panel.tab$) === "terminal" && !get(panelCollapsed$)) {
+    set(panel.terminal.sync$, panel.connectionId, signal);
+  } else if (!get(panel.terminal.retained$)) {
+    set(panel.terminal.close$);
+  }
 });

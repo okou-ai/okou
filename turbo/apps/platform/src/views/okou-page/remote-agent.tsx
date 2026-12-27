@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
@@ -133,13 +134,7 @@ export function AgentTab({
     return s.name !== view.name && s.state === "blocked";
   });
   return (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        if (open) {
-          send({ type: "list" });
-        }
-      }}
-    >
+    <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <TabsTrigger
@@ -427,7 +422,7 @@ export function AgentPanel({
     return s.name === name;
   });
   const mount = useSet(signals.mount$);
-  const attempt = useGet(signals.attempt$);
+  const signal = useViewSignal();
   const show = useSet(signals.showDialog$);
   const reconnect = useSet(signals.reconnect$);
   const connecting = phase === "connecting" || phase === "pending";
@@ -479,7 +474,6 @@ export function AgentPanel({
         </div>
       )}
       <div
-        key={attempt}
         ref={mount}
         className={cn(
           "min-h-0 flex-1 overflow-hidden",
@@ -508,7 +502,7 @@ export function AgentPanel({
               <Button
                 variant="outline"
                 onClick={() => {
-                  reconnect();
+                  reconnect(signal);
                 }}
               >
                 {t(($) => {

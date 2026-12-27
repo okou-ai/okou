@@ -831,7 +831,10 @@ cannot select it by sending a different first frame.
 Use the same length and JSON framing. Send `list` for an `agents` response
 with installed agent names and managed sessions. The first `list` subscribes
 the stream to full catalog updates on Core status and lifecycle events.
-Later `list` requests refresh the catalog. Clients never need to poll.
+The host applies status changes to the matching live session and refreshes
+the session list on lifecycle events. Only an explicit `list` discovers
+installed agents. Opening a menu uses the subscribed catalog. Clients never
+need to poll.
 
 Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,

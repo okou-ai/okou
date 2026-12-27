@@ -1,4 +1,4 @@
-import { nodePanel$ } from "../remote-node.ts";
+import { nodePanel$, syncNodePanel$ } from "../remote-node.ts";
 import { panelCollapsed$, panelOwnerKeys, isPanel } from "./panel-location.ts";
 import {
   imageLocation$,
@@ -187,10 +187,15 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (get(panelCollapsed$)) {
     set(releaseHiddenDesktop$);
   }
+  const changed = previous?.key !== key;
+  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
+  if (panel.kind === "node") {
+    set(syncNodePanel$, signal);
+  }
   const selection = JSON.stringify(
     id === "image" ? get(imageLocation$)?.imageId : get(threadMailLocation$),
   );
-  if (previous?.key === key && previous.selection === selection) {
+  if (!changed && previous.selection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
     const thread = get(currentRightThread$);
     if (thread && !get(panelCollapsed$)) {
@@ -201,8 +206,6 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     }
     return;
   }
-  const changed = previous?.key !== key;
-  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   set(session$, { key, signal, selection });
   if (changed) {
     const libraryId = get(libraryArtifactId$);

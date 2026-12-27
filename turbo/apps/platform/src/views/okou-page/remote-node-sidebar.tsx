@@ -395,7 +395,6 @@ function NodePanel({
         {terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
-              cwd={cwd}
               embedded
               signals={panel.terminal}
               name={title}
