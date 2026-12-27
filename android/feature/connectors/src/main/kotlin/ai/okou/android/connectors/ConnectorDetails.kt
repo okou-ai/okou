@@ -88,7 +88,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -1087,7 +1086,7 @@ private fun CustomConnectorOverflowMenu(
     Box {
         SettingsMenuTrigger(
             enabled = enabled,
-            holdFocusReturn = holdFocusReturn || !LocalWindowInfo.current.isWindowFocused,
+            holdFocusReturn = holdFocusReturn,
             menu = { expanded, dismiss ->
                 WorkspaceMenu(
                     expanded = expanded,

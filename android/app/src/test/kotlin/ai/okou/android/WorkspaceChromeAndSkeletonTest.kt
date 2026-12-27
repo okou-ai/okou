@@ -699,12 +699,19 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             val model = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
             var activeModel by mutableStateOf(model)
+            var hostFocused by mutableStateOf(true)
             lateinit var focusManager: FocusManager
             compose.setOkouContent {
                 focusManager = LocalFocusManager.current
-                val inputModeManagerOverride =
-                    LocalInputModeManager provides WorkspaceKeyboardInputModeManager
-                CompositionLocalProvider(inputModeManagerOverride) {
+                val window = LocalWindowInfo.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
+                    LocalWindowInfo provides
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = hostFocused
+                        },
+                ) {
                     FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
                 }
             }
@@ -717,9 +724,15 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             more.assertIsFocused().performClick()
             text("Reset all").assertDisplayedAndClick()
             assertDisplayed("Reset all feature switches?")
-            compose.runOnIdle { focusManager.clearFocus(force = true) }
+            compose.runOnIdle {
+                focusManager.clearFocus(force = true)
+                hostFocused = false
+            }
             more.assertIsNotFocused()
             text("Cancel").clickAndSettle()
+            assertMissing("Reset all feature switches?")
+            more.assertIsNotFocused()
+            compose.runOnIdle { hostFocused = true }
             more.assertIsFocused().clickAndExpect { assertDisplayed("Reset all") }
             updateAndSettle { activeModel = nextModel }
             assertMissing("Reset all")

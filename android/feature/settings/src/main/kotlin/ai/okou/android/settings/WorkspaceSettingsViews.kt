@@ -746,7 +746,6 @@ fun ColumnScope.ModelAccounts(
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
-    val holdFocusReturn = accountPromptOpen || !LocalWindowInfo.current.isWindowFocused
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
     var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
@@ -803,7 +802,7 @@ fun ColumnScope.ModelAccounts(
                 )
             },
             action = {
-                ConnectAccountPicker(state, accountActionsEnabled, holdFocusReturn) {
+                ConnectAccountPicker(state, accountActionsEnabled, accountPromptOpen) {
                     connectAccount(it, null)
                 }
             },
@@ -866,7 +865,7 @@ fun ColumnScope.ModelAccounts(
                                             actionsEnabled,
                                             activateAccount,
                                             accountActionsEnabled,
-                                            holdFocusReturn,
+                                            accountPromptOpen,
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
                                             {
@@ -890,7 +889,7 @@ fun ColumnScope.ModelAccounts(
                                     provider = providerName,
                                     atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
                                     enabled = accountActionsEnabled,
-                                    holdFocusReturn = holdFocusReturn,
+                                    holdFocusReturn = accountPromptOpen,
                                 ) {
                                     connectAccount(provider, null)
                                 }

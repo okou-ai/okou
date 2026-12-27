@@ -98,7 +98,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -791,7 +790,7 @@ private fun ComputerManageMenu(
     val delete = stringResource(if (local) R.string.phone_unlink else R.string.computers_delete)
     SettingsMenuTrigger(
         enabled = enabled && !busy,
-        holdFocusReturn = holdFocusReturn || !LocalWindowInfo.current.isWindowFocused,
+        holdFocusReturn = holdFocusReturn,
         menu = { expanded, close ->
             fun item(label: String, destructive: Boolean = false, action: () -> Unit) =
                 WorkspaceMenuItem(label, destructive = destructive) {

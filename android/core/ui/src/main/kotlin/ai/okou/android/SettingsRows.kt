@@ -415,7 +415,6 @@ fun SettingsTrigger(
         awaitFallbackFocus = awaitFallbackFocus,
         keepOpenWhenHidden = keepOpenWhenHidden,
         dismissToken = dismissToken,
-        holdFocusReturn = !LocalWindowInfo.current.isWindowFocused,
         menu = { expanded, dismiss -> if (expanded) content(dismiss) },
         trigger = trigger,
     )
@@ -444,7 +443,7 @@ fun rememberSettingsMenuFocus(
     // Capture ownership before detachment. Opening the menu has already cleared row focus.
     val restore =
         remember(visible) { !visible && (state.focused.value || state.pendingReturn.value) }
-    LaunchedWhenInteractive(visible, enabled = restore) {
+    LaunchedWhenInteractive(visible, enabled = restore && LocalWindowInfo.current.isWindowFocused) {
         state.focused.value = false
         state.pendingReturn.value = false
         if (!target.restoreFocusIfKeyboard(input)) fallback.restoreFocusIfKeyboard(input)
@@ -525,7 +524,8 @@ fun SettingsMenuTrigger(
         }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
-    if (restoreFocus && !open && !holdFocusReturn && !enabled) {
+    val canReturnFocus = !holdFocusReturn && LocalWindowInfo.current.isWindowFocused
+    if (restoreFocus && !open && canReturnFocus && !enabled) {
         YieldToFocusMove { restoreFocus = false }
     }
     LaunchedWhenInteractive(
@@ -537,13 +537,13 @@ fun SettingsMenuTrigger(
         awaitFallbackFocus,
         inputMode,
         restoreFocus,
-        holdFocusReturn,
+        canReturnFocus,
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
         // Close an unavailable picker immediately. Both return paths need the host window.
         if (open && !showContent) open = false
-        if (holdFocusReturn) return@LaunchedWhenInteractive
+        if (!canReturnFocus) return@LaunchedWhenInteractive
         if (triggerUnavailable && !showContent) {
             restoreFocus = false
             val waitingMode =

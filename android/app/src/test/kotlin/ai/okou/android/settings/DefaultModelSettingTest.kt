@@ -92,7 +92,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                     .assertIsDisplayed()
                 fast.assertTextContains("Standard")
                 chooseValue("chat-model-speed", "Fast")
-                fast.assertTextContains("Fast")
+                fast.assertTextContains("Fast").assertFocusedWhenDialogGainsFocus()
                 awaitSave(1)
                 assertEquals(JsonPrimitive("priority"), fixture.writes.last()["serviceTier"])
                 chooseValue("chat-model-effort", "High")
@@ -566,10 +566,13 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             effort.assertTextContains("High")
             chooseValue("chat-model-effort", "Extra high")
             onIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
-            effort.focus().assertIsFocused()
+            effort.focus().assertIsFocused().performClick()
+            val menuOption = node(hasText("Extra high") and hasAnyAncestor(isPopup()))
+            menuOption.assertIsDisplayed()
             onIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
             effort.assertDoesNotExist()
-            row.assertIsFocused().assertTextContains("Plan restricted")
+            menuOption.assertDoesNotExist()
+            row.assertTextContains("Plan restricted").assertFocusedWhenDialogGainsFocus()
             onIdle { assertEquals(2, changes.size) }
         }
 

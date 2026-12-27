@@ -15,9 +15,6 @@ import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
-import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowViewRootImpl
 
 private const val NET_FAIL = "Couldn’t reach Okou. Check your connection and try again."
 private const val CAL_TAG = "connector-$CONNECTOR_CALENDAR"
@@ -55,17 +52,6 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
 
     private fun SemanticsNodeInteraction.focus() {
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-    }
-
-    private fun SemanticsNodeInteraction.assertFocusedWhenAccountSheetGainsFocus() {
-        assertIsNotFocused()
-        // Robolectric delivers window focus to the activity but not to dialog windows.
-        onIdle {
-            val sheet = ShadowDialog.getShownDialogs().single { it.isShowing }
-            val decor = checkNotNull(sheet.window).decorView
-            Shadow.extract<ShadowViewRootImpl>(decor.parent).callWindowFocusChanged(true)
-        }
-        assertIsFocused()
     }
 
     private fun SemanticsNodeInteraction.assertState(value: String) {
@@ -356,7 +342,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Continue to provider")
             click("Cancel")
-            updatePermissions.assertIsEnabled().assertFocusedWhenAccountSheetGainsFocus()
+            updatePermissions.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
             updatePermissions.performClick()
             click("Continue to provider")
             compose.waitText("Check authorization")
@@ -385,7 +371,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Rename")
             sheetShown("协作日历", "team@example.com", "Rename")
-            sheet("Reconnect").assertIsDisplayed().assertFocusedWhenAccountSheetGainsFocus()
+            sheet("Reconnect").assertIsDisplayed().assertFocusedWhenDialogGainsFocus()
             assertMissing("Permission update required")
         }
     }
@@ -514,7 +500,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
             confirmNode(NET_FAIL).assertIsDisplayed()
             cancel.assertIsEnabled().clickAndExpect {
-                trigger.assertIsEnabled().assertFocusedWhenAccountSheetGainsFocus()
+                trigger.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
             }
             assertMissing(NET_FAIL)
             assertEquals(0, fixture.disconnectRequests.get())
