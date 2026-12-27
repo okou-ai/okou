@@ -79,7 +79,10 @@ class BankingActionModelTest {
         }
 
         suspend fun revoke() {
-            model.revokeGrant(checkNotNull(st().activeGrant))
+            val grant = checkNotNull(st().activeGrant)
+            if (st().editor == null) assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, grant)
+            model.confirmRevoke(key, grant)
             awaitIdle()
         }
 
@@ -460,6 +463,63 @@ class BankingActionModelTest {
         }
 
     @Test
+    fun staleRevokeCannotCancelVerificationOrDismissAReplacementConfirmation() =
+        bankingTest(granted()) {
+            val original = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, original)
+            api.addSecondAccount("Savings")
+            val replacement =
+                original.copy(accountIds = listOf(BANK_REPAIR_ACCOUNT), purpose = "Review savings")
+            api.status = api.status.copy(grant = replacement)
+            withBankingGate { gate ->
+                api.beforeRead = gate::hold
+                model.onChatChanges(ChatChanges(bankingAccess = true))
+                gate.awaitEntered()
+                model.confirmRevoke(key, original)
+                assertTrue(st().reading)
+                assertFalse(st().busy)
+                model.dismissRevoke(key)
+                model.beginRevoke(key, original)
+                assertNull(st().editor?.confirmingRevoke)
+            }
+            awaitState { !it.reading }
+            assertEquals(replacement, st().activeGrant)
+            model.beginRevoke(key, replacement)
+            model.confirmRevoke(key, original)
+            assertEquals(replacement, st().editor?.confirmingRevoke)
+            assertEquals(0, count("POST"))
+
+            model.confirmRevoke(key, replacement)
+            awaitIdle()
+            assertNull(st().activeGrant)
+            assertEquals(1, count("POST"))
+        }
+
+    @Test
+    fun failedResyncKeepsRevokeBlockedUntilTheSameGrantIsVerified() =
+        bankingTest(granted()) {
+            val grant = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, grant)
+            api.readStatus = 400
+            model.onChatChanges(ChatChanges(resync = true))
+            awaitState { it.failed }
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertEquals(grant, st().editor?.confirmingRevoke)
+            assertEquals(0, count("POST"))
+
+            api.readStatus = 200
+            refresh { !it.failed }
+            assertEquals(grant, st().activeGrant)
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertNull(st().activeGrant)
+            assertEquals(1, count("POST"))
+        }
+
+    @Test
     fun revokeConfirmationHoistsInEditorAndClearsOnDismissChangeReplacementOrExpiry() {
         var now = Clock.System.now()
         bankingTest(granted(), clock = testClock { now }) {
@@ -476,6 +536,9 @@ class BankingActionModelTest {
             assertEquals(grant, confirming())
             model.dismissRevoke(key)
             assertNull(confirming())
+            model.confirmRevoke(key, grant)
+            awaitIdle()
+            assertEquals(grant, st().activeGrant)
             model.beginRevoke(key, grant)
             model.beginChange(key, grant)
             assertNull(confirming())
@@ -543,6 +606,8 @@ class BankingActionModelTest {
             model.activate(key)
             val original =
                 checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginRevoke(key, original)
             renew(15)
             model.refresh()
             val renewed = checkNotNull(model.state.first { it.status == api.status }.activeGrant)
@@ -550,7 +615,7 @@ class BankingActionModelTest {
             assertTrue(model.recheckGrant(renewed))
             assertTrue(st().matches(bankingRequest))
             // An old confirmation must not revoke the renewed grant.
-            model.revokeGrant(original)
+            model.confirmRevoke(key, original)
             awaitIdle()
             assertTrue(api.requests.none { it.method == "POST" })
             now += 9.seconds
@@ -617,9 +682,11 @@ class BankingActionModelTest {
                 model.activate(key)
                 model.activate(other)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
+                assertTrue(model.openEditor(key, bankingRequest))
+                model.beginRevoke(key, grant)
                 model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
                 gate.awaitEntered()
-                model.revokeGrant(grant)
+                model.confirmRevoke(key, grant)
                 model.startConnect(other)
                 model.continueRequest(other, bankingRequest)
                 assertEquals(1, count("POST"))

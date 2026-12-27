@@ -132,6 +132,9 @@ data class BankingState(
     fun matches(request: BankingAccessRequest): Boolean =
         activeGrant?.purpose == request.reason && activeGrantAccountIds.isNotEmpty()
 
+    fun canRevoke(displayed: BankingGrant): Boolean =
+        !busy && !disabled && !grantInvalidated && activeGrant == displayed
+
     val pendingConnection
         get() = status?.session?.status == BankingSessionStatus.PENDING
 }
@@ -332,10 +335,10 @@ class BankingActionModel(
     }
 
     fun beginRevoke(key: BankingCardKey, displayed: BankingGrant) {
-        if (!recheckGrant(displayed)) return
+        checkExpiry()
         mutable.update { state ->
             val editor = state.editor?.takeIf { it.key == key } ?: return@update state
-            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            if (!state.canRevoke(displayed)) return@update state
             state.copy(editor = editor.copy(confirmingRevoke = displayed))
         }
     }
@@ -346,11 +349,6 @@ class BankingActionModel(
             if (editor.confirmingRevoke == null) state
             else state.copy(editor = editor.copy(confirmingRevoke = null))
         }
-    }
-
-    fun confirmRevoke(key: BankingCardKey, displayed: BankingGrant) {
-        dismissRevoke(key)
-        revokeGrant(displayed, key.clientEventId)
     }
 
     fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
@@ -513,11 +511,14 @@ class BankingActionModel(
         return mutable.value.activeGrant == displayed
     }
 
-    fun revokeGrant(
-        confirmedGrant: BankingGrant,
-        cardId: String? = null,
-    ) {
-        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke, cardId = cardId)) return
+    fun confirmRevoke(key: BankingCardKey, displayed: BankingGrant) {
+        checkExpiry()
+        val state = mutable.value
+        val editor = state.editor?.takeIf { it.key == key } ?: return
+        if (editor.confirmingRevoke != displayed || !state.canRevoke(displayed)) return
+        dismissRevoke(key)
+        val cardId = key.clientEventId
+        if (!begin(BankingWrite.Revoke, cardId = cardId)) return
         scope.launch {
             try {
                 val result = service.revoke()
