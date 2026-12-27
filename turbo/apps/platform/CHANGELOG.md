@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1372.0](https://github.com/okou-ai/okou/compare/app-v0.1371.0...app-v0.1372.0) (2026-12-27)
+
+
+### Features
+
+* **chat:** upload compressed voice messages while recording ([#60277](https://github.com/okou-ai/okou/issues/60277)) ([00a714c](https://github.com/okou-ai/okou/commit/00a714c487b0d290b92b5b7e359d322972c73905))
+
+
+### Bug Fixes
+
+* **connectors:** finish oauth in the originating browser or app ([#60311](https://github.com/okou-ai/okou/issues/60311)) ([0ad2f66](https://github.com/okou-ai/okou/commit/0ad2f6680222a2503a8936e14724eb17749ba383))
+* isolate hosted site delivery for each preview environment ([#60328](https://github.com/okou-ai/okou/issues/60328)) ([54dcc83](https://github.com/okou-ai/okou/commit/54dcc836b21e60fbf78228278e47167b4072ddd0))
+
+
+### Refactoring
+
+* **platform:** keep api clients out of query state ([#60216](https://github.com/okou-ai/okou/issues/60216)) ([eb82d92](https://github.com/okou-ai/okou/commit/eb82d92ec14c0226780586176cea88afbf57fd10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.113.0
+    * @okouai/connectors bumped to 3.38.3
+    * @okouai/core bumped to 8.1041.1
+    * @okouai/ui bumped to 1.38.8
+
 ## [0.1371.0](https://github.com/okou-ai/okou/compare/app-v0.1370.0...app-v0.1371.0) (2026-12-27)
 
 
