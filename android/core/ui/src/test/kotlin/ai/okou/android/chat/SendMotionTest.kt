@@ -230,7 +230,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
-    fun resolveFlightEndLayoutReusesUnchangedLayoutsAndMeasuresOnceOnWrapChange() {
+    fun landingOnlyReflowsLinesThatNeedIntermediateWidths() {
         var measurer: TextMeasurer? = null
         var landingStyle: TextStyle? = null
         compose.setOkouContent {
@@ -253,10 +253,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
         val shortWidth = shortLayout.getLineRight(0) - shortLayout.getLineLeft(0)
         val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
         val shortDeparture = Departure(shortLayout, bounds, revision)
-        assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
         val endTextWidthPx = shortWidth.roundToInt() + 16
-        val actual = resolveFlightEndLayout(shortDeparture, endTextWidthPx, style, textMeasurer)
-        assertSame(shortLayout, actual)
+        val short = FlightLanding(shortDeparture, endTextWidthPx, style, textMeasurer)
+        assertSame(shortLayout, short.text)
+        assertEquals(FlightLanding.Lines.Keep, short.lines)
 
         val multiLayout =
             textMeasurer.measure(
@@ -268,15 +268,29 @@ internal class SendMotionTest : CoreUiContentFixture() {
             )
         val multiDeparture =
             Departure(multiLayout, Rect(0f, 0f, 320f, multiLayout.size.height.toFloat()), revision)
-        assertSame(multiLayout, resolveFlightEndLayout(multiDeparture, 320, style, textMeasurer))
+        assertSame(multiLayout, FlightLanding(multiDeparture, 320, style, textMeasurer).text)
 
-        val narrowed =
-            checkNotNull(resolveFlightEndLayout(multiDeparture, 140, style, textMeasurer))
+        val landing = FlightLanding(multiDeparture, 140, style, textMeasurer)
+        assertEquals(FlightLanding.Lines.Reflow, landing.lines)
+        val narrowed = landing.text
         assertNotSame(multiLayout, narrowed)
         val message =
             "expected narrower bubble to wrap: ${multiLayout.lineCount} -> ${narrowed.lineCount}"
         assertTrue(message, narrowed.lineCount > multiLayout.lineCount)
         assertEquals(140, narrowed.layoutInput.constraints.maxWidth)
+
+        val line = textMeasurer.measure(multiLayout.layoutInput.text, sourceStyle, softWrap = false)
+        val viewport = Rect(0f, 0f, 160f, line.size.height.toFloat())
+        val clipped = Departure(line, viewport, revision, scrollX = line.size.width - 160)
+        for (width in listOf(160, 240)) {
+            val opening = FlightLanding(clipped, width, style, textMeasurer)
+            assertTrue(opening.text.lineCount > 1)
+            assertEquals(FlightLanding.Lines.Reveal, opening.lines)
+        }
+        assertEquals(
+            FlightLanding.Lines.Reflow,
+            FlightLanding(clipped, 140, style, textMeasurer).lines,
+        )
     }
 
     @Test
