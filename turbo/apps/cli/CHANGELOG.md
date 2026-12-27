@@ -1,5 +1,23 @@
 # Changelog
 
+## [11.64.6](https://github.com/okou-ai/okou/compare/cli-v11.64.5...cli-v11.64.6) (2026-12-27)
+
+
+### Bug Fixes
+
+* **connectors:** finish oauth in the originating browser or app ([#60311](https://github.com/okou-ai/okou/issues/60311)) ([0ad2f66](https://github.com/okou-ai/okou/commit/0ad2f6680222a2503a8936e14724eb17749ba383))
+* isolate hosted site delivery for each preview environment ([#60328](https://github.com/okou-ai/okou/issues/60328)) ([54dcc83](https://github.com/okou-ai/okou/commit/54dcc836b21e60fbf78228278e47167b4072ddd0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.113.0
+    * @okouai/connectors bumped to 3.38.3
+    * @okouai/core bumped to 8.1041.1
+    * @okouai/pi-agent-runtime bumped to 1.59.72
+
 ## [11.64.5](https://github.com/okou-ai/okou/compare/cli-v11.64.4...cli-v11.64.5) (2026-12-27)
 
 
