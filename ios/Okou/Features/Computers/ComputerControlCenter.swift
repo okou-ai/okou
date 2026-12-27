@@ -47,6 +47,7 @@ struct ComputerControlCenter: View {
         .accessibilityLabel(computerText("Close"))
         .accessibilityIdentifier("computer-close-controls")
       }
+      .okouPlainButtonStyle(.circle)
       ScrollView {
         switch page {
         case .home: home

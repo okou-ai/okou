@@ -135,7 +135,7 @@ struct ChatProjectSheet: View {
           Button(action: browse) {
             folderLabel.frame(minHeight: 52).contentShape(Rectangle())
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle()
           if draft.folder != nil {
             Button {
               draft.clearFolder()
@@ -144,7 +144,7 @@ struct ChatProjectSheet: View {
                 .foregroundStyle(OkouColor.mutedForeground)
                 .frame(minWidth: 44, minHeight: 44)
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.circle)
             .accessibilityLabel(computerText("Clear folder"))
           }
         }

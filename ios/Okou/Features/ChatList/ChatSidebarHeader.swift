@@ -45,6 +45,7 @@ struct ChatSidebarHeader: View {
             newProject: newProject
           )
           .fixedSize(horizontal: true, vertical: false)
+          .okouHoverEffect(.capsule)
           .modifier(OkouGlassControl(shape: .capsule))
           .glassEffectUnion(id: "list-actions", namespace: controls)
           if canCollapse {
