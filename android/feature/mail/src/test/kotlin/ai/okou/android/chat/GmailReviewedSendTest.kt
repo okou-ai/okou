@@ -174,15 +174,22 @@ class GmailReviewedSendTest {
             activateReviewing(firstMailId)
             step { model.requestRead(firstMailId, pending) }
             val prompt = model.gmailReviews.value.getValue(firstMailId)
+            val unchanged = !oldHeader && before == after
+            if (unchanged) {
+                assertEquals(listOf(firstMailId), fixture.reads)
+                idle { fixture.changes.emit(ChatChanges(resync = true)) }
+                assertSame(prompt, model.gmailReviews.value[firstMailId])
+            }
+            val readsBeforeAnswer = fixture.reads.toList()
             step { model.chooseGmail(prompt, prompt.approval.allow) }
             answer.started.await()
 
-            if (!oldHeader && before == after) {
+            if (unchanged) {
                 // An unrelated member changes while Google is answering this read.
                 step { fixture.emitDraftChange(secondMailId) }
                 idle { answer.release.complete(Unit) }
                 assertEquals(ready, entryOf(firstMailId).draft)
-                assertEquals(listOf(firstMailId), fixture.reads)
+                assertEquals(readsBeforeAnswer, fixture.reads)
             } else {
                 fixture[firstMailId] =
                     if (after == MailDraftStatus.DRAFT) mailDraft().asReconnect()

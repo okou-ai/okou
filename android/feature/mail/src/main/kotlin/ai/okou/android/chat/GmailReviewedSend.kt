@@ -144,9 +144,11 @@ internal class GmailReviewedSend(
                             if (op.closed) return null
                             val fresh = read(id)
                             if (op.closed) return null
+                            // Reading an already sent message can itself require approval.
+                            if (fresh == draft) continue
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
-                            if (fresh != draft) return fresh
+                            return fresh
                         }
                         answer = op.answer.await() ?: return null
                     }
