@@ -541,8 +541,10 @@ fun SettingsMenuTrigger(
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
+        // Close an unavailable picker immediately. Both return paths need the host window.
+        if (open && !showContent) open = false
+        if (holdFocusReturn) return@LaunchedWhenInteractive
         if (triggerUnavailable && !showContent) {
-            open = false
             restoreFocus = false
             val waitingMode =
                 pendingFallback.inputMode
@@ -557,16 +559,9 @@ fun SettingsMenuTrigger(
                 pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
             }
         } else if (visible) {
-            if (open && !enabled) {
-                open = false
-            }
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
-            if (holdFocusReturn) {
-                if (resumeOrigin) {
-                    restoreFocus = true
-                }
-            } else if (!open && enabled && (restoreFocus || resumeOrigin)) {
+            if (!open && enabled && (restoreFocus || resumeOrigin)) {
                 restoreFocus = false
                 if (inputMode == InputMode.Touch) {
                     if (focused) focusManager.clearFocus()

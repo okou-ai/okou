@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -141,6 +143,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     @KeyboardInput
     fun anUnavailableSavedModelCanBeResetToAutoWithoutClosingThePicker() {
         val accounts = FocusRequester()
+        var hostFocused by mutableStateOf(true)
         withSettingFixture(
             configureFixture = { onlyAuto = true },
             seedRecord =
@@ -149,8 +152,17 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                     confirmedLabel = "GPT 5.6 Sol",
                 ),
             content = { model, snackbar ->
+                val window = LocalWindowInfo.current
                 Column {
-                    DefaultModelSetting(model, snackbar, {}, accounts)
+                    CompositionLocalProvider(
+                        LocalWindowInfo provides
+                            object : WindowInfo by window {
+                                override val isWindowFocused: Boolean
+                                    get() = hostFocused
+                            },
+                    ) {
+                        DefaultModelSetting(model, snackbar, {}, accounts)
+                    }
                     SettingsRow(
                         "Subscriptions",
                         leading = {},
@@ -171,7 +183,10 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
             assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
             row.assertTextContains("Okou").assertIsFocused()
-            clickBackAndExpect { entry.assertDoesNotExist() }
+            onIdle { hostFocused = false }
+            clickBackAndExpect { assertMissing(row, entry) }
+            text("Subscriptions").assertIsNotFocused()
+            onIdle { hostFocused = true }
             text("Subscriptions").assertIsFocused()
         }
     }
