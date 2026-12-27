@@ -164,90 +164,6 @@ class ChatListProjectionTest {
     }
 
     @Test
-    fun reversedRowEditsSettleFromBothTheEventTailAndItsCompactedSnapshot() {
-        val initial = row(1).copy(muted = false)
-        val edits =
-            listOf(
-                edit(1, 101, Action.Pin, "a0"),
-                edit(1, 102, Action.Mute),
-                edit(1, 103, Action.Archive),
-            )
-        val baseline = snapshot(listOf(initial))
-        val tail =
-            baseline.withEvents(
-                event(edits[0], 101, EventKind.PINNED, "a0"),
-                event(edits[1], 102, EventKind.SORT_TOUCHED).copy(muted = true),
-                event(edits[2], 103, EventKind.ARCHIVED),
-                event(edit(1, 104, Action.Unarchive), 104, EventKind.UNARCHIVED),
-                event(edit(1, 105, Action.Unmute), 105, EventKind.SORT_TOUCHED).copy(muted = false),
-                event(edit(1, 106, Action.Unpin), 106, EventKind.UNPINNED),
-            )
-        val canonical = replayChats(tail)
-        for (checkpoint in listOf(tail, tail.compacted())) {
-            val projection = projection(initial)
-            for (edit in edits) {
-                val submitted = listOf(edit)
-                projection.addEdits(submitted)
-                // The write succeeded but the immediate readback failed.
-                projection.acknowledgeRowEdit(edit, baseline.cursor)
-                projection.settleConfirmedTargets(submitted)
-                projection.confirmEdits(submitted)
-            }
-            val pending = projection.rows().threads.single()
-            assertTrue(pending.archived)
-            assertEquals(true, pending.muted)
-            assertEquals("a0", pending.pinOrder)
-
-            repeat(2) {
-                val receipts = projection.acknowledgedEventIds(includeRowEdits = true)
-                projection.read(checkpoint, acknowledgedBeforeRead = receipts)
-                assertEquals(canonical, projection.rows().threads)
-                assertFalse(projection.hasPendingMutations)
-            }
-        }
-    }
-
-    @Test
-    fun aSnapshotThatOnlyCompactsThePreWriteTailKeepsTheEdit() {
-        val initial = row(1)
-        val projection = projection(initial)
-        val prior = event(edit(1, 101, Action.Mute), 101, EventKind.SORT_TOUCHED).copy(muted = true)
-        val baseline = snapshot(listOf(initial)).withEvents(prior)
-        projection.read(baseline)
-        val archive = edit(1, 102, Action.Archive)
-        projection.addEdits(listOf(archive))
-        projection.acknowledgeRowEdit(archive, baseline.cursor)
-        val receipts = projection.acknowledgedEventIds(includeRowEdits = true)
-
-        projection.read(baseline.compacted(), acknowledgedBeforeRead = receipts)
-        assertTrue(projection.rows().threads.single().archived)
-        assertTrue(projection.hasPendingMutations)
-    }
-
-    @Test
-    fun aCompactedPinWaitsForANewReadAndKeepsALaterUnpin() {
-        val initial = row(1)
-        val projection = projection(initial)
-        val pin = edit(1, 101, Action.Pin, "a0")
-        val cursor = checkNotNull(projection.confirmedCheckpoint).cursor
-        projection.addEdits(listOf(pin))
-        val earlierRead = projection.acknowledgedEventIds(includeRowEdits = true)
-        projection.acknowledgeRowEdit(pin, cursor)
-        val replacement = snapshot(listOf(initial), seq = 102)
-        projection.read(replacement, acknowledgedBeforeRead = earlierRead)
-        assertEquals("a0", projection.rows().threads.single().pinOrder)
-
-        val laterRead = projection.acknowledgedEventIds(includeRowEdits = true)
-        val unpin = edit(1, 103, Action.Unpin)
-        projection.addEdits(listOf(unpin))
-        projection.read(replacement, acknowledgedBeforeRead = laterRead)
-        assertTrue(projection.hasUnsettledEdits(listOf(unpin)))
-        projection.discardEdits(listOf(unpin))
-        assertNull(projection.rows().threads.single().pinnedAt)
-        assertFalse(projection.hasPendingMutations)
-    }
-
-    @Test
     fun observingAnOlderPinEditPreservesANewerIntentUntilItsOwnCanonicalEvent() {
         val baseline = snapshot(listOf(row(1, "a0"), row(2, "a1"), row(3, "a2")))
         val projection = ChatListProjection().apply { restore(baseline, replayChatList(baseline)) }
@@ -702,33 +618,119 @@ class ChatListProjectionTest {
 
     private fun assertThreadOrder(actual: List<ConfirmedChat>, vararg expected: Int) =
         assertEquals(expected.map(::id), actual.map { it.id })
+}
 
-    private fun ChatCheckpoint.withEvents(vararg events: ChatEventsEventsItemVariant1) =
-        copy(events = events.toList(), cursor = events.last().cursor())
+class ChatRowEditSnapshotTest {
+    @Test
+    fun reversedRowEditsSettleFromBothTheEventTailAndItsCompactedSnapshot() {
+        val initial = row(1).copy(muted = false)
+        val edits =
+            listOf(
+                edit(1, 101, Action.Pin, "a0"),
+                edit(1, 102, Action.Mute),
+                edit(1, 103, Action.Archive),
+            )
+        val baseline = snapshot(listOf(initial))
+        val tail =
+            baseline.withEvents(
+                event(edits[0], 101, EventKind.PINNED, "a0"),
+                event(edits[1], 102, EventKind.SORT_TOUCHED).copy(muted = true),
+                event(edits[2], 103, EventKind.ARCHIVED),
+                event(edit(1, 104, Action.Unarchive), 104, EventKind.UNARCHIVED),
+                event(edit(1, 105, Action.Unmute), 105, EventKind.SORT_TOUCHED).copy(muted = false),
+                event(edit(1, 106, Action.Unpin), 106, EventKind.UNPINNED),
+            )
+        val canonical = replayChats(tail)
+        for (checkpoint in listOf(tail, tail.compacted())) {
+            val projection = projection(initial)
+            for (edit in edits) {
+                val submitted = listOf(edit)
+                projection.addEdits(submitted)
+                // The write succeeded but the immediate readback failed.
+                projection.acknowledgeRowEdit(edit, baseline.cursor)
+                projection.settleConfirmedTargets(submitted)
+                projection.confirmEdits(submitted)
+            }
+            val pending = projection.rows().threads.single()
+            assertTrue(pending.archived)
+            assertEquals(true, pending.muted)
+            assertEquals("a0", pending.pinOrder)
+
+            repeat(2) {
+                val receipts = projection.acknowledgedEventIds(includeRowEdits = true)
+                projection.read(checkpoint, acknowledgedBeforeRead = receipts)
+                assertEquals(canonical, projection.rows().threads)
+                assertFalse(projection.hasPendingMutations)
+            }
+        }
+    }
+
+    @Test
+    fun aSnapshotThatOnlyCompactsThePreWriteTailKeepsTheEdit() {
+        val initial = row(1)
+        val projection = projection(initial)
+        val prior = event(edit(1, 101, Action.Mute), 101, EventKind.SORT_TOUCHED).copy(muted = true)
+        val baseline = snapshot(listOf(initial)).withEvents(prior)
+        projection.read(baseline)
+        val archive = edit(1, 102, Action.Archive)
+        projection.addEdits(listOf(archive))
+        projection.acknowledgeRowEdit(archive, baseline.cursor)
+        val receipts = projection.acknowledgedEventIds(includeRowEdits = true)
+
+        projection.read(baseline.compacted(), acknowledgedBeforeRead = receipts)
+        assertTrue(projection.rows().threads.single().archived)
+        assertTrue(projection.hasPendingMutations)
+    }
+
+    @Test
+    fun aCompactedPinWaitsForANewReadAndKeepsALaterUnpin() {
+        val initial = row(1)
+        val projection = projection(initial)
+        val pin = edit(1, 101, Action.Pin, "a0")
+        val cursor = checkNotNull(projection.confirmedCheckpoint).cursor
+        projection.addEdits(listOf(pin))
+        val earlierRead = projection.acknowledgedEventIds(includeRowEdits = true)
+        projection.acknowledgeRowEdit(pin, cursor)
+        val replacement = snapshot(listOf(initial), seq = 102)
+        projection.read(replacement, acknowledgedBeforeRead = earlierRead)
+        assertEquals("a0", projection.rows().threads.single().pinOrder)
+
+        val laterRead = projection.acknowledgedEventIds(includeRowEdits = true)
+        val unpin = edit(1, 103, Action.Unpin)
+        projection.addEdits(listOf(unpin))
+        projection.read(replacement, acknowledgedBeforeRead = laterRead)
+        assertTrue(projection.hasUnsettledEdits(listOf(unpin)))
+        projection.discardEdits(listOf(unpin))
+        assertNull(projection.rows().threads.single().pinnedAt)
+        assertFalse(projection.hasPendingMutations)
+    }
 
     private fun ChatCheckpoint.compacted() =
         ChatCheckpoint(ChatArchive(replayChats(this)), cursor, emptyList(), cursor)
-
-    private fun ChatListProjection.read(
-        checkpoint: ChatCheckpoint,
-        completed: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
-        acknowledgedBeforeRead: Set<String> = emptySet(),
-    ) {
-        val read = ChatListSync.Result(checkpoint, changed = true)
-        reconcile(read, checkpoint, replayChatList(checkpoint), completed, acknowledgedBeforeRead)
-    }
-
-    private fun event(edit: ChatRowEdit, seq: Long, kind: EventKind, pinOrder: String? = null) =
-        ChatEventsEventsItemVariant1(
-            id = edit.eventId,
-            seqId = seq,
-            kind = kind,
-            chatThreadId = edit.threadId,
-            title = null,
-            pinOrder = pinOrder,
-            selectedModel = null,
-            serviceTier = null,
-            computerUseHostId = null,
-            createdAt = time(9),
-        )
 }
+
+private fun ChatCheckpoint.withEvents(vararg events: ChatEventsEventsItemVariant1) =
+    copy(events = events.toList(), cursor = events.last().cursor())
+
+private fun ChatListProjection.read(
+    checkpoint: ChatCheckpoint,
+    completed: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
+    acknowledgedBeforeRead: Set<String> = emptySet(),
+) {
+    val read = ChatListSync.Result(checkpoint, changed = true)
+    reconcile(read, checkpoint, replayChatList(checkpoint), completed, acknowledgedBeforeRead)
+}
+
+private fun event(edit: ChatRowEdit, seq: Long, kind: EventKind, pinOrder: String? = null) =
+    ChatEventsEventsItemVariant1(
+        id = edit.eventId,
+        seqId = seq,
+        kind = kind,
+        chatThreadId = edit.threadId,
+        title = null,
+        pinOrder = pinOrder,
+        selectedModel = null,
+        serviceTier = null,
+        computerUseHostId = null,
+        createdAt = time(9),
+    )
