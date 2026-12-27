@@ -615,7 +615,7 @@ class WorkflowModel(
 
         val threadId = chat.value.threadId ?: return
         if (resync || threadId in affectedChats || connectionsChanged && chatRead.running) {
-            invalidateChatAutomations(threadId)
+            invalidateChatAutomations(threadId, connectionsChanged)
         } else if (connectionsChanged) {
             refreshChatConnections()
         }
@@ -633,10 +633,10 @@ class WorkflowModel(
         chatRead.join()
     }
 
-    internal fun invalidateChatAutomations(threadId: String) {
+    internal fun invalidateChatAutomations(threadId: String, connectionsChanged: Boolean = false) {
         if (chat.value.threadId != threadId) return
-        // A rules retry can absorb this refresh without starting another rules iteration.
-        refreshChatConnections()
+        // A pending rules retry covers rule-only signals, but cannot refresh connections.
+        if (connectionsChanged || !chatRead.running) refreshChatConnections()
         chatRead.refresh()
     }
 

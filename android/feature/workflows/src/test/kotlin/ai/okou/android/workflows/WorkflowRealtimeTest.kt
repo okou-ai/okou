@@ -138,6 +138,8 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
             val old = if (pending) service.holdConnections() else null
             act { model.realtimeChanged(automationThreads = setOf("one")) }
             advance(1_000)
+            repeat(2) { act { model.realtimeChanged(automationThreads = setOf("one")) } }
+            assertEquals(2, service.connectionReads)
             val disconnected = service.holdConnections()
             act { model.realtimeChanged(resync = true) }
             if (old != null) {
