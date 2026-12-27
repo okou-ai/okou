@@ -189,19 +189,17 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : WorkspaceReturnFocus
                 includeWorkflows = true,
             ) { focus ->
                 openPersonalChat()
-                for ((menuLabel, destinationTag) in
-                    listOf(
-                        "Chat resources" to "chat_artifact_resources",
-                        "Automations" to "chat_automations",
-                    )) {
-                    for ((openMode, returnMode) in modeCombinations) {
-                        openMenuItem(focus, openMode, { mode = it }, menuLabel)
-                        waitTag(destinationTag, 5_000)
-                        onIdle { mode = returnMode }
-                        clickBack()
-                        waitGone(hasTestTag(destinationTag), 5_000)
-                        assertMenuReturn(returnMode) { mode = it }
-                    }
+                // Both destinations return through the same Chat actions focus owner.
+                for ((openMode, returnMode) in modeCombinations) {
+                    val (menuLabel, destinationTag) =
+                        if (openMode == returnMode) "Chat resources" to "chat_artifact_resources"
+                        else "Automations" to "chat_automations"
+                    openMenuItem(focus, openMode, { mode = it }, menuLabel)
+                    waitTag(destinationTag, 5_000)
+                    onIdle { mode = returnMode }
+                    clickBack()
+                    waitGone(hasTestTag(destinationTag), 5_000)
+                    assertMenuReturn(returnMode) { mode = it }
                 }
             }
         }

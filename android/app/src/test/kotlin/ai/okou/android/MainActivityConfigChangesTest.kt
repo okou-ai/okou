@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.preferences.resetApplicationLocale
 import android.content.Intent
 import android.content.res.Configuration
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -139,6 +141,11 @@ internal class MainActivityConfigChangesTest {
             controller.recreate()
             compose.onNodeWithText("設定").assertExists()
             val japaneseActivity = controller.get()
+            assertEquals(
+                "ja",
+                LocaleManagerCompat.getApplicationLocales(japaneseActivity)[0]?.language,
+            )
+            assertEquals("en", LocaleManagerCompat.getSystemLocales(japaneseActivity)[0]?.language)
             compose.waitUntil(5_000) { hasBars(japaneseActivity.window, light = true) }
 
             val nightConfig =
@@ -156,6 +163,10 @@ internal class MainActivityConfigChangesTest {
             assertEquals("ja", updated.resources.configuration.locales[0].language)
             compose.onNodeWithText("設定").assertExists()
             compose.waitUntil(5_000) { hasBars(updated.window, light = false) }
+            compose.runOnIdle { updated.onBackPressedDispatcher.onBackPressed() }
+            compose
+                .onNodeWithContentDescription(updated.getString(ChatListR.string.chat_list_title))
+                .assertExists()
         } finally {
             try {
                 controller.pause().stop().destroy()

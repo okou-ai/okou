@@ -189,6 +189,51 @@ class MainActivityStartupTest {
     }
 
     @Test
+    fun detectsAnInitialRestartThroughLocalHelpersAndFixtureConfiguration() {
+        val errors =
+            checkSource(
+                """
+                private fun environment(nonTouch: Boolean, scale: Float?, recreate: Boolean = true, block: () -> Unit) {
+                    fun launch() = releaseLatches(gate) {
+                        if (recreate) recreate()
+                        block()
+                    }
+                    fun scaled() = if (scale != null) withTestFontScale(scale) { launch() } else launch()
+                    if (nonTouch) withTouchMode(false) { scaled() } else scaled()
+                }
+                @Test fun mention() = withTouchMode(false) {
+                    val title = "Chat"
+                    val app = compose.activity.application as ExampleApplication
+                    app.fixture.listEvent = { rename(title) }
+                    recreate()
+                    checkMention()
+                }
+                @Test fun restored() = withTouchMode(false) {
+                    val input = openEditor()
+                    recreate()
+                    checkRestored(input)
+                }
+                private fun optional(recreate: Boolean = false) {
+                    fun launch() = releaseLatches(gate) { if (recreate) recreate() }
+                    withTouchMode(false) { launch() }
+                }
+                @Test fun edited() = withTouchMode(false) {
+                    fixture.listEvent = { rename("Updated") }
+                    edit()
+                    recreate()
+                    checkDraft()
+                }
+                """,
+            )
+        assertEquals(
+            listOf("environment", "mention"),
+            errors.map {
+                it.substringAfter("Example.").substringBefore(" recreates")
+            },
+        )
+    }
+
+    @Test
     fun rejectsKeyboardAnnotationWithoutTheLaunchRule() {
         val other =
             psi.createFile("class Other { @Test @KeyboardInput fun ignored() = checkFocus() }")
