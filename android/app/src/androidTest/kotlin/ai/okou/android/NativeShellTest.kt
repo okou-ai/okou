@@ -102,6 +102,15 @@ class NativeShellTest {
             }
             revealSystemAppearance()
             awaitWindowAppearance(light = true)
+
+            // System and Light look identical until the device changes again.
+            openAppearance()
+            selectAppearance(SettingsR.string.appearance_light)
+            mode.nightMode = UiModeManager.MODE_NIGHT_YES
+            awaitActivity("Only the device switches to dark after choosing Light") {
+                it === expectedActivity && isNight(app) && !isNight(it)
+            }
+            awaitWindowAppearance(light = true)
             device.pressBackKey()
             device.awaitChatList(app)
         }
@@ -396,8 +405,8 @@ class NativeShellTest {
     private fun await(description: String, check: () -> Boolean) =
         device.assertEventually(description) { check() }
 
-    private fun isNight(activity: MainActivity): Boolean =
-        activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+    private fun isNight(context: Context): Boolean =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
 
     /** Capture before cleanup; preserve every primary/diagnostic/restoration failure. */
