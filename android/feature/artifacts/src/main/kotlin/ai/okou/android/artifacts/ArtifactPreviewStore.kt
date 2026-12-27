@@ -1555,9 +1555,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         // Image and PDF viewers pin their own source. A directory needs the store's pin
         // until the displayed file is replaced or withdrawn, even if this check fails.
         if (before.content !is ArtifactContent.ReadyFile) read.releaseFile()
+        // A queued refresh can take over a failed first load without ever showing an error.
+        val stillLoading = read.pending && before.content == null && before.problem == null
         val startedAt =
             before.readStartedAt.takeIf {
-                !refresh && (preparedImage != null || preparedPdf || preparedFile)
+                stillLoading || (!refresh && (preparedImage != null || preparedPdf || preparedFile))
             } ?: markContentReadStart(catalog.snapshotClock)
         val job =
             scope.launch(start = CoroutineStart.LAZY) {

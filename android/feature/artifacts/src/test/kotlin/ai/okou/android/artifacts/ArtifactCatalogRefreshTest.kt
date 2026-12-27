@@ -93,9 +93,13 @@ class ArtifactCatalogRefreshTest {
 
     @Test
     fun previewChangesAfterTheLastDispatchTriggerOneFollowUp() =
+        checkPreviewRetries(invalidateLast = true, recover = true)
+
+    @Test
+    fun failedPreviewKeepsItsLoadingClockWhileTheQueuedRefreshIsInFlight() =
         checkPreviewRetries(invalidateLast = true)
 
-    private fun checkPreviewRetries(invalidateLast: Boolean) {
+    private fun checkPreviewRetries(invalidateLast: Boolean, recover: Boolean = false) {
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
         val clock = TestTimeSource()
         withArtifactCatalogModel(catalogChanges = changes, snapshotClock = clock) { api, model, _ ->
@@ -103,6 +107,7 @@ class ArtifactCatalogRefreshTest {
             val started = Channel<Int>(Channel.UNLIMITED)
             val first = CountDownLatch(1)
             val last = CountDownLatch(1)
+            val followUp = CountDownLatch(1)
             api.onPath("/api/artifacts/catalog/$previewId") {
                 val attempt = attempts.incrementAndGet()
                 check(started.trySend(attempt).isSuccess)
@@ -114,16 +119,19 @@ class ArtifactCatalogRefreshTest {
                     2 -> MockResponse().setResponseCode(503)
                     3 -> {
                         check(last.await(8, TimeUnit.SECONDS))
-                        if (invalidateLast) websiteDetail(previewId, "Old", "fixture")
+                        if (recover) websiteDetail(previewId, "Old", "fixture")
                         else MockResponse().setResponseCode(503)
                     }
-                    else -> MockResponse().setResponseCode(403)
+                    else -> {
+                        check(followUp.await(8, TimeUnit.SECONDS))
+                        MockResponse().setResponseCode(403)
+                    }
                 }
             }
             api.onPath("/api/host/sites/fixture/preview") {
                 sitePreviewResponse("https://pv-old.okou.app/")
             }
-            releaseLatches(first, last) {
+            releaseLatches(first, last, followUp) {
                 val preview = model.observePreview(previewId)
                 model.setActive(true, showCatalog = false)
                 model.select(previewId)
@@ -145,6 +153,17 @@ class ArtifactCatalogRefreshTest {
                     runCurrent()
                 }
                 last.countDown()
+                if (invalidateLast) {
+                    assertEquals(4, started.receive())
+                    val loading = checkNotNull(preview.value)
+                    if (recover) {
+                        assertTrue(loading.content is ArtifactContent.HostedWeb)
+                    } else {
+                        assertAllNull(loading.content, loading.problem)
+                        assertEquals(initial, loading.readStartedAt)
+                    }
+                }
+                followUp.countDown()
                 val settled = checkNotNull(preview.first { it?.problem != null })
                 val expected =
                     if (invalidateLast) ArtifactProblem.Denied else ArtifactProblem.Temporary

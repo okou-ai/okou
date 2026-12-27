@@ -137,8 +137,10 @@ failures.
     from chat or Search without a visible catalog. When the source is unknown,
     including images opened inside a document, recheck on artifact changes.
     A scheduled retry covers changes received during its wait without
-    restarting the delay or the skeleton timer. Keep a readable archive or
-    SQLite listing available during the check and after a temporary failure.
+    restarting the delay or the skeleton timer. If a queued refresh takes over
+    a failed first load, keep the skeleton on its original schedule. Keep a
+    readable archive or SQLite listing available during the check and after
+    a temporary failure.
     Clear it when access is revoked or the underlying file changes.
   - **Hosted websites and presentations:** Render both hosted websites and
     hosted HTML presentations live inside the same isolated full-viewport web
