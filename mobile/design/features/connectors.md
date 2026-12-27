@@ -316,6 +316,10 @@ cancel, or exit.
 ### Platform differences (Authorization)
 
 - **Android:**
+  - While built-in authorization is pending, keep the last confirmed account
+    data visible. On cancellation, refresh the overview and the selected
+    service's account list once each if their reads were interrupted or
+    deferred. Resume only for the current selection when the screen is active.
   - Connect, Add, Reconnect, and Update permissions open one
     [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
     headed by action, service, and known account name. Single methods open

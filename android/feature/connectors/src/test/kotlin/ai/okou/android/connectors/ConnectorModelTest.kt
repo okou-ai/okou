@@ -173,6 +173,11 @@ internal abstract class ConnectorModelTestFixture {
         setOpen(true)
     }
 
+    protected fun ConnectorModel.invalidateTarget(
+        target: Target,
+        accountAccessChanged: Boolean = false,
+    ) = invalidateRealtime(setOf(target), accountAccessChanged, resync = false)
+
     protected suspend fun ConnectorModel.awaitProblem(problem: Problem) = await {
         it.action?.problem == problem && !it.action.busy
     }
@@ -780,6 +785,104 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
+    @Test
+    fun cancellingAuthorizationCoalescesAccountChangesReceivedDuringTheAttempt() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            repeat(2) { model.invalidateTarget(calendarTarget) }
+
+            dismissAndVerifyCalendarRefresh(fixture, model, readsBeforeDismissal = 1)
+        }
+
+    @Test
+    fun cancellingAuthorizationResumesInterruptedAccountRefreshesWithExistingData() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            val started = CountDownLatch(2)
+            val release = CountDownLatch(1)
+            fixture.overviewReplyStarted = started
+            fixture.overviewReplyGate = release
+            fixture.onAccountListReply = { started.signalAndAwait { release.await() } }
+            releaseLatches(release) {
+                fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+                model.invalidateTarget(calendarTarget)
+                started.awaitReady()
+                model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            }
+
+            dismissAndVerifyCalendarRefresh(fixture, model, readsBeforeDismissal = 2)
+        }
+
+    private suspend fun dismissAndVerifyCalendarRefresh(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        readsBeforeDismissal: Int,
+    ) {
+        val pending = model.uiState.value
+        assertNotNull(pending.currentAccount(CONNECTOR_CALENDAR_PRIMARY))
+        assertEquals(2, pending.connected.data?.get(calendarTarget)?.accounts?.size)
+        assertEachCount(
+            readsBeforeDismissal,
+            fixture.scopedAccountReads(),
+            fixture.overviewRequests.get(),
+        )
+
+        model.dismissAction()
+
+        val refreshed = model.await {
+            it.connected.confirmedAt != pending.connected.confirmedAt &&
+                it.accounts.data?.singleOrNull()?.id == CONNECTOR_CALENDAR_SECONDARY
+        }
+        assertAllNull(refreshed.action, refreshed.currentAccount(CONNECTOR_CALENDAR_PRIMARY))
+        val remaining = refreshed.accountsFor(calendarTarget).single()
+        assertEquals(CONNECTOR_CALENDAR_SECONDARY, remaining.id)
+        assertEquals(
+            remaining.id,
+            refreshed.connected.data?.get(calendarTarget)?.accounts?.singleOrNull()?.id,
+        )
+        assertEachCount(
+            readsBeforeDismissal + 1,
+            fixture.scopedAccountReads(),
+            fixture.overviewRequests.get(),
+        )
+        assertEquals(1, fixture.oauthStartRequests.get())
+    }
+
+    @Test
+    fun cancellingAuthorizationAfterAnotherServiceChangesOnlyRefreshesTheOverview() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.await {
+                it.accountsFor(slackTarget).singleOrNull()?.status == AccountStatus.Reauthorize
+            }
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            model.invalidateTarget(slackTarget)
+            model.dismissAction()
+
+            val updated = model.await { it.connected.data?.containsKey(slackTarget) == false }
+            assertEquals(2, updated.accountsFor(calendarTarget).size)
+            assertEquals(1, fixture.scopedAccountReads())
+            assertEquals(2, fixture.overviewRequests.get())
+        }
+
+    @Test
+    fun switchingServicesDuringAuthorizationRefreshesTheOverviewWithoutReopeningTheOldList() =
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
+            model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            model.invalidateTarget(calendarTarget)
+            model.select(slackTarget)
+
+            val updated = model.await {
+                it.accounts.data?.singleOrNull()?.id == CONNECTOR_SLACK_ACCOUNT &&
+                    it.connected.data?.get(calendarTarget)?.accounts?.size == 1
+            }
+            assertEquals(slackTarget, updated.target)
+            assertNull(updated.action)
+            assertEachCount(1, fixture.scopedAccountReads(), fixture.scopedAccountReads("slack"))
+            assertEquals(2, fixture.overviewRequests.get())
+        }
+
     @Test
     fun cancellingAuthorizationResumesDirectoryAndReopenedDetailReads() {
         val reply = CountDownLatch(1)
