@@ -4,7 +4,7 @@ import {
   computerSectionClassName,
 } from "./computer-section.tsx";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
-import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
+import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";

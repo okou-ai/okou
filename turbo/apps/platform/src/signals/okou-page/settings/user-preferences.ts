@@ -5,7 +5,7 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
+import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
@@ -13,17 +13,22 @@ import { accept } from "../../../lib/accept.ts";
 type WorkspacePreferences = ReturnType<typeof workspacePreferences>;
 
 interface ConfirmedPreferences {
-  readonly client: ApiClientFactory;
-  readonly initialRead: Promise<WorkspacePreferences>;
+  readonly scope: symbol;
+  readonly revision: number;
   readonly fields: Partial<WorkspacePreferences>;
 }
 
 interface PendingPreferenceSaves {
-  readonly client: ApiClientFactory;
+  readonly scope: symbol;
   readonly writes: readonly ReadonlySet<string>[];
   readonly reconcile: boolean;
 }
 
+// Keep the identity of the client without retaining credentials or outstanding reads.
+const preferenceScope$ = computed((get) => {
+  get(apiClient$);
+  return Symbol();
+});
 const confirmedPreferences$ = state<ConfirmedPreferences | null>(null);
 const pendingPreferenceSaves$ = state<PendingPreferenceSaves | null>(null);
 const preferenceReadRevision$ = state(0);
@@ -82,11 +87,11 @@ const initialUserPreferences$ = computed(async (get) => {
 });
 
 export const userPreferences$ = computed(async (get) => {
-  const client = get(apiClient$);
   const confirmed = get(confirmedPreferences$);
-  const initialRead = get(initialUserPreferences$);
-  const initial = await initialRead;
-  return confirmed?.client === client && confirmed.initialRead === initialRead
+  const scope = get(preferenceScope$);
+  const revision = get(preferenceReadRevision$);
+  const initial = await get(initialUserPreferences$);
+  return confirmed?.scope === scope && confirmed.revision === revision
     ? { ...initial, ...confirmed.fields }
     : initial;
 });
@@ -141,6 +146,8 @@ export const updateUserPreferenceWithOptions$ = command(
     signal.throwIfAborted();
     const createClient = get(apiClient$);
     const initialRead = get(initialUserPreferences$);
+    const scope = get(preferenceScope$);
+    const revision = get(preferenceReadRevision$);
     const assertCurrent = options.assertCurrent;
     const client = createClient(userPreferencesContract, {
       getTokenGuard:
@@ -155,10 +162,10 @@ export const updateUserPreferenceWithOptions$ = command(
     });
     const write = new Set(fields);
     const pending = get(pendingPreferenceSaves$);
-    const scoped = pending?.client === createClient ? pending : null;
+    const scoped = pending?.scope === scope ? pending : null;
     const writes = scoped?.writes ?? [];
     set(pendingPreferenceSaves$, {
-      client: createClient,
+      scope,
       writes: [...writes, write],
       reconcile:
         Boolean(scoped?.reconcile) ||
@@ -188,11 +195,10 @@ export const updateUserPreferenceWithOptions$ = command(
       ) {
         const previous = get(confirmedPreferences$);
         set(confirmedPreferences$, {
-          client: createClient,
-          initialRead,
+          scope,
+          revision,
           fields: {
-            ...(previous?.client === createClient &&
-            previous.initialRead === initialRead
+            ...(previous?.scope === scope && previous.revision === revision
               ? previous.fields
               : {}),
             ...confirmed,
@@ -202,7 +208,7 @@ export const updateUserPreferenceWithOptions$ = command(
     })();
     await save.finally(() => {
       const current = get(pendingPreferenceSaves$);
-      if (current?.client === createClient) {
+      if (current?.scope === scope) {
         const remaining = current.writes.filter((entry) => {
           return entry !== write;
         });

@@ -3,7 +3,7 @@ import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startPasskeyCheck$ } from "./onboarding-passkey.ts";
-import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
+import { reloadOnboardingCapabilities$ } from "./onboarding-capabilities.ts";
 import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
@@ -190,7 +190,7 @@ function createSourcesFirstPageSetup(
     }
 
     if (config.step === "capabilities") {
-      set(startOnboardingCapabilitiesDiscovery$, signal);
+      set(reloadOnboardingCapabilities$);
       set(startPasskeyCheck$, signal);
     }
     // The two plans share the final route, but only the standard plan

@@ -11,8 +11,7 @@ import {
 export type OnboardingCapability = PaidToolSettings | DataFamilySettings;
 
 const onboardingCatalog = createPaidToolsCatalogSignals();
-export const startOnboardingCapabilitiesDiscovery$ =
-  onboardingCatalog.startDiscovery$;
+export const reloadOnboardingCapabilities$ = onboardingCatalog.reload$;
 
 /** The same member preferences as Settings, without requiring an open dialog. */
 const onboardingPaidTools$ = computed(async (get) => {

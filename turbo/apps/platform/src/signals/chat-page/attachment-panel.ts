@@ -149,7 +149,7 @@ export const setupAttachmentPanel$ = command(
     panel: ThreadPanelSignals,
     signal: AbortSignal,
   ) => {
-    set(panel.artifactDetails.restartRequests$, signal);
+    set(panel.artifactDetails.reload$);
     const ref = await set(resolveAttachment$, threadId, id, panel, signal);
     signal.throwIfAborted();
     if (ref) {

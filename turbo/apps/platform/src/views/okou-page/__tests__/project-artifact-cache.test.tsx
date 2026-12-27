@@ -5,14 +5,11 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import type { ChatThreadSnapshotProjection } from "@okouai/api-contracts/contracts/chat-threads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import {
-  createTestRuntime,
-  testContext,
-} from "../../../signals/__tests__/test-helpers.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   continuitySidebarLink,
@@ -553,13 +550,13 @@ test("Rapidly replacing a partial directory search retires the previous keyword"
   const { atlas, first, pageOptions } = artifactWorkspace(958);
   const older = artifact("Orchid plan", first);
   const newer = artifact("Nimbus report", first);
-  const searching = context.mocks.deferred<AbortSignal>();
+  const searching = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
     artifactMentionCandidatesContract.list,
-    async ({ query, request, respond }) => {
+    async ({ query, respond }) => {
       if (query.keyword === "Orchid") {
-        searching.resolve(request.signal);
+        searching.resolve();
         await release.promise;
       }
       return respond(200, {
@@ -575,29 +572,31 @@ test("Rapidly replacing a partial directory search retires the previous keyword"
   const editor = await findComposerEditor();
   try {
     await fill(editor, "@Orchid");
-    const pending = await searching.promise;
+    await searching.promise;
     await fill(editor, "@Nimbus");
     await findArtifactMenu(newer.title);
-    expect(pending.aborted).toBeTruthy();
   } finally {
-    release.resolve();
+    await act(() => {
+      release.resolve();
+      return release.promise;
+    });
   }
   await userEvent.setup({ delay: null }).keyboard("{Enter}");
   expect(editor).toHaveTextContent(newer.title);
   expect(editor).not.toHaveTextContent(older.title);
 });
 
-const directoryRuntime = createTestRuntime(context);
-
 test.each(["directory", "keyword search"] as const)(
-  "The Project %s request ends when the application exits",
+  "A late Project %s cannot expose a previous session’s files in the mention menu",
   async (phase) => {
-    const { first, atlas, pageOptions } = artifactWorkspace(959);
-    const reading = context.mocks.deferred<AbortSignal>();
+    const { first, sibling, atlas, pageOptions } = artifactWorkspace(959);
+    const reading = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
+    const older = artifact("Atlas original", first);
+    let replaced = false;
     context.mocks.api(
       artifactMentionCandidatesContract.list,
-      async ({ query, request, respond, withSignal }) => {
+      async ({ query, respond }) => {
         if (phase === "keyword search" && !query.keyword) {
           return respond(200, {
             projectId: atlas.id,
@@ -605,31 +604,50 @@ test.each(["directory", "keyword search"] as const)(
             nextCursor: "another-page",
           });
         }
-        reading.resolve(request.signal);
-        await withSignal(release.promise);
+        const previous = !replaced;
+        if (previous) {
+          reading.resolve();
+          await release.promise;
+        }
         return respond(200, {
           projectId: atlas.id,
-          artifacts: [],
+          artifacts: previous ? [older] : [],
           nextCursor: null,
         });
       },
     );
-    await setupPage({
-      context: directoryRuntime,
-      ...pageOptions,
-      path: "/chats/" + first.id,
-    });
+    const text = phase === "directory" ? "Find @" : "Find @Atlas";
+    await setupPage({ context, ...pageOptions, path: "/chats/" + first.id });
     try {
+      const editor = await findComposerEditor();
+      await fill(editor, text);
+      await reading.promise;
+      replaced = true;
+      const clerk = context.mocks.clerk();
+      act(() => {
+        clerk.user(pageOptions.auth.user, {
+          id: "new-project-session",
+          token: "new",
+        });
+        clerk.stateChanged();
+      });
       await fill(
         await findComposerEditor(),
-        phase === "directory" ? "Find @" : "Find @Nimbus",
+        phase === "directory" ? "Review @" : "Review @Atlas",
       );
-      const request = await reading.promise;
-      expect(request.aborted).toBeFalsy();
-      directoryRuntime.dispose();
-      expect(request.aborted).toBeTruthy();
+      const menu = await screen.findByTestId("chat-thread-suggestion-menu");
+      await within(menu).findByText(sibling.title!);
     } finally {
-      release.resolve();
+      await act(() => {
+        release.resolve();
+        return release.promise;
+      });
     }
+    const menu = screen.getByTestId("chat-thread-suggestion-menu");
+    expect(within(menu).queryByText(older.title)).toBeNull();
+    click(within(menu).getByText(sibling.title!));
+    await expect(findComposerEditor()).resolves.toHaveTextContent(
+      sibling.title!,
+    );
   },
 );

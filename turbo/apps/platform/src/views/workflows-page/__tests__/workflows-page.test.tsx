@@ -503,15 +503,15 @@ test("enabling a Gmail trigger keeps its inbox separate from new rules and reset
   ]);
 });
 
-test("closing a Gmail rule aborts its inbox load and a late response leaves the next choice intact", async () => {
+test("a late inbox response from a closed Gmail rule leaves the next choice intact", async () => {
   const { base } = directory();
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
     workflowAutomationsContract.gmailMailboxes,
-    async ({ request, respond }) => {
+    async ({ respond }) => {
       if (!started.settled()) {
-        started.resolve(request.signal);
+        started.resolve();
         await release.promise;
         return respond(200, {
           mailboxes: [
@@ -537,15 +537,11 @@ test("closing a Gmail rule aborts its inbox load and a late response leaves the 
   );
   await openReviewedAutomations(base);
   await chooseAutomation("Email", "Gmail new message");
-  const request = await started.promise;
-  expect(request.aborted).toBeFalsy();
+  await started.promise;
   await expect(
     findAction("button", "Add Gmail automation"),
   ).resolves.toBeDisabled();
   await userEvent.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(request.aborted).toBeTruthy();
-  });
   await chooseAutomation("Email", "Gmail label applied");
   const mailbox = await screen.findByLabelText("ops@example.com");
   const add = await findAction("button", "Add label automation");

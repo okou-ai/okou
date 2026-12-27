@@ -4,7 +4,7 @@ paths:
   - turbo/apps/platform/src
   - turbo/packages/ui/src
 keywords:
-  - \bonRef\(
+  - \bonRef\s*(?:<[^()]*>)?\s*\(
 ---
 
 Most `onRef` uses are a bad smell: a render effect doing what a command should

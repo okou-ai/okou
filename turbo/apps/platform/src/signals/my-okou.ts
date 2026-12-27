@@ -10,7 +10,6 @@ import { sessionStorageSignals } from "./external/session-storage.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
-import { onRef } from "./utils.ts";
 
 const draftSchema = object({
   content: string(),
@@ -199,8 +198,8 @@ export const myOkouSignals$ = computed(async (get) => {
 
 export type MyOkouSignals = ReturnType<typeof createMyOkouSignals>;
 
-export const myOkouSectionRef$ = onRef(
-  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+export const watchMyInstructions$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
     const signals = await get(myOkouSignals$);
     signal.throwIfAborted();
     set(signals.retry$);
@@ -216,5 +215,5 @@ export const myOkouSectionRef$ = onRef(
       },
       { signal },
     );
-  }),
+  },
 );

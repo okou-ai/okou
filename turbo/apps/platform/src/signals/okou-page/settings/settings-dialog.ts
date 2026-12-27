@@ -1,3 +1,10 @@
+import type { AuditFilters } from "../../audit-page/audit-page-model.ts";
+import { watchMyInstructions$ } from "../../my-okou.ts";
+import {
+  prepareAuditHistory$,
+  enterAuditSection$,
+  closeAuditSection$,
+} from "../../audit-page/audit-page-signals.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -22,11 +29,11 @@ import {
   updateSearchParams$,
 } from "../../route.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
-import { resetSignal } from "../../utils.ts";
+import { detach, Reason, resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
 import { reloadConnectorCatalogRelease$ } from "./connector-catalog-release.ts";
-import { startPaidToolsCatalogDiscovery$ } from "./paid-tools-catalog.ts";
+import { reloadPaidToolsCatalog$ } from "./paid-tools-catalog.ts";
 import {
   markSettingsDialogSessionReleased$,
   markSettingsDialogSessionStarted$,
@@ -131,8 +138,32 @@ export const myOkouTab$ = computed((get) => {
     : "proactive";
 });
 
+const resetSection$ = resetSignal();
+const stopSection$ = command(({ set }) => {
+  set(resetSection$);
+  set(closeAuditSection$);
+});
+const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
+  set(stopSection$);
+  const section = get(internalActiveSection$);
+  if (section === "access-history") {
+    // The section owns the list and its retry UI. Loading filter options
+    // must not block opening Settings or reject its route setup.
+    detach(
+      set(enterAuditSection$, set(resetSection$, signal)),
+      Reason.Daemon,
+      "Remember visible audit resources",
+    );
+  } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
+    detach(
+      set(watchMyInstructions$, set(resetSection$, signal)),
+      Reason.Daemon,
+      "Watch personal instructions",
+    );
+  }
+});
 export const setMyOkouTab$ = command(
-  ({ get, set }, tab: "instructions" | "proactive") => {
+  ({ get, set }, tab: "instructions" | "proactive", signal: AbortSignal) => {
     const params = new URLSearchParams(get(searchParams$));
     if (tab === "instructions") {
       params.set("focus", "instructions");
@@ -140,6 +171,7 @@ export const setMyOkouTab$ = command(
       params.delete("focus");
     }
     set(replaceSearchParams$, params, get(historyState$), get(hash$));
+    set(enterSection$, signal);
   },
 );
 
@@ -180,12 +212,14 @@ export const setSettingsActiveSection$ = command(
       setSettingsSectionParam(params, section);
       set(updateSearchParams$, params);
     }
+    set(enterSection$, signal);
   },
 );
 
 export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
     set(setInviteDialogOpen$, false);
+    set(stopSection$);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -243,6 +277,7 @@ export const openSettingsUsagePackUpgrade$ = command(
 );
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
+  set(stopSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
   set(markSettingsDialogSessionReleased$);
@@ -258,6 +293,7 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
   set(clearBillingEntry$);
+  set(stopSection$);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 
@@ -318,7 +354,7 @@ export const setSettingsDialogOpen$ = command(
       });
       const actionSignal = set(resetSettingsActionSignal$, pageSignal);
       set(internalSettingsActionSignal$, actionSignal);
-      set(startPaidToolsCatalogDiscovery$, actionSignal);
+      set(reloadPaidToolsCatalog$);
     }
     if (get(settingsDialogSessionActive$)) {
       set(internalSettingsDialogOpen$, true);
@@ -344,6 +380,7 @@ export const setSettingsDialogOpen$ = command(
       set(reloadIndexedDbDiagnostics$);
     }
     set(internalSettingsDialogOpen$, true);
+    set(enterSection$, modalSignal);
     await set(initProfileName$, modalSignal);
     pageSignal.throwIfAborted();
     modalSignal.throwIfAborted();
@@ -437,5 +474,13 @@ export const checkUnifiedSettingsParam$ = command(
       set(clearBillingScrollTarget$);
     }
     await set(setSettingsDialogOpen$, true, signal);
+  },
+);
+
+/** Open Settings on the history, filtered to what the caller points at. */
+export const openAuditHistory$ = command(
+  ({ set }, filters: Partial<AuditFilters>, signal: AbortSignal) => {
+    set(prepareAuditHistory$, filters);
+    return set(openSettingsDialogAt$, "access-history", signal);
   },
 );

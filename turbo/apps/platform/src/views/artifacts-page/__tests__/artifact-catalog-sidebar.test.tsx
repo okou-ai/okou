@@ -148,7 +148,7 @@ test("A routed website preview opens in the sidebar and Close returns to its cat
   expect(getButtonByName("Preview Release website")).toBeEnabled();
 });
 
-test("Switching catalog websites cancels the previous domain read and shows the selected site's permissions", async () => {
+test("Switching catalog websites keeps a late domain read from changing the selected site's permissions", async () => {
   const first = artifact({
     id: "a0000000-0000-4000-a000-000000000e41",
     kind: "hosted-site",
@@ -171,7 +171,7 @@ test("Switching catalog websites cancels the previous domain read and shows the 
     };
   });
   const began = context.mocks.deferred<void>();
-  const aborted = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [first, second], nextCursor: null });
   });
@@ -219,34 +219,24 @@ test("Switching catalog websites cancels the previous domain read and shows the 
       revision: null,
     });
   });
-  context.mocks.api(
-    hostContract.siteDomains,
-    async ({ request, params, respond }) => {
-      if (params.siteId === first.id) {
-        request.signal.addEventListener(
-          "abort",
-          () => {
-            aborted.resolve();
-          },
-          { once: true },
-        );
-        began.resolve();
-        await aborted.promise;
-      }
-      const site = sites.find((site) => {
-        return site.siteId === params.siteId;
-      })!;
-      return respond(200, {
-        siteId: site.siteId,
-        defaultUrl: site.url,
-        effectiveUrl: site.url,
-        selectedDomainId: null,
-        revision: "00000000-0000-4000-8000-000000000053",
-        allowed: true,
-        domains: [],
-      });
-    },
-  );
+  context.mocks.api(hostContract.siteDomains, async ({ params, respond }) => {
+    if (params.siteId === first.id) {
+      began.resolve();
+      await release.promise;
+    }
+    const site = sites.find((site) => {
+      return site.siteId === params.siteId;
+    })!;
+    return respond(200, {
+      siteId: site.siteId,
+      defaultUrl: site.url,
+      effectiveUrl: site.url,
+      selectedDomainId: null,
+      revision: "00000000-0000-4000-8000-000000000053",
+      allowed: true,
+      domains: [],
+    });
+  });
   await setupPage({
     context,
     path: "/artifacts?tab=hosted-site",
@@ -272,7 +262,6 @@ test("Switching catalog websites cancels the previous domain read and shows the 
   });
 
   click(getButtonByName("Preview Second website"));
-  await aborted.promise;
   const selectedPreview = await screen.findByTestId("artifact-sidebar");
   await waitFor(() => {
     expect(within(selectedPreview).getByText(second.title)).toBeInTheDocument();
@@ -281,6 +270,10 @@ test("Switching catalog websites cancels the previous domain read and shows the 
   click(getButtonByName("Share artifact", selectedPreview));
   const secondMenu = await screen.findByRole("dialog", {
     name: "Share artifact",
+  });
+  await act(() => {
+    release.resolve();
+    return release.promise;
   });
   expect(
     within(secondMenu).getByRole("combobox", { name: "Who can access" }),

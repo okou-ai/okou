@@ -7,7 +7,7 @@ import { workflowAutomationsContract } from "@okouai/api-contracts/client/workfl
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
   connectBuiltinConnectorOAuthAuthCode$,
@@ -45,6 +45,7 @@ export const gmailEnableTarget$ = computed((get) => {
   return get(target$);
 });
 export const selectGmailEnable$ = command(({ set }, id: string | null) => {
+  set(enableGmailTrigger.reset$);
   set(target$, id);
 });
 
@@ -53,15 +54,19 @@ export interface GmailOptions {
   readonly oauth: GmailSelection["oauth"];
 }
 
-const loadOptions$ = command(
-  async ({ get }, signal: AbortSignal): Promise<GmailOptions> => {
+export const hiddenMailbox$ = computed(() => {
+  return Promise.resolve<GmailOptions | null>(null);
+});
+function mailboxForm() {
+  const revision$ = state(0);
+  const options$ = computed(async (get): Promise<GmailOptions> => {
+    get(revision$);
     const client = get(apiClient$)(workflowAutomationsContract);
     const result = await accept(
-      client.gmailMailboxes({ fetchOptions: { cache: "no-store", signal } }),
+      client.gmailMailboxes({ fetchOptions: { cache: "no-store" } }),
       [200],
-      signal,
     );
-    signal.throwIfAborted();
+
     const { mailboxes } = result.body;
     const needsAuth =
       !mailboxes.length ||
@@ -69,34 +74,20 @@ const loadOptions$ = command(
         return item.action !== "use";
       });
     const oauth = needsAuth ? await get(gmailOAuth$) : null;
-    signal.throwIfAborted();
-    return { mailboxes, oauth };
-  },
-);
 
-function mailboxForm() {
-  const options$ = state<Promise<GmailOptions> | null>(null);
+    return { mailboxes, oauth };
+  });
   const selectedId$ = state<string | null>(null);
-  const reset$ = resetSignal();
-  const mount$ = onRef(
-    command(({ set }, _el: HTMLDivElement, signal: AbortSignal) => {
-      set(options$, set(loadOptions$, signal));
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(options$, null);
-          set(selectedId$, null);
-          set(reset$);
-        },
-        { once: true },
-      );
-    }),
-  );
-  const authorize$ = gmailAuthorization(reset$);
+  const resetAuthorization$ = resetSignal();
+  const authorize$ = gmailAuthorization(resetAuthorization$);
   return {
-    mount$,
-    options$: computed((get) => {
-      return get(options$);
+    options$,
+    reset$: command(({ set }) => {
+      set(resetAuthorization$);
+      set(selectedId$, null);
+      set(revision$, (n) => {
+        return n + 1;
+      });
     }),
     selectedId$: computed((get) => {
       return get(selectedId$);

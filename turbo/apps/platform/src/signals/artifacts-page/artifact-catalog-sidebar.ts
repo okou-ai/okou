@@ -7,11 +7,7 @@ import {
   createCatalogArtifactPreviewSignals,
   createCatalogPreviewSessionsRefresh$,
 } from "./artifact-catalog-preview.ts";
-import {
-  createCatalogSelectionSignals,
-  libraryDetailRequest,
-  type LibraryDetailRequest,
-} from "./create-artifact-catalog-signals.ts";
+import { createCatalogSelectionSignals } from "./create-artifact-catalog-signals.ts";
 
 import { favoritePreview$, libraryArtifactId$ } from "./artifact-location.ts";
 /** The org-wide catalog owns a preview without inventing a chat thread. */
@@ -21,7 +17,7 @@ export function createArtifactCatalogSidebarSignals() {
   const resetOpenSignal$ = resetSignal();
   const imageCanvas = createZoomableImageCanvasSignals();
   const diagram = createArtifactDiagramPreviewSignals();
-  const detailRequest$ = state<LibraryDetailRequest | null>(null);
+
   const readOwner$ = command(({ get }) => {
     const session = get(session$);
     return session?.id === get(libraryArtifactId$)
@@ -30,7 +26,7 @@ export function createArtifactCatalogSidebarSignals() {
   });
   const catalog = createCatalogSelectionSignals(libraryArtifactId$, {
     reloadVersion$: state(0),
-    detailRequest$,
+    favoritePreview$,
   });
   const preview = createCatalogArtifactPreviewSignals(catalog, diagram.open$);
   const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(
@@ -42,7 +38,7 @@ export function createArtifactCatalogSidebarSignals() {
     // Reopening replaces a pending dismissal before its paint can commit.
     const dismissal = set(resetOpenSignal$, signal);
     set(session$, null);
-    set(detailRequest$, null);
+
     set(internalFullscreen$, false);
 
     set(imageCanvas.reset$);
@@ -76,10 +72,7 @@ export function createArtifactCatalogSidebarSignals() {
         set(imageCanvas.reset$);
 
         set(session$, { id: artifactId, ownerSignal: openSignal });
-        const favorite = get(favoritePreview$);
-        set(detailRequest$, () => {
-          return libraryDetailRequest(favorite, openSignal);
-        });
+        set(catalog.reloadSelectedArtifactDetail$);
         const detail = await get(catalog.selectedArtifactDetail$);
         signal.throwIfAborted();
         openSignal.throwIfAborted();

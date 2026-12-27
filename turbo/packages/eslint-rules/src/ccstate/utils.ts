@@ -25,6 +25,8 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
 const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
   "no-get-signal":
     "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#asynchronous-ownership",
+  "no-client-in-state":
+    "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#pure-reads",
   "no-state-return":
     "https://github.com/okou-ai/okou/blob/main/docs/app/platform-ccstate.md#writable-state-in-function-results",
   "no-multi-command-in-handler":

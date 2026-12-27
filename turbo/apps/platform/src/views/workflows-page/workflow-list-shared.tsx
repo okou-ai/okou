@@ -1,8 +1,9 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
 import { Avatar } from "@base-ui/react/avatar";
-import { useLoadable, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
   WorkflowOwnerProfile,
@@ -515,8 +516,9 @@ export function WorkflowRowIcon({
 /** Opens the import skills dialog. */
 export function useImportSkills(): () => void {
   const openSkillImportDialog = useSet(openSkillImportDialog$);
+  const pageSignal = useGet(pageSignal$);
   return () => {
-    openSkillImportDialog();
+    detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
   };
 }
 

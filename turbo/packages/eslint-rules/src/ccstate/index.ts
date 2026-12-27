@@ -44,6 +44,7 @@
  */
 
 import signalDollarSuffix from "./rules/signal-dollar-suffix.ts";
+import noClientInState from "./rules/no-client-in-state.ts";
 import noStateReturn from "./rules/no-state-return.ts";
 import noExportState from "./rules/no-export-state.ts";
 import signalCheckAwait from "./rules/signal-check-await.ts";
@@ -100,6 +101,7 @@ const plugin = {
   },
   rules: {
     "signal-dollar-suffix": signalDollarSuffix,
+    "no-client-in-state": noClientInState,
     "no-state-return": noStateReturn,
     "no-export-state": noExportState,
     "signal-check-await": signalCheckAwait,

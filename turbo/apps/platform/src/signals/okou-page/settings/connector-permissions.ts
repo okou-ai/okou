@@ -9,7 +9,7 @@ import { connectorPermissionsContract } from "@okouai/api-contracts/client/conne
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
-import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
+
 import type { PlatformConnectorPermissionMetadata } from "../../connector-domain.ts";
 import { onRef, resetSignal } from "../../utils.ts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -28,15 +28,12 @@ export interface ConnectorPermissionsTarget {
 async function readPermissionMetadata(
   client: ApiClientFactory,
   entry: ConnectorPermissionsTarget,
-  signal: AbortSignal,
 ): Promise<PlatformConnectorPermissionMetadata | null> {
   const result = await accept(
     client(connectorCatalogContract).permissions({
       params: { connectorSlug: entry.target.connectorSlug },
-      fetchOptions: { signal },
     }),
     [200, 404],
-    signal,
   );
   return result.status === 200 &&
     result.body.permissions.connectorSlug === entry.target.connectorSlug
@@ -44,61 +41,34 @@ async function readPermissionMetadata(
     : null;
 }
 
-function permissionRequests(
+async function readPermissionSnapshot(
+  client: ApiClientFactory,
   entry: ConnectorPermissionsTarget,
-  ownerSignal: AbortSignal,
-) {
+  owner: symbol,
+): Promise<PermissionDrawerSnapshot | null> {
+  const [result, metadata] = await Promise.all([
+    accept(
+      client(connectorPermissionsContract).get({
+        query: entry.target,
+      }),
+      [200],
+    ),
+    readPermissionMetadata(client, entry),
+  ]);
+
+  if (!metadata) {
+    return null;
+  }
   return {
-    async read(
-      client: ApiClientFactory,
-      owner: symbol,
-    ): Promise<PermissionDrawerSnapshot | null> {
-      const [result, metadata] = await Promise.all([
-        accept(
-          client(connectorPermissionsContract).get({
-            query: entry.target,
-            fetchOptions: { signal: ownerSignal },
-          }),
-          [200],
-          ownerSignal,
-        ),
-        readPermissionMetadata(client, entry, ownerSignal),
-      ]);
-      ownerSignal.throwIfAborted();
-      if (!metadata) {
-        return null;
-      }
-      return {
-        owner,
-        metadata,
-        grants: result.body.grants.map((grant) => {
-          return { ...grant, connectorSlug: metadata.connectorSlug };
-        }),
-      };
-    },
-    save: (
-      client: ApiClientFactory,
-      body: ApplyConnectorPermissions,
-      parentSignal: AbortSignal,
-    ) => {
-      const signal = AbortSignal.any([ownerSignal, parentSignal]);
-      return accept(
-        client(connectorPermissionsContract).apply({
-          body,
-          fetchOptions: { signal },
-        }),
-        [200, 400],
-        signal,
-      );
-    },
+    owner,
+    metadata,
+    grants: result.body.grants.map((grant) => {
+      return { ...grant, connectorSlug: metadata.connectorSlug };
+    }),
   };
 }
 
-/** `dismiss$` closes the owner's surface once the rules are saved. */
-export function createConnectorPermissionsSignals(
-  entry: ConnectorPermissionsTarget,
-  dismiss$: Command<void, []>,
-) {
+function createDialogFocus() {
   const dialogElement$ = state<HTMLElement | null>(null);
   const bindDialog$ = onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -117,24 +87,32 @@ export function createConnectorPermissionsSignals(
   const initialFocus$ = command(({ get }) => {
     return get(dialogElement$) ?? false;
   });
-  const openRequests$ = state<ReturnType<typeof permissionRequests> | null>(
-    null,
-  );
-  const requests$ = computed((get) => {
-    const requests = get(openRequests$);
-    // A session switch starts a new draft even on the same connector.
+  return { bindDialog$, initialFocus$ };
+}
+
+/** `dismiss$` closes the owner's surface once the rules are saved. */
+export function createConnectorPermissionsSignals(
+  entry: ConnectorPermissionsTarget,
+  dismiss$: Command<void, []>,
+) {
+  const visit$ = state<symbol | null>(null);
+  const owner$ = computed((get) => {
     get(authenticatedSessionKey$);
-    return requests ? { ...requests, owner: Symbol() } : null;
+    return get(visit$) ? Symbol() : null;
   });
   const resetOwner$ = resetSignal();
+  const resetSave$ = resetSignal();
   const revision$ = state(0);
-  const snapshot$ = computed(async (get) => {
-    const requests = get(requests$);
-    get(revision$);
-    return requests
-      ? await requests.read(get(apiClient$), requests.owner)
-      : null;
-  });
+  const snapshot$ = computed(
+    async (get): Promise<PermissionDrawerSnapshot | null> => {
+      const owner = get(owner$);
+      if (!owner) {
+        return null;
+      }
+      get(revision$);
+      return await readPermissionSnapshot(get(apiClient$), entry, owner);
+    },
+  );
   const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(revision$, (revision) => {
       return revision + 1;
@@ -149,7 +127,15 @@ export function createConnectorPermissionsSignals(
   });
   const open$ = command(({ set }, signal: AbortSignal) => {
     const owner = set(resetOwner$, signal);
-    set(openRequests$, permissionRequests(entry, owner));
+    set(visit$, Symbol());
+    owner.addEventListener(
+      "abort",
+      () => {
+        set(resetSave$);
+        set(visit$, null);
+      },
+      { once: true },
+    );
     set(
       setAblyLoop$,
       {
@@ -160,10 +146,6 @@ export function createConnectorPermissionsSignals(
       owner,
     );
   });
-  const close$ = command(({ set }) => {
-    set(resetOwner$);
-    set(openRequests$, null);
-  });
   const save$ = command(
     async (
       { get, set },
@@ -171,8 +153,8 @@ export function createConnectorPermissionsSignals(
       signal: AbortSignal,
     ): Promise<boolean> => {
       const changes = connectorPermissionDraftChanges(args);
-      const requests = get(requests$);
-      if (!requests) {
+      const owner = get(owner$);
+      if (!owner) {
         return false;
       }
       if (permissionChangeRequiresVerification(changes)) {
@@ -185,16 +167,21 @@ export function createConnectorPermissionsSignals(
         return false;
       }
       signal.throwIfAborted();
-      const result = await requests.save(
-        get(apiClient$),
-        {
-          target: entry.target,
-          ...changes,
-        },
-        signal,
+      if (get(owner$) !== owner) {
+        return false;
+      }
+      const saveSignal = set(resetSave$, signal);
+      const result = await accept(
+        get(apiClient$)(connectorPermissionsContract).apply({
+          body: { target: entry.target, ...changes },
+          fetchOptions: { signal: saveSignal },
+        }),
+        [200, 400],
+        saveSignal,
       );
       signal.throwIfAborted();
-      if (get(requests$) !== requests) {
+      saveSignal.throwIfAborted();
+      if (get(owner$) !== owner) {
         return false;
       }
       if (result.status === 400) {
@@ -207,16 +194,16 @@ export function createConnectorPermissionsSignals(
       return true;
     },
   );
-  const permissionDrawer: PermissionDrawerSession = {
-    snapshot$,
-    save$,
-    close$: dismiss$,
-  };
   return {
     open$,
-    close$,
-    permissionDrawer,
-    bindDialog$,
-    initialFocus$,
+    close$: command(({ set }) => {
+      set(resetOwner$);
+    }),
+    permissionDrawer: {
+      snapshot$,
+      save$,
+      close$: dismiss$,
+    } satisfies PermissionDrawerSession,
+    ...createDialogFocus(),
   };
 }

@@ -169,7 +169,7 @@ interface CatalogTabActivation {
   readonly startedAt: number;
   readonly run: <T>(
     request: (signal: AbortSignal) => Promise<T>,
-    owner: AbortSignal,
+    owner?: AbortSignal,
   ) => Promise<T>;
 }
 
@@ -178,7 +178,7 @@ interface CatalogQuerySnapshot {
   readonly favoritesEnabled: boolean;
   readonly collection: ArtifactLibraryCollection;
   readonly library?: {
-    readonly request: CatalogPageRequest | null;
+    readonly enabled: boolean;
     readonly activation$: Computed<CatalogTabActivation | null>;
   };
 }
@@ -418,7 +418,7 @@ function createFavoritesRead(
   createClient: ApiClientFactory,
   query: ArtifactCatalogListClientQuery,
 ) {
-  return async (signal: AbortSignal, showErrorToast = true) => {
+  return async (signal: AbortSignal | undefined, showErrorToast = true) => {
     const response = await accept(
       createClient(artifactFavoritesContract).list({
         query: {
@@ -437,131 +437,118 @@ function createFavoritesRead(
   };
 }
 
-function artifactLibraryPageRequest(
-  ownerSignal: AbortSignal,
-): CatalogPageRequest {
-  return async (createClient, query, options, signal) => {
-    const { favoritesEnabled, collection, activation$ } = options;
-    const requestSignal = signal
-      ? AbortSignal.any([ownerSignal, signal])
-      : ownerSignal;
-    requestSignal.throwIfAborted();
-    const runForTab = <T>(
-      active: CatalogTabActivation,
-      request: (signal: AbortSignal) => Promise<T>,
-    ) => {
-      return active.run(request, ownerSignal);
+const readLibraryPage: CatalogPageRequest = async (
+  createClient,
+  query,
+  options,
+  requestSignal,
+) => {
+  const { favoritesEnabled, collection, activation$ } = options;
+  requestSignal?.throwIfAborted();
+  if (favoritesEnabled && collection === "favorites") {
+    const readFavorites = createFavoritesRead(createClient, query);
+    const refreshCovers = (signal: AbortSignal) => {
+      return readFavorites(signal, false);
     };
-    if (favoritesEnabled && collection === "favorites") {
-      const readFavorites = createFavoritesRead(createClient, query);
-      const refreshCovers = (signal: AbortSignal) => {
-        return readFavorites(signal, false);
-      };
-      const requestedAt = monotonicNow();
-      const result = await readFavorites(requestSignal, !options.prefetch);
-      requestSignal.throwIfAborted();
-      return {
-        artifacts: result.favorites.flatMap((favorite) => {
-          return favorite.artifact ? [favorite.artifact] : [];
-        }),
-        nextCursor: result.nextCursor,
-        favorites: result.favorites,
-        favoriteStatuses: Object.fromEntries(
-          result.favorites.map((favorite) => {
-            return [favorite.artifactId, true];
-          }),
-        ),
-        favoriteCovers$: computed(async (get) => {
-          const active = get(activation$);
-          if (!active) {
-            return new Map();
-          }
-          // The initial response already contains viewer-authorized covers.
-          const page =
-            active.startedAt <= requestedAt
-              ? result
-              : await runForTab(active, refreshCovers);
-          return new Map(
-            page.favorites.map((favorite) => {
-              return [
-                favorite.artifactId,
-                favorite.artifact?.thumbnail?.url ?? null,
-              ];
-            }),
-          );
-        }),
-      };
-    }
-    const result = await accept(
-      createClient(artifactCatalogContract).list({
-        query,
-        fetchOptions: { signal: requestSignal },
-      }),
-      [200],
-      requestSignal,
-    );
-    requestSignal.throwIfAborted();
-    const requestFavoriteStatuses = (signal: AbortSignal) => {
-      return loadFavoriteStatuses(createClient, result.body, signal);
-    };
-    const page: CatalogPageResponse = favoritesEnabled
-      ? {
-          ...result.body,
-          requestFavoriteStatuses$: computed((get) => {
-            get(artifactFavoritesRevision$);
-            const active = get(activation$);
-            return active === null
-              ? Promise.resolve({})
-              : runForTab(active, requestFavoriteStatuses);
-          }),
-        }
-      : result.body;
-    const artifactIds = result.body.artifacts
-      .filter((artifact) => {
-        return (
-          artifact.thumbnail &&
-          parseArtifactReference(
-            publicAttachmentUrl(artifact.thumbnail.url),
-            location.origin,
-          )
-        );
-      })
-      .map(({ id }) => {
-        return id;
-      });
-    const requestPreviews = (signal: AbortSignal) => {
-      return loadLibraryPreviews(createClient, artifactIds, signal);
-    };
+    const requestedAt = monotonicNow();
+    const result = await readFavorites(requestSignal, !options.prefetch);
+    requestSignal?.throwIfAborted();
     return {
-      ...page,
-      // A cached page keeps its metadata and resolves covers for the visible tab.
-      thumbnailPreviews$: computed((get) => {
+      artifacts: result.favorites.flatMap((favorite) => {
+        return favorite.artifact ? [favorite.artifact] : [];
+      }),
+      nextCursor: result.nextCursor,
+      favorites: result.favorites,
+      favoriteStatuses: Object.fromEntries(
+        result.favorites.map((favorite) => {
+          return [favorite.artifactId, true];
+        }),
+      ),
+      favoriteCovers$: computed(async (get) => {
         const active = get(activation$);
-        if (active === null) {
-          return Promise.resolve(null);
+        if (!active) {
+          return new Map();
         }
-        return artifactIds.length === 0
-          ? Promise.resolve([])
-          : runForTab(active, requestPreviews);
+        // The initial response already contains viewer-authorized covers.
+        const page =
+          active.startedAt <= requestedAt
+            ? result
+            : await active.run(refreshCovers);
+        return new Map(
+          page.favorites.map((favorite) => {
+            return [
+              favorite.artifactId,
+              favorite.artifact?.thumbnail?.url ?? null,
+            ];
+          }),
+        );
       }),
     };
+  }
+  const result = await accept(
+    createClient(artifactCatalogContract).list({
+      query,
+      fetchOptions: { signal: requestSignal },
+    }),
+    [200],
+    requestSignal,
+  );
+  requestSignal?.throwIfAborted();
+  const requestFavoriteStatuses = (signal: AbortSignal) => {
+    return loadFavoriteStatuses(createClient, result.body, signal);
   };
-}
+  const page: CatalogPageResponse = favoritesEnabled
+    ? {
+        ...result.body,
+        requestFavoriteStatuses$: computed((get) => {
+          get(artifactFavoritesRevision$);
+          const active = get(activation$);
+          return active === null
+            ? Promise.resolve({})
+            : active.run(requestFavoriteStatuses);
+        }),
+      }
+    : result.body;
+  const artifactIds = result.body.artifacts
+    .filter((artifact) => {
+      return (
+        artifact.thumbnail &&
+        parseArtifactReference(
+          publicAttachmentUrl(artifact.thumbnail.url),
+          location.origin,
+        )
+      );
+    })
+    .map(({ id }) => {
+      return id;
+    });
+  const requestPreviews = (signal: AbortSignal) => {
+    return loadLibraryPreviews(createClient, artifactIds, signal);
+  };
+  return {
+    ...page,
+    // A cached page keeps its metadata and resolves covers for the visible tab.
+    thumbnailPreviews$: computed((get) => {
+      const active = get(activation$);
+      if (active === null) {
+        return Promise.resolve(null);
+      }
+      return artifactIds.length === 0
+        ? Promise.resolve([])
+        : active.run(requestPreviews);
+    }),
+  };
+};
 
 function createArtifactLibraryQuerySignals() {
   const internalCollection$ = state<ArtifactLibraryCollection>("all");
   const internalSearch$ = state("");
   const internalKeyword$ = state(Promise.resolve(""));
   const internalDirection$ = state<ArtifactCatalogDirection>("desc");
-  const internalRequest$ = state<CatalogPageRequest | null>(null);
-  const resetRequests$ = resetSignal();
+  const visit$ = state<{ sessionKey: string | null } | null>(null);
   const resetSearch$ = resetSignal();
-  const restartRequests$ = command(({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const requestSignal = set(resetRequests$, signal);
-    set(internalRequest$, () => {
-      return artifactLibraryPageRequest(requestSignal);
-    });
+  const reload$ = command(({ get, set }) => {
+    set(visit$, { sessionKey: get(authenticatedSessionKey$) });
   });
   const debounceSearch$ = debounceCommand(
     command((_context, search: string, signal: AbortSignal) => {
@@ -586,7 +573,6 @@ function createArtifactLibraryQuerySignals() {
         ? set(debounceSearch$, search, searchSignal)
         : Promise.resolve("");
       set(internalKeyword$, keyword);
-      set(restartRequests$, signal);
       await keyword;
       signal.throwIfAborted();
       searchSignal.throwIfAborted();
@@ -605,13 +591,12 @@ function createArtifactLibraryQuerySignals() {
       set(internalSearch$, query.search);
       set(internalKeyword$, Promise.resolve(query.search.trim()));
       set(setDirection$, query.direction);
-      set(restartRequests$, signal);
+      set(reload$);
     },
   );
   const cancel$ = command(({ get, set }) => {
     set(resetSearch$);
-    set(resetRequests$);
-    set(internalRequest$, null);
+    set(visit$, null);
     set(internalKeyword$, Promise.resolve(get(internalSearch$).trim()));
   });
   return {
@@ -632,13 +617,13 @@ function createArtifactLibraryQuerySignals() {
     direction$: computed((get) => {
       return get(internalDirection$);
     }),
-    request$: computed((get) => {
-      return get(internalRequest$);
+    reload$,
+    visit$: computed((get) => {
+      return get(visit$);
     }),
     setSearch$,
     setDirection$,
     initialize$,
-    restartRequests$,
     cancel$,
   };
 }
@@ -654,7 +639,7 @@ function catalogFirstPageReader(
   ): Promise<CatalogList> => {
     const { query, library, ...options } = await identity.query;
     signal?.throwIfAborted();
-    // Route setup installs the request owner before mounting this catalog.
+
     const page = !library
       ? (
           await accept(
@@ -666,8 +651,8 @@ function catalogFirstPageReader(
             signal,
           )
         ).body
-      : library.request
-        ? await library.request(
+      : library.enabled
+        ? await readLibraryPage(
             createClient,
             query,
             { ...options, activation$: library.activation$, prefetch },
@@ -825,8 +810,8 @@ function createCatalogPagingSignals({
       }
       const query = { ...snapshot.query, cursor };
       const createClient = get(apiClient$);
-      const page = snapshot.library?.request
-        ? await snapshot.library.request(
+      const page = snapshot.library?.enabled
+        ? await readLibraryPage(
             createClient,
             query,
             {
@@ -903,45 +888,16 @@ function createCatalogPagingSignals({
   };
 }
 
-export type LibraryDetailRequest = (
-  client: ApiClientFactory,
-  artifactId: string,
-) => Promise<CatalogArtifactDetail | null>;
-
-export function libraryDetailRequest(
-  favorite: boolean,
-  signal: AbortSignal,
-): LibraryDetailRequest {
-  return async (createClient, artifactId) => {
-    signal.throwIfAborted();
-    const options = { params: { artifactId }, fetchOptions: { signal } };
-    if (favorite) {
-      const result = await accept(
-        createClient(artifactFavoritesContract).get(options),
-        [200, 404],
-        signal,
-      );
-      return result.status === 404 ? null : result.body;
-    }
-    const result = await accept(
-      createClient(artifactCatalogContract).get({ ...options, query: {} }),
-      [200, 404],
-      signal,
-    );
-    return result.status === 404 ? null : result.body;
-  };
-}
-
 export function createCatalogSelectionSignals(
   selectedId$: Computed<string | null> | State<string | null>,
   {
     reloadVersion$,
     chatThreadId,
-    detailRequest$,
+    favoritePreview$,
   }: {
     reloadVersion$: Computed<number> | State<number>;
     chatThreadId?: string;
-    detailRequest$?: State<LibraryDetailRequest | null>;
+    favoritePreview$?: Computed<boolean>;
   },
 ): ArtifactCatalogSelection {
   const previews = createAttachmentPreviewRegistry();
@@ -965,9 +921,14 @@ export function createCatalogSelectionSignals(
       if (!artifactId) {
         return null;
       }
-      if (detailRequest$) {
-        const request = get(detailRequest$);
-        return request ? await request(get(apiClient$), artifactId) : null;
+      if (favoritePreview$ && get(favoritePreview$)) {
+        const result = await accept(
+          get(apiClient$)(artifactFavoritesContract).get({
+            params: { artifactId },
+          }),
+          [200, 404],
+        );
+        return result.status === 404 ? null : result.body;
       }
       const client = get(apiClient$)(artifactCatalogContract);
       const result = await accept(
@@ -1141,11 +1102,11 @@ function createCatalogTab(
   {
     keyword,
     direction,
-    request,
+    enabled,
   }: {
     keyword: Promise<string>;
     direction: ArtifactCatalogDirection;
-    request: CatalogPageRequest | null;
+    enabled: boolean;
   },
   filter: CatalogTabFilter,
 ) {
@@ -1175,7 +1136,7 @@ function createCatalogTab(
       },
       favoritesEnabled: await favoritesEnabled,
       collection,
-      library: { request, activation$ },
+      library: { enabled, activation$ },
     };
   });
   const source = createCatalogSource(query$, {
@@ -1248,7 +1209,7 @@ function createCatalogTab(
         // A fresh prefetched first page already has viewer-authorized covers.
         startedAt: freshPrefetch ? (prefetchedAt ?? now) : now,
         run: (request, owner) => {
-          return request(AbortSignal.any([active, owner]));
+          return request(owner ? AbortSignal.any([active, owner]) : active);
         },
       });
       prefetchedAt = undefined;
@@ -1270,9 +1231,10 @@ function createCatalogTabCache(
 ) {
   // The finite set of tabs belongs to one page, search, sort, and account.
   return computed((get) => {
-    get(authenticatedSessionKey$);
+    // Session changes can reach the view before the new route owns its query.
     const snapshot = {
-      request: get(library.request$),
+      enabled:
+        get(library.visit$)?.sessionKey === get(authenticatedSessionKey$),
       keyword: get(library.keyword$),
       direction: get(library.direction$),
     };
@@ -1516,7 +1478,6 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       }
       set(deactivateTab$);
       set(library.setDirection$, direction);
-      set(library.restartRequests$, signal);
       set(activateTab$, signal);
     },
   );
@@ -1569,7 +1530,7 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
         return;
       }
       set(deactivateTab$);
-      set(library.restartRequests$, signal);
+      set(library.reload$);
       set(reloadCatalog$);
       set(activateTab$, signal);
     }),

@@ -14,11 +14,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS,
-  accountMenuSubscriptionUsageRowsRefreshPromise$,
-  accountMenuSubscriptionUsageRowsCache$,
+  sidebarSubscriptionUsage$,
   type AccountMenuSubscriptionUsageRow,
   type AccountMenuSubscriptionUsageWindow,
-  type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
@@ -42,22 +40,14 @@ type SubscriptionUsageWindow = AccountMenuSubscriptionUsageWindow;
 /** Below this much left, a window uses the low-usage color. */
 const LOW_REMAINING_PERCENT = 20;
 
-export function useSubscriptionUsageRows({
-  cacheKey,
-}: {
-  readonly cacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
-}) {
-  const rowsCache = useGet(accountMenuSubscriptionUsageRowsCache$);
-  const refreshLoadable = useLoadable(
-    accountMenuSubscriptionUsageRowsRefreshPromise$,
-  );
-  const cachedRows =
-    cacheKey !== null && rowsCache.key === cacheKey ? rowsCache.rows : null;
-  const hasCachedRows = cachedRows !== null;
-  const loading = refreshLoadable.state === "loading" && !hasCachedRows;
-  const rows = cachedRows ?? [];
-
-  return { loading, rows };
+export function useSubscriptionUsageRows() {
+  const usage = useLoadable(sidebarSubscriptionUsage$);
+  const resolved = useLastResolved(sidebarSubscriptionUsage$);
+  return {
+    loading: usage.state === "loading" && !resolved,
+    rows: resolved?.rows ?? [],
+    ready: usage.state === "hasData",
+  };
 }
 
 export function AccountMenuSubscriptionsPanel({

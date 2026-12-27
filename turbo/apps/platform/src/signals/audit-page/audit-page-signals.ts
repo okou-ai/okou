@@ -1,3 +1,7 @@
+import {
+  openAuditPermissions$,
+  resetAuditPermissions$,
+} from "./audit-permissions.ts";
 import { auditEventsContract } from "@okouai/api-contracts/client/audit-events";
 import type { AuditEvent } from "@okouai/api-contracts/contracts/audit-events";
 import { command, computed, state } from "ccstate";
@@ -6,8 +10,7 @@ import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { openSettingsDialogAt$ } from "../okou-page/settings/settings-dialog.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import {
   AUDIT_PAGE_LIMIT,
   computeSinceIso,
@@ -28,15 +31,6 @@ export interface AuditPageData {
   readonly nextCursor: string | null;
 }
 
-// Later pages belong to the first page they extend; a new first page (another
-// filter, a retry) leaves them behind without resetting anything. `request` is
-// the latest later-page request, whose loadable drives the Load more button.
-interface AuditLaterPages {
-  readonly firstPage: Promise<AuditPageData>;
-  readonly loaded: AuditPageData | null;
-  readonly request: Promise<AuditPageData>;
-}
-
 // The filters outlive the section: the device menu sets them before Settings
 // mounts it, and a remount reads the same ones.
 const internalFilters$ = state<AuditFilters>(DEFAULT_AUDIT_FILTERS);
@@ -49,13 +43,8 @@ const internalObservedSession$ = state<string | null>(null);
 const internalObservedResources$ = state<
   ReadonlyMap<string, AuditResourceOption>
 >(new Map());
-const internalPageRequest$ = state<Promise<AuditPageData>>(
-  Promise.resolve({ events: [], nextCursor: null }),
-);
-// Later pages append below the first one, so the rows already read stay put.
-const internalLaterPages$ = state<AuditLaterPages | null>(null);
-
-const resetFetchSignal$ = resetSignal();
+const internalLaterPages$ = state<AuditPageData | null>(null);
+const revision$ = state(0);
 const resetAuditPagination$ = resetSignal();
 
 export const auditFilters$ = computed((get) => {
@@ -70,23 +59,25 @@ export const auditObservedResources$ = computed((get) => {
   return get(internalObservedResources$);
 });
 
-export const auditPage$ = computed((get) => {
-  return get(internalPageRequest$);
+export const auditPage$ = computed(async (get): Promise<AuditPageData> => {
+  get(revision$);
+  get(authenticatedSessionKey$);
+  const query = buildListQuery(
+    get(internalFilters$),
+    undefined,
+    get(internalAnchorMs$),
+  );
+  const result = await accept(
+    get(apiClient$)(auditEventsContract).list({ query }),
+    [200],
+  );
+  return result.body;
 });
-
-const currentLaterPages$ = computed((get) => {
-  const later = get(internalLaterPages$);
-  return later?.firstPage === get(internalPageRequest$) ? later : null;
-});
-
 export const auditAppendedPage$ = computed((get) => {
-  return get(currentLaterPages$)?.loaded ?? null;
+  return get(internalObservedSession$) === get(authenticatedSessionKey$)
+    ? get(internalLaterPages$)
+    : null;
 });
-
-export const auditLaterPageRequest$ = computed((get) => {
-  return get(currentLaterPages$)?.request ?? null;
-});
-
 function buildListQuery(
   filters: AuditFilters,
   before: string | undefined,
@@ -114,108 +105,55 @@ function buildListQuery(
   };
 }
 
-const requestAuditPage$ = command(
-  async (
-    { get, set },
-    filters: AuditFilters,
-    before: string | undefined,
-    anchorMs: number,
-    signal: AbortSignal,
-  ): Promise<AuditPageData> => {
-    const session = get(authenticatedSessionKey$);
-    const client = get(apiClient$)(auditEventsContract);
-    const result = await accept(
-      client.list({
-        query: buildListQuery(filters, before, anchorMs),
-        fetchOptions: { signal },
+const rememberResources$ = command(({ get, set }, page: AuditPageData) => {
+  const session = get(authenticatedSessionKey$);
+  const current = get(auditObservedResources$);
+  set(internalObservedSession$, session);
+  set(
+    internalObservedResources$,
+    mergeObservedResources(
+      current,
+      page.events,
+      i18n.t(($) => {
+        return $.auditHistory.fallbacks.connector;
       }),
-      [200],
-      signal,
-    );
+    ),
+  );
+});
+const applyFilters$ = command(
+  async ({ get, set }, next: AuditFilters, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (get(internalObservedSession$) === session) {
-      set(
-        internalObservedResources$,
-        mergeObservedResources(
-          get(internalObservedResources$),
-          result.body.events,
-          i18n.t(($) => {
-            return $.auditHistory.fallbacks.connector;
-          }),
-        ),
-      );
-    }
-    return { events: result.body.events, nextCursor: result.body.nextCursor };
-  },
-);
-
-const fetchAuditPage$ = command(
-  ({ get, set }, parentSignal: AbortSignal): Promise<AuditPageData> => {
-    const fetchSignal = set(resetFetchSignal$, parentSignal);
     set(resetAuditPagination$);
     set(internalLaterPages$, null);
-    const session = get(authenticatedSessionKey$);
-    if (session !== get(internalObservedSession$)) {
-      set(internalObservedSession$, session);
-      set(internalObservedResources$, new Map());
-    }
-    const anchorMs = get(internalAnchorMs$) || now();
-    const request = set(
-      requestAuditPage$,
-      get(internalFilters$),
-      undefined,
-      anchorMs,
-      fetchSignal,
-    );
-    set(internalPageRequest$, request);
-    return request;
-  },
-);
-
-const applyFilters$ = command(
-  ({ set }, next: AuditFilters, signal: AbortSignal) => {
     set(internalFilters$, next);
     set(internalAnchorMs$, now());
-    return set(fetchAuditPage$, signal);
+    set(revision$, (n) => {
+      return n + 1;
+    });
+    const current = get(auditPage$);
+    const page = await current;
+    signal.throwIfAborted();
+    if (get(auditPage$) === current) {
+      set(rememberResources$, page);
+    }
+  },
+);
+export const closeAuditSection$ = command(({ set }) => {
+  set(internalShowPermissions$, false);
+  set(resetAuditPermissions$);
+  set(resetAuditPagination$);
+  set(internalLaterPages$, null);
+});
+export const enterAuditSection$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    return set(applyFilters$, get(internalFilters$), signal);
   },
 );
 
-const cancelAuditPageWork$ = command(({ set }) => {
-  set(internalShowPermissions$, false);
-  set(resetFetchSignal$);
-  set(resetAuditPagination$);
-  set(internalLaterPages$, null);
-  set(internalPageRequest$, Promise.resolve({ events: [], nextCursor: null }));
-});
-
-/**
- * The section loads the current filters and stops its requests when Settings
- * leaves it.
- */
-export const mountAuditHistory$ = onRef(
-  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(cancelAuditPageWork$);
-      },
-      { once: true },
-    );
-    // The list renders a failed read from the same request.
-    await set(applyFilters$, get(internalFilters$), signal);
-  }),
-);
-
-/** Open Settings on the history, filtered to what the caller points at. */
-export const openAuditHistory$ = command(
-  async (
-    { set },
-    filters: Partial<AuditFilters>,
-    signal: AbortSignal,
-  ): Promise<void> => {
+export const prepareAuditHistory$ = command(
+  ({ set }, filters: Partial<AuditFilters>) => {
     set(internalShowPermissions$, false);
     set(internalFilters$, { ...DEFAULT_AUDIT_FILTERS, ...filters });
-    await set(openSettingsDialogAt$, "access-history", signal);
   },
 );
 
@@ -227,8 +165,10 @@ export const selectAuditTab$ = command(
   ) => {
     set(internalShowPermissions$, type === "permissions");
     if (type === "permissions") {
+      set(openAuditPermissions$, signal);
       return Promise.resolve();
     }
+    set(resetAuditPermissions$);
     const current = get(internalFilters$);
     if (current.type === type) {
       return Promise.resolve();
@@ -282,50 +222,43 @@ export const clearAllAuditFilters$ = command(({ set }, signal: AbortSignal) => {
   return set(applyFilters$, DEFAULT_AUDIT_FILTERS, signal);
 });
 
-export const retryAuditPage$ = command(({ set }, signal: AbortSignal) => {
-  set(internalAnchorMs$, now());
-  return set(fetchAuditPage$, signal);
-});
-
+export const retryAuditPage$ = enterAuditSection$;
 export const loadMoreAuditEvents$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const firstPage = get(internalPageRequest$);
+    const firstPage = get(auditPage$);
     const first = await firstPage;
     signal.throwIfAborted();
-    if (get(internalPageRequest$) !== firstPage) {
+    if (get(auditPage$) !== firstPage) {
       return;
     }
-    const loaded = get(currentLaterPages$)?.loaded ?? null;
+    const loaded = get(auditAppendedPage$);
     const cursor = (loaded ?? first).nextCursor;
     if (cursor === null) {
       return;
     }
-    const request = set(
-      requestAuditPage$,
-      get(internalFilters$),
-      cursor,
-      get(internalAnchorMs$) || now(),
-      set(resetAuditPagination$, signal),
+    const owner = set(resetAuditPagination$, signal);
+    const result = await accept(
+      get(apiClient$)(auditEventsContract).list({
+        query: buildListQuery(
+          get(internalFilters$),
+          cursor,
+          get(internalAnchorMs$),
+        ),
+        fetchOptions: { signal: owner },
+      }),
+      [200],
+      owner,
     );
-    set(internalLaterPages$, { firstPage, loaded, request });
-    // A failure stays in the request; the button turns into a retry and the
-    // rows already loaded stay.
-    const page = await request;
     signal.throwIfAborted();
-    // A new first page replaced this one while the request ran.
-    if (
-      get(internalPageRequest$) !== firstPage ||
-      get(internalLaterPages$)?.request !== request
-    ) {
+    owner.throwIfAborted();
+    if (get(auditPage$) !== firstPage) {
       return;
     }
+    const page = result.body;
+    set(rememberResources$, page);
     set(internalLaterPages$, {
-      firstPage,
-      loaded: {
-        events: [...(loaded?.events ?? []), ...page.events],
-        nextCursor: page.nextCursor,
-      },
-      request,
+      events: [...(loaded?.events ?? []), ...page.events],
+      nextCursor: page.nextCursor,
     });
   },
 );

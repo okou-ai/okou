@@ -450,6 +450,7 @@ export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(internalWorkflowFileEditorRevision$, 0);
   set(internalWorkflowAutomationEditor$, null);
   set(internalWorkflowMetadataPatch$, null);
+  set(newGmailTrigger.reset$);
   set(internalWorkflowAutomationCreateDialog$, null);
   set(internalCreatedWorkflowWebhookAutomation$, null);
   set(internalAutomationFormDraft$, defaultWorkflowAutomationFormDraft());
@@ -529,6 +530,7 @@ export const setWorkflowAutomationCreateDialog$ = command(
     ) {
       set(reloadWorkflows$);
     }
+    set(newGmailTrigger.reset$);
     set(
       internalWorkflowAutomationCreateDialog$,
       dialog === null ? null : { kind: dialog },

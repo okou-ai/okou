@@ -1,3 +1,4 @@
+import { useLoadableSet } from "ccstate-react/experimental";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { Button, surfaceVariants } from "@okouai/ui";
@@ -22,12 +23,10 @@ import {
 import {
   auditAppendedPage$,
   auditFilters$,
-  auditLaterPageRequest$,
   auditObservedResources$,
   auditPage$,
   clearAllAuditFilters$,
   loadMoreAuditEvents$,
-  mountAuditHistory$,
   retryAuditPage$,
   setAuditRunFilter$,
   showAuditPermissions$,
@@ -137,14 +136,14 @@ function AuditStateMessage({
 function AuditLoadMore({ hasMore }: { readonly hasMore: boolean }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const request = useLoadable(auditLaterPageRequest$);
+  const [request, loadMore] = useLoadableSet(loadMoreAuditEvents$);
   const state =
     request.state === "loading"
       ? "loading"
       : request.state === "hasError"
         ? "error"
         : "idle";
-  const loadMore = useSet(loadMoreAuditEvents$);
+
   if (!hasMore) {
     return null;
   }
@@ -301,7 +300,7 @@ function AuditHistoryBody({
  */
 export function AuditHistorySection() {
   const pageSignal = useGet(pageSignal$);
-  const mount = useSet(mountAuditHistory$);
+
   const permissionsEnabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
     true;
@@ -336,7 +335,7 @@ export function AuditHistorySection() {
     currentLoadable.state === "hasData" ? currentLoadable.data : null;
 
   return (
-    <div ref={mount} className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <AuditToolbar
         permissionsEnabled={permissionsEnabled}
         filters={filters}

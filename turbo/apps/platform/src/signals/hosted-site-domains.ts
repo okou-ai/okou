@@ -6,7 +6,7 @@ import { hostContract } from "@okouai/api-contracts/client/host";
 import type { hostedSiteUrlSchema } from "@okouai/api-contracts/contracts/host";
 import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import { accept } from "../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "./api-client.ts";
+import { apiClient$ } from "./api-client.ts";
 import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-dialog.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import { delay } from "signal-timers";
@@ -15,14 +15,7 @@ import { setAblyLoop$ } from "./realtime.ts";
 
 type Settings = zInfer<typeof hostedDomainSettingsSchema>;
 type SiteSignal = Computed<Promise<zInfer<typeof hostedSiteUrlSchema> | null>>;
-type DomainRequest = (
-  createClient: ApiClientFactory,
-  siteId: string,
-  readSignal?: AbortSignal,
-) => Promise<Settings | null>;
-
 interface DomainState {
-  readonly request$: State<DomainRequest | null>;
   readonly saved$: State<Settings | null>;
   readonly open$: State<boolean>;
   readonly addressMode$: State<"platform" | "custom">;
@@ -42,28 +35,6 @@ function readDomainField<T>(field$: State<T>) {
 }
 
 export function createHostedSiteDomainSignals(site$: SiteSignal) {
-  const request$ = state<DomainRequest | null>(null);
-  const initialize$ = command(({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(request$, () => {
-      return async (
-        createClient: ApiClientFactory,
-        siteId: string,
-        readSignal = signal,
-      ) => {
-        signal.throwIfAborted();
-        const result = await accept(
-          createClient(hostContract).siteDomains({
-            params: { siteId },
-            fetchOptions: { cache: "no-store", signal: readSignal },
-          }),
-          [200, 403, 404],
-          readSignal,
-        );
-        return result.status === 200 ? result.body : null;
-      };
-    });
-  });
   const saved$ = state<Settings | null>(null);
   const open$ = state(false);
   const addressMode$ = state<"platform" | "custom">("platform");
@@ -74,10 +45,6 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
   const removalConfirmation$ = state(false);
   const resetVerificationSignal$ = resetSignal();
   const settings$ = computed(async (get) => {
-    const request = get(request$);
-    if (!request) {
-      return null;
-    }
     const site = await get(site$);
     if (!site?.isActive) {
       return null;
@@ -86,7 +53,14 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
     if (saved) {
       return saved;
     }
-    return await request(get(apiClient$), site.siteId);
+    const result = await accept(
+      get(apiClient$)(hostContract).siteDomains({
+        params: { siteId: site.siteId },
+        fetchOptions: { cache: "no-store" },
+      }),
+      [200, 403, 404],
+    );
+    return result.status === 200 ? result.body : null;
   });
   const setup$ = computed(async (get) => {
     const settings = await get(settings$);
@@ -112,7 +86,6 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
     return get(saved$)?.effectiveUrl ?? null;
   });
   const scope: DomainState = {
-    request$,
     saved$,
     open$,
     addressMode$,
@@ -124,8 +97,8 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
     resetVerificationSignal$,
     settings$,
   };
+  const updates = createDomainUpdates(scope, site$);
   return {
-    initialize$,
     open$: readDomainField(open$),
     addressMode$: readDomainField(addressMode$),
     selectedDomainId$: readDomainField(selectedDomainId$),
@@ -136,15 +109,16 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
     settings$,
     setup$,
     effectiveUrl$,
-    ...createDomainNavigation(scope),
+    ...createDomainNavigation(scope, updates),
     ...createDomainMutations(scope),
-    ...createDomainUpdates(scope, site$),
+    expiredThrough$: updates.expiredThrough$,
+    mountDeadline$: updates.mountDeadline$,
     ...createDomainSelection(scope, site$),
   };
 }
 
 function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
-  const { request$, saved$ } = scope;
+  const { saved$ } = scope;
   const expiredThrough$ = state(0);
   const reconciledThrough$ = state(0);
   const latestRead$ = state(0);
@@ -152,11 +126,19 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
     const read = get(latestRead$) + 1;
     set(latestRead$, read);
     const previous = get(saved$);
-    const request = get(request$);
+
     const site = await get(site$);
     signal.throwIfAborted();
-    if (request && site?.isActive) {
-      const fresh = await request(get(apiClient$), site.siteId, signal);
+    if (site?.isActive) {
+      const response = await accept(
+        get(apiClient$)(hostContract).siteDomains({
+          params: { siteId: site.siteId },
+          fetchOptions: { cache: "no-store", signal },
+        }),
+        [200, 403, 404],
+        signal,
+      );
+      const fresh = response.status === 200 ? response.body : null;
       signal.throwIfAborted();
       // An older read must not overwrite a later read or mutation.
       if (get(latestRead$) === read && previous === get(saved$)) {
@@ -184,34 +166,52 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
       }
     }),
   );
-  const mountCustomTab$ = onRef(
-    command(async ({ get, set }, _el: HTMLElement, signal: AbortSignal) => {
-      const site = await get(site$);
-      signal.throwIfAborted();
-      if (!site?.isActive) {
-        return;
-      }
-      // The subscription and offline entry read must be able to recover independently.
-      set(
-        setAblyLoop$,
-        {
-          scope: "member",
-          topic: `hostedSiteDomainsChanged:${site.siteId}`,
-          loopCommand$: refresh$,
-        },
-        signal,
-      );
-      await set(refresh$, signal);
-    }),
-  );
+  const resetTab$ = resetSignal();
+  const watchTab$ = command(async ({ get, set }, parent: AbortSignal) => {
+    const signal = set(resetTab$, parent);
+    const site = await get(site$);
+    signal.throwIfAborted();
+    if (!site?.isActive) {
+      return;
+    }
+    // The subscription and offline entry read must be able to recover independently.
+    set(
+      setAblyLoop$,
+      {
+        scope: "member",
+        topic: `hostedSiteDomainsChanged:${site.siteId}`,
+        loopCommand$: refresh$,
+      },
+      signal,
+    );
+    await set(refresh$, signal);
+  });
   return {
-    mountCustomTab$,
+    watchTab$,
+    resetTab$,
     mountDeadline$,
     expiredThrough$: readDomainField(expiredThrough$),
   };
 }
 type DomainAction = "create" | "verify" | "remove";
-function createDomainNavigation(scope: DomainState) {
+function createDomainCopy(notice$: DomainState["notice$"]) {
+  return command(async ({ set }, value: string, signal: AbortSignal) => {
+    const copied = await writeToClipboard(value);
+    signal.throwIfAborted();
+    const message = copied
+      ? null
+      : i18n.t(($) => {
+          return $.artifacts.customDomain.copyFailed;
+        });
+    set(notice$, message);
+    return copied;
+  });
+}
+
+function createDomainNavigation(
+  scope: DomainState,
+  updates: ReturnType<typeof createDomainUpdates>,
+) {
   const {
     open$,
     addressMode$,
@@ -237,6 +237,11 @@ function createDomainNavigation(scope: DomainState) {
         : null;
     set(selectedDomainId$, selected);
     set(addressMode$, selected ? "custom" : "platform");
+    if (selected) {
+      await set(updates.watchTab$, signal);
+    } else {
+      set(updates.resetTab$);
+    }
   });
   const show$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(scope.resetVerificationSignal$);
@@ -257,6 +262,10 @@ function createDomainNavigation(scope: DomainState) {
     set(open$, false);
     set(notice$, null);
   });
+  const stop$ = command(({ set }) => {
+    set(updates.resetTab$);
+    set(back$);
+  });
   const choose$ = command(({ set }, id: string | null) => {
     set(selectedDomainId$, id);
     set(notice$, null);
@@ -270,6 +279,7 @@ function createDomainNavigation(scope: DomainState) {
       set(open$, false);
       set(notice$, null);
       if (mode === "platform") {
+        set(updates.resetTab$);
         set(selectedDomainId$, null);
         return;
       }
@@ -286,6 +296,7 @@ function createDomainNavigation(scope: DomainState) {
         set(hostname$, "");
         set(open$, true);
       }
+      await set(updates.watchTab$, signal);
     },
   );
   const manage$ = command(({ set }, id: string | null) => {
@@ -307,28 +318,18 @@ function createDomainNavigation(scope: DomainState) {
   const confirmRemoval$ = command(({ set }, open: boolean) => {
     return set(removalConfirmation$, open);
   });
-  const copy$ = command(async ({ set }, value: string, signal: AbortSignal) => {
-    const copied = await writeToClipboard(value);
-    signal.throwIfAborted();
-    const message = copied
-      ? null
-      : i18n.t(($) => {
-          return $.artifacts.customDomain.copyFailed;
-        });
-    set(notice$, message);
-    return copied;
-  });
   return {
     begin$,
     show$,
     changeMode$,
     back$,
+    stop$,
     choose$,
     manage$,
     requestRemoval$,
     editHostname$,
     confirmRemoval$,
-    copy$,
+    copy$: createDomainCopy(notice$),
   };
 }
 const applyDomainSettings$ = command(

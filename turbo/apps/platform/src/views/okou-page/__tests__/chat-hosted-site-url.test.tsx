@@ -241,27 +241,21 @@ test("chat-hosted-site-url-004 follows both saved addresses through the preview 
   });
 });
 
-test("Closing a website cancels its pending domain read and reopening starts a fresh share session", async () => {
+test("Reopening a website keeps the fresh domain selection when a previous read finishes late", async () => {
   const began = context.mocks.deferred<void>();
-  const aborted = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   let hold = true;
-  context.mocks.api(hostContract.siteDomains, async ({ request, respond }) => {
+  context.mocks.api(hostContract.siteDomains, async ({ respond }) => {
+    const slug = hold ? "older-domain" : original;
     if (hold) {
       hold = false;
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          aborted.resolve();
-        },
-        { once: true },
-      );
       began.resolve();
-      await aborted.promise;
+      await release.promise;
     }
     return respond(200, {
       siteId,
-      defaultUrl: address(original),
-      effectiveUrl: address(original),
+      defaultUrl: address(slug),
+      effectiveUrl: address(slug),
       selectedDomainId: null,
       revision: "00000000-0000-4000-8000-000000000053",
       allowed: true,
@@ -273,7 +267,6 @@ test("Closing a website cancels its pending domain read and reopening starts a f
   click(await findNamedButton("Customize URL"));
   await began.promise;
   click(getNamedButton("Close artifact", preview));
-  await aborted.promise;
   await waitFor(() => {
     expect(preview).not.toBeInTheDocument();
   });
@@ -283,9 +276,13 @@ test("Closing a website cancels its pending domain read and reopening starts a f
   const menu = await openHostedSiteShare(reopened);
   expect(within(menu).queryByLabelText("Website URL")).toBeNull();
   click(await findNamedButton("Customize URL", menu));
-  await expect(screen.findByLabelText("Website URL")).resolves.toHaveValue(
-    original,
-  );
+  const input = await screen.findByLabelText("Website URL");
+  expect(input).toHaveValue(original);
+  await act(() => {
+    release.resolve();
+    return release.promise;
+  });
+  expect(input).toHaveValue(original);
 });
 
 test("Opening a website from chat Resources initializes its sharing settings", async () => {

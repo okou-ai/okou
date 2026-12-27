@@ -7,6 +7,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   enableGmailTrigger,
+  hiddenMailbox$,
   gmailEnableTarget$,
   selectGmailEnable$,
   type GmailSelection,
@@ -42,8 +43,7 @@ export function useGmailMailbox(
   visible: boolean,
 ) {
   const { t } = useTranslation();
-  const load = useLoadable(form.options$);
-  const mounted = useSet(form.mount$);
+  const load = useLoadable(visible ? form.options$ : hiddenMailbox$);
   const id = useGet(form.selectedId$);
   const select = useSet(form.selectMailbox$);
   if (!visible) {
@@ -65,7 +65,6 @@ export function useGmailMailbox(
       : undefined;
   const field = (
     <div
-      ref={mounted}
       className="w-full min-w-0 space-y-2 rounded-xl border border-border bg-muted/30 px-3 py-3 text-sm"
       aria-busy={!data && !blocked}
     >

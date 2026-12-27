@@ -14,7 +14,6 @@ import { now } from "../../lib/time.ts";
 import {
   auditPermissionConnectors$,
   auditPermissionQuery$,
-  mountAuditPermissions$,
   retryAuditPermissions$,
   setAuditPermissionQuery$,
   type AuditPermissionConnector,
@@ -471,7 +470,7 @@ export function AuditPermissions({
   readonly formatters: AuditFormatters;
 }) {
   const { t } = useTranslation();
-  const mount = useSet(mountAuditPermissions$);
+
   const connectors = useLoadable(auditPermissionConnectors$);
   const query = useGet(auditPermissionQuery$);
   const setQuery = useSet(setAuditPermissionQuery$);
@@ -489,7 +488,7 @@ export function AuditPermissions({
   const unmatched =
     loaded && !empty && !connectorRows.length && !deviceRows.length;
   return (
-    <div ref={mount} className="flex flex-col gap-6" aria-busy={loading}>
+    <div className="flex flex-col gap-6" aria-busy={loading}>
       {expiry}
       {/* The activity tabs' states, so switching tabs never changes how
         loading, failure or an empty list looks. */}

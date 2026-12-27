@@ -1,3 +1,4 @@
+import { resetSignal } from "../utils.ts";
 /** The dialog retains one session across close/reopen for the same identity. */
 import { command, computed, state } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -16,6 +17,20 @@ function createSkillImportDialog() {
     const provider = get(provider$);
     return createSkillImportSignals({ provider });
   });
+  const resetWatch$ = resetSignal();
+  const startWatch$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const owner = set(resetWatch$, signal);
+    set(open$, true);
+    owner.addEventListener(
+      "abort",
+      () => {
+        set(open$, false);
+      },
+      { once: true },
+    );
+    return set(get(signals$).watch$, owner);
+  });
   return {
     signals$,
     isOpen$: computed((get) => {
@@ -27,19 +42,23 @@ function createSkillImportDialog() {
     promptShown$: computed((get) => {
       return get(promptShown$);
     }),
-    open$: command(({ set }) => {
+    open$: command(({ set }, signal: AbortSignal) => {
       set(promptShown$, false);
-      set(open$, true);
+      return set(startWatch$, signal);
     }),
     close$: command(({ set }) => {
-      set(open$, false);
+      set(resetWatch$);
       set(reloadWorkflowData$);
     }),
-    selectProvider$: command(({ get, set }, provider: SkillImportProvider) => {
-      if (get(provider$) !== provider) {
+    selectProvider$: command(
+      ({ get, set }, provider: SkillImportProvider, signal: AbortSignal) => {
+        if (!get(open$) || get(provider$) === provider) {
+          return Promise.resolve();
+        }
         set(provider$, provider);
-      }
-    }),
+        return set(startWatch$, signal);
+      },
+    ),
     setPromptShown$: command(({ set }, shown: boolean) => {
       set(promptShown$, shown);
     }),
@@ -65,17 +84,19 @@ export const skillImportDialogSignals$ = computed((get) => {
   return get(get(dialog$).signals$);
 });
 
-export const openSkillImportDialog$ = command(({ get, set }) => {
-  set(get(dialog$).open$);
-});
+export const openSkillImportDialog$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    return set(get(dialog$).open$, signal);
+  },
+);
 
 export const closeSkillImportDialog$ = command(({ get, set }) => {
   set(get(dialog$).close$);
 });
 
 export const selectSkillImportProvider$ = command(
-  ({ get, set }, provider: SkillImportProvider) => {
-    set(get(dialog$).selectProvider$, provider);
+  ({ get, set }, provider: SkillImportProvider, signal: AbortSignal) => {
+    return set(get(dialog$).selectProvider$, provider, signal);
   },
 );
 

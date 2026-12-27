@@ -2,7 +2,7 @@ import {
   userExportContract,
   type UserExportJob,
 } from "@okouai/api-contracts/contracts/user-export";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -106,28 +106,54 @@ test("Returning to the page recovers an export when the subscription failed", as
   ).resolves.toBeVisible();
 });
 
-test("leaving the export page cancels its pending status request", async () => {
-  const started = context.mocks.deferred<AbortSignal>();
+test("a stale status cannot overwrite the completed export after returning to the page", async () => {
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(userExportContract.get, async ({ request, respond }) => {
-    if (!started.settled()) {
-      started.resolve(request.signal);
+  let completed = false;
+  context.mocks.api(userExportContract.get, async ({ respond }) => {
+    const ready = completed;
+    if (!ready) {
+      if (!started.settled()) {
+        started.resolve();
+      }
+      await release.promise;
     }
-    await release.promise;
-    return respond(200, { job: pending, canExport: false, nextExportAt: null });
+    return respond(200, {
+      job: ready
+        ? {
+            ...pending,
+            status: "completed",
+            completedAt: NOW,
+            downloadUrl: DOWNLOAD_URL,
+          }
+        : pending,
+      canExport: false,
+      nextExportAt: null,
+    });
   });
   await setupPage({ context, path: "/export" });
-  const signal = await started.promise;
   try {
-    expect(signal.aborted).toBeFalsy();
+    await started.promise;
+    await screen.findByText("Checking export status");
     window.history.pushState(null, "", "/");
     window.dispatchEvent(new PopStateEvent("popstate"));
     await waitFor(() => {
-      expect(signal.aborted).toBeTruthy();
+      expect(screen.queryByText("Checking export status")).toBeNull();
     });
+    completed = true;
+    window.history.pushState(null, "", "/export");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByText("Download export");
   } finally {
-    release.resolve();
+    await act(() => {
+      release.resolve();
+      return release.promise;
+    });
   }
+  expect(screen.getByText("Download export").closest("a")).toHaveAttribute(
+    "href",
+    DOWNLOAD_URL,
+  );
   expect(screen.queryByText("Preparing your export")).toBeNull();
 });
 

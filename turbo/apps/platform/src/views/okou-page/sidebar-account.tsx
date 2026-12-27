@@ -39,7 +39,6 @@ import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
   refreshAccountMenuOnOpen$,
-  type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { AccountAction } from "../../signals/okou-page/nav.ts";
@@ -130,18 +129,6 @@ interface AccountDisplay {
   email: string;
   initial: string;
   imageUrl: string | undefined;
-}
-
-function subscriptionRowsCacheKeyFrom({
-  clerk,
-  current,
-  user,
-}: {
-  clerk: { session?: { id?: string } | null } | null;
-  current: SessionAccount | undefined;
-  user: { id: string } | undefined;
-}): AccountMenuSubscriptionUsageRowsCacheKey {
-  return clerk?.session?.id ?? current?.sessionId ?? user?.id ?? null;
 }
 
 function accountDisplayFrom(
@@ -238,14 +225,12 @@ function AccountUsageGroup({
   onOpenModel,
   onResetCodexUsage,
   resetPending,
-  subscriptionRowsCacheKey,
   showSubscriptions,
 }: {
   onOpenCreditBalance: () => void;
   onOpenModel: () => void;
   onResetCodexUsage: (resetCredits: number | null) => void;
   resetPending: boolean;
-  subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
   showSubscriptions: boolean;
 }) {
   const isAdminLoadable = useLastLoadable(isOrgAdmin$);
@@ -260,7 +245,6 @@ function AccountUsageGroup({
         onOpenModel={onOpenModel}
         onResetCodexUsage={onResetCodexUsage}
         resetPending={resetPending}
-        subscriptionRowsCacheKey={subscriptionRowsCacheKey}
       />
     );
   }
@@ -315,20 +299,20 @@ function AccountUsageGroupWithSubscriptions({
   onOpenModel,
   onResetCodexUsage,
   resetPending,
-  subscriptionRowsCacheKey,
 }: {
   combinedCredit: boolean;
   onOpenCreditBalance: () => void;
   onOpenModel: () => void;
   onResetCodexUsage: (resetCredits: number | null) => void;
   resetPending: boolean;
-  subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
 }) {
   const { creditLabel, loading: creditLoading } =
     useCreditBalance(combinedCredit);
-  const { loading: subscriptionsLoading, rows } = useSubscriptionUsageRows({
-    cacheKey: subscriptionRowsCacheKey,
-  });
+  const {
+    loading: subscriptionsLoading,
+    rows,
+    ready,
+  } = useSubscriptionUsageRows();
   const showCredit = creditLoading || creditLabel !== null;
   const showSubscriptions = subscriptionsLoading || rows.length > 0;
 
@@ -352,7 +336,7 @@ function AccountUsageGroupWithSubscriptions({
           loading={subscriptionsLoading}
           onOpenUsage={onOpenModel}
           onResetCodexUsage={onResetCodexUsage}
-          resetPending={resetPending}
+          resetPending={resetPending || !ready}
           rows={rows}
         />
       ) : null}
@@ -610,11 +594,7 @@ export function useAccountProfile() {
   const current = accounts.find((a) => {
     return a.isActive;
   });
-  const subscriptionRowsCacheKey = subscriptionRowsCacheKeyFrom({
-    clerk,
-    current,
-    user,
-  });
+  const sessionKey = clerk?.session?.id ?? current?.sessionId ?? user?.id;
   const accountDisplay = accountDisplayFrom(
     user,
     current,
@@ -630,7 +610,7 @@ export function useAccountProfile() {
     accountDisplay,
     accountVisible: current !== undefined || user !== undefined,
     others,
-    subscriptionRowsCacheKey,
+    sessionKey,
     labEnabled,
   };
 }
@@ -718,9 +698,7 @@ export function useAccountActions(
   };
 }
 
-function useAccountCodexResetAction(
-  subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey,
-) {
+function useAccountCodexResetAction() {
   const [resetLoadable, confirmReset] = useLoadableSet(
     confirmAccountMenuCodexUsageReset$,
   );
@@ -730,19 +708,14 @@ function useAccountCodexResetAction(
     resetLoadable.state === "hasError" ? String(resetLoadable.error) : null;
 
   const handleConfirmCodexReset = () => {
-    detach(
-      confirmReset(subscriptionRowsCacheKey, pageSignal),
-      Reason.DomCallback,
-    );
+    detach(confirmReset(pageSignal), Reason.DomCallback);
   };
 
   return { resetError, actionPending, handleConfirmCodexReset };
 }
 
-export function useAccountCodexReset(
-  subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey,
-) {
-  const action = useAccountCodexResetAction(subscriptionRowsCacheKey);
+export function useAccountCodexReset() {
+  const action = useAccountCodexResetAction();
   const resetDialog = useGet(accountMenuCodexResetDialog$);
   const setResetDialog = useSet(setAccountMenuCodexResetDialog$);
   const handleOpenCodexReset = (resetCredits: number | null) => {
@@ -796,13 +769,8 @@ export function AccountDropdown({
   showKeyboardShortcuts?: boolean;
 }) {
   const profile = useAccountProfile();
-  const {
-    accountDisplay,
-    accountVisible,
-    others,
-    subscriptionRowsCacheKey,
-    labEnabled,
-  } = profile;
+  const { accountDisplay, accountVisible, others, sessionKey, labEnabled } =
+    profile;
   const {
     handleAccountAction,
     handleSwitchSession,
@@ -814,7 +782,7 @@ export function AccountDropdown({
   } = useAccountActions(profile, onAccountAction);
   // Keep the single action owner outside popup presence so closing a menu or
   // dialog cannot reset its busy/error state while the operation is in flight.
-  const resetAction = useAccountCodexResetAction(subscriptionRowsCacheKey);
+  const resetAction = useAccountCodexResetAction();
   const setResetDialog = useSet(setAccountMenuCodexResetDialog$);
   const handleOpenCodexReset = (resetCredits: number | null) => {
     setResetDialog({ open: true, resetCredits });
@@ -828,13 +796,7 @@ export function AccountDropdown({
     if (!open) {
       return;
     }
-    refreshAccountMenu(
-      {
-        showSubscriptionEntry,
-        subscriptionRowsCacheKey,
-      },
-      pageSignal,
-    );
+    detach(refreshAccountMenu(pageSignal), Reason.DomCallback);
   };
 
   return (
@@ -867,7 +829,7 @@ export function AccountDropdown({
             onOpenModel={handleOpenModel}
             onResetCodexUsage={handleOpenCodexReset}
             resetPending={resetAction.actionPending}
-            subscriptionRowsCacheKey={subscriptionRowsCacheKey}
+            key={sessionKey}
             showSubscriptions={!showSubscriptionEntry}
           />
           <AppSettingsGroup

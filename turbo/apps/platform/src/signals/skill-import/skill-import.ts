@@ -111,20 +111,12 @@ export function createSkillImportSignals(options: SkillImportOptions) {
       set(renewSession$);
     }
   });
-  // The dialog's mounted content owns this subscription. Ref cleanup also
-  // handles identity/provider replacement, beyond explicit Close and Escape.
-  const dialogRef$ = onRef(
-    command(async ({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      await set(watch$, signal);
-    }),
-  );
   return {
     session$,
     imported$,
     copyPrompt$,
     promptDisplayed$,
     watch$,
-    dialogRef$,
   };
 }
 

@@ -1,3 +1,5 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 // The import skills dialog, mounted once in the app shell and opened from the
 // workflows page and the composer's plus menu.
 import { useGet, useLoadable, useSet } from "ccstate-react";
@@ -48,6 +50,7 @@ function SkillImportPromptSection() {
   const { t } = useTranslation();
   const provider = useGet(skillImportDialogProvider$);
   const selectProvider = useSet(selectSkillImportProvider$);
+  const pageSignal = useGet(pageSignal$);
   const providerName = useProviderName(provider);
   const promptShown = useGet(skillImportPromptShown$);
   const setPromptShown = useSet(setSkillImportPromptShown$);
@@ -61,7 +64,7 @@ function SkillImportPromptSection() {
         })}
         value={provider}
         onValueChange={(value: SkillImportProvider) => {
-          selectProvider(value);
+          detach(selectProvider(value, pageSignal), Reason.DomCallback);
         }}
         className="self-start"
       >
@@ -90,7 +93,6 @@ function SkillImportDialogContent() {
   const { t } = useTranslation();
   const close = useSet(closeSkillImportDialog$);
   const signals = useGet(skillImportDialogSignals$);
-  const bindDialog = useSet(signals.dialogRef$);
   const results = useLoadable(signals.imported$);
   const count = results.state === "hasData" ? results.data.length : 0;
 
@@ -110,7 +112,7 @@ function SkillImportDialogContent() {
       </DialogHeader>
       {/* The dialog body is a grid, whose items would otherwise grow to
             the prompt's widest line instead of the dialog's width. */}
-      <div ref={bindDialog} className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4">
         <SkillImportPromptSection />
         {/* Until a skill arrives, the footer says the import is waiting;
               the list takes the room once there is one. */}

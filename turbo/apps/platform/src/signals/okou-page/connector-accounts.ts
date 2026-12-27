@@ -135,7 +135,7 @@ interface ConnectorAccountPageRequest {
 
 async function fetchConnectorAccountPage(
   args: ConnectorAccountPageRequest,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<ConnectorAccountPage> {
   const enriched =
     args.includeBuiltinScopeMismatch && args.target.kind === "builtin";
@@ -156,17 +156,7 @@ interface ConnectorAccountQuery {
   readonly target: ConnectorAccountTarget;
   readonly search: string;
   readonly debounce: boolean;
-  readonly request: (
-    args: ConnectorAccountPageRequest,
-  ) => Promise<ConnectorAccountPage>;
 }
-
-function accountPageRequest(signal: AbortSignal) {
-  return (args: ConnectorAccountPageRequest) => {
-    return fetchConnectorAccountPage(args, signal);
-  };
-}
-
 function createConnectorAccountQuerySubscription(
   query$: State<ConnectorAccountQuery | null>,
   reload$: Command<void, [AbortSignal]>,
@@ -236,7 +226,6 @@ function createConnectorAccountQuerySignals(clearPages$: Command<void, []>) {
         target,
         search: "",
         debounce: false,
-        request: accountPageRequest(querySignal),
       });
       set(subscribe$, querySignal);
     },
@@ -272,7 +261,6 @@ function createConnectorAccountQuerySignals(clearPages$: Command<void, []>) {
         target: current.target,
         search: normalized,
         debounce: normalized.length > 0,
-        request: current.request,
       });
     },
   );
@@ -293,7 +281,6 @@ function createConnectorAccountQuerySignals(clearPages$: Command<void, []>) {
       target: current.target,
       search: get(search$),
       debounce: false,
-      request: current.request,
     });
   });
   const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
@@ -353,7 +340,7 @@ export function createConnectorAccountListSignals(
         return emptyConnectorAccountPage();
       }
     }
-    return query.request({
+    return fetchConnectorAccountPage({
       createClient: get(apiClient$),
       target: query.target,
       search: query.search,
@@ -379,13 +366,16 @@ export function createConnectorAccountListSignals(
       if (!cursor) {
         return;
       }
-      const page = await query.request({
-        createClient: get(apiClient$),
-        target: query.target,
-        search: query.search,
-        cursor,
-        includeBuiltinScopeMismatch,
-      });
+      const page = await fetchConnectorAccountPage(
+        {
+          createClient: get(apiClient$),
+          target: query.target,
+          search: query.search,
+          cursor,
+          includeBuiltinScopeMismatch,
+        },
+        signal,
+      );
       signal.throwIfAborted();
       if (get(querySignals.query$) !== query || get(lastPage$) !== previous) {
         return;

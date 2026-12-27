@@ -1,33 +1,15 @@
-import { command, computed } from "ccstate";
-import { clerk$, currentUserInfo$ } from "../auth.ts";
-import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
+import { command } from "ccstate";
 import {
-  accountMenuSubscriptionUsageRows,
-  reloadAccountMenuSubscriptionUsageRows$,
+  refreshAccountMenuOnOpen$,
+  sidebarSubscriptionUsage$,
 } from "./account-menu-subscriptions.ts";
-import { personalConfiguredProviders$ } from "./settings/personal-model-providers.ts";
 
-// Settings can change providers while Me stays mounted behind the dialog.
-// Derive the page rows from that live resource instead of the menu's snapshot.
-export const pwaMeSubscriptionUsageRows$ = computed(async (get) => {
-  return accountMenuSubscriptionUsageRows(
-    await get(personalConfiguredProviders$),
-  );
-});
-
-/** The Me page replaces opening the account menu as the usage refresh boundary. */
+/** Opening Me refreshes balances and subscription usage just like the account menu. */
 export const initializePwaMePage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const [clerk, user] = await Promise.all([
-      get(clerk$),
-      get(currentUserInfo$),
-    ]);
-    signal.throwIfAborted();
-    const cacheKey = clerk.session?.id ?? user?.id ?? null;
-
     await Promise.all([
-      set(reloadAccountMenuCreditBalances$, signal),
-      set(reloadAccountMenuSubscriptionUsageRows$, cacheKey, signal),
+      set(refreshAccountMenuOnOpen$, signal),
+      get(sidebarSubscriptionUsage$),
     ]);
   },
 );

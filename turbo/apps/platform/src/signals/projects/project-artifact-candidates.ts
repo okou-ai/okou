@@ -6,7 +6,6 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import { resetSignal } from "../utils.ts";
 
 const MAX_CACHED_PROJECTS = 10;
 const CANDIDATE_PAGE_SIZE = 100;
@@ -18,12 +17,6 @@ export type CandidateResult =
     }
   | { readonly status: "scope_changed" };
 
-type CandidateLoader = (
-  client: ApiClientFactory,
-  threadId: string,
-  keyword?: string,
-) => Promise<CandidateResult>;
-
 export interface ProjectArtifactCandidateEntry {
   readonly projectId: string;
   readonly candidates$: Computed<Promise<CandidateResult>>;
@@ -33,7 +26,6 @@ export interface ProjectArtifactCandidateEntry {
   readonly keyword$: Computed<string>;
   readonly setKeyword$: Command<void, [string]>;
   readonly invalidate$: Command<void, []>;
-  readonly cancel$: Command<void, []>;
 }
 
 const candidateIndex$ = computed((get) => {
@@ -53,48 +45,38 @@ const candidateIndex$ = computed((get) => {
         return candidate !== entry;
       });
       next.push(entry);
-      const evicted =
-        next.length > MAX_CACHED_PROJECTS ? next.shift() : undefined;
-      if (evicted) {
-        set(evicted.cancel$);
+      if (next.length > MAX_CACHED_PROJECTS) {
+        next.shift();
       }
       set(entries$, next);
     }),
   };
 });
 
-function candidateLoader(
+async function readCandidates(
+  client: ApiClientFactory,
   projectId: string,
-  signal: AbortSignal,
-): CandidateLoader {
-  return async (client, threadId, keyword) => {
-    signal.throwIfAborted();
-    const response = await accept(
-      client(artifactMentionCandidatesContract).list({
-        params: { id: threadId },
-        query: { limit: CANDIDATE_PAGE_SIZE, ...(keyword ? { keyword } : {}) },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    return response.body.projectId === projectId
-      ? { status: "available", data: response.body }
-      : { status: "scope_changed" };
-  };
-}
+  threadId: string,
+  keyword?: string,
+): Promise<CandidateResult> {
+  const response = await accept(
+    client(artifactMentionCandidatesContract).list({
+      params: { id: threadId },
+      query: { limit: CANDIDATE_PAGE_SIZE, ...(keyword ? { keyword } : {}) },
+    }),
+    [200],
+  );
 
+  return response.body.projectId === projectId
+    ? { status: "available", data: response.body }
+    : { status: "scope_changed" };
+}
 function createProjectArtifactEntry(
   projectId: string,
   initialThreadId: string,
-  parent: AbortSignal,
 ) {
   const keyword$ = state("");
-  const baseLoader$ = state<CandidateLoader | null>(null);
-  const searchLoader$ = state<CandidateLoader | null>(null);
-  const resetBase$ = resetSignal();
-  const resetSearch$ = resetSignal();
+  const revision$ = state(0);
   const membership$ = computed((get) => {
     return get(canonicalProjectChatThreads$)
       .filter((thread) => {
@@ -130,11 +112,8 @@ function createProjectArtifactEntry(
         data: { projectId, artifacts: [], nextCursor: null },
       };
     }
-    const load = get(baseLoader$);
-    if (!load) {
-      throw new Error("Project artifact request owner is not initialized");
-    }
-    return await load(get(apiClient$), anchor);
+    get(revision$);
+    return await readCandidates(get(apiClient$), projectId, anchor);
   });
   const search$ = computed(async (get) => {
     const keyword = get(keyword$);
@@ -143,21 +122,11 @@ function createProjectArtifactEntry(
     if (!anchor || !keyword) {
       return { keyword, result: await get(candidates$) };
     }
-    const load = get(searchLoader$);
-    if (!load) {
-      throw new Error("Project artifact search owner is not initialized");
-    }
-    return { keyword, result: await load(get(apiClient$), anchor, keyword) };
-  });
-  const bindRequests$ = command(({ set }) => {
-    const base = candidateLoader(projectId, set(resetBase$, parent));
-    const search = candidateLoader(projectId, set(resetSearch$, parent));
-    set(baseLoader$, () => {
-      return base;
-    });
-    set(searchLoader$, () => {
-      return search;
-    });
+    get(revision$);
+    return {
+      keyword,
+      result: await readCandidates(get(apiClient$), projectId, anchor, keyword),
+    };
   });
   return {
     projectId,
@@ -166,21 +135,13 @@ function createProjectArtifactEntry(
     keyword$: computed((get) => {
       return get(keyword$);
     }),
-    initialize$: bindRequests$,
-    setKeyword$: command(({ get, set }, keyword: string) => {
-      if (get(keyword$) === keyword) {
-        return;
-      }
-      const load = candidateLoader(projectId, set(resetSearch$, parent));
-      set(searchLoader$, () => {
-        return load;
-      });
+    setKeyword$: command(({ set }, keyword: string) => {
       set(keyword$, keyword);
     }),
-    invalidate$: bindRequests$,
-    cancel$: command(({ set }) => {
-      set(resetBase$);
-      set(resetSearch$);
+    invalidate$: command(({ set }) => {
+      set(revision$, (n) => {
+        return n + 1;
+      });
     }),
   };
 }
@@ -189,42 +150,6 @@ interface CandidateScope {
   readonly projectId: string;
   readonly threadId: string;
 }
-
-// The app owns the directory across editor mounts. Keep lookup lazy so that
-// starting the Project event source never fetches a directory by itself.
-function createDirectoryLookup(signal: AbortSignal) {
-  return (
-    entries: readonly ProjectArtifactCandidateEntry[],
-    scope: CandidateScope,
-  ) => {
-    signal.throwIfAborted();
-    const existing = entries.find((entry) => {
-      return entry.projectId === scope.projectId;
-    });
-    if (existing) {
-      return { entry: existing, reused: true } as const;
-    }
-    const entry = createProjectArtifactEntry(
-      scope.projectId,
-      scope.threadId,
-      signal,
-    );
-    return { entry, reused: false } as const;
-  };
-}
-
-const directoryLookup$ = state<ReturnType<typeof createDirectoryLookup> | null>(
-  null,
-);
-
-export const setupProjectArtifactCandidates$ = command(
-  ({ set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(directoryLookup$, () => {
-      return createDirectoryLookup(signal);
-    });
-  },
-);
 
 /** Retain a bounded directory per visited Project, not a second response cache. */
 export const retainProjectArtifactCandidates$ = command(
@@ -235,17 +160,14 @@ export const retainProjectArtifactCandidates$ = command(
     readonly entry: ProjectArtifactCandidateEntry;
     readonly reused: boolean;
   } => {
-    const lookup = get(directoryLookup$);
-    if (!lookup) {
-      throw new Error("Project artifact candidates require project setup");
-    }
     const index = get(candidateIndex$);
-    const directory = lookup(get(index.entries$), scope);
-    if (!directory.reused) {
-      set(directory.entry.initialize$);
-    }
-    set(index.retain$, directory.entry);
-    return directory;
+    const existing = get(index.entries$).find((entry) => {
+      return entry.projectId === scope.projectId;
+    });
+    const entry =
+      existing ?? createProjectArtifactEntry(scope.projectId, scope.threadId);
+    set(index.retain$, entry);
+    return { entry, reused: existing !== undefined };
   },
 );
 
