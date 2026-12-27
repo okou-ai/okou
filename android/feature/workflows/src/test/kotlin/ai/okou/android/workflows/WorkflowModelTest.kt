@@ -1288,6 +1288,18 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun resumingChatStartsANewLoadingDeadline() = workflowTest {
+        service.chatRead = { awaitCancellation() }
+        showChat("one")
+        val first = checkNotNull(chatState.startedAt)
+        act { model.foregroundChanged(false) }
+        assertNull(chatState.startedAt)
+        advance(1_000)
+        act { model.foregroundChanged(true) }
+        assertNotSame(first, checkNotNull(chatState.startedAt))
+    }
+
+    @Test
     fun refreshRetainsConfirmedRulesUntilAccessIsLost() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }

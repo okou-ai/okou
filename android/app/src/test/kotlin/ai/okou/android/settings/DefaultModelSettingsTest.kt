@@ -1460,7 +1460,9 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val expected = listOf(jp("priority"), jp("priority"), JsonNull)
         assertEquals(expected, fixture.writes.map { it["serviceTier"] })
     }
+}
 
+internal class DefaultModelAccessTest : DefaultModelSettingsTestFixture() {
     @Test
     fun save403EvictsThePersistedRecordAndRetiresAnOverlappingRead() = withDefaultModel { api, _ ->
         val store = temporary.modelStore(backgroundScope)

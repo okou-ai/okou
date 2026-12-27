@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
 import ai.okou.android.api.*
@@ -18,10 +20,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class BuiltInToolsSettingsTest {
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
     @Test
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
         val clock = TestTimeSource()
@@ -254,8 +253,11 @@ class BuiltInToolsSettingsTest {
         settings.hidePage()
         val _ = fixture.applyEnabled(imageGenerationTool, false)
         showAndRun()
+        refreshAndRun()
+        assertEquals(1, fixture.disabledReads)
 
         release(pending)
+        assertEquals(2, fixture.disabledReads)
         assertEquals(false, ui.enabled(webSearchTool))
         assertEquals(false, ui.enabled(imageGenerationTool))
     }
@@ -563,42 +565,9 @@ class BuiltInToolsSettingsTest {
         assertEquals(true, ui.enabled(webSearchTool))
         assertEquals(listOf(Notice.ToolSaveFailed), notices)
     }
+}
 
-    private fun toolsTest(
-        open: Boolean = true,
-        catalogClock: TimeSource = TimeSource.Monotonic,
-        withCache: Boolean = false,
-        block: suspend ToolsEnv.() -> Unit,
-    ) = runTest {
-        val dir = if (withCache) temporary.newFolder() else null
-        try {
-            val cache = dir?.let {
-                WorkspaceSettingsCache.create(backgroundScope) {
-                    it.resolve("settings.preferences_pb")
-                }
-            }
-            val fixture = ToolFixture()
-            val notices = mutableListOf<Notice>()
-            val sessionFailures = mutableListOf<Exception>()
-            val settings =
-                BuiltInToolsSettings(
-                    backgroundScope,
-                    fixture,
-                    testIdentity,
-                    cache = cache,
-                    authorized = { true },
-                    onSessionFailure = { sessionFailures += it },
-                    catalogClock = catalogClock,
-                    notice = { notices += it },
-                )
-            val env = ToolsEnv(this, fixture, settings, cache, notices, sessionFailures)
-            if (open) env.showAndRun()
-            env.block()
-        } finally {
-            if (withCache) cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
-        }
-    }
-
+internal class BuiltInToolsAccessTest : BuiltInToolsSettingsFixture() {
     @Test
     fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() =
         toolsTest(open = false, withCache = true) {
@@ -691,8 +660,47 @@ class BuiltInToolsSettingsTest {
             assertNull(cachedDisabled())
             assertEquals(listOf(Notice.ImageModelSaveFailed, Notice.ToolSaveFailed), notices)
         }
+}
 
-    private inner class ToolsEnv(
+internal abstract class BuiltInToolsSettingsFixture {
+    @get:Rule val temporary = TemporaryFolder()
+
+    protected fun toolsTest(
+        open: Boolean = true,
+        catalogClock: TimeSource = TimeSource.Monotonic,
+        withCache: Boolean = false,
+        block: suspend ToolsEnv.() -> Unit,
+    ) = runTest {
+        val dir = if (withCache) temporary.newFolder() else null
+        try {
+            val cache = dir?.let {
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    it.resolve("settings.preferences_pb")
+                }
+            }
+            val fixture = ToolFixture()
+            val notices = mutableListOf<Notice>()
+            val sessionFailures = mutableListOf<Exception>()
+            val settings =
+                BuiltInToolsSettings(
+                    backgroundScope,
+                    fixture,
+                    testIdentity,
+                    cache = cache,
+                    authorized = { true },
+                    onSessionFailure = { sessionFailures += it },
+                    catalogClock = catalogClock,
+                    notice = { notices += it },
+                )
+            val env = ToolsEnv(this, fixture, settings, cache, notices, sessionFailures)
+            if (open) env.showAndRun()
+            env.block()
+        } finally {
+            if (withCache) cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
+        }
+    }
+
+    protected class ToolsEnv(
         val scope: TestScope,
         val fixture: ToolFixture,
         val settings: BuiltInToolsSettings,
@@ -752,7 +760,7 @@ class BuiltInToolsSettingsTest {
         fun release(deferred: CompletableDeferred<Unit>) = release(deferred, Unit)
     }
 
-    private class ToolFixture : BuiltInToolsService {
+    protected class ToolFixture : BuiltInToolsService {
         val families =
             listOf(DataToolFamily("finance", emptyMap()), DataToolFamily("social", emptyMap()))
         val imageWrites = mutableListOf<String>()
@@ -817,7 +825,7 @@ class BuiltInToolsSettingsTest {
         }
     }
 
-    private companion object {
+    companion object {
         val testIdentity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
         val disabledSerializer = SetSerializer(String.serializer())
         const val initialImage = "openai/gpt-image-2.6-sunburst"

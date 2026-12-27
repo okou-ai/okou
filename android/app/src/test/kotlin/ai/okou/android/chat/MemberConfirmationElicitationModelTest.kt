@@ -1127,6 +1127,11 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             onAnswer { httpFail(409) }
             onRead { networkFail("offline") }
             submit(grant)
+            resync()
+            assertEquals(2, backend.reads.size)
+            advanceTimeBy(6_000)
+            runCurrent()
+            assertEquals(4, backend.reads.size)
             assertEquals(Failed, card(grant).entry)
 
             onRead { memberGrantForm() }

@@ -36,9 +36,10 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun onlyTheOpenThreadRestartsAndAnOlderResponseCannotRestoreItsRule() = workflowTest {
+    fun onlyTheOpenThreadQueuesOneReadAndAnOlderResponseCannotRestoreItsRule() = workflowTest {
         val rule = service.boundRule()
         val late = CompletableDeferred<Unit>()
+        val latest = CompletableDeferred<Unit>()
         val reads = mutableListOf<String>()
         service.chatRead = { thread ->
             reads += thread
@@ -48,7 +49,10 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
                         late.await()
                         listOf(rule)
                     }
-                2 -> listOf(rule.paused())
+                2 -> {
+                    latest.await()
+                    listOf(rule.paused())
+                }
                 else -> emptyList()
             }
         }
@@ -56,10 +60,14 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
             showChat("one")
             act { model.realtimeChanged(automationThreads = setOf("two")) }
             assertEquals(listOf("one"), reads)
-            act { model.realtimeChanged(automationThreads = setOf("one", "two")) }
-            assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
-        } finally {
+            repeat(2) { act { model.realtimeChanged(automationThreads = setOf("one", "two")) } }
+            assertEquals(listOf("one"), reads)
             release(late)
+            assertEquals(listOf("one", "one"), reads)
+            assertNull(chatState.rules)
+        } finally {
+            val _ = late.complete(Unit)
+            release(latest)
         }
         assertEquals(listOf(rule.paused()), model.chatAutomations.value.rules)
         act { model.realtimeChanged(resync = true, automationThreads = setOf("one")) }

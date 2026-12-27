@@ -13,9 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 
 data class MentionDestination(
     val threadId: String?,
@@ -97,10 +94,11 @@ internal class MentionChoices(
 internal class MentionSnapshot<T>(val result: Result<T>)
 
 @Composable
-internal fun <T> mentionRead(
-    invalidations: Flow<Unit>,
+internal fun <T, I> mentionRead(
+    invalidations: Flow<I>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
+    invalidates: (I) -> Boolean = { true },
     debounce: Boolean = false,
     onSuccess: (T) -> Unit = {},
     read: suspend () -> T,
@@ -124,12 +122,13 @@ internal fun <T> mentionRead(
                 onFailure = { error, _ -> snapshot.value = MentionSnapshot(Result.failure(error)) },
                 onSessionFailure = sessionFailure,
             )
-        invalidations
-            .onStart { emit(Unit) }
-            .collect {
+        request.join()
+        invalidations.collect { change ->
+            if (invalidates(change)) {
                 snapshot.value = null
                 request.refresh()
             }
+        }
     }
     return snapshot
 }
@@ -146,7 +145,8 @@ private fun ComposerMentions.artifactResults(
     val keyword = query.takeIf { searchRemotely && it.isNotEmpty() && it.hasAtMostCodePoints(500) }
     return key(keyword) {
         mentionRead(
-            invalidations = invalidations.filter { it.invalidatesArtifacts(project) }.map {},
+            invalidations = invalidations,
+            invalidates = { it.invalidatesArtifacts(project) },
             authorized = authorized,
             sessionFailure = sessionFailure,
             debounce = keyword != null,
@@ -179,7 +179,8 @@ internal fun currentComposerMentionSource(
         val devices =
             inputs.loadComputers?.let { load ->
                 mentionRead(
-                    invalidations = inputs.invalidations.filter { it.refreshDevices }.map {},
+                    invalidations = inputs.invalidations,
+                    invalidates = { it.refreshDevices },
                     authorized = inputs.authorized,
                     sessionFailure = inputs.sessionFailure,
                 ) {

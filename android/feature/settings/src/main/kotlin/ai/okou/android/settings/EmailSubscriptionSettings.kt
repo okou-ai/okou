@@ -1,12 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.auth.WorkspaceIdentity
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -161,7 +161,7 @@ class EmailSubscriptionSettings(
                 read =
                     current.read
                         .startingRead(
-                            MemorySnapshotClock,
+                            TimeSource.Monotonic,
                             stale = current.read.isStale(nowMillis()),
                             keepFailure = true,
                         )

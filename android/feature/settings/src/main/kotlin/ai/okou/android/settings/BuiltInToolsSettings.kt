@@ -133,7 +133,7 @@ class BuiltInToolsSettings(
             },
         )
 
-    private val toolPreferencesRead =
+    private val toolPreferencesRead: CoalescedRead<Set<String>> =
         CoalescedRead(
             scope = scope,
             canRead = ::canRead,
@@ -148,6 +148,7 @@ class BuiltInToolsSettings(
                     writing = { it.savingTools.isNotEmpty() },
                     revision = { toolRevision },
                 ) {
+                    toolPreferencesRead.takePending()
                     service.disabledTools()
                 }
             },
@@ -172,7 +173,7 @@ class BuiltInToolsSettings(
             onSessionFailure = ::reportSessionFailure,
         )
 
-    private val imagePreferenceRead =
+    private val imagePreferenceRead: CoalescedRead<String> =
         CoalescedRead(
             scope = scope,
             canRead = ::canRead,
@@ -192,6 +193,7 @@ class BuiltInToolsSettings(
                     writing = { it.pendingImage != null },
                     revision = { imageRevision },
                 ) {
+                    imagePreferenceRead.takePending()
                     currentImageToolModel(service.imageModel()) ?: defaultImageToolModel
                 }
             },

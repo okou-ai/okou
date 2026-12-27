@@ -420,6 +420,9 @@ class WorkflowModel(
                             startedAt = null,
                         )
             },
+            onFinish = {
+                if (chat.value.startedAt != null) chat.value = chat.value.copy(startedAt = null)
+            },
         )
     private val pendingRuleReads = mutableSetOf<WorkflowRuleOwners>()
     private var detailLoad: Job? = null
