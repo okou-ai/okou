@@ -798,7 +798,7 @@ async function main(mode) {
   };
   if (host) {
     await assertCurrentPreview();
-    deployHost(host, root, command);
+    deployHost(host, runtime.VERCEL_AUTOMATION_BYPASS_SECRET, root, command);
     await verifyPrivateOrigin(host.name);
   }
   await deployBundle(consumer, deployment);

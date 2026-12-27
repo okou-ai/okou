@@ -1,3 +1,4 @@
+import { fetchSiteApi } from "./site-api";
 import { hostedPreviewScope } from "@okouai/core/hosted-site-preview";
 import {
   readSiteAssetGrant,
@@ -76,7 +77,6 @@ interface R2Bucket {
 }
 
 interface Env extends SiteAuthEnv {
-  readonly OKOU_PREVIEW_JOB_REF?: string;
   readonly HOSTED_SITE_ASSET_GRANT_KEY?: string;
   readonly IMAGES?: ImagesBinding;
   readonly HOSTED_SITES_BUCKET: R2Bucket;
@@ -514,7 +514,7 @@ async function serveCustomDomainIngress(
       env.HOSTED_SITE_API_ORIGIN,
     );
     endpoint.search = new URLSearchParams({ hostname, proof }).toString();
-    const response = await fetch(endpoint, {
+    const response = await fetchSiteApi(env, endpoint, {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
@@ -534,7 +534,7 @@ async function serveCustomDomainIngress(
       `/api/host/custom-domains/${encodeURIComponent(url.hostname)}`,
       env.HOSTED_SITE_API_ORIGIN,
     );
-    const response = await fetch(endpoint, {
+    const response = await fetchSiteApi(env, endpoint, {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
@@ -1048,15 +1048,10 @@ async function serveLegacyHostedSite(
         // Only the inner page needs the publisher HTML and its social metadata.
         usesSiteViewport(request, presentation)
           ? original
-          : await withArtifactOg(
-              request,
-              original,
-              env.ARTIFACT_OG_API_ORIGIN,
-              {
-                kind: "host",
-                id: manifest.deploymentId,
-              },
-            ),
+          : await withArtifactOg(request, original, env, {
+              kind: "host",
+              id: manifest.deploymentId,
+            }),
         presentation,
         env.HOSTED_SITE_AUTH_URL,
         pointer.siteId,
@@ -1246,7 +1241,7 @@ async function resolveCurrentSiteAlias(
         env.HOSTED_SITE_API_ORIGIN,
       );
       url.searchParams.set("publicBrand", LAYOUT_SEGMENT[layout]);
-      const response = await fetch(url, {
+      const response = await fetchSiteApi(env, url, {
         cache: "no-store",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(3_000)]),
       });
@@ -1375,7 +1370,7 @@ async function authorizeHostedDownload(
     env.HOSTED_SITE_API_ORIGIN,
   );
   endpoint.search = new URLSearchParams({ deploymentId, path }).toString();
-  const authority = await fetch(endpoint, {
+  const authority = await fetchSiteApi(env, endpoint, {
     cache: "no-store",
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
   });
@@ -1898,7 +1893,7 @@ async function serveAuthorizedArtifactContent(
     return withArtifactOg(
       request,
       privateResponse(response),
-      env.ARTIFACT_OG_API_ORIGIN,
+      env,
       artifact.ogTarget,
     );
   }
@@ -1932,7 +1927,7 @@ async function serveAuthorizedArtifactContent(
   return withArtifactOg(
     request,
     privateResponse(response),
-    env.ARTIFACT_OG_API_ORIGIN,
+    env,
     artifact.ogTarget,
   );
 }

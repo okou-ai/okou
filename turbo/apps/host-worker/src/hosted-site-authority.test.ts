@@ -46,6 +46,7 @@ function environment(
   encoding?: string,
   publication: {
     id?: string;
+    storagePrefix?: string;
     spaFallback?: boolean;
     files?: { path: string; contentType: string; body: string }[];
   } = {},
@@ -129,6 +130,12 @@ function environment(
               : `${pointerRoot}/deployments/${versionId}.json`,
         }),
       );
+    }
+  }
+  if (publication.storagePrefix) {
+    for (const [key, body] of new Map(objects)) {
+      objects.delete(key);
+      objects.set(publication.storagePrefix + key, body);
     }
   }
   return {
@@ -1501,6 +1508,147 @@ it.each(["https://demo.okou.app", "https://www.customer-example.net"])(
     expect(restart.searchParams.get("url")).toBe(`${origin}/`);
   },
 );
+
+const previewApi = "https://okou-api-preview-pr-60216.vm0.workers.dev";
+const previewOrigin = "https://renamed--pr-60216.sites.vm7.io";
+function previewEnvironment(): Env {
+  return {
+    ...environment(
+      true,
+      undefined,
+      "okou",
+      false,
+      "<p>private</p>",
+      undefined,
+      {
+        storagePrefix: "previews/pr-60216/",
+      },
+    ),
+    HOST_DOMAIN: "sites.vm7.io",
+    OKOU_HOST_DOMAIN: "sites.vm7.io",
+    OKOU_PREVIEW_JOB_REF: "pr-60216",
+    HOSTED_SITE_API_ORIGIN: previewApi,
+    HOSTED_SITE_AUTH_URL: "https://pr-60216-app.omby.ai/hosted-site-authorize",
+    VERCEL_AUTOMATION_BYPASS_SECRET: "test-preview-only",
+  };
+}
+
+it("opens a private preview in its own tab through the protected API and a site session", async () => {
+  const env = previewEnvironment();
+  const token = `okou_site_${"a".repeat(64)}`;
+  const protectedRequest = (request: Request) => {
+    return (
+      request.headers.get("x-vercel-protection-bypass") === "test-preview-only"
+    );
+  };
+  server.use(
+    http.get(`${previewApi}/api/host/aliases/renamed`, ({ request }) => {
+      if (!protectedRequest(request))
+        return new HttpResponse(null, { status: 403 });
+      const current =
+        new URL(request.url).searchParams.get("publicBrand") === "okou";
+      return HttpResponse.json({
+        pointer: current
+          ? {
+              version: 1,
+              publicBrand: "okou",
+              siteId,
+              deploymentId,
+              publicSlug: "renamed",
+              prefix,
+              manifestKey: `${prefix}/manifest.json`,
+              spaFallback: false,
+              updatedAt: "2026-10-08T00:00:00Z",
+            }
+          : null,
+      });
+    }),
+    http.get(
+      `${previewApi}/api/host/delivery/${siteId}/${deploymentId}`,
+      ({ request }) => {
+        if (!protectedRequest(request))
+          return new HttpResponse(null, { status: 403 });
+        return request.headers.get("Authorization") === `Bearer ${token}`
+          ? HttpResponse.json(
+              { allowed: true, decision: "allow" },
+              sessionViewer,
+            )
+          : HttpResponse.json(
+              { allowed: false, decision: "authenticate" },
+              anonymousViewer,
+            );
+      },
+    ),
+    http.post(
+      `${previewApi}/api/host/sites/${siteId}/sessions`,
+      ({ request }) => {
+        if (!protectedRequest(request))
+          return new HttpResponse(null, { status: 403 });
+        return HttpResponse.json({
+          sessionToken: token,
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        });
+      },
+    ),
+  );
+  const first = await fetchWorker(
+    new Request(previewOrigin, {
+      headers: { Accept: "text/html", "x-vercel-protection-bypass": "visitor" },
+    }),
+    env,
+  );
+  const bridge = new URL(first.headers.get("Location")!);
+  expect(bridge.origin + bridge.pathname).toBe(env.HOSTED_SITE_AUTH_URL);
+  expect(bridge.searchParams.get("origin")).toBe(previewOrigin);
+  expect(bridge.href).not.toContain("test-preview-only");
+  const callback = await fetchWorker(
+    new Request(
+      `${previewOrigin}/.okou/auth/callback?code=${"b".repeat(64)}&state=${bridge.searchParams.get("state")}`,
+      { headers: { Cookie: first.headers.getSetCookie()[0]!.split(";")[0]! } },
+    ),
+    env,
+  );
+  expect(callback.status).toBe(303);
+  const document = await fetchWorker(
+    new Request(callback.headers.get("Location")!, {
+      headers: {
+        Cookie: callback.headers
+          .getSetCookie()
+          .map((cookie) => {
+            return cookie.split(";")[0];
+          })
+          .join("; "),
+        Accept: "text/html",
+      },
+    }),
+    env,
+  );
+  expect(document.status).toBe(200);
+  expect(await document.text()).toBe("<p>private</p>");
+});
+
+it("keeps the preview credential off other APIs and redirect targets", async () => {
+  const foreign = "https://okou-api-preview-staging.vm0.workers.dev";
+  const seen: string[] = [];
+  server.use(
+    http.get(`${previewApi}/api/host/aliases/renamed`, () => {
+      return HttpResponse.redirect(`${foreign}/api/host/aliases/renamed`);
+    }),
+    http.get(`${foreign}/api/host/aliases/renamed`, ({ request }) => {
+      if (request.headers.has("x-vercel-protection-bypass"))
+        seen.push(request.url);
+      return HttpResponse.json({ pointer: null });
+    }),
+  );
+  for (const origin of [foreign, previewApi]) {
+    const response = await fetchWorker(new Request(previewOrigin), {
+      ...previewEnvironment(),
+      HOSTED_SITE_API_ORIGIN: origin,
+    });
+    expect(response.status).toBe(503);
+  }
+  expect(seen).toEqual([]);
+});
 
 it("routes exact custom hostnames through live delivery authority before reading cached website files", async () => {
   const hostname = "www.customer-example.net";

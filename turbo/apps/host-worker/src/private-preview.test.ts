@@ -456,6 +456,15 @@ describe("Site preview resource capabilities", () => {
       objects.set(`previews/pr-60216/${key}`, value);
     }
     const read = (ref: string, hostRef = ref) => {
+      const api = `https://okou-api-preview-${ref}.vm0.workers.dev`;
+      server.use(
+        http.get(`${api}/api/host/aliases/:publicSlug`, ({ request }) => {
+          return request.headers.get("x-vercel-protection-bypass") ===
+            "test-preview-only"
+            ? HttpResponse.json({ pointer: null })
+            : new HttpResponse(null, { status: 403 });
+        }),
+      );
       return fetchWorker(
         new Request(
           `https://pv-${token}--${hostRef}.sites.vm7.io/assets/site.css`,
@@ -465,6 +474,8 @@ describe("Site preview resource capabilities", () => {
           HOST_DOMAIN: "sites.vm7.io",
           OKOU_HOST_DOMAIN: "sites.vm7.io",
           OKOU_PREVIEW_JOB_REF: ref,
+          HOSTED_SITE_API_ORIGIN: api,
+          VERCEL_AUTOMATION_BYPASS_SECRET: "test-preview-only",
         },
       );
     };

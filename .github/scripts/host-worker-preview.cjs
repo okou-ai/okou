@@ -3,6 +3,7 @@
 // routes, secrets or storage from the top level of the Wrangler configuration.
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
 const { randomUUID } = require("node:crypto");
 
 function hostPreview(ref) {
@@ -72,7 +73,12 @@ function hostConfig(ref, runtime, raw, account, apiOrigin) {
   };
 }
 
-function deployHost(config, root, command) {
+function deployHost(config, secret, root, command) {
+  if (!secret?.trim()) throw new Error("Missing preview API credential");
+  const secretFile = path.join(
+    os.tmpdir(),
+    `host-preview-${randomUUID()}.json`,
+  );
   const file = path.join(
     root,
     "turbo/apps/host-worker",
@@ -80,6 +86,11 @@ function deployHost(config, root, command) {
   );
   fs.writeFileSync(file, JSON.stringify(config), { flag: "wx", mode: 0o600 });
   try {
+    fs.writeFileSync(
+      secretFile,
+      JSON.stringify({ VERCEL_AUTOMATION_BYPASS_SECRET: secret }),
+      { flag: "wx", mode: 0o600 },
+    );
     command(
       `Deploy ${config.name} on ${config.routes[0].pattern}`,
       [
@@ -90,11 +101,14 @@ function deployHost(config, root, command) {
         "deploy",
         "--config",
         file,
+        "--secrets-file",
+        secretFile,
       ],
       { WRANGLER_SEND_METRICS: "false", CI: "true" },
       root,
     );
   } finally {
+    fs.rmSync(secretFile, { force: true });
     fs.rmSync(file, { force: true });
   }
 }

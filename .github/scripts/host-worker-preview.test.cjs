@@ -42,11 +42,23 @@ test("a failed preview upload leaves no config and cannot claim staging or produ
     previewOrigin(ref),
   );
   let file;
+  let secretFile;
+  const secret = "test-only-preview-value";
+  assert.throws(
+    () => deployHost(config, "", root),
+    /Missing preview API credential/,
+  );
   assert.throws(
     () =>
-      deployHost(config, root, (_, args) => {
+      deployHost(config, secret, root, (_, args) => {
+        secretFile = args[args.indexOf("--secrets-file") + 1];
+        assert.deepEqual(JSON.parse(readFileSync(secretFile, "utf8")), {
+          VERCEL_AUTOMATION_BYPASS_SECRET: secret,
+        });
+        assert.ok(!args.join(" ").includes(secret));
         file = args[args.indexOf("--config") + 1];
         const upload = JSON.parse(readFileSync(file, "utf8"));
+        assert.ok(!JSON.stringify(upload).includes(secret));
         assert.equal(upload.name, "okou-host-preview-pr-60216");
         assert.deepEqual(upload.routes, [
           { pattern: "*--pr-60216.sites.vm7.io/*", zone_name: "vm7.io" },
@@ -62,6 +74,7 @@ test("a failed preview upload leaves no config and cannot claim staging or produ
     /simulated upload failure/,
   );
   assert.equal(existsSync(file), false);
+  assert.equal(existsSync(secretFile), false);
 });
 
 test("reject cross-environment API and bucket bindings before uploading", () => {

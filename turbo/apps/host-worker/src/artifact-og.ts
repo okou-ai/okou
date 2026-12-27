@@ -4,15 +4,17 @@ import {
   normalizeArtifactImageUrls,
 } from "@okouai/core/artifact-og";
 import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-og";
+import { fetchSiteApi, type SiteApiEnv } from "./site-api";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 
 /** Metadata is optional; its failure must not interrupt already-authorized site delivery. */
 export async function withArtifactOg(
   request: Request,
   response: Response,
-  origin: string | undefined,
+  env: SiteApiEnv & { readonly ARTIFACT_OG_API_ORIGIN?: string },
   target: ArtifactOgTarget,
 ): Promise<Response> {
+  const origin = env.ARTIFACT_OG_API_ORIGIN;
   if (
     !origin ||
     request.method !== "GET" ||
@@ -33,7 +35,7 @@ export async function withArtifactOg(
   url.search = new URLSearchParams(target).toString();
   let metadata;
   try {
-    const result = await fetch(url, {
+    const result = await fetchSiteApi(env, url, {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
