@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -351,8 +352,7 @@ internal class ComputerToolsUiTest {
                 val listFocus = remember { mutableStateOf(false) }
                 Row {
                     BasicTextField(
-                        value = "",
-                        onValueChange = {},
+                        state = rememberTextFieldState(),
                         modifier =
                             Modifier.width(344.dp).testTag("search").onFocusChanged {
                                 listFocus.value = it.hasFocus
