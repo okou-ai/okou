@@ -115,14 +115,22 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         selectArtifactFilter("All")
         awaitText(fixture.checklist.title)
         desc(fixture.slides.title).assertExists()
-        repeat(8) { index ->
-            val keyword = "other query $index"
-            query.performTextReplacement(keyword)
-            val artifactQuery = ArtifactQuery(keyword = keyword)
-            awaitDebouncedCatalogSearch(artifactQuery, "changed search is confirmed") {
-                it.page != null && it.reading == null
+        // Fill the eight-entry cache while the preview is open. Only the last search needs UI.
+        val model = artifactModel
+        repeat(7) { index ->
+            val other = ArtifactQuery(keyword = "other query $index")
+            val catalog = model.observeCatalog(other)
+            compose.runOnUiThread { model.query(other, debounce = false) }
+            waitMainIdle("catalog confirms ${other.keyword}") {
+                catalog.value.let { it.page != null && it.reading == null }
             }
         }
+        val empty = ArtifactQuery(keyword = "no matching artifact")
+        query.performTextReplacement(empty.keyword)
+        awaitDebouncedCatalogSearch(empty, "changed search is confirmed") {
+            it.page?.items?.isEmpty() == true && it.reading == null
+        }
+        awaitText("No matching artifacts")
         val refresh = CountDownLatch(1)
         fixture.beforeCatalog = { request ->
             if (request.requestUrl?.queryParameter("keyword") == "launch") refresh.await()
