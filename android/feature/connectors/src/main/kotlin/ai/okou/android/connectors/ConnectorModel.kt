@@ -68,6 +68,8 @@ class ConnectorModel(
         TimedLruSnapshots<ConnectorTarget, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var accountsDeniedDuringOverview = emptySet<ConnectorTarget>()
     private var pendingInspection: Map<ConnectorTarget, ConnectedService>? = null
+    private var overviewDeferred = false
+    private var deferredAccountsTarget: ConnectorTarget? = null
     private var matchesDebouncePending = false
     private var customEditorIconJob: Job? = null
     private var customEditorSaveJob: Job? = null
@@ -108,18 +110,12 @@ class ConnectorModel(
             },
             onPolicySaved = { target, id, saved ->
                 replaceAccount(ConnectorAccountTarget(target, id), id) { it.copy(policy = saved) }
-                if (canLoad()) {
-                    refreshDirectory()
-                    refreshDetail()
-                }
+                if (canLoad()) refreshConnections()
             },
             onPolicyAccountMissing = { target, id ->
                 replaceAccount(ConnectorAccountTarget(target, id), id) { null }
                 recentServices.remove(target)
-                if (canLoad()) {
-                    refreshDirectory()
-                    refreshDetail()
-                }
+                if (canLoad()) refreshConnections()
             },
             onPolicyInvalidated = ::invalidateAccountPolicy,
             canReportPolicyFailure = { target -> open && mutableState.value.target == target },
@@ -160,9 +156,9 @@ class ConnectorModel(
             readAccounts = { target -> readAccounts(target, fromReceipt = true) },
             publishAccounts = ::publishAccounts,
             invalidateConnectionReads = ::invalidateConnectionReads,
-            cancelAccountReads = ::cancelAccountReads,
-            refreshDirectory = { browse -> refreshDirectory(browse = browse) },
-            refreshDetail = ::refreshDetail,
+            pauseAccountReads = ::pauseAccountReads,
+            resumeAccountReads = ::resumeAccountReads,
+            refreshConnections = ::refreshConnections,
             cancelPolicyAccount = memberPolicies::cancelAccount,
         )
 
@@ -792,6 +788,11 @@ class ConnectorModel(
         customAuthorization.resume()
     }
 
+    private fun refreshConnections() {
+        refreshDirectory()
+        refreshDetail()
+    }
+
     private fun refreshDirectory(
         browse: Boolean = true,
         accounts: Boolean = true,
@@ -799,7 +800,10 @@ class ConnectorModel(
     ) {
         if (loadBrowse && browse) browseRead.refresh()
         if (loadCustom && custom) customConnectorsRead.refresh()
-        if (accounts && authorization.pendingTarget() == null) connectedRead.refresh()
+        if (accounts) {
+            overviewDeferred = authorization.pendingTarget() != null
+            if (!overviewDeferred) connectedRead.refresh()
+        }
     }
 
     private fun inspectConnected(connected: Map<ConnectorTarget, ConnectedService>) {
@@ -902,12 +906,14 @@ class ConnectorModel(
         refreshAccounts(target)
     }
 
-    private fun refreshAccounts(target: ConnectorTarget) {
-        if (
-            mutableState.value.target == target && authorization.pendingTarget()?.target != target
-        ) {
-            accountsRead.join()
+    private fun refreshAccounts(target: ConnectorTarget, invalidate: Boolean = false) {
+        if (mutableState.value.target != target) return
+        if (authorization.pendingTarget()?.target == target) {
+            deferredAccountsTarget = target
+            return
         }
+        deferredAccountsTarget = null
+        if (invalidate) accountsRead.refresh() else accountsRead.join()
     }
 
     private suspend fun readAccounts(
@@ -1791,10 +1797,21 @@ class ConnectorModel(
         inspectionRead.cancel()
     }
 
-    private fun cancelAccountReads() {
+    private fun pauseAccountReads() {
+        if (connectedRead.running || inspectionRead.running) overviewDeferred = true
+        if (accountsRead.running) deferredAccountsTarget = mutableState.value.target
         connectedRead.cancel()
         inspectionRead.cancel()
         accountsRead.cancel()
+    }
+
+    private fun resumeAccountReads() {
+        if (overviewDeferred) connectedRead.join()
+        if (deferredAccountsTarget != null && deferredAccountsTarget == mutableState.value.target) {
+            accountsRead.join()
+        }
+        overviewDeferred = false
+        deferredAccountsTarget = null
     }
 
     private fun cancelReads() {
@@ -1971,7 +1988,7 @@ class ConnectorModel(
         if (selectedAffected && selectedTarget != null) {
             if (resync || selectedTarget is ConnectorTarget.Custom) detailRead.refresh()
             else detailRead.join()
-            accountsRead.refresh()
+            refreshAccounts(selectedTarget, invalidate = true)
         }
     }
 

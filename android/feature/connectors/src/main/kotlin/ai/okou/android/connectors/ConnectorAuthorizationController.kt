@@ -21,10 +21,6 @@ import okhttp3.HttpUrl
 
 private class ReceiptAccountReadSuperseded : CancellationException()
 
-internal fun interface ConnectorDirectoryRefresher {
-    fun refresh(browse: Boolean)
-}
-
 internal class ConnectorAuthorizationController(
     private val service: ConnectorService,
     scope: CoroutineScope,
@@ -38,9 +34,9 @@ internal class ConnectorAuthorizationController(
     private val readAccounts: suspend (ConnectorTarget) -> List<ConnectorSavedAccount>,
     private val publishAccounts: (ConnectorTarget, List<ConnectorSavedAccount>) -> Unit,
     private val invalidateConnectionReads: () -> Unit,
-    private val cancelAccountReads: () -> Unit,
-    private val refreshDirectory: ConnectorDirectoryRefresher,
-    private val refreshDetail: () -> Unit,
+    private val pauseAccountReads: () -> Unit,
+    private val resumeAccountReads: () -> Unit,
+    private val refreshConnections: () -> Unit,
     private val cancelPolicyAccount: (target: ConnectorTarget, connectionId: String) -> Unit,
 ) {
     private var receiptAccountRead: Job? = null
@@ -157,10 +153,7 @@ internal class ConnectorAuthorizationController(
                 null
             },
             afterSuccess = {
-                if (isOpen() && isForeground()) {
-                    refreshDirectory.refresh(browse = true)
-                    refreshDetail()
-                }
+                if (isOpen() && isForeground()) refreshConnections()
             },
             write = write,
         )
@@ -209,16 +202,12 @@ internal class ConnectorAuthorizationController(
             method.grantKind == ConnectorAuthGrantKind.Manual ||
                 method.grantKind == ConnectorAuthGrantKind.None ||
                 method.grantKind == ConnectorAuthGrantKind.Automatic
+        // Stop reads before they can observe a grant without its receipt.
+        pauseAccountReads()
         runAuthorization(
             action = ConnectorAction(target, startsAuthorization = true, addedAccount = id == null),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize) },
         ) {
-            // A directory read can observe the grant before its receipt reaches this action.
-            cancelAccountReads()
-            mutableState.update { current ->
-                if (current.connected.startedAt == null) current
-                else current.copy(connected = current.connected.copy(startedAt = null))
-            }
             when (
                 val step = runner.fenced {
                     service.start(target, method, values, allowNativeApp)
@@ -717,10 +706,7 @@ internal class ConnectorAuthorizationController(
                     ConnectorResult.Authorized,
                     addedAccount = target.connectionId == null,
                 )
-                if (isOpen()) {
-                    refreshDirectory.refresh(browse = true)
-                    refreshDetail()
-                }
+                if (isOpen()) refreshConnections()
             },
             onFailure = { outcome -> applyAuthorizationFailure(target, outcome) },
         )
@@ -753,8 +739,7 @@ internal class ConnectorAuthorizationController(
     }
 
     fun dismissAction() {
-        val state = mutableState.value
-        val action = state.action
+        val action = mutableState.value.action
         if (action?.busy == true) return
         if (action?.reconciling == true) {
             val receipt = action.authorization as? ConnectorAuthorization.Receipt
@@ -767,19 +752,7 @@ internal class ConnectorAuthorizationController(
         deviceJob = null
         pendingExternalCode = null
         mutableState.update { it.copy(action = null) }
-        if (action?.startsAuthorization == true && isOpen() && isForeground()) {
-            // Complete reads deferred by authorization when the screen is still waiting for them.
-            if (state.connected.data == null && state.connected.failure == null) {
-                refreshDirectory.refresh(browse = false)
-            }
-            if (
-                state.target == action.target.target &&
-                    state.accounts.data == null &&
-                    state.accounts.failure == null
-            ) {
-                refreshDetail()
-            }
-        }
+        if (action?.startsAuthorization == true) resumeAccountReads()
     }
 
     private fun startBusyAction(action: ConnectorAction) {
@@ -824,10 +797,7 @@ internal class ConnectorAuthorizationController(
                     problem = ConnectorProblem.VerificationPending,
                 )
             }
-            if (isOpen() && isForeground()) {
-                refreshDirectory.refresh(browse = true)
-                refreshDetail()
-            }
+            if (isOpen() && isForeground()) refreshConnections()
             return
         }
         if (
@@ -894,10 +864,7 @@ internal class ConnectorAuthorizationController(
                     )
             }
         }
-        if (isOpen() && isForeground()) {
-            refreshDirectory.refresh(browse = true)
-            refreshDetail()
-        }
+        if (isOpen() && isForeground()) refreshConnections()
     }
 
     private fun classifyExternalCodeFailure(

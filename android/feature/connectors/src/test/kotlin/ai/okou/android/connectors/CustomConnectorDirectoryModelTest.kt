@@ -181,11 +181,6 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         return target to state
     }
 
-    private fun ConnectorModel.invalidateTarget(
-        target: ConnectorTarget,
-        accountAccessChanged: Boolean = false,
-    ) = invalidateRealtime(setOf(target), accountAccessChanged, resync = false)
-
     @Test
     fun integrationManagedFeishuIsHiddenFromCatalogConnectedOverviewAndDirectDetail() =
         withCustomModel(
