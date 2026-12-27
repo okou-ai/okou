@@ -51,6 +51,27 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
         }
 
     @Test
+    fun continueIsDisabledWhileTheOpenReviewChecksForRevocation() =
+        withHeldSession(granted = true) { api, store, gate ->
+            render(api, store)
+            openManage()
+            text("Continue").assertIsEnabled()
+            api.beforeRead = gate::hold
+            pushStatus(api) {
+                it.copy(grant = it.grant!!.copy(status = BankingGrantStatus.REVOKED))
+            }
+            compose.waitUntil(5_000) { gate.isEntered() }
+            text("Continue").assertIsNotEnabled()
+            text("Change").assertIsEnabled()
+            gate.open()
+            waitForSheetText("Allow selected accounts")
+            waitForCard("Select accounts to allow")
+            text("Business checking").assertIsOff()
+            assertMissing("Continue", "Revoke access")
+            assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
     fun openAccountReviewReturnsToSelectionWhenTheGrantExpiresElsewhere() =
         withBankingSession(granted = true) { api, store ->
             render(api, store)

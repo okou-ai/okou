@@ -429,6 +429,10 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     Failed writes
     keep drafts editable with no secondary re-read lock. After verified access,
     `Continue` explicitly sends the follow-up (never auto-sent on approval).
+    When banking access changes or the chat resyncs, keep the summary visible
+    but disable `Continue` until the latest status confirms matching access.
+    A change during a send refreshes access when the send finishes, even if
+    it failed. Revocation returns the open review to account selection.
     Expired grants return to account selection on refresh or before actions.
 - **iOS:**
   - Ships without App Store suppression as a `Banking access` (`building-2`)
@@ -818,6 +822,11 @@ and a primary filled `Choose file` button:
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation
     paywall cards, Link Wallet consent continuation).
+  - On the website APK, revoke banking access elsewhere with the review open.
+    Hold the status response and verify `Continue` is disabled. Release it
+    and verify the card and sheet return to account selection without sending.
+    Repeat during a failing follow-up and verify no retry is offered after
+    revocation.
   - In a Cloud Browser form, check that an ineligible file blocks the whole
     selection and that a subsequent valid selection can be applied.
   - Hold a connector submission open and revoke access. Verify that the
