@@ -157,19 +157,18 @@ internal fun WorkflowOwnerActions(
             )
         val canChange = enabled && !state.writing && current != null
         val shareForm = shareDraft.form(confirmed = current, canSubmit = canChange)
-        val reviewed = state.sharing?.takeIf { shareForm.canSave }
+        val reviewed = state.sharing
         WorkflowChangeDialog(
             state,
             stringResource(R.string.workflow_sharing),
             { sharing = false },
             {
-                val choice = shareDraft.draft
+                val choice = shareDraft.choiceToSave(shareForm)
                 reviewed != null &&
                     choice != null &&
-                    choice == shareForm.selected &&
                     model.share(detail.id, reviewed, choice.request())
             },
-            enabled = reviewed != null,
+            enabled = shareForm.canSave,
             destructive = false,
         ) {
             Text(name)

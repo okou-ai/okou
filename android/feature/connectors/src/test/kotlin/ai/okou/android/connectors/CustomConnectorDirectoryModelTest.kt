@@ -474,10 +474,17 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         ) { fixture, model ->
             val (ownerTarget, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
 
-            assertFalse(model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Private))
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Private, AccessMode.Private),
+            )
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Editor, AccessMode.Viewer),
+            )
             assertTrue(fixture.customShareWrites.isEmpty())
 
-            assertTrue(model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Viewer))
+            assertTrue(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Private, AccessMode.Viewer),
+            )
             val shared = model.await { it.action?.result == ConnectorResult.CustomShared }
             assertEquals(listOf(CUSTOM_HTTP_ID to "viewer"), fixture.customShareWrites.toList())
             assertEquals(AccessMode.Viewer, shared.detail.data?.customDefinition?.access?.mode)
@@ -487,7 +494,9 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
             // Switch to non-owner editor target: sharing is rejected locally.
             model.selectCustom(CUSTOM_MCP_ID)
-            assertFalse(model.shareCustomConnector(CUSTOM_MCP_ID, AccessMode.Private))
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_MCP_ID, AccessMode.Editor, AccessMode.Private),
+            )
             assertEquals(1, fixture.customShareWrites.size)
         }
 
@@ -498,7 +507,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
             // 403 refreshes stale ownership without removing connector locally.
             verify403RefreshesOwnership(fixture, model, target) {
-                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Editor)
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Viewer, AccessMode.Editor)
             }
 
             // Restore ownership locally, then delete remotely to exercise 404 eviction.
@@ -507,7 +516,9 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             model.awaitOwner(target, owner = true)
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
-            assertTrue(model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Private))
+            assertTrue(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Viewer, AccessMode.Private),
+            )
             val missing = model.awaitProblem(ConnectorProblem.ConnectorUnavailable)
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
             assertFalse(target in checkNotNull(missing.userCustomByTarget))

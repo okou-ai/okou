@@ -31,6 +31,11 @@ class SingleChoiceSharingDraft<T : Any>(private val privateChoice: T) {
 
     fun form(confirmed: T?, canSubmit: Boolean): SingleChoiceSharingForm<T> =
         singleChoiceSharingForm(draft, confirmed, privateChoice, canSubmit)
+
+    // A second tap can reach Save before Compose renders a new selection.
+    fun choiceToSave(form: SingleChoiceSharingForm<T>): T? = draft?.takeIf {
+        form.canSave && it == form.selected
+    }
 }
 
 fun <T : Any> singleChoiceSharingForm(

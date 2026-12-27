@@ -130,11 +130,12 @@ that the signed-in member can edit (creators and workspace editors), expose a
   `Only me`, `Workspace · Can view`, and `Workspace · Can edit`. Moving from a
   shared workspace role to `Only me` displays a polite warning that other
   members will lose access and their workflows may stop working. Enable `Save`
-  only when the selection differs from the confirmed access mode, show inline
-  full-width status errors on failure without discarding the selection
+  only when the selection differs from the confirmed access mode. If either
+  changes before the tap is handled, keep the panel open and ignore that tap.
+  Show inline full-width status errors on failure without discarding the selection
   (removing the connector if unavailable and refreshing stale ownership if
-  sharing permission was revoked), and restore keyboard focus to `More` on save
-  or dismiss.
+  sharing permission was revoked). Restore keyboard focus to `More` on save or
+  dismiss.
 - **Delete** (creator only): Opens the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   titled `Delete <name>?` explaining irreversible removal of access and

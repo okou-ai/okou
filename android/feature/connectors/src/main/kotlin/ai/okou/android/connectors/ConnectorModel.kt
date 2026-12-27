@@ -1059,11 +1059,15 @@ class ConnectorModel(
         }
     }
 
-    fun shareCustomConnector(id: String, mode: CustomConnectorAccessMode): Boolean {
+    fun shareCustomConnector(
+        id: String,
+        reviewed: CustomConnectorAccessMode,
+        mode: CustomConnectorAccessMode,
+    ): Boolean {
         if (!canStartDefinitionAction()) return false
         val definition = selectedCustomDefinition(id) ?: return false
         val access = definition.access?.takeIf { it.owner } ?: return false
-        if (access.mode == mode) return false
+        if (access.mode != reviewed || access.mode == mode) return false
         val target = ConnectorTarget.Custom(id)
         return authorization.changeDefinition(
             target = target,

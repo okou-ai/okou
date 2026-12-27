@@ -104,13 +104,18 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             saveButton.assertIsNotEnabled()
             assertMissing(node(hasText(revokeNotice) and onSheet))
 
-            // Sequence 1: select Only me, return to Can view, then follow remote Can edit.
+            // Save can receive a tap before a new choice or a reset is rendered.
             onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
             node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
             saveButton.assertIsEnabled()
-            canView.clickAndExpect { canView.assertIsSelected() }
+            clickBeforeNextFrame(canEdit, saveButton)
+            canEdit.assertIsSelected()
+            saveButton.assertIsEnabled()
+            clickBeforeNextFrame(canView, saveButton)
+            canView.assertIsSelected()
             assertMissing(node(hasText(revokeNotice) and onSheet))
             saveButton.assertIsNotEnabled()
+            assertTrue(fixture.customShareWrites.isEmpty())
             deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
             canEdit.assertIsSelected()
             canView.assertIsNotSelected()
