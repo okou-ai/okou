@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -96,7 +95,7 @@ internal class WorkspaceTwoPaneScene(
 
     override val content: @Composable () -> Unit = {
         val detailExpanded = detailEntry != null && isPaneActive(key) && expandHost.expanded
-        val listHasFocus = remember { mutableStateOf(false) }
+        val listFocus = remember { ListPaneFocus() }
         // A side bar or cutout widens the list pane, whose ground runs under it.
         val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val listEnd =
@@ -107,7 +106,7 @@ internal class WorkspaceTwoPaneScene(
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
-                    .onFocusChanged { listHasFocus.value = it.hasFocus }
+                    .onFocusChanged { if (it.hasFocus) listFocus.onFocusGained() }
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
             LiveTransitionLayer(
@@ -116,7 +115,9 @@ internal class WorkspaceTwoPaneScene(
                     if (detailExpanded) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
                 modifier = listModifier,
             ) {
-                listEntry.Content()
+                CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
+                    listEntry.Content()
+                }
             }
             if (!detailExpanded) {
                 VerticalDivider(
@@ -134,7 +135,7 @@ internal class WorkspaceTwoPaneScene(
                                     .consumeWindowInsets(sides.only(WindowInsetsSides.Start)),
                         )
                 Box(detailModifier) {
-                    CompositionLocalProvider(LocalListPaneFocus provides listHasFocus) {
+                    CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
                         detailEntry.Content()
                     }
                 }

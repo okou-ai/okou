@@ -108,12 +108,12 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         withGatedStore(initiallyHeld = false) { _, store ->
             compose.withKeyboardInput {
                 val current = mutableStateOf("Asia/Shanghai")
-                val listFocused = mutableStateOf(false)
+                val listFocus = ListPaneFocus()
                 var hostFocused by mutableStateOf(true)
                 renderPicker(store) {
                     val window = LocalWindowInfo.current
                     CompositionLocalProvider(
-                        LocalListPaneFocus provides listFocused,
+                        LocalListPaneFocus provides listFocus,
                         LocalWindowInfo provides
                             object : WindowInfo by window {
                                 override val isWindowFocused: Boolean
@@ -128,7 +128,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 awaitChoice("Shanghai (UTC+8)").assertActiveChoice()
                 compose.runOnIdle {
                     hostFocused = false
-                    listFocused.value = true
+                    listFocus.onFocusGained()
                 }
                 compose.onNode(hasScrollToIndexAction()).performScrollToKey("Europe/London")
                 choiceNode("London (UTC+0)").requestFocus().performKeyInput { pressKey(Key.Enter) }

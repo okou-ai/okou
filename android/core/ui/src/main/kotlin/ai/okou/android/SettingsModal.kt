@@ -41,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
@@ -72,7 +71,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
@@ -85,7 +83,7 @@ internal fun YieldToListFocus(waiting: Boolean, onMove: () -> Unit) {
     val list = LocalListPaneFocus.current ?: return
     val move by rememberUpdatedState(onMove)
     LaunchedWhenInteractive(list) {
-        snapshotFlow { list.value }.drop(1).first { it }
+        list.gains.first()
         move()
     }
 }

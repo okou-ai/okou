@@ -22,7 +22,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * Gates input and effects. A passive page is still drawn through the transition. Keep control
@@ -58,8 +58,16 @@ import kotlinx.coroutines.CoroutineScope
  */
 val LocalDestinationInteractive = compositionLocalOf { true }
 
-/** A delayed detail action must yield to focus in the adjacent list, when present. */
-val LocalListPaneFocus = compositionLocalOf<State<Boolean>?> { null }
+/** Only focus gained while a detail action is waiting can cancel its return. */
+class ListPaneFocus {
+    internal val gains = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    fun onFocusGained() {
+        gains.tryEmit(Unit)
+    }
+}
+
+val LocalListPaneFocus = compositionLocalOf<ListPaneFocus?> { null }
 
 val LocalPagerSettled = compositionLocalOf { true }
 

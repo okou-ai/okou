@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalListPaneFocus
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -156,6 +157,7 @@ internal fun WorkspaceHubSearchField(
     onInputFocusGained: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val listFocus = LocalListPaneFocus.current
     LaunchedWhenInteractive(focusOnEntry) {
         if (focusOnEntry) {
             inputFocus.requester.requestFocus()
@@ -174,7 +176,11 @@ internal fun WorkspaceHubSearchField(
                     .focusRequester(inputFocus.requester)
                     .onFocusChanged {
                         inputFocus.onFocusChanged(it.isFocused)
-                        if (it.isFocused) onInputFocusGained()
+                        if (it.isFocused) {
+                            // Moving from another list control keeps the pane's focus group active.
+                            listFocus?.onFocusGained()
+                            onInputFocusGained()
+                        }
                     }
                     .testTag("chat_search_query"),
         )

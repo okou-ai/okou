@@ -349,13 +349,13 @@ internal class ComputerToolsUiTest {
             lateinit var input: InputModeManager
             openPhone {
                 input = LocalInputModeManager.current
-                val listFocus = remember { mutableStateOf(false) }
+                val listFocus = remember { ListPaneFocus() }
                 Row {
                     BasicTextField(
                         state = rememberTextFieldState(),
                         modifier =
                             Modifier.width(344.dp).testTag("search").onFocusChanged {
-                                listFocus.value = it.hasFocus
+                                if (it.hasFocus) listFocus.onFocusGained()
                             },
                     )
                     CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
