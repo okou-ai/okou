@@ -834,7 +834,14 @@ syncs.
   excluding phones/unconnected devices, Project Artifacts, connected-folder
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
+- With voice-only recording enabled, verify the recording tray shows just
+  discard, waveform and a send arrow. Check the accessible name and verify no
+  transcription action appears, including when restoring a recording.
 - On Android:
+  - Compare both voice-only examples in the Chat catalog in light and dark
+    themes. Check the TalkBack labels `Send recording` and `Save draft`.
+    In a chat, verify the arrow sends a recording and the waveform icon
+    saves a draft when sending is unavailable.
   - Send a short message, type it again and edit it before the bubble lands.
     Verify the new draft stays visible and focused, including when an edit
     restores the original wording.

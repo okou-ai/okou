@@ -253,25 +253,28 @@ private fun WorkflowSample() {
     )
 }
 
-/** The tray takes the toolbar's place while a recording runs, and while it becomes text. */
+/** Compare the recording actions in the same composer, without starting the microphone. */
 @Composable
 private fun DictationSample() {
     val levels = remember {
         List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f }
     }
-    ComposerCapsule {
-        ComposerVoiceTray(
-            VoiceTray(VoiceTrayPhase.Recording, levels = levels, canSend = true, live = false),
-            onDiscard = {},
-            onSend = {},
-            onText = {},
-            onSaveDraft = {},
-        )
-    }
+    val recording =
+        VoiceTray(VoiceTrayPhase.Recording, levels = levels, canSend = true, live = false)
+    VoiceTraySample(recording)
     CatalogSampleLabel("Becoming text")
+    VoiceTraySample(VoiceTray(VoiceTrayPhase.Converting))
+    CatalogSampleLabel("Voice only · Send recording")
+    VoiceTraySample(recording.copy(canTranscribe = false))
+    CatalogSampleLabel("Voice only · Save draft")
+    VoiceTraySample(recording.copy(canTranscribe = false, canSend = false))
+}
+
+@Composable
+private fun VoiceTraySample(tray: VoiceTray) {
     ComposerCapsule {
         ComposerVoiceTray(
-            VoiceTray(VoiceTrayPhase.Converting),
+            tray,
             onDiscard = {},
             onSend = {},
             onText = {},
