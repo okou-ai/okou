@@ -853,6 +853,36 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun archiveReversedInAReplacementSnapshotClearsTheOptimisticRowAndUndo() = runTest {
+        for (failReadback in listOf(false, true)) {
+            val service = Service()
+            withRefreshedModel(service, settle = true) { model ->
+                val original = model.singleThread
+                service.archiveWrite = { _, _, _ -> }
+                service.chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
+                service.chatArchiveRead = { ChatArchive(listOf(original)) }
+                var offline = failReadback
+                service.eventsRead = { since ->
+                    if (offline) throw IOException("Readback unavailable")
+                    if (since == 17L) throw httpError(410)
+                    EmptyChatEvents
+                }
+
+                runRowAction(model, Action.Archive, settle = true)
+                if (offline) {
+                    assertTrue(model.singleThread.archived)
+                    assertEquals(Action.Archive, model.state.rowUndo?.action)
+                    offline = false
+                    refreshList(model, settle = true)
+                }
+                assertEquals(Phase.Ready, model.state.listPhase)
+                assertFalse(model.singleThread.archived)
+                assertNull(model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
     fun newerArchiveUndoSurvivesRejectedPriorUndoAndLateEarlierConfirmation() {
         val releaseInverse = gate()
         archiveTest({

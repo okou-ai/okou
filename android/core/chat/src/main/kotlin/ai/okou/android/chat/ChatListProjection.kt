@@ -32,14 +32,16 @@ class ChatListProjection {
         private val renameBaseline: Pair<String?, String?>?,
         val renameSnapshotCursor: ChatCursor?,
     ) {
-        var unconfirmed = false
+        // HTTP acknowledgment precedes the first readback. Target recovery starts after it.
+        var cursorBeforeAcknowledgedWrite: ChatCursor? = null
+        var awaitingRecovery = false
         var confirmedMembershipChanged = false
         var renameAcknowledgement: RenameAcknowledgement? = null
 
         val visibleEdit: ChatRowEdit?
             get() = edit.takeIf {
                 renameAcknowledgement == RenameAcknowledgement.ShowSubmittedName ||
-                    optimistic && !(unconfirmed && confirmedMembershipChanged)
+                    optimistic && !(awaitingRecovery && confirmedMembershipChanged)
             }
 
         fun keepsRenameBaseline(row: ConfirmedChat?): Boolean =
@@ -245,13 +247,29 @@ class ChatListProjection {
         }
     }
 
-    fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
-        if (acknowledgedModels.isEmpty() && (!includeRenames || rowEdits.isEmpty())) emptySet()
+    fun acknowledgeRowEdit(edit: ChatRowEdit, cursorBeforeWrite: ChatCursor) {
+        when (edit.field) {
+            ChatRowField.Archive,
+            ChatRowField.Mute,
+            ChatRowField.Pin -> {
+                val pending = rowEdits.firstOrNull { it.edit == edit } ?: return
+                pending.cursorBeforeAcknowledgedWrite = cursorBeforeWrite
+            }
+            else -> Unit
+        }
+    }
+
+    fun acknowledgedEventIds(includeRowEdits: Boolean): Set<String> =
+        if (acknowledgedModels.isEmpty() && (!includeRowEdits || rowEdits.isEmpty())) emptySet()
         else
             buildSet {
-                if (includeRenames)
+                if (includeRowEdits)
                     for (pending in rowEdits) {
-                        if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
+                        if (
+                            pending.renameAcknowledgement != null ||
+                                pending.cursorBeforeAcknowledgedWrite != null
+                        )
+                            add(pending.edit.eventId)
                     }
                 for (receipts in acknowledgedModels.values) {
                     for (receipt in receipts) add(receipt.lastEventId)
@@ -295,7 +313,7 @@ class ChatListProjection {
         val discarded =
             rowEdits
                 .filter { pending ->
-                    pending.unconfirmed &&
+                    pending.awaitingRecovery &&
                         pending.edit.action == ChatRowAction.MoveProject &&
                         pending.edit.value != null &&
                         projects.none { it.id == pending.edit.value }
@@ -308,7 +326,7 @@ class ChatListProjection {
 
     fun confirmEdits(edits: List<ChatRowEdit>): Boolean {
         val unresolved = rowEdits.filter { it.edit in edits }
-        unresolved.forEach { it.unconfirmed = true }
+        unresolved.forEach { it.awaitingRecovery = true }
         return unresolved.isEmpty()
     }
 
@@ -404,6 +422,16 @@ class ChatListProjection {
                         checkpoint.events.forEach { it.cursor().eventId?.let(::add) }
                     }
                     addAll(read.eventIdsBeforeRebase)
+                    // A read started after the write returned can cover its ID through
+                    // compaction, even if an earlier read already installed this snapshot.
+                    for (pending in editsBefore) {
+                        val beforeWrite = pending.cursorBeforeAcknowledgedWrite ?: continue
+                        if (
+                            pending.edit.eventId in acknowledgedBeforeRead &&
+                                checkpoint.snapshotCursor.seqId > beforeWrite.seqId
+                        )
+                            add(pending.edit.eventId)
+                    }
                     val deleteTargets =
                         editsBefore
                             .asSequence()
@@ -420,12 +448,12 @@ class ChatListProjection {
                     val recoveryTargets =
                         editsBefore
                             .asSequence()
-                            .filter { it.unconfirmed && it.canRecoverByTarget }
+                            .filter { it.awaitingRecovery && it.canRecoverByTarget }
                             .mapTo(hashSetOf()) { it.edit.threadId }
                     if (recoveryTargets.isNotEmpty()) {
                         val byId = findChatsByIds(rows.byRecency, recoveryTargets)
                         for (pending in editsBefore) {
-                            if (!pending.unconfirmed || !pending.canRecoverByTarget) continue
+                            if (!pending.awaitingRecovery || !pending.canRecoverByTarget) continue
                             val edit = pending.edit
                             val row = byId[edit.threadId]
                             if (row?.let(pending::matchesTarget) == true) add(edit.eventId)

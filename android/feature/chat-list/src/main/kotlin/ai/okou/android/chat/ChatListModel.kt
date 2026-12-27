@@ -1662,7 +1662,7 @@ class ChatListModel(
             val reconciliation = completedActivityReconciliation
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
-            val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
+            val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRowEdits = true)
             val draftListReadOrder = draftReadOrder()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
@@ -1757,7 +1757,7 @@ class ChatListModel(
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
-        val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
+        val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRowEdits = false)
         listRebaseJob = viewModelScope.launch {
             try {
                 val draftListReadOrder = draftReadOrder()
