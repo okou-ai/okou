@@ -1,4 +1,3 @@
-import type { Command } from "ccstate";
 import { Button, DropdownMenuItem, cn } from "@okouai/ui";
 import { useGet, useLoadable } from "ccstate-react";
 import { rootSignal$ } from "../../signals/root-signal.ts";
@@ -72,13 +71,11 @@ export function ArtifactFavoriteButton({
 export function ArtifactFavoriteMenuItem({
   artifactId,
   favorited,
-  dismiss$,
   toggle$ = toggleFavoriteFromMenu$,
 }: {
   readonly toggle$?: typeof toggleFavoriteFromMenu$;
   readonly artifactId: string;
   readonly favorited: boolean;
-  readonly dismiss$?: Command<void, []>;
 }) {
   const { t } = useTranslation();
   const enabled = useLoadable(artifactFavoritesEnabled$);
@@ -95,7 +92,7 @@ export function ArtifactFavoriteMenuItem({
       disabled={operation.state === "loading"}
       onClick={() => {
         detach(
-          change({ artifactId, favorited }, dismiss$, rootSignal, signal),
+          change({ artifactId, favorited }, rootSignal, signal),
           Reason.DomCallback,
           "change artifact favorite",
         );

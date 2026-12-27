@@ -291,9 +291,8 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   return (
     <>
       <ArtifactSidebarContent
-        artifactId={detail.id}
+        catalogDetail={detail}
         readOwner$={sidebar.readArtifactOwner$}
-        deletionOrigin={{ kind: "thread-sidebar", threadId: thread.threadId }}
         syncTarget={artifactSidebarSyncTarget({
           threadId: thread.threadId,
           file: {

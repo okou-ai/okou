@@ -52,7 +52,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { now } from "../../lib/time.ts";
-import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
+import { ARTIFACT_LIBRARY_VIEWPORT_ID } from "../../signals/artifacts-page/artifact-library-viewport.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   artifactCatalogFirstPage$,
@@ -86,7 +86,7 @@ import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import {
   ArtifactDeleteDialog,
-  ArtifactDeleteMoreMenu,
+  ArtifactMoreMenu,
 } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
 import { useClosePanel } from "../okou-page/use-panel-actions.ts";
@@ -394,11 +394,7 @@ function ArtifactLibraryCard({
       )}
       <div className="col-start-2 row-start-2">
         {renderDetails && (
-          <ArtifactCatalogRowActions
-            artifact={artifact}
-            statuses$={entry.batch.statuses$}
-            verifyOwnership={entry.favoritedAt !== undefined}
-          />
+          <ArtifactCatalogRowActions artifact={artifact} entry={entry} />
         )}
       </div>
       <div className="col-span-2 row-start-3 mx-2 mb-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -530,11 +526,7 @@ function ArtifactLibraryRow({
         }}
       >
         {renderDetails && (
-          <ArtifactCatalogRowActions
-            artifact={artifact}
-            statuses$={entry.batch.statuses$}
-            verifyOwnership={entry.favoritedAt !== undefined}
-          />
+          <ArtifactCatalogRowActions artifact={artifact} entry={entry} />
         )}
       </TableCell>
     </TableRow>
@@ -739,9 +731,9 @@ function UnavailableFavorite({
     return $.artifacts.favorites.unavailable;
   });
   const actions = renderDetails && (
-    <ArtifactDeleteMoreMenu>
+    <ArtifactMoreMenu>
       <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
-    </ArtifactDeleteMoreMenu>
+    </ArtifactMoreMenu>
   );
   if (view === "list") {
     return (
@@ -1383,7 +1375,6 @@ function ArtifactLibraryScrollArea({
 }: {
   readonly children: ReactNode;
 }) {
-  const viewportRef = useSet(artifactCatalogViewportRef$);
   const list = useLoadable(artifactLibraryResults$);
   const [paging, loadMore] = useLoadableSet(loadMoreArtifactCatalog$);
   const signal = useGet(pageSignal$);
@@ -1395,7 +1386,7 @@ function ArtifactLibraryScrollArea({
   };
   return (
     <PageScrollArea
-      viewportRef={viewportRef}
+      viewportId={ARTIFACT_LIBRARY_VIEWPORT_ID}
       tabIndex={-1}
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
@@ -1493,7 +1484,7 @@ export function ArtifactLibraryPage({
       <ArtifactLibraryTabs view={view}>
         <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
       </ArtifactLibraryTabs>
-      <ArtifactDeleteDialog origin={{ kind: "catalog-row" }} />
+      <ArtifactDeleteDialog origin="row" />
     </main>
   );
 }

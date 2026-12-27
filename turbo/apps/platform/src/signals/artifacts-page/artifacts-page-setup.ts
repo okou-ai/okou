@@ -12,7 +12,6 @@ import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { closeLightboxImmediately$ } from "../okou-page/attachment-chips.ts";
 import { historyState$, searchParams$ } from "../route.ts";
-import { artifactCatalogRowDeletionScope } from "./artifact-catalog-row-actions.ts";
 import {
   artifactCatalogScrollTargetFromHistoryState,
   cancelArtifactCatalogQuery$,
@@ -38,7 +37,6 @@ export const setupArtifactsPage$ = command(
         const changedSession = get(authenticatedSessionKey$) !== sessionKey;
         set(cancelArtifactCatalogQuery$);
         if (changedSession) {
-          set(artifactCatalogRowDeletionScope.dismiss$);
           set(closeLightboxImmediately$);
           // Retire the previous rows even while the next route awaits its guards.
           set(updatePage$, null, "sidebar");

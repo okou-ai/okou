@@ -10,9 +10,7 @@ import { artifactCatalogReload$ } from "../artifacts-page/artifact-catalog-reloa
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 
-export type MessageArtifactRead = Computed<
-  Promise<MessageArtifactDetail | null>
->;
+type MessageArtifactRead = Computed<Promise<MessageArtifactDetail | null>>;
 export interface MessageArtifactReads {
   readonly beginOpen$: Command<AbortSignal, AbortSignal[]>;
   readonly detail$: MessageArtifactRead;

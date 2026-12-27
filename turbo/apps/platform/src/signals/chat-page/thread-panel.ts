@@ -274,7 +274,6 @@ function createAttachmentCommands(
           url: ref.url,
           shareAvailable: ref.shareAvailable,
           artifactShareIdentity$: ref.artifactShareIdentity$,
-          deletionSource: ref.artifactReads.detail$,
         },
         sessionSignal,
       );

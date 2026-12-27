@@ -1,9 +1,5 @@
 import { command } from "ccstate";
 import {
-  artifactPreviewDeletionScope,
-  type ArtifactDeletionSource,
-} from "./artifact-deletion.ts";
-import {
   getArtifactShareScope,
   isShareableArtifactReference,
   type ArtifactShareSource,
@@ -16,7 +12,6 @@ import {
 } from "./artifact-favorites.ts";
 
 interface ArtifactPreviewSelection extends ArtifactShareSource {
-  readonly deletionSource: ArtifactDeletionSource | null;
   readonly shareAvailable?: boolean;
   readonly managementAvailable?: boolean;
   readonly favoriteTarget?: ArtifactFavoriteSource;
@@ -31,22 +26,6 @@ function sameShareSource(
     current.artifactId === source.artifactId &&
     current.fileId === source.fileId &&
     current.artifactShareIdentity$ === source.artifactShareIdentity$
-  );
-}
-
-function sameDeletionSource(
-  current: ArtifactDeletionSource | null,
-  identity: ArtifactDeletionSource | null,
-) {
-  return (
-    current === identity ||
-    (current &&
-      identity &&
-      "artifactId" in current &&
-      "artifactId" in identity &&
-      current.artifactId === identity.artifactId &&
-      current.sourceKind === identity.sourceKind &&
-      current.catalogDetail$ === identity.catalogDetail$)
   );
 }
 
@@ -123,11 +102,6 @@ export const selectArtifactPreviewSessions$ = command(
       }
     } else if (currentShare) {
       set(sharing.select$, null, signal);
-    }
-    const deletion = artifactPreviewDeletionScope(surface);
-    const deletionSource = managementAvailable ? source.deletionSource : null;
-    if (!sameDeletionSource(get(deletion.source$), deletionSource)) {
-      set(deletion.select$, deletionSource, signal);
     }
   },
 );

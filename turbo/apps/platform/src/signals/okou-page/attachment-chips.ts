@@ -194,7 +194,6 @@ const publishLightbox$ = command(
         url: entry.url,
         shareAvailable: entry.shareAvailable,
         artifactShareIdentity$: entry.artifactShareIdentity$,
-        deletionSource: artifactReads?.detail$ ?? null,
       },
       ownerSignal,
     );

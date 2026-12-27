@@ -122,11 +122,7 @@ function ArtifactViewerActions({
         showGoogleDriveAction={false}
       />
       {reference && !artifact.sharedThreadSnapshot && (
-        <ArtifactPageDeleteButton
-          artifactId={`${reference.hash}${reference.extension}`}
-          sourceKind="reference"
-          favoriteUrl={artifact.preview.url}
-        />
+        <ArtifactPageDeleteButton favoriteUrl={artifact.preview.url} />
       )}
       {artifactSupportsFullscreen(artifact.preview.kind) && (
         <Button

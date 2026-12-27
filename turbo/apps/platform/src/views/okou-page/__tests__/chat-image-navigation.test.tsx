@@ -867,6 +867,66 @@ test("thread-resource-thumbnails-001 The private image from the conversation’s
   });
 });
 
+test("Delete follows the selected gallery image when the previous ownership check finishes late", async () => {
+  const first = artifactFile("first.png", {
+    artifactId: crypto.randomUUID(),
+    contentType: "image/png",
+  });
+  const second = artifactFile("second.png", {
+    artifactId: crypto.randomUUID(),
+    contentType: "image/png",
+  });
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const returned = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactCatalogContract.get,
+    async ({ params, respond }) => {
+      const photo = params.artifactId === first.artifactId ? first : second;
+      if (photo === first) {
+        started.resolve();
+        await release.promise;
+        returned.resolve();
+      }
+      return respond(
+        200,
+        imageArtifactDetail(
+          artifactSummary(params.artifactId, "image", photo.filename),
+          {
+            fileId: crypto.randomUUID(),
+            filename: photo.filename,
+            url: photo.url,
+          },
+        ),
+      );
+    },
+  );
+  context.mocks.api(artifactCatalogContract.delete, ({ params, respond }) => {
+    expect(params.artifactId).toBe(second.artifactId);
+    return respond(200, { deleted: true });
+  });
+
+  const sidebar = await openMessageFile(context, first, {
+    relatedFiles: [second],
+  });
+  await started.promise;
+  click(await findNamedButton("Next image artifact", sidebar));
+  await within(sidebar).findByRole("group", { name: "second.png preview" });
+  click(await findNamedButton("More artifact actions", sidebar));
+  await findNamedMenuItem("Delete");
+  release.resolve();
+  await returned.promise;
+  click(await findNamedMenuItem("Delete"));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Delete second.png?",
+  });
+  click(getNamedButton("Delete", confirmation));
+  await screen.findByText("Artifact deleted");
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+});
+
 async function gallery() {
   const files = ["first.png", "second.png", "third.png"].map((name) => {
     return artifactFile(name, { contentType: "image/png" });

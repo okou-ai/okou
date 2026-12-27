@@ -78,7 +78,6 @@ export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
           : undefined,
       }}
       fullscreenState={{ active: fullscreen, toggle }}
-      deletionOrigin={{ kind: "image-panel" }}
       onClose={close}
     />
   );

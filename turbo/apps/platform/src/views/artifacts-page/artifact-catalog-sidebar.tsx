@@ -82,10 +82,7 @@ export function ArtifactCatalogSidebar() {
   return (
     <ArtifactCatalogSidebarEntry>
       <ArtifactSidebarContent
-        artifactId={detail.data.id}
-        viewerOnly={
-          detail.data.accessRole === "editor" || detail.data.isOwner === false
-        }
+        catalogDetail={detail.data}
         artifactRef={{
           url: preview.url,
           filename: preview.filename,
@@ -110,7 +107,6 @@ export function ArtifactCatalogSidebar() {
         text$={artifactCatalogSidebar.preview.text$}
         markdownTree$={artifactCatalogSidebar.preview.markdownTree$}
         onClose={close}
-        deletionOrigin={{ kind: "catalog-sidebar" }}
       />
       <ArtifactDiagramLightbox signals={artifactCatalogSidebar.diagram} />
     </ArtifactCatalogSidebarEntry>

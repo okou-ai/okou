@@ -46,10 +46,6 @@ export function createCatalogPreviewSessionsRefresh$(
       {
         url,
         artifactId: detail.id,
-        deletionSource: {
-          artifactId: detail.id,
-          catalogDetail$: catalog.selectedArtifactDetail$,
-        },
         managementAvailable:
           detail.accessRole !== "editor" && detail.isOwner !== false,
         favoriteTarget:

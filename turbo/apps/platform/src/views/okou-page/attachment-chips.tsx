@@ -5,7 +5,7 @@ import { attachmentOpenLabel } from "./attachment-preview.tsx";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
-import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
+import { ArtifactLightboxFavoriteMenu } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import {
   ArtifactPreviewCloseButton,
@@ -339,7 +339,6 @@ function ArtifactPreviewDialogActions({
     <div className="flex shrink-0 items-center gap-1">
       <ArtifactPreviewActionGroup
         key={preview.url}
-        artifactId={artifact?.artifactId}
         metadataPending={actionsPending}
         shareAvailable={showShare}
         sharePending={share.state === "loading"}
@@ -379,13 +378,7 @@ function ArtifactPreviewDialogActions({
           }
           url={preview.url}
         />
-        <ArtifactDeleteButton
-          artifactId={artifact?.artifactId}
-          favoriteUrl={preview.url}
-          origin={{ kind: "preview-dialog" }}
-          iconSize={18}
-          menu
-        />
+        <ArtifactLightboxFavoriteMenu url={preview.url} />
         <ArtifactActionSeparator />
         {showSplitView && (
           <ArtifactDialogSplitViewButton onClick={openInSplitView} />
