@@ -93,9 +93,10 @@ precedence over automatic entry. Keep the latest chat while Android retries
 the initial membership or invitation read. Once access is confirmed, start
 switching without waiting for invitations. Keep the picker hidden during the switch.
 If the user picks another chat in that workspace, finish the switch once and
-open only the latest chat. If the initial switch fails, show the picker with
-one error and wait for the user's choice. A new system share cancels the
-pending chat and resumes normal workspace entry.
+open only the latest chat. If the initial switch fails, including when the
+user loses access mid-switch, show the picker with one error. Wait for the
+user to select or create a workspace. A new system share cancels the pending
+chat and resumes normal workspace entry.
 
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

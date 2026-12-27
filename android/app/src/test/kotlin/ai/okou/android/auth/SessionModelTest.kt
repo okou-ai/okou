@@ -2081,8 +2081,18 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() {
+    fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() =
+        checkEntryTargetRemoval(restoreAccess = false)
+
+    @Test
+    fun restoringAccessOnALaterRetryDoesNotRepeatTheFailedChatSwitch() =
+        checkEntryTargetRemoval(restoreAccess = true)
+
+    private fun checkEntryTargetRemoval(restoreAccess: Boolean) {
         val auth = noWorkspaceAuth()
+        val target = auth.available.filter { it.id == "org-b" }
+        auth.available = target
+        auth.canCreateWorkspaceValue = true
         val first = gate()
         val retry = gate()
         val activation = gate()
@@ -2090,24 +2100,27 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         val tap = notificationTap()
         val select = auth.selectAction
         var invitations = 0
-        var selecting = false
+        val selections = mutableListOf<String>()
         auth.pendingInvitationsAction = {
             if (++invitations == 1) {
                 first.await()
                 throw httpError(503)
             }
-            retry.await()
+            if (invitations == 2) {
+                retry.await()
+                if (restoreAccess) throw httpError(503)
+            }
             emptyList()
         }
         auth.selectAction = { session, id ->
-            selecting = true
+            selections += id
             activation.await()
             select(session, id)
         }
         check(auth, notificationTaps = taps) { model, resources ->
             step { model.foregroundChanged(true) }
             step { taps.submit(tap) }
-            assertTrue(selecting)
+            assertEquals(listOf("org-b"), selections)
             auth.available = emptyList()
             open(first)
             expectAfter(3_000) { assertEquals(2, invitations) }
@@ -2117,8 +2130,16 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             assertEquals(tap.id, model.notificationSwitchFailureId.value)
             open(activation)
             assertNull(auth.state.value.session?.workspaceId)
+            if (restoreAccess) {
+                model.dismissNotificationSwitchFailure(tap.id)
+                auth.available = target
+            }
             open(retry)
+            if (restoreAccess) expectAfter(3_000) { assertEquals(3, invitations) }
             assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertTrue(model.state.canCreateWorkspace)
+            assertEquals(listOf("org-b"), selections)
             assertTrue(resources.isEmpty())
         }
     }

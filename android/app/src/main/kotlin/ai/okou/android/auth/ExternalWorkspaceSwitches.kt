@@ -93,9 +93,9 @@ internal class ExternalWorkspaceSwitches(
 
         val outcome = CompletableDeferred<Outcome>()
 
-        fun cancel() {
+        fun cancel(result: Outcome = Outcome.Superseded) {
             job.cancel()
-            outcome.complete(Outcome.Superseded)
+            outcome.complete(result)
         }
 
         val job: Job =
@@ -110,14 +110,7 @@ internal class ExternalWorkspaceSwitches(
                     }
                 currentCoroutineContext().ensureActive()
                 activations.remove(workspaceId)
-                val request = current()
-                outcome.complete(
-                    when {
-                        selected -> Outcome.Selected
-                        request != null && fail(request) -> Outcome.Failed
-                        else -> Outcome.Superseded
-                    },
-                )
+                outcome.complete(if (selected) Outcome.Selected else fail(current()))
             }
     }
 
@@ -219,13 +212,13 @@ internal class ExternalWorkspaceSwitches(
         return attempt.initialMemberships
     }
 
-    private fun fail(request: Request): Boolean {
-        if (!request.consume()) return false
+    private fun fail(request: Request?): Outcome {
+        if (request == null || !request.consume()) return Outcome.Superseded
         val current = auth.value
         if (!current.failed && (current.complete || current.session?.choosingWorkspace == true)) {
             mutableFailureId.value = request.id
         }
-        return true
+        return Outcome.Failed
     }
 
     fun dismissFailure(id: String) {
@@ -269,8 +262,9 @@ internal class ExternalWorkspaceSwitches(
             if (memberships.any { it.id == request.workspaceId }) continue
             val activation = activations[request.workspaceId]
             if (source.trackedId != request.id && activation?.current()?.id != request.id) continue
-            activations.remove(request.workspaceId)?.cancel()
-            fail(request)
+            // Losing access fails the current launch even though its job must stop.
+            val result = fail(request)
+            activations.remove(request.workspaceId)?.cancel(result)
         }
     }
 
