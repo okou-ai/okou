@@ -20,6 +20,43 @@ import org.junit.Test
 
 class ChatListProjectionTest {
     @Test
+    fun sendingToTheMostRecentChatReusesRowsUntilACompetingRefresh() {
+        val projection = projection(row(1, "a0"), row(2), row(3))
+        val send = id(2001)
+        projection.showOutgoing(send, id(3))
+        val unchanged = projection.rows()
+        assertSame(projection.confirmedRows.byRecency, unchanged.byRecency)
+        assertSame(projection.confirmedRows.threads, unchanged.threads)
+        assertTrue(projection.hasPendingMutations)
+
+        projection.completeOutgoing(send)
+        val beforeRetry = projection.completedOutgoingAttempts()
+        projection.showOutgoing(send, id(3))
+        val newer = snapshot(listOf(row(1, "a0"), row(2), row(3), row(4)), seq = 101)
+        projection.read(newer, beforeRetry)
+        val moved = projection.rows()
+        assertThreadOrder(moved.byRecency, 3, 4, 2, 1)
+        assertThreadOrder(moved.threads, 1, 3, 4, 2)
+
+        projection.addEdits(listOf(edit(3, 1001, Action.MoveProject, id(20))))
+        projection.showOutgoing(id(2002), id(2))
+        val concurrent = projection.rows()
+        assertThreadOrder(concurrent.threads, 1, 2, 3, 4)
+        assertEquals(id(20), concurrent.threads[2].projectId)
+        projection.completeOutgoing(id(2002), rejected = true)
+        assertThreadOrder(projection.rows().threads, 1, 3, 4, 2)
+
+        val receipt =
+            event(ChatRowEdit(id(3), send, Action.Pin), 102, EventKind.SORT_TOUCHED)
+                .copy(createdAt = time(3))
+        projection.read(newer.withEvents(receipt))
+        val settled = projection.rows()
+        assertThreadOrder(settled.byRecency, 4, 3, 2, 1)
+        assertThreadOrder(settled.threads, 1, 4, 3, 2)
+        assertEquals(id(20), settled.threads[2].projectId)
+    }
+
+    @Test
     fun outgoingRecencyAndMetadataSurviveAddingAndRejectingTheOnlyPin() {
         val projection = projection(row(1), row(2), row(3))
         projection.showOutgoing(id(2001), id(1))

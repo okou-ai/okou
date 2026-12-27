@@ -137,7 +137,9 @@ class ChatListProjection {
                 }
                 val rows =
                     confirmedRows.withLocalChanges(visibleEdits, recentThreads, cached?.order)
-                if (cached == null) {
+                if (rows === confirmedRows) {
+                    pinOrdering = null
+                } else if (cached == null) {
                     pinOrdering =
                         PinOrdering(confirmedRows, pinEdits, ProjectedPinOrder(rows.threads))
                 }
