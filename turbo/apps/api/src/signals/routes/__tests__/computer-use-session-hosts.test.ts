@@ -11,8 +11,17 @@ import { v7 } from "uuid";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { publicRunOwner } from "./helpers/public-run-owner";
+import {
+  generatedStripeSubscriptionId,
+  postSubscriptionInvoicePaid,
+} from "./helpers/stripe-billing-webhook";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
@@ -42,7 +51,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import androidCompatibility from "../../../lib/android-client-compatibility.json";
 import { env, mockEnv } from "../../../lib/env";
-import { mockNow, nowDate } from "../../../lib/time";
+import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -2367,33 +2376,28 @@ describe("Native Computer Use session authentication", () => {
   }
 
   describe("Remote batch approval", () => {
-    let chat: Awaited<ReturnType<typeof publicChatActor>>;
-    let first: string;
-    let second: string;
-    let phoneId: string;
-
-    // Provision a fresh workspace and devices separately from the timed Run and approval.
-    beforeEach(async () => {
+    async function startBatchRun() {
       const { owner, oauthHeaders } = standaloneOwner();
-      chat = await publicChatActor(context, {
-        actor: owner,
-        skipPersonalModel: true,
-      });
-      first = await registerShareableNode(oauthHeaders);
-      second = await registerShareableNode(oauthHeaders);
-      signInAndroid(owner);
-      const phone = await accept(
-        deviceHost().register({ headers: sessionHeaders, body: androidBody() }),
-        [200],
-      );
-      phoneId = phone.body.hostId;
-    }, TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE);
-
-    it(
-      "approves one remote batch atomically across devices without replaying or overriding policy",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const owner = chat.actor;
+      const runOwner = publicRunOwner(context, owner);
+      const { chat, chatCallbacks } = createChatEventsFixture(context);
+      const runs = createRunsApi(context);
+      chatCallbacks.acceptChatObjectStorage();
+      chatCallbacks.disableVapid();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
+      // The paid invoice supplies both the device quota and Run credits.
+      const [runnerGroup] = await Promise.all([
+        runs.configureRunnerGroup(),
+        postSubscriptionInvoicePaid(context.signal, {
+          orgId: owner.orgId,
+          userId: owner.userId,
+          tier: "pro",
+          customerId: apiTestStripeCustomerId(owner.orgId),
+          subscriptionId: generatedStripeSubscriptionId(),
+          currentPeriodEnd: new Date(now() + 30 * 86_400_000),
+        }),
+      ]);
+      return runOwner.run(async () => {
         const sent = await chat.requestSendEvent(
           owner,
           {
@@ -2406,13 +2410,39 @@ describe("Native Computer Use session authentication", () => {
         if (sent.status !== 201) {
           throw new Error("Expected an accepted chat send");
         }
-        const execution = await createRunsApi(context).nextReceivedExecution(
-          chat.runnerGroup,
-        );
-        chat.rememberExecution(execution.runId, execution.sandboxToken);
-        const headers = {
-          authorization: "Bearer " + okouTokenFromExecution(execution),
+        const execution = await runs.nextReceivedExecution(runnerGroup);
+        runOwner.rememberExecution(execution.runId, execution.sandboxToken);
+        return {
+          owner,
+          oauthHeaders,
+          threadId: sent.body.threadId,
+          headers: {
+            authorization: "Bearer " + okouTokenFromExecution(execution),
+          },
         };
+      });
+    }
+
+    let batch: Awaited<ReturnType<typeof startBatchRun>>;
+    beforeEach(async () => {
+      batch = await startBatchRun();
+    }, TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE);
+
+    it(
+      "approves one remote batch atomically across devices without replaying or overriding policy",
+      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+      async () => {
+        const { owner, oauthHeaders, threadId, headers } = batch;
+        const first = await registerShareableNode(oauthHeaders);
+        const second = await registerShareableNode(oauthHeaders);
+        signInAndroid(owner);
+        const phone = await accept(
+          deviceHost().register({
+            headers: sessionHeaders,
+            body: androidBody(),
+          }),
+          [200],
+        );
         signInDesktop(owner);
         const client = setupApp({ context, routes: remoteDevicesRoutes })(
           remoteDevicesContract,
@@ -2428,7 +2458,7 @@ describe("Native Computer Use session authentication", () => {
         });
         const request = {
           actionId: randomUUID(),
-          threadId: sent.body.threadId,
+          threadId,
           callbackPrompt: "Check the devices",
           items: JSON.stringify([
             {
@@ -2437,7 +2467,7 @@ describe("Native Computer Use session authentication", () => {
               operations: ["exec", "fs", "desktop", "resources"],
               reason: "Check build",
             },
-            ...[first, second, phoneId].map((deviceId) => {
+            ...[first, second, phone.body.hostId].map((deviceId) => {
               return {
                 deviceId,
                 service: "network",
@@ -2504,7 +2534,7 @@ describe("Native Computer Use session authentication", () => {
           expect.arrayContaining([
             [first, "standalone"],
             [second, "standalone"],
-            [phoneId, "android"],
+            [phone.body.hostId, "android"],
           ]),
         );
         const devices = await read();
