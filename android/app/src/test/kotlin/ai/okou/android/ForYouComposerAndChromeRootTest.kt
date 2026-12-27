@@ -177,21 +177,38 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals("[Personal chat](/chats/$CHAT_PERSONAL) ", accepted.str("prompt"))
     }
 
-    @Test fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() = resubmitLastAnswer()
+    @Test
+    fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() {
+        val fixture = feed
+        fixture.failFeedback = true
+        openFeed()
+        fun answer() {
+            dockDismiss.performClick()
+            text(label(ForYouR.string.for_you_feedback_dismiss))
+                .scrollAndAssertDisplayed()
+                .performTouchInput { click() }
+        }
+        answer()
+        val failure = text(label(ForYouR.string.for_you_action_failed))
+        compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
+        failure.assertIsDisplayed()
+        assertEquals(1, fixture.feedback.size)
+        text(label(UiR.string.okou_retry)).assertDoesNotExist()
+        fixture.failFeedback = false
+        dockDismiss.assertIsEnabled()
+        answer()
+        awaitCardTitle(NEXT_SUGGESTION_TITLE)
+        assertEquals(2, fixture.feedback.size)
+        assertEquals(fixture.feedback[0], fixture.feedback[1])
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h340dp", fontScale = 2f)
-    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() {
-        assertFontScale(2f)
-        resubmitLastAnswer()
-    }
+    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() = checkLargeTextAnswers()
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
-    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() {
-        assertFontScale(2f)
-        resubmitLastAnswer()
-    }
+    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() = checkLargeTextAnswers()
 
     @Test
     fun choosingAnAnswerClosesTheMenuAndHoldsTheCardUntilItIsSaved() {
@@ -471,28 +488,19 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         dockWrite.clickAndExpect { awaitDestination("Personal chat") }
     }
 
-    private fun resubmitLastAnswer() {
-        val fixture = feed
-        fixture.failFeedback = true
+    private fun checkLargeTextAnswers() {
+        assertFontScale(2f)
         openFeed()
-        fun answer() {
-            dockDismiss.performClick()
-            text(label(ForYouR.string.for_you_feedback_dismiss))
-                .scrollAndAssertDisplayed()
-                .performTouchInput { click() }
-        }
-        answer()
-        val failure = text(label(ForYouR.string.for_you_action_failed))
-        compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
-        failure.assertIsDisplayed()
-        assertEquals(1, fixture.feedback.size)
-        text(label(UiR.string.okou_retry)).assertDoesNotExist()
-        fixture.failFeedback = false
-        dockDismiss.assertIsEnabled()
-        answer()
+        dockDismiss.performClick()
+        fun answer(id: Int) =
+            text(label(id)).scrollAndAssertDisplayed().assertIsEnabled().assertHasClickAction()
+
+        answer(ForYouR.string.for_you_feedback_done)
+        answer(ForYouR.string.for_you_feedback_not_planned)
+        answer(ForYouR.string.for_you_later)
+        answer(ForYouR.string.for_you_feedback_less)
+        answer(ForYouR.string.for_you_feedback_dismiss).performTouchInput { click() }
         awaitCardTitle(NEXT_SUGGESTION_TITLE)
-        assertEquals(2, fixture.feedback.size)
-        assertEquals(fixture.feedback[0], fixture.feedback[1])
     }
 
     private fun await(matcher: SemanticsMatcher) {

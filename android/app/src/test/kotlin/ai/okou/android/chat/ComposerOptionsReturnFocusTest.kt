@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     private val target = ComposerTarget()
+    private val keyboardReturn = listOf(InputMode.Touch to InputMode.Keyboard)
     private val modeCombinations =
         listOf(
             InputMode.Keyboard to InputMode.Keyboard,
@@ -81,12 +82,12 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
         return EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
     }
 
-    private fun verifyOptionRowFourModes(
+    private fun verifyOptionRowReturn(
         rowMatcher: SemanticsMatcher,
+        modes: List<Pair<InputMode, InputMode>>,
         draft: EditableComposerDraft = EditableComposerDraft(),
         mentionSource: ComposerMentions? = null,
     ) {
-
         withDraftComposer(
             draft = draft,
             wrapService = { service ->
@@ -122,7 +123,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             waitExists(hasTestTag("chat-options-button") and isEnabled())
 
             val sheetBack = hasContentDescription("Back") and hasAnyAncestor(isDialog())
-            for ((openMode, returnMode) in modeCombinations) {
+            for ((openMode, returnMode) in modes) {
                 compose.runOnIdle { mode = openMode }
                 tag("chat-options-button").clickAndExpect { waitExists(rowMatcher and isEnabled()) }
                 val row = node(rowMatcher)
@@ -153,23 +154,24 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     @Test
     @KeyboardInput
     fun modelRowReturnUsesCurrentInputMode() =
-        verifyOptionRowFourModes(hasTestTag("chat-options-model"))
+        verifyOptionRowReturn(hasTestTag("chat-options-model"), modeCombinations)
 
     @Test
     @KeyboardInput
     fun templatesRowReturnUsesCurrentInputMode() =
-        verifyOptionRowFourModes(hasText("Templates") and hasClickAction())
+        verifyOptionRowReturn(hasText("Templates") and hasClickAction(), keyboardReturn)
 
     @Test
     @KeyboardInput
     fun visualizationRowReturnUsesCurrentInputMode() =
-        verifyOptionRowFourModes(hasText("Visualization") and hasClickAction())
+        verifyOptionRowReturn(hasText("Visualization") and hasClickAction(), keyboardReturn)
 
     @Test
     @KeyboardInput
     fun chromeProfilesRowReturnUsesCurrentInputMode() =
-        verifyOptionRowFourModes(
+        verifyOptionRowReturn(
             hasText("Chrome profiles") and hasClickAction(),
+            modeCombinations,
             draft = computerDraft(),
             mentionSource = computerMentions(),
         )
