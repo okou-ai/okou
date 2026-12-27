@@ -180,6 +180,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun cachedInboxOpensTheFeedSkeletonBeforeAccessVerification() {
         assertEntryAboveChat()
+        val feed = checkNotNull((sessionOpening() as OpeningWorkspace.Cached).forYou)
         entry.performClick()
         val loading = str(ForYouR.string.for_you_loading)
         awaitDescription(loading).assertIsDisplayed()
@@ -191,6 +192,8 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         desc(loading).assertIsDisplayed()
         onIdle { forYouApp.cardsResponse.complete(Unit) }
         awaitLabel(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        assertSame(feed, (sessionOpening() as OpeningWorkspace.Authorized).forYou)
+        assertEquals(1, forYouApp.feed.listVisits)
     }
 
     @Test

@@ -25,6 +25,7 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
@@ -332,6 +333,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun verificationFailureRetainsCachedRowsUntilTheRetrySucceeds() {
         awaitCachedRow()
+        val cached = sessionState().opening as OpeningWorkspace.Cached
         val row = tag("chat_$CHAT_PERSONAL")
         onIdle {
             val failed = app.authorizationResponse
@@ -343,6 +345,14 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         complete(auth = true)
         compose.waitThroughRetries { sessionState().opening is OpeningWorkspace.Authorized }
         assertActive(row)
+        val authorized = sessionState().opening as OpeningWorkspace.Authorized
+        assertSame(cached.chats, authorized.chats)
+        assertSame(cached.entries, authorized.entries)
+        complete(org = true, prefs = true, list = true, waitReady = true)
+        val source = app.realtimeService as TestRealtimeService
+        await { source.opened.get() == 1 }
+        assertSame(authorized.composer, sessionState().ready?.composer)
+        assertEquals(0, source.closed.get())
     }
 
     @Test
