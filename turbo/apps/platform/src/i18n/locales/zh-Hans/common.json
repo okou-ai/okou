@@ -6432,6 +6432,30 @@
       "privateState": "只有你可以查看和使用"
     }
   },
+  "thisMac": {
+    "chrome": "Chrome 扩展程序",
+    "chromeHint": "在后台使用 Chrome",
+    "connected": "已连接",
+    "connecting": "正在连接…",
+    "description": "Okou 在云端运行任务。连接设备后，Okou 也能使用设备上的应用和文件。",
+    "disabled": "已停用",
+    "disconnecting": "正在断开…",
+    "error": "连接出错",
+    "goOffline": "离线",
+    "goOnline": "上线",
+    "granted": "两项权限均已授权",
+    "install": "安装…",
+    "logs": "日志",
+    "manage": "管理",
+    "needsSetup": "待设置",
+    "openDesktop": "打开远程桌面",
+    "openTerminal": "打开终端",
+    "others": "我的其他设备",
+    "permissionHint": "允许录屏和辅助功能",
+    "setUp": "设置",
+    "title": "这台 Mac",
+    "updates": "检查更新…"
+  },
   "usage": {
     "displayNames": {
       "avatar": "数字人",

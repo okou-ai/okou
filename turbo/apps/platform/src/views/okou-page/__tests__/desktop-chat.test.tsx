@@ -1,8 +1,18 @@
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
-import { waitFor, within } from "@testing-library/react";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  DesktopComputer,
+  DesktopComputerBridge,
+} from "../../../lib/desktop-chat.ts";
+import { deviceId } from "./remote-device-approval-test-helpers.ts";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   acme,
@@ -14,9 +24,10 @@ import {
 
 const context = testContext();
 
-function desktop() {
+function desktop(computer?: DesktopComputerBridge) {
   const checks = new Set<() => Promise<boolean>>();
   const bridge = {
+    ...(computer ? { computer } : {}),
     verify: vi.fn<NonNullable<Window["okouDesktop"]>["verify"]>(() => {
       return Promise.resolve(true);
     }),
@@ -78,4 +89,127 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
     await expect(bridge.canRefresh()).resolves.toBeTruthy();
   });
   expect(editor).toHaveTextContent("Keep my last edit");
+});
+
+const localId = "b0000000-0000-4000-8000-000000000002";
+
+function computerWindow() {
+  const mac: DesktopComputer = {
+    name: "Local Mac",
+    version: "1.2.3",
+    status: "offline",
+    permissionsReady: false,
+    chromeAvailable: true,
+    chromeProfiles: 0,
+    computersAvailable: true,
+    canCheckForUpdates: true,
+    busy: false,
+  };
+  const open = vi.fn<DesktopComputerBridge["open"]>();
+  const listeners = new Set<(state: DesktopComputer) => void>();
+  desktop({
+    open,
+    subscribe: (change) => {
+      listeners.add(change);
+      change(mac);
+      return () => {
+        listeners.delete(change);
+      };
+    },
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [localId, deviceId].map((id) => {
+        const name = id === localId ? "My laptop" : "Build Mac";
+        return {
+          id,
+          displayName: name,
+          ownerAccess: true,
+          serviceSessions: true,
+          supportsTunnelV3: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName: name,
+              supportsTerminal: true,
+              supportsRemoteDesktop: true,
+              lastSeenAt: null,
+            },
+          ],
+        };
+      }),
+    });
+  });
+  return {
+    open,
+    update(fields: Partial<DesktopComputer>) {
+      for (const change of listeners) {
+        change({ ...mac, ...fields });
+      }
+    },
+  };
+}
+
+test("Mac chat starts without permissions and opens setup only from Computer", async () => {
+  const { open } = computerWindow();
+  await setupPage({ context, path: "/" });
+  await findComposerEditor();
+  expect(open).not.toHaveBeenCalled();
+  click(await findFastControl("link", /This Mac/));
+  const region = await screen.findByRole("region", { name: "This Mac" });
+  const card = within(region);
+  expect(card.getByText("Local Mac")).toBeInTheDocument();
+  expect(card.getByText("Setup needed")).toBeInTheDocument();
+  for (const label of ["Set up", "Install…", "Logs", "Settings"]) {
+    click(await findFastControl("button", label, region));
+  }
+  expect(open.mock.calls).toStrictEqual([
+    ["permissions"],
+    ["chrome"],
+    ["logs"],
+    ["settings"],
+  ]);
+});
+
+test("local registration moves one exact connection into This Mac and routes other viewers to Swift", async () => {
+  const { open, update } = computerWindow();
+  await setupPage({ context, path: "/computers" });
+  await screen.findByText("Build Mac");
+  update({ permissionsReady: true, status: "online", connectionId: localId });
+  const region = await screen.findByRole("region", { name: "This Mac" });
+  const card = within(region);
+  await card.findByText("My laptop");
+  expect(screen.getAllByText("My laptop")).toHaveLength(1);
+  expect(
+    queryFastControl("button", "Terminal", region),
+  ).not.toBeInTheDocument();
+  click(await findFastControl("button", "Terminal"));
+  click(await findFastControl("button", "Desktop"));
+  expect(open.mock.calls).toStrictEqual([
+    ["terminal", deviceId],
+    ["desktop", deviceId],
+  ]);
+  expect(location.search).not.toContain("pnl_type");
+  update({
+    computersAvailable: false,
+    chromeAvailable: false,
+    connectionId: localId,
+  });
+  await waitFor(() => {
+    expect(queryFastControl("button", "Terminal")).not.toBeInTheDocument();
+  });
+  expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
+});
+
+test("a shared viewer URL requires a click and never mounts a browser terminal on Mac", async () => {
+  const { open } = computerWindow();
+  await setupPage({ context, path: `/computers?terminal=${deviceId}` });
+  const button = await findFastControl("button", "Open Terminal");
+  expect(open).not.toHaveBeenCalled();
+  click(button);
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
+  await screen.findByRole("region", { name: "This Mac" });
 });

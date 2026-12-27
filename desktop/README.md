@@ -6,11 +6,22 @@ uses Clerk's native macOS SDK.
 
 ## Open Okou
 
-The Status page opens the configured Web app in the default browser. With
-`desktopWebChat` enabled for the verified workspace, the same button launches
-one sandboxed Electron window on demand. The menu item still opens the native
-window. Closing chat leaves the host running. Switch accounts and workspaces
-in Desktop. The Web window cannot control the native host.
+With `desktopWebChat` enabled for the verified workspace, foreground launch,
+Dock reopen and **Open Okou** go straight to one sandboxed chat window.
+Closing chat leaves the host running. Sign-in, workspace changes, required
+updates and startup recovery stay native. With the switch off, Desktop keeps
+its native Status page and opens the configured Web app in the default browser.
+
+The **This Mac** indicator links to the device directory. It shows this Mac
+even before registration. Set up **Computer use** there when you want to
+host sessions. **Chrome extension** has its own installer and profile controls
+when `okouChromeExtension` is enabled and this Mac is online. Neither setup
+blocks chat. Use the existing Web controls for models and projects.
+
+Only the verified main frame can request a native panel or a viewer by
+connection ID. Swift checks the current workspace, switches and inventory.
+Host power changes require native confirmation. Chat receives display state
+over the private pipe. It never receives native session credentials.
 
 The helper uses an in-memory partition and redeems a single-use Clerk transfer
 over a private pipe. Never log the transfer URL. Command-R refreshes the Web
@@ -22,7 +33,7 @@ and refresh policy. The packaged smoke test starts the sandbox offline.
 
 ## First Mac setup
 
-The `desktopOnboarding` Lab switch adds two optional panels between Account
+With native Status, `desktopOnboarding` adds two optional panels between Account
 and Permissions during first setup. It defaults on in staff workspaces and
 off elsewhere. The normal sign-in, workspace picker and permission controls
 remain available without the switch. Macs that have already shown their
@@ -37,9 +48,7 @@ connection guide keep the regular Status view.
   across a macOS permission restart. When online, Desktop reuses a project for
   the same Mac and path or creates one with that binding. This links a folder
   rather than uploading its contents. **Open Okou** opens its project composer,
-  or Home without a folder. The button uses the browser by default and the
-  signed-in chat window when `desktopWebChat` is enabled. A pending import
-  stays available until the window is ready. The user sends the first message.
+  or Home without a folder. The user sends the first message.
 
 ## Native remote desktop
 
@@ -55,6 +64,14 @@ The `desktopComputers` Lab switch enables the viewer by default in staff
 workspaces. After changing the switch, bring Desktop back to the foreground
 to refresh it. Turning it off closes the viewer and hides the tab and its
 menu shortcut. Hosting on this Mac is independent of the switch.
+
+In the chat window the device name opens Dashboard. **Terminal** and
+**Desktop** open a separate native window. A link asks you to open the
+session before connecting. Switching viewers asks before disconnecting the
+current one. Returning to chat keeps it connected. Closing the viewer
+disconnects it and leaves shell tasks running.
+
+### Native Status navigation
 
 The View menu numbers shortcuts in toolbar order. With Computers visible,
 ⌘1–⌘4 open Status, Computers, Logs and Settings. With Computers hidden,

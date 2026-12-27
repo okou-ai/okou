@@ -6462,6 +6462,30 @@
       "privateState": "Only you can see and use it"
     }
   },
+  "thisMac": {
+    "chrome": "Chrome extension",
+    "chromeHint": "Use Chrome in the background",
+    "connected": "Connected",
+    "connecting": "Connecting…",
+    "description": "Okou runs tasks in the cloud. Connect a device to let Okou use its apps and files.",
+    "disabled": "Disabled",
+    "disconnecting": "Disconnecting…",
+    "error": "Connection error",
+    "goOffline": "Go offline",
+    "goOnline": "Go online",
+    "granted": "Both permissions granted",
+    "install": "Install…",
+    "logs": "Logs",
+    "manage": "Manage",
+    "needsSetup": "Setup needed",
+    "openDesktop": "Open Remote Desktop",
+    "openTerminal": "Open Terminal",
+    "others": "My other devices",
+    "permissionHint": "Allow screen recording and accessibility",
+    "setUp": "Set up",
+    "title": "This Mac",
+    "updates": "Check for updates…"
+  },
   "usage": {
     "displayNames": {
       "avatar": "Avatar",

@@ -51,14 +51,16 @@ struct DesktopView: View {
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.windowMode == .computers && model.canShow(.computers) {
           ComputersView(model: model, directory: model.computers)
-        } else if model.ready && model.windowMode == .logs {
+        } else if model.canShow(.logs) && model.windowMode == .logs {
           VStack(spacing: 0) {
             logsView
             footerBar.padding(.horizontal, 20)
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.ready && model.windowMode == .settings {
+        } else if model.canShow(.settings) && model.windowMode == .settings {
           settingsView
+        } else if model.chatIdentity != nil {
+          chatPane
         } else {
           GeometryReader { geometry in
             ScrollView {
@@ -102,6 +104,41 @@ struct DesktopView: View {
     .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
     .sheet(isPresented: $model.showDiagnostics) { diagnostics }
   }
+  @ViewBuilder private var chatPane: some View {
+    switch model.chatPane {
+    case .opening:
+      ProgressView("Opening Okou…").frame(maxWidth: .infinity, maxHeight: .infinity)
+    case .failure:
+      ContentUnavailableView {
+        Label("Couldn’t open the Okou chat window.", systemImage: "exclamationmark.circle")
+      } actions: {
+        Button("Try again") { model.showChat?() }.buttonStyle(.borderedProminent)
+        Button("Settings…") { model.setWindowMode(.settings) }
+      }
+    case .permissions:
+      VStack(alignment: .leading, spacing: 16) {
+        permissionCard
+        if let access = model.accessState, !access.services.isEmpty {
+          LabeledContent("Agent access") { accessMenu(access) }
+          accessError
+        }
+        if let error = model.error ?? model.runtime.lastError {
+          Text(error).foregroundStyle(.secondary)
+          Button("Details") { model.showDiagnostics = true }
+        }
+        Spacer()
+      }.padding(20)
+    case .chrome:
+      Form {
+        if model.chromeAvailable {
+          ChromeSettingsSection(model: model, installOnOpen: true)
+        } else {
+          Text("Chrome is unavailable in this workspace.")
+        }
+      }.formStyle(.grouped)
+    }
+  }
+
   private var requiredUpgrade: some View {
     VStack(spacing: 20) {
       BrandImage(name: "symbol").frame(width: 76, height: 76)
@@ -189,7 +226,11 @@ struct DesktopView: View {
   }
   private var permissionCard: some View {
     VStack(alignment: .leading, spacing: 12) {
-      kicker(2, "Permissions", ready: model.permissionsReady)
+      if model.chatIdentity == nil {
+        kicker(2, "Permissions", ready: model.permissionsReady)
+      } else {
+        Label("Computer use", systemImage: "cursorarrow").foregroundStyle(.secondary)
+      }
       Text("Allow Okou to see and control your Mac").font(.system(size: 24, weight: .semibold))
       Text("This Mac will go online automatically. While online, Okou and people you grant desktop access can see and control it.")
         .foregroundStyle(.secondary)
@@ -1237,7 +1278,7 @@ struct DesktopView: View {
             Button("Go offline") { model.goOffline() }.disabled(model.busy)
           } else {
             Button("Go online") { model.goOnline() }
-              .disabled(model.busy || model.runtime.status == "disabled")
+              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
           }
         }
       }
@@ -1256,7 +1297,7 @@ struct DesktopView: View {
       } footer: {
         settingsFootnote("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
       }
-      if model.chromeAvailable {
+      if model.chromeAvailable && model.chatIdentity == nil {
         ChromeSettingsSection(model: model)
       }
       if model.antigravityAvailable {
@@ -1376,6 +1417,7 @@ struct DesktopView: View {
 
 private struct ChromeSettingsSection: View {
   @ObservedObject var model: DesktopModel
+  var installOnOpen = false
   @State private var panel: ChromeSetupPanel?
 
   private static let chromeIcon = NSWorkspace.shared.urlForApplication(
@@ -1413,9 +1455,11 @@ private struct ChromeSettingsSection: View {
           Spacer()
           if canConnect {
             Button("Install…", action: openGuide)
+          } else if !model.permissionsReady {
+            Button("Set up computer use") { model.chatPane = .permissions }
           } else if !model.online {
             Button("Go online") { model.goOnline() }
-              .disabled(model.busy || model.runtime.status == "disabled")
+              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
           }
         }
       }
@@ -1430,6 +1474,9 @@ private struct ChromeSettingsSection: View {
           Button("Add profile…", action: openGuide).buttonStyle(.link)
         }
       }
+    }
+    .onAppear {
+      if installOnOpen && canConnect && !hasProfiles { openGuide() }
     }
     .onChange(of: model.chromeProfiles) { _, profiles in panel?.update(profiles: profiles) }
     .onChange(of: canConnect) { _, online in

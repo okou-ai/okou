@@ -1,5 +1,8 @@
+import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { MacViewerPrompt } from "./this-mac.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
+  Button,
   panelHeaderClassName,
   cn,
   panelSurfaceClassName,
@@ -242,7 +245,12 @@ function useNode(connectionId: string) {
   const connection = device?.connections.find((c) => {
     return c.id === connectionId;
   });
-  const { terminal, desktop } = getNodeCapabilities(device, connection, now());
+  const { terminal, desktop } = getNodeCapabilities(
+    device,
+    connection,
+    now(),
+    useGet(thisMac$),
+  );
   const title =
     device?.displayName ??
     t(($) => {
@@ -271,9 +279,117 @@ interface SidebarProps {
 
 export function RemoteNodeSidebar(props: SidebarProps) {
   const panel = useGet(nodePanel$);
+  const native = useGet(thisMac$) !== undefined;
+  if (native && panel?.connectionId === props.connectionId) {
+    return <MacNodePanel key={panel.connectionId} {...props} panel={panel} />;
+  }
   return panel?.connectionId === props.connectionId ? (
     <NodePanel key={panel.connectionId} {...props} panel={panel} />
   ) : null;
+}
+
+function NodeHeader({
+  node,
+  panel,
+  href,
+  onClose,
+}: {
+  readonly node: ReturnType<typeof useNode>;
+  readonly panel: NodeSidebarSignals;
+  readonly href?: string;
+  readonly onClose: () => void;
+}) {
+  const { kind, title, device } = node;
+  return (
+    <header className={cn(panelHeaderClassName, "border-b-0")}>
+      {kind === "android" ? (
+        <Smartphone size={18} className="shrink-0" />
+      ) : (
+        <Laptop size={18} className="shrink-0" />
+      )}
+      <h2 title={title} className="truncate text-sm font-medium">
+        {title}
+      </h2>
+      <NodeStats
+        resourceId={device?.supportsResources ? device.id : undefined}
+        signals={panel}
+      />
+      <div className="ml-auto flex shrink-0">
+        <RemotePanelActions href={href} onClose={onClose} />
+      </div>
+    </header>
+  );
+}
+
+function MacNodePanel({
+  panel,
+  connectionId,
+  onClose,
+}: SidebarProps & { readonly panel: NodeSidebarSignals }) {
+  const { t } = useTranslation();
+  const node = useNode(connectionId);
+  const open = useSet(openMacViewer$);
+  const requested = useGet(panel.tab$);
+  if (requested === "terminal" || requested === "desktop") {
+    return (
+      <MacViewerPrompt
+        action={requested}
+        connectionId={connectionId}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <section
+      aria-label={node.title}
+      className={cn(panelSurfaceClassName, "@container")}
+    >
+      <NodeHeader node={node} panel={panel} onClose={onClose} />
+      <div className="flex items-center gap-1 border-b border-divider px-3 py-1">
+        <span className="mr-auto flex items-center gap-1 text-sm font-medium">
+          <Activity size={15} />
+          {t(($) => {
+            return $.remoteDevices.dashboard;
+          })}
+        </span>
+        {node.terminal && (
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              open("terminal", connectionId);
+            }}
+          >
+            <SquareTerminal size={15} />
+            {t(($) => {
+              return $.webTerminal.title;
+            })}
+          </Button>
+        )}
+        {node.desktop && (
+          <Button
+            variant="quiet"
+            size="sm"
+            onClick={() => {
+              open("desktop", connectionId);
+            }}
+          >
+            <Monitor size={15} />
+            {t(($) => {
+              return $.remoteDesktop.title;
+            })}
+          </Button>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <Dashboard
+          name={node.title}
+          signals={panel.dashboard}
+          supported={!!node.device?.supportsResources}
+        />
+      </div>
+    </section>
+  );
 }
 
 function NodePanel({
@@ -282,7 +398,8 @@ function NodePanel({
   onClose,
 }: SidebarProps & { readonly panel: NodeSidebarSignals }) {
   const { t } = useTranslation();
-  const { title, terminal, desktop, device, kind } = useNode(connectionId);
+  const node = useNode(connectionId);
+  const { title, terminal, desktop, device } = node;
   const cwd = useGet(panel.cwd$);
   const requested = useGet(panel.tab$);
   const select = useSet(panel.select$);
@@ -300,23 +417,7 @@ function NodePanel({
       aria-label={title}
       className={cn(panelSurfaceClassName, "@container")}
     >
-      <header className={cn(panelHeaderClassName, "border-b-0")}>
-        {kind === "android" ? (
-          <Smartphone size={18} className="shrink-0" />
-        ) : (
-          <Laptop size={18} className="shrink-0" />
-        )}
-        <h2 title={title} className="truncate text-sm font-medium">
-          {title}
-        </h2>
-        <NodeStats
-          resourceId={device?.supportsResources ? device.id : undefined}
-          signals={panel}
-        />
-        <div className="ml-auto flex shrink-0">
-          <RemotePanelActions href={href} onClose={onClose} />
-        </div>
-      </header>
+      <NodeHeader node={node} panel={panel} href={href} onClose={onClose} />
       <Tabs
         value={tab}
         onValueChange={(next) => {

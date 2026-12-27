@@ -6519,6 +6519,30 @@
       "privateState": "Vous seul pouvez le voir et l'utiliser"
     }
   },
+  "thisMac": {
+    "chrome": "Extension Chrome",
+    "chromeHint": "Utiliser Chrome en arrière-plan",
+    "connected": "Connecté",
+    "connecting": "Connexion…",
+    "description": "Okou exécute les tâches dans le cloud. Connectez un appareil pour donner accès à ses applications et fichiers.",
+    "disabled": "Désactivé",
+    "disconnecting": "Déconnexion…",
+    "error": "Erreur de connexion",
+    "goOffline": "Passer hors ligne",
+    "goOnline": "Passer en ligne",
+    "granted": "Deux autorisations accordées",
+    "install": "Installer…",
+    "logs": "Journaux",
+    "manage": "Gérer",
+    "needsSetup": "À configurer",
+    "openDesktop": "Ouvrir le bureau à distance",
+    "openTerminal": "Ouvrir le terminal",
+    "others": "Mes autres appareils",
+    "permissionHint": "Autoriser l’enregistrement de l’écran et l’accessibilité",
+    "setUp": "Configurer",
+    "title": "Ce Mac",
+    "updates": "Rechercher des mises à jour…"
+  },
   "usage": {
     "displayNames": {
       "avatar": "Avatar",
