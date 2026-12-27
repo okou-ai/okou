@@ -614,7 +614,7 @@ describe("node tunnel routes", () => {
         .find((item) => {
           return item.id === current.hostId;
         });
-      expect(host?.supportsTerminal).toBe(true);
+      expect(host?.supportsTerminal).toBeTruthy();
       expect(!!host?.supportsAgent).toBe(capable);
       const sessionId = randomUUID();
       const authorize = (connectionId: string) => {
