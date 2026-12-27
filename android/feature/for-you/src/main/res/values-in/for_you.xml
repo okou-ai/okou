@@ -10,6 +10,7 @@
     <string name="for_you_enable">Aktifkan</string>
     <string name="for_you_empty">Semua sudah selesai</string>
     <string name="for_you_read_failed">Tidak dapat memuat Untuk Anda</string>
+    <string name="for_you_refresh_failed">Untuk Anda tidak dapat diperbarui. Kartu yang terakhir dimuat ditampilkan.</string>
     <string name="for_you_chat_failed">Tidak dapat membuka chat ini</string>
     <string name="for_you_action_failed">Tidak dapat menyelesaikan tindakan ini</string>
     <string name="for_you_pending_action">Coba lagi tindakan sebelumnya untuk mengonfirmasi hasilnya</string>

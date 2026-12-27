@@ -243,7 +243,7 @@ internal fun PhoneFilesPage(
         )
         if (state.failed) {
             ContentReadFailure(
-                R.string.phone_files_error,
+                R.string.phone_files_read_failed,
                 action = {
                     OkouActionButton(
                         stringResource(UiR.string.okou_retry),

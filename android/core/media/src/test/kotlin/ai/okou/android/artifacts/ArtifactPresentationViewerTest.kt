@@ -6,6 +6,7 @@ import android.net.Uri
 import android.net.http.*
 import android.webkit.*
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -36,6 +37,7 @@ class ArtifactPresentationViewerTest {
 
     private val url = "https://slides.okou.app/deck".toHttpUrl()
     private var active by mutableStateOf(true)
+    private var snackbar by mutableStateOf<SnackbarHostState?>(null)
     private var grant by
         mutableStateOf<HostedWebDocument?>(HostedWebDocument(url, remainingRetries = 2))
     private val certificate by lazy {
@@ -110,6 +112,36 @@ class ArtifactPresentationViewerTest {
             grant = null
         }
         assertReleased(view)
+    }
+
+    @Test
+    fun missingHandlersReportToTheCurrentPageWithoutReplacingTheDocument() {
+        val view = showPreview()
+        val client = compose.runOnIdle { view.webViewClient }
+        compose.runOnIdle { client.onPageCommitVisible(view, url.toString()) }
+        val application = shadowOf(compose.activity.application)
+        application.checkActivities(true)
+        try {
+            for ((address, message) in
+                listOf(
+                    "https://example.org/" to "Couldn’t open a browser.",
+                    "mailto:team@example.org" to "Couldn’t open an email app.",
+                )) {
+                compose.runOnIdle { snackbar = SnackbarHostState() }
+                compose.runOnIdle {
+                    assertTrue(
+                        client.shouldOverrideUrlLoading(
+                            view,
+                            webRequest(address, hasGesture = true),
+                        ),
+                    )
+                }
+                compose.onNodeWithText(message).assertIsDisplayed()
+                assertSame(view, currentView())
+            }
+        } finally {
+            application.checkActivities(false)
+        }
     }
 
     @Test
@@ -205,7 +237,7 @@ class ArtifactPresentationViewerTest {
                         modifier = Modifier,
                         active = active,
                         animationScale = 0f,
-                        chrome = ViewerPageChrome(startupLoading = true),
+                        chrome = ViewerPageChrome(startupLoading = true, shareSnackbar = snackbar),
                     )
                 }
             }

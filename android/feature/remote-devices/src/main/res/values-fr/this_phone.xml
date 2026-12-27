@@ -56,6 +56,7 @@
     <string name="phone_files_overlap">Ce dossier et un autre dossier sont imbriqués. Retirez d’abord l’autre dossier.</string>
     <string name="phone_files_different">Choisissez le dossier d’origine pour rétablir l’accès.</string>
     <string name="phone_files_error">Impossible d’accéder au dossier. Réessayez.</string>
+    <string name="phone_files_read_failed">Impossible de charger les dossiers</string>
     <string name="phone_slot">Cet appareil occupe toujours 1 emplacement. Touchez « %1$s » pour le libérer.</string>
     <string name="phone_unlink">Dissocier</string>
     <string name="phone_unlink_title">Dissocier %1$s ?</string>

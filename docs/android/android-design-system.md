@@ -459,7 +459,7 @@ feedback (from Status & feedback). `OkouCatalogSection` labels each specimen as
 `Material 3 · <Component>` or `Okou`, and samples render the real production composables.
 
 A public component stays in `designsystem/components/` or `designsystem/patterns/` only
-while production `main` source uses it; `DesignSystemTest` in
+while a screen in `main`, `apk` or `play` uses it. `DesignSystemTest` in
 [`checks`](../../android/checks/src/test/kotlin/ai/okou/checks/DesignSystemTest.kt)
 fails on unused components (the catalog alone does not count) and enforces
 `OkouMonoFontFamily` over system monospace.

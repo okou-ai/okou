@@ -10,6 +10,7 @@
     <string name="for_you_enable">有効にする</string>
     <string name="for_you_empty">すべて対応済みです</string>
     <string name="for_you_read_failed">おすすめを読み込めませんでした</string>
+    <string name="for_you_refresh_failed">「あなたへ」を更新できませんでした。前回読み込んだカードを表示しています。</string>
     <string name="for_you_chat_failed">このチャットを開けませんでした</string>
     <string name="for_you_action_failed">操作を完了できませんでした</string>
     <string name="for_you_pending_action">結果を確認するには前の操作を再試行してください</string>

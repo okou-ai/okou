@@ -10,6 +10,7 @@
     <string name="for_you_enable">Attiva</string>
     <string name="for_you_empty">Tutto fatto</string>
     <string name="for_you_read_failed">Impossibile caricare Per te</string>
+    <string name="for_you_refresh_failed">Impossibile aggiornare Per te. Sono mostrate le ultime schede caricate.</string>
     <string name="for_you_chat_failed">Impossibile aprire questa chat</string>
     <string name="for_you_action_failed">Impossibile completare questa azione</string>
     <string name="for_you_pending_action">Riprova l’azione precedente per confermarne l’esito</string>

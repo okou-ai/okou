@@ -516,6 +516,15 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source("OtherDialog.kt", "fun BadC() { Dialog(onDismissRequest = {}) {} }\n", module="core/ui")
         self.assert_all_findings(5, "SettingsModal")
 
+    def test_aliased_scope_is_allowed_as_a_type_but_not_as_an_unmanaged_constructor(self) -> None:
+        self.main_source(
+            "Scopes.kt",
+            "import kotlinx.coroutines.CoroutineScope as Scope\n"
+            "class Consumer(private val scope: Scope)\n"
+            "val leaked = Scope(SupervisorJob() + Dispatchers.IO)\n",
+        )
+        self.assert_findings(1, "Scopes.kt:3:", "structured owner scope")
+
     def test_rejects_unmanaged_coroutine_scopes_and_global_scope(self) -> None:
         self.main_source(
             "OkouApplication.kt",

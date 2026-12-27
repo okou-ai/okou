@@ -842,7 +842,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
         openFeed()
         val fixture = feed
-        val refreshFailure = label(ForYouR.string.for_you_read_failed)
+        val refreshFailure = label(ForYouR.string.for_you_refresh_failed)
         fixture.cardsFailureStatus = 400
         reloadFeed()
         awaitText(refreshFailure)

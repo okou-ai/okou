@@ -140,7 +140,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     @Test
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {
         openInstructionsSettings(verifyDisplayMode = true)
-        waitDesc("Loading Instructions…")
+        waitDesc("Loading Personal instructions…")
         val model = currentModel()
         app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
         val input = tag("instructions_editor")
@@ -272,10 +272,10 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     @Test
     fun aFailedColdReadUsesItsReservedSpaceAndABackgroundFailureKeepsTheEditor() {
         openInstructionsSettings()
-        val placeholder = desc("Loading Instructions…")
+        val placeholder = desc("Loading Personal instructions…")
         val save = text("Save")
         val cancel = text("Cancel")
-        waitDesc("Loading Instructions…")
+        waitDesc("Loading Personal instructions…")
         val initialSave = save.bounds()
         val initialCancel = cancel.bounds()
         val model = currentModel()
