@@ -1174,7 +1174,9 @@ internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
         assertEquals(base, save["sync"])
         assertEquals("BC", save.plainText())
     }
+}
 
+internal class ComposerDraftReplacementTest : ComposerDraftRetryFixture() {
     private suspend fun Fixture.editAfterRejection(remoteWinsDuringSave: Boolean) {
         val (model, eventId) = rejectOriginal(this, "ABC")
         val replacement = syncSnapshot(5)
