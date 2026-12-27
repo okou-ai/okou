@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
+import ai.okou.android.completeOnExit
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -335,16 +337,88 @@ class GmailReviewedSendTest {
             sendBatchForReview()
             val stale = model.gmailReviews.value.getValue(firstMailId)
             idle { model.closeBatchReview(mailBatchId) }
+            // A delayed footer tap must not open a confirmation behind the closed panel.
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                fixture.drafts.map { (id, draft) -> id to draft.toReviewDraft() },
+            )
             idle {
                 model.activateBatch(mailBatchId, reviewing = true)
                 model.chooseGmail(stale, stale.approval.allow)
             }
             assertTrue(model.gmailReviews.value.isEmpty())
             assertEquals(listOf(firstMailId), requests)
-            val expectedKeys = fixture.drafts.keys
-            assertEquals(expectedKeys, model.batchReviews.value.getValue(mailBatchId).selectedIds)
+            assertSendPreview(firstMailId, secondMailId)
             assertTrue(fixture.batchSends.isEmpty())
         }
+
+    private fun MailTestScope.assertSendPreview(vararg expected: String) {
+        val review = model.batchReviews.value.getValue(mailBatchId)
+        assertNull(review.dialog)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        val displayed = batchDrafts().selectedBatchDrafts(review.selectedIds) { rows[it] }
+        model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, displayed)
+        val dialog = model.batchReviews.value.getValue(mailBatchId).dialog
+        assertEquals(expected.toList(), dialog?.ids)
+        assertEquals(expected.toSet(), review.selectedIds)
+    }
+
+    private suspend fun MailTestScope.awaitFirstApproval(vararg ids: String) {
+        enable()
+        for (id in ids) fixture[id] = reviewed.copy(gmailMessageId = id)
+        fixture.onReviewed = { id, _, answer ->
+            if (answer == null) gmailPrompt(id) else GmailSendResult.Declined
+        }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        idle { selectAndConfirmBatch(MailDraftModel.Write.Send, *ids) }
+        assertTrue(firstMailId in model.gmailReviews.value)
+    }
+
+    private suspend fun MailTestScope.reopenAfterRecovery() {
+        model.deactivateBatch(mailBatchId)
+        fixture.unavailableBatchMembers = emptySet()
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+    }
+
+    @Test
+    fun reopeningAfterAccessReturnsRequiresSelectingTheRecoveredDraftAgain() = mailTest {
+        awaitFirstApproval(firstMailId, secondMailId)
+        fixture.unavailableBatchMembers = setOf(secondMailId)
+        idle { fixture.emitDraftChange(secondMailId) }
+        assertEquals(setOf(firstMailId), model.batchReviews.value.getValue(mailBatchId).selectedIds)
+        idle { model.closeBatchReview(mailBatchId) }
+        reopenAfterRecovery()
+        assertTrue(
+            model.batchMemberReviews.value.getValue(mailBatchId).getValue(secondMailId).canSend,
+        )
+        assertSendPreview(firstMailId)
+    }
+
+    @Test
+    fun advancingApprovalDoesNotReinstateAClearedSelectionOnReopen() =
+        mailTest(immediate = true) {
+            awaitFirstApproval(firstMailId, secondMailId, thirdMailId)
+            fixture.unavailableBatchMembers = setOf(thirdMailId)
+            idle { fixture.emitDraftChange(thirdMailId) }
+            val first = model.gmailReviews.value.getValue(firstMailId)
+            idle { model.chooseGmail(first, first.approval.deny) }
+            assertTrue(secondMailId in model.gmailReviews.value)
+            idle { model.closeBatchReview(mailBatchId) }
+            reopenAfterRecovery()
+            assertSendPreview(secondMailId)
+        }
+
+    @Test
+    fun cardRefreshWhileClosedRemovesUnavailableDraftsFromTheNextConfirmation() = mailTest {
+        awaitFirstApproval(firstMailId, secondMailId)
+        idle { model.closeBatchReview(mailBatchId) }
+        fixture.unavailableBatchMembers = setOf(secondMailId)
+        idle { fixture.emitDraftChange(secondMailId) }
+        assertFalse(batchDrafts().last().isAvailable)
+        reopenAfterRecovery()
+        assertSendPreview(firstMailId)
+    }
 
     @Test
     fun latePromptAfterReopeningKeepsOnlyRemainingDraftsSelected() = mailTest {
@@ -393,5 +467,124 @@ class GmailReviewedSendTest {
         assertEquals(1, batchResult().awaitingConfirmation)
         assertTrue(entryOf(firstMailId).canSend)
         assertSendLocked(secondMailId)
+    }
+
+    @Test
+    fun lateReadApprovalCannotCrashOrClearANewWritePrompt() {
+        data class Case(
+            val batch: Boolean,
+            val send: Boolean,
+            val immediate: Boolean = false,
+            val closed: Boolean = true,
+            val lateFailure: ApiFailure? = null,
+        )
+        val cases =
+            listOf(
+                Case(batch = false, send = true),
+                Case(batch = false, send = false),
+                Case(batch = true, send = true),
+                Case(batch = true, send = false),
+                Case(batch = true, send = true, immediate = true),
+                Case(batch = false, send = false, immediate = true),
+                Case(batch = true, send = false, closed = false),
+                Case(batch = false, send = true, closed = false, lateFailure = httpError(429)),
+            )
+        for (case in cases) {
+            mailTest(immediate = case.immediate) {
+                val ready = reviewed.copy(gmailReview = GmailReviewState.READY)
+                val pending =
+                    ready.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture[firstMailId] = pending
+                val answerGate = SuspendGate()
+                fixture.onReviewed = { id, _, answer ->
+                    if (answer == null) gmailPrompt(id)
+                    else {
+                        fixture[id] = ready
+                        withContext(NonCancellable) { answerGate.hold() }
+                        case.lateFailure?.let { throw it }
+                        GmailSendResult.Updated(ready)
+                    }
+                }
+                activateReviewing(firstMailId)
+                idle { model.requestRead(firstMailId, pending) }
+                val readPrompt = model.gmailReviews.value.getValue(firstMailId)
+                completeOnExit(answerGate.release) {
+                    step { model.chooseGmail(readPrompt, readPrompt.approval.allow) }
+                    answerGate.started.await()
+                    if (case.closed) {
+                        idle {
+                            model.closeDraftReview(firstMailId)
+                            deactivate(firstMailId)
+                        }
+                    }
+                    when {
+                        case.batch -> idle { model.activateBatch(mailBatchId, reviewing = true) }
+                        case.closed -> activateReviewing(firstMailId)
+                        else -> refreshIdle(firstMailId)
+                    }
+                    if (!case.batch) assertNull(model.gmailReviews.value[firstMailId])
+                    step {
+                        if (case.batch) {
+                            val write =
+                                if (case.send) MailDraftModel.Write.Send
+                                else MailDraftModel.Write.Delete
+                            selectAndConfirmBatch(write, firstMailId)
+                        } else if (case.send) {
+                            model.send(firstMailId, ready)
+                        } else {
+                            model.delete(firstMailId, ready)
+                        }
+                    }
+                    val writePrompt = model.gmailReviews.value[firstMailId]
+                    assertNotNull(writePrompt)
+                    assertNotSame(readPrompt, writePrompt)
+                    idle { answerGate.release.complete(Unit) }
+                    assertSame(writePrompt, model.gmailReviews.value[firstMailId])
+                    if (!case.batch) assertNull(entryOf(firstMailId).error)
+                    val expectedAction = if (case.send) GmailAction.Send else GmailAction.Trash
+                    assertEquals(
+                        listOf(GmailAction.Read, GmailAction.Read, expectedAction),
+                        fixture.reviewActions,
+                    )
+                    idle {
+                        if (case.batch) model.closeBatchReview(mailBatchId)
+                        else model.closeDraftReview(firstMailId)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun reopeningADraftAllowsAFreshReadWhileTheClosedReadUnwinds() = mailTest {
+        val pending = activatePendingRead()
+        val firstGate = SuspendGate()
+        var calls = 0
+        fixture.onReviewed = { id, _, _ ->
+            calls++
+            if (calls == 1) {
+                withContext(NonCancellable) { firstGate.hold() }
+                throw httpError(403)
+            } else {
+                gmailPrompt("fresh-$id")
+            }
+        }
+        completeOnExit(firstGate.release) {
+            step { model.requestRead(firstMailId, pending) }
+            firstGate.started.await()
+            idle {
+                model.closeDraftReview(firstMailId)
+                deactivate(firstMailId)
+            }
+            activateReviewing(firstMailId)
+            idle { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value[firstMailId]
+            assertNotNull(prompt)
+            idle { firstGate.release.complete(Unit) }
+            assertSame(prompt, model.gmailReviews.value[firstMailId])
+            assertFalse(entryOf(firstMailId).unavailable)
+            assertEquals(pending, entryOf(firstMailId).draft)
+        }
     }
 }
