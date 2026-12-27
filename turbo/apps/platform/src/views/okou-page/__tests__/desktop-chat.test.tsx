@@ -1,5 +1,7 @@
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
-import { waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -65,6 +67,55 @@ test("connector recovery asks Desktop to manage the account only on a click", as
   expect(bridge.manageAccount).not.toHaveBeenCalled();
   click(button);
   expect(bridge.manageAccount).toHaveBeenCalledTimes(1);
+});
+
+test("confirmation keeps the provider in Desktop's cookie partition and a blocked popup leaves the request usable", async () => {
+  desktop();
+  const attemptId = crypto.randomUUID();
+  const authorizationUrl = "https://github.example.test/approval";
+  const external = context.mocks.browser.locationAssign();
+  const blocked = context.mocks.browser.open(null);
+  let starts = 0;
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target: { kind: "builtin", connectorSlug: "github" },
+        authMethod: "oauth",
+        family: "builtin",
+        account: { intent: "add" },
+        source: "agent",
+        scopes: ["read:user"],
+      },
+    });
+  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ request, respond }) => {
+      starts++;
+      expect(request.credentials).toBe("include");
+      return respond(200, { authorizationUrl, oauthAttemptId: attemptId });
+    },
+  );
+  await setupPage({
+    context,
+    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
+  });
+  click(await findButton("Connect"));
+  await screen.findByRole("alert");
+  expect(blocked.calls[0]?.url).toBe("about:blank");
+  expect(starts).toBe(0);
+  const popup = context.mocks.browser.authWindow();
+  Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
+  context.mocks.browser.open(popup);
+  click(await findButton("Connect"));
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(external.calls).toStrictEqual([]);
+  expect(starts).toBe(1);
+  await screen.findByText(/GitHub opens in a new window/u);
 });
 
 test("a pending draft holds the Mac refresh until the server acknowledges it", async () => {

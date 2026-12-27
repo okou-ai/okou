@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/client/connectors";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/client/custom-connectors";
 import type { PendingConnectorAuthorization } from "@okouai/api-contracts/contracts/connector-accounts";
+import { openIsolatedWindow } from "@okouai/ui";
 import { command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
@@ -68,15 +69,36 @@ export const confirmConnectorAuthorization$ = command(
     if (!(await set(reverify$, signal))) {
       return;
     }
-    const { body } = await startConfirmed(get(apiClient$), details, signal);
-    signal.throwIfAborted();
-    if (
-      !("authorizationUrl" in body) ||
-      body.oauthAttemptId !== details.attemptId
-    ) {
-      throw new Error("Unexpected connector confirmation");
+    // Desktop sends external top-level navigation to the system browser.
+    // Reserve its shared-session popup before consuming the confirmation.
+    const popup = window.okouDesktop ? openIsolatedWindow() : null;
+    if (popup && popup.kind !== "opened") {
+      return "blocked" as const;
     }
-    set(clearConfirmation$);
-    window.location.assign(body.authorizationUrl);
+    let pendingWindow = popup?.window;
+    const launch = async () => {
+      const { body } = await startConfirmed(get(apiClient$), details, signal);
+      signal.throwIfAborted();
+      if (
+        !("authorizationUrl" in body) ||
+        body.oauthAttemptId !== details.attemptId
+      ) {
+        throw new Error("Unexpected connector confirmation");
+      }
+      set(clearConfirmation$);
+      if (!pendingWindow) {
+        window.location.assign(body.authorizationUrl);
+        return;
+      }
+      if (pendingWindow.closed) {
+        throw new Error("Authorization window closed");
+      }
+      pendingWindow.location.href = body.authorizationUrl;
+      pendingWindow = undefined;
+      return "opened" as const;
+    };
+    return await launch().finally(() => {
+      pendingWindow?.close();
+    });
   },
 );

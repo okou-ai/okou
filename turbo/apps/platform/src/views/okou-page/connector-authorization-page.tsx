@@ -26,6 +26,7 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   const { pending, workspace, user } = details;
   const { target, account, connector, source, authMethod, scopes } = pending;
   const adding = account.intent === "add";
+  const popup = request.state === "hasData" ? request.data : undefined;
   const title = adding
     ? t(
         ($) => {
@@ -68,6 +69,13 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
           </ul>
         )}
       </div>
+      {popup === "blocked" && (
+        <p role="alert">
+          {t(($) => {
+            return $.connectors.connectDialog.errors.authorizationWindow;
+          })}
+        </p>
+      )}
       {request.state === "hasError" && (
         <p role="alert">
           {t(($) => {
@@ -75,21 +83,32 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
           })}
         </p>
       )}
-      <Button
-        pending={request.state === "loading"}
-        disabled={request.state === "loading"}
-        onClick={() => {
-          detach(confirm(details, signal), Reason.DomCallback);
-        }}
-      >
-        {adding
-          ? t(($) => {
-              return $.connectors.actions.connect;
-            })
-          : t(($) => {
-              return $.connectors.actions.reconnect;
-            })}
-      </Button>
+      {popup === "opened" ? (
+        <p role="status">
+          {t(
+            ($) => {
+              return $.connectors.authorizationWindow.description;
+            },
+            { connector },
+          )}
+        </p>
+      ) : (
+        <Button
+          pending={request.state === "loading"}
+          disabled={request.state === "loading"}
+          onClick={() => {
+            detach(confirm(details, signal), Reason.DomCallback);
+          }}
+        >
+          {adding
+            ? t(($) => {
+                return $.connectors.actions.connect;
+              })
+            : t(($) => {
+                return $.connectors.actions.reconnect;
+              })}
+        </Button>
+      )}
     </ConnectorFlowCard>
   );
 }
