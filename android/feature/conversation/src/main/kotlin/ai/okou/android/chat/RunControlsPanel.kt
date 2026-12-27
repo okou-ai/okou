@@ -25,9 +25,7 @@ class ConversationRunControls(
     val recoveryInProgress: Boolean = false,
 ) {
     val currentRunId = displayedRunId.takeUnless { it in state.settledRuns[threadId].orEmpty() }
-    private val stopIntent = pending.lastOrNull {
-        it.kind == RunControlKind.Interrupt && it.targetId == currentRunId
-    }
+    private val stopIntent = state.stopFor(threadId, currentRunId)
     /** The request is on its way; the run has not confirmed it yet. */
     val stopping = stopIntent != null && phase(stopIntent) != RunControlPhase.Retryable
     val canStop = currentRunId != null && !stopping

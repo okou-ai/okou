@@ -14,6 +14,7 @@ enum class RunControlPhase {
     Unknown,
     Checking,
     Retryable,
+    RecheckingStop,
 }
 
 data class RunControlsState(
@@ -23,6 +24,11 @@ data class RunControlsState(
     val settledRuns: Map<String, Set<String>> = emptyMap(),
     val actionFailures: List<FeedbackReceipt<RunControlIntent>> = emptyList(),
 )
+
+internal fun RunControlsState.stopFor(threadId: String, runId: String?): RunControlIntent? =
+    pending.lastOrNull {
+        it.threadId == threadId && it.kind == RunControlKind.Interrupt && it.targetId == runId
+    }
 
 fun ConversationUiState.controlRunIds(output: RunOutputState): List<String> =
     transcript?.liveRunsIncluding(output.runIdsFor(thread?.id)).orEmpty()
@@ -71,6 +77,8 @@ class RunControlsModel(
     fun skip(threadId: String, eventId: String) = owner.skip(connection, threadId, eventId)
 
     fun retry(id: String) = owner.retry(connection, id)
+
+    fun checkStop(id: String) = owner.checkStop(connection, id)
 
     /** The history visit owns detail refreshes. Only pending controls need outcome readback. */
     fun check(threadId: String) = owner.check(connection, threadId)

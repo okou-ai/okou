@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -37,8 +38,54 @@ class RunControlsOwner {
         var job: Job? = null
     }
 
-    private class Read(val connection: Connection, val checkedIds: Set<String>) {
+    private enum class Check(val phase: RunControlPhase) {
+        StopStatus(RunControlPhase.RecheckingStop),
+        Resume(RunControlPhase.Checking),
+        Recovery(RunControlPhase.Checking),
+    }
+
+    private class Read(val connection: Connection) {
+        private val pending = mutableMapOf<String, Check>()
+        private val newerWrites = mutableSetOf<String>()
+        private var resumeRefreshPending = false
         var job: Job? = null
+
+        val pendingIds: Set<String>
+            get() = pending.keys
+
+        fun join(intents: List<RunControlIntent>, check: Check) {
+            for (intent in intents) pending[intent.id] = check
+        }
+
+        // A retry reuses its ID. A read must start after the write it is checking.
+        fun begin(writing: Set<String>) {
+            newerWrites.clear()
+            newerWrites += writing
+        }
+
+        fun writeStarted(id: String) {
+            newerWrites += id
+        }
+
+        fun coveredIds() = pending.keys - newerWrites
+
+        fun finish(
+            covered: Set<String>,
+            unsettled: Set<String>,
+            before: HistoryCheckpoint?,
+            checkpoint: HistoryCheckpoint?,
+        ): Boolean {
+            val completed = pending.keys.filter { it in covered || it !in unsettled }
+            for (id in completed) {
+                // A peer can confirm a command even if our own read fails.
+                val needsRefresh = checkpoint != null || id !in unsettled
+                if (pending.remove(id) == Check.Resume && needsRefresh) resumeRefreshPending = true
+            }
+            val changed = checkpoint != null && checkpoint !== before
+            val refresh = changed || (resumeRefreshPending && pending.isEmpty())
+            if (refresh) resumeRefreshPending = false
+            return refresh
+        }
     }
 
     private val mutable = MutableStateFlow(RunControlsState())
@@ -66,7 +113,7 @@ class RunControlsOwner {
             .toList()
             .forEach { (id, read) ->
                 reads.remove(id)
-                interrupted += read.checkedIds.filterNot { it in writes }
+                interrupted += read.pendingIds - writes.keys
                 read.job?.cancel()
             }
         markInterrupted(interrupted)
@@ -81,13 +128,13 @@ class RunControlsOwner {
             mutable.value.copy(
                 phases =
                     mutable.value.phases.mapValues { (id, phase) ->
-                        if (
-                            id in ids &&
-                                (phase == RunControlPhase.Sending ||
-                                    phase == RunControlPhase.Checking)
-                        )
-                            RunControlPhase.Unknown
-                        else phase
+                        when {
+                            id !in ids -> phase
+                            phase == RunControlPhase.RecheckingStop -> RunControlPhase.Retryable
+                            phase == RunControlPhase.Sending || phase == RunControlPhase.Checking ->
+                                RunControlPhase.Unknown
+                            else -> phase
+                        }
                     },
             )
     }
@@ -213,6 +260,7 @@ class RunControlsOwner {
         if (!current(connection) || intent.id in writes) return
         val op = Operation(connection, intent)
         writes[intent.id] = op
+        reads[intent.threadId]?.writeStarted(intent.id)
         op.job =
             connection.scope.launch {
                 try {
@@ -293,9 +341,17 @@ class RunControlsOwner {
         }
     }
 
+    fun checkStop(connection: Connection, id: String) {
+        val state = mutable.value
+        if (state.phases[id] != RunControlPhase.Retryable || id in writes) return
+        val intent =
+            state.pending.singleOrNull { it.id == id && it.kind == RunControlKind.Interrupt }
+                ?: return
+        read(connection, intent.threadId, listOf(intent), Check.StopStatus)
+    }
+
     /** Read-only reconciliation; foreground/navigation/reconnect never call sendControl. */
     fun check(connection: Connection, threadId: String, unknownOnly: Boolean = false) {
-        if (!current(connection) || threadId in reads) return
         val state = mutable.value
         val pending =
             state.pending.filter { intent ->
@@ -305,25 +361,27 @@ class RunControlsOwner {
                     (phase == RunControlPhase.Unknown ||
                         !unknownOnly && phase == RunControlPhase.Accepted)
             }
-        if (pending.isEmpty()) return
-        val checkedIds = pending.mapTo(hashSetOf()) { it.id }
-        val reading = Read(connection, checkedIds)
-        reads[threadId] = reading
+        read(connection, threadId, pending, if (unknownOnly) Check.Recovery else Check.Resume)
+    }
+
+    private fun read(
+        connection: Connection,
+        threadId: String,
+        intents: List<RunControlIntent>,
+        check: Check,
+    ) {
+        if (intents.isEmpty() || !current(connection)) return
+        val active = reads[threadId]
+        val reading = active ?: Read(connection).also { reads[threadId] = it }
+        reading.join(intents, check)
+        val state = mutable.value
         mutable.value =
-            state.copy(
-                phases = state.phases + pending.associate { it.id to RunControlPhase.Checking },
-            )
+            state.copy(phases = state.phases + intents.associate { it.id to check.phase })
+        if (active != null) return
         reading.job =
             connection.scope.launch {
                 try {
-                    val before = connection.history.checkpoint(threadId)
-                    val checkpoint =
-                        connection.history.readBackgroundHistory(threadId, connection.sync, before)
-                    currentCoroutineContext().ensureActive()
-                    if (!current(connection) || reads[threadId] !== reading) return@launch
-                    reconcile(connection, checkpoint, checkedIds)
-                    // After a history refresh, an unchanged checkpoint needs no new invalidation.
-                    if (!unknownOnly || checkpoint !== before) invalidate(threadId)
+                    readPending(threadId, reading)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -332,10 +390,33 @@ class RunControlsOwner {
                 } finally {
                     if (reads[threadId] === reading) {
                         reads.remove(threadId)
-                        markInterrupted(checkedIds.filterNot { it in writes }.toSet())
+                        markInterrupted(reading.pendingIds - writes.keys)
                     }
                 }
             }
+    }
+
+    private suspend fun readPending(threadId: String, reading: Read) {
+        val connection = reading.connection
+        while (reading.pendingIds.isNotEmpty()) {
+            reading.begin(writes.keys)
+            val before = connection.history.checkpoint(threadId)
+            val checkpoint =
+                try {
+                    connection.history.readBackgroundHistory(threadId, connection.sync, before)
+                } catch (error: Exception) {
+                    if (error is CancellationException || error.isAuthorizationLostOrNotFound())
+                        throw error
+                    null
+                }
+            currentCoroutineContext().ensureActive()
+            if (!current(connection) || reads[threadId] !== reading) return
+            val checked = reading.coveredIds()
+            if (checkpoint == null) markInterrupted(checked)
+            else reconcile(connection, checkpoint, checked)
+            if (reading.finish(checked, mutable.value.phases.keys, before, checkpoint))
+                invalidate(threadId)
+        }
     }
 
     fun reconcile(
@@ -373,7 +454,11 @@ class RunControlsOwner {
         // Only commands captured by this read receive request phases; newer writes keep theirs.
         for ((intent, evidence) in results) {
             if (intent.id !in checkedIds || intent.id in ids) continue
-            if (evidence == RunControlEvidence.Eligible) {
+            if (state.phases[intent.id] == RunControlPhase.RecheckingStop) {
+                // An unresolved status check leaves the original stop available without a new
+                // failure.
+                phases = phases + (intent.id to RunControlPhase.Retryable)
+            } else if (evidence == RunControlEvidence.Eligible) {
                 phases = phases + (intent.id to RunControlPhase.Retryable)
                 if (
                     hasFeedbackPane(threadId) &&

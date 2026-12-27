@@ -34,20 +34,18 @@ fun ConversationStopNotice(
         remember(controls, read, output, threadId) {
             derivedStateOf {
                 val state = controls.value
-                val intent =
-                    state.pending.lastOrNull {
-                        it.threadId == threadId &&
-                            it.kind == RunControlKind.Interrupt &&
-                            state.phases[it.id] == RunControlPhase.Retryable
-                    }
-                intent?.id?.takeIf {
-                    read.value.thread?.id == threadId &&
-                        read.value.controlRunIds(output.value).lastOrNull() == intent.targetId &&
-                        intent.targetId !in state.settledRuns[threadId].orEmpty()
+                if (state.pending.isEmpty() || read.value.thread?.id != threadId)
+                    return@derivedStateOf null
+                val runId = read.value.controlRunIds(output.value).lastOrNull()
+                if (runId in state.settledRuns[threadId].orEmpty()) return@derivedStateOf null
+                state.stopFor(threadId, runId)?.id?.takeIf { id ->
+                    val phase = state.phases[id]
+                    phase == RunControlPhase.Retryable || phase == RunControlPhase.RecheckingStop
                 }
             }
         }
     val intentId = unconfirmed ?: return
+    val enabled = controls.value.phases[intentId] == RunControlPhase.Retryable
     OkouBanner(
         stringResource(R.string.conversation_stop_unconfirmed),
         R.drawable.okou_ic_stop_circle,
@@ -59,11 +57,13 @@ fun ConversationStopNotice(
     ) {
         OkouBannerAction(
             stringResource(R.string.conversation_stop_check),
-            onClick = { model.check(threadId) },
+            onClick = { model.checkStop(intentId) },
+            enabled = enabled,
         )
         OkouBannerAction(
             stringResource(R.string.conversation_stop_again),
             onClick = { model.retry(intentId) },
+            enabled = enabled,
         )
     }
 }
