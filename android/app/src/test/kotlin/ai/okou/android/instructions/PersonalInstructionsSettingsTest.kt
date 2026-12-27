@@ -159,6 +159,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             assertEquals(light, value.data != 0)
         }
 
+        assertEditorTheme(light = false)
         onIdle { preferences.selectTheme(MemberTheme.LIGHT) }
         assertEditorTheme(light = true)
         val input = tag("instructions_editor")
@@ -167,10 +168,15 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         input.performTextInputSelection(selection)
         assertFocusedSelection(input, selection)
 
-        onIdle { preferences.selectTheme(MemberTheme.SYSTEM) }
-        assertEditorTheme(light = false)
-        assertEquals("Keep this draft", input.editableText())
-        assertFocusedSelection(input, selection)
+        // Robolectric shares Activity and Application resources. Restore the device night
+        // mode that AppCompat reads from the Application when switching back to System.
+        withQualifiers("+night") {
+            assertEditorTheme(light = true)
+            onIdle { preferences.selectTheme(MemberTheme.SYSTEM) }
+            assertEditorTheme(light = false)
+            assertEquals("Keep this draft", input.editableText())
+            assertFocusedSelection(input, selection)
+        }
     }
 
     @Test
