@@ -151,6 +151,9 @@ confirmation. Uncertain sends stay locked until a status check resolves them.
   button. If a refresh overlaps a Gmail read approval, wait for the latest
   details before submitting the choice or displaying the approved message.
   A matching refresh preserves access even for an already sent message.
+  After `Allow once`, a delayed request for header access from the same batch
+  cannot hide the approved message or remove its recipients after Back.
+  A later refresh still checks access again.
 - **iOS:** Renders the denial action (`Don't allow`) as a neutral outline
   capsule button, the one-time approval (`Allow once`) as a filled primary
   capsule button, and persistent scopes inside an outline `chevron-down` icon

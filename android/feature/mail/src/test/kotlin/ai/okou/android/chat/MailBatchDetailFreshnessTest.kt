@@ -369,14 +369,30 @@ class MailBatchDetailFreshnessTest {
     @Test
     fun aLateHeaderCannotReplaceTheSubjectAfterDetailConfirmsProgress() {
         for (status in MailDraftStatus.entries.filterNot { it == MailDraftStatus.DRAFT }) {
-            withEachNonterminalSummary { release ->
-                val seen = visitDetail(mailDraft("Verified subject").copy(status = status))
-                idle { release.complete(Unit) }
-                assertEquals(status, batchDrafts().first().status)
-                assertEquals(seen, row().summary)
-                assertFalse(row().canSend)
-                assertEquals(listOf(firstMailId), fixture.reads)
+            for (initial in MailDraftStatus.entries) {
+                if (initial.isTerminal && initial != status) continue
+                withDelayedSummary(initial) { release ->
+                    val seen = visitDetail(mailDraft("Verified subject").copy(status = status))
+                    idle { release.complete(Unit) }
+                    assertEquals(status, batchDrafts().first().status)
+                    assertEquals(seen, row().summary)
+                    assertFalse(row().canSend)
+                    assertEquals(listOf(firstMailId), fixture.reads)
+                }
             }
+        }
+        withDelayedSummary(MailDraftStatus.SENT) { release ->
+            val sent = fixture[firstMailId]
+            val seen = visitDetail(sent.asReconnect())
+            idle { release.complete(Unit) }
+            assertEquals(seen, row().summary)
+
+            fixture.reviewStreamHandler = null
+            fixture[firstMailId] = sent.copy(bounces = listOf(mailBounce))
+            idle { fixture.emitDraftChange(firstMailId) }
+            assertEquals(fixture[firstMailId].toReviewDraft(), row().summary)
+            assertTrue(batchDrafts().first().bounced == true)
+            assertEquals(listOf(firstMailId), fixture.reads)
         }
     }
 

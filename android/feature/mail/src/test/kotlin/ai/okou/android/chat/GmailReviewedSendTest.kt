@@ -25,6 +25,69 @@ internal fun gmailPrompt(id: String = "first") =
 
 class GmailReadRefreshTest {
     @Test
+    fun aLateHeaderCannotUndoAOneTimeReadOfTheSameMessage() {
+        for (status in listOf(MailDraftStatus.DRAFT, MailDraftStatus.SENT)) {
+            verifyApprovedDetail(status, back = false)
+            verifyApprovedDetail(status, back = true)
+        }
+    }
+
+    private fun verifyApprovedDetail(status: MailDraftStatus, back: Boolean) = mailTest {
+        val ready =
+            mailDraft()
+                .copy(
+                    status = status,
+                    gmailMessageId = "revision-1",
+                    gmailReview = GmailReviewState.READY,
+                )
+        // Allow once does not authorize another passive read.
+        val pending =
+            ready.copy(
+                gmailReview = GmailReviewState.APPROVAL,
+                detailAvailable = false,
+                to = emptyList(),
+                body = "",
+            )
+        fixture[firstMailId] = pending
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture.onReviewed = { _, _, choice ->
+            if (choice == null) gmailPrompt() else GmailSendResult.Updated(ready)
+        }
+        val header = SuspendGate()
+        fixture.reviewStreamHandler = {
+            flow {
+                header.hold()
+                emit(MailReviewItem(firstMailId, pending.toReviewDraft()))
+            }
+        }
+        completeOnExit(header.release) {
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            header.started.await()
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            activateReviewing(firstMailId)
+            idle { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            idle { model.chooseGmail(prompt, prompt.approval.allow) }
+            assertEquals(ready, entryOf(firstMailId).draft)
+            if (back) {
+                model.selectBatchDraft(mailBatchId, null)
+                deactivate(firstMailId)
+            }
+            idle { header.release.complete(Unit) }
+        }
+        if (!back) assertEquals(ready, entryOf(firstMailId).draft)
+        fun row() = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+        assertEquals(ready.toReviewDraft(), row().summary)
+        assertEquals(status == MailDraftStatus.DRAFT, row().canSend)
+        assertEquals(listOf(firstMailId), fixture.reads)
+
+        fixture.reviewStreamHandler = null
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertEquals(pending.toReviewDraft(), row().summary)
+        assertFalse(row().canSend)
+    }
+
+    @Test
     fun unchangedRefreshPreservesTheChoiceAndTheOneTimeGrant() {
         for (immediate in listOf(false, true)) {
             verifyRefresh(immediate, answerFirst = false)

@@ -126,6 +126,23 @@ private enum class ReviewDecision {
     RecheckDetail,
 }
 
+private fun MailReviewDraft.supersedesHeader(header: MailReviewDraft): Boolean {
+    if (status != header.status || header.needsReconnect) return false
+    if (status.isTerminal) {
+        // Final content is stable. A new bounce or the first available preview can still arrive.
+        if (!header.bounces.isNullOrEmpty() && header.bounces != bounces) return false
+        return needsReconnect ||
+            (gmailMessageId == header.gmailMessageId &&
+                (detailAvailable || !header.detailAvailable))
+    }
+
+    // Approval for a header-only read is independent of a one-time grant for the full message.
+    return gmailMessageId != null &&
+        gmailMessageId == header.gmailMessageId &&
+        gmailReview == GmailReviewState.READY &&
+        header.gmailReview == GmailReviewState.APPROVAL
+}
+
 // Progress alone cannot verify recipients if the send rolls back to a draft.
 // Overlapping reads have no shared revision, so compare the same fields in either order.
 private fun MailDraftModel.BatchMemberReview?.decideReview(
@@ -1763,6 +1780,8 @@ class MailDraftModel(
         val overlapsDelete = memberId in stream.outlookDeletes
         if (isProvisionalDelete(memberId, incoming.provider, incoming.status, overlapsDelete))
             return
+        val verified = memberId in stream.verifiedDetails
+        if (verified && existing?.summary?.supersedesHeader(incoming) == true) return
         val predatesWrite = memberId in stream.writesAcknowledgedDuringStream || overlapsDelete
         // A superseded stream can still confirm a terminal result. Its draft or progress
         // headers must not replace a row verified by a later detail or batch update.
@@ -1799,7 +1818,7 @@ class MailDraftModel(
         val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
         val overlap =
             ReviewOverlap.HeaderAfterDetail.takeIf {
-                memberId in stream.verifiedDetails && member?.status == MailDraftStatus.DRAFT
+                verified && member?.status == MailDraftStatus.DRAFT
             }
         val decision = existing.decideReview(summary, overlap)
         val resolved =
