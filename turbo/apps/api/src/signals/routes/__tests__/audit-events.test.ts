@@ -105,6 +105,7 @@ describe("member audit history", () => {
       });
       for (const query of [
         { before: small.body.events[0]?.id },
+        { page: 2, limit: 1 },
         { accountId: oldest },
       ]) {
         const result = await accept(history().list({ headers, query }), [200]);
@@ -289,6 +290,14 @@ describe("member audit history", () => {
       [200],
     );
     expect(second.body.events[0]?.action).toBe("permission.changed");
+    const direct = await accept(
+      history().list({
+        headers,
+        query: { connectorSlug: "openai", page: 2, limit: 1 },
+      }),
+      [200],
+    );
+    expect(direct.body).toStrictEqual(second.body);
     await signIn(actor(owner.orgId));
     expect(
       (await accept(history().list({ headers, query: {} }), [200])).body.events,

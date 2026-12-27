@@ -287,17 +287,11 @@ function DomainChoiceStatus({
   readonly domain: zInfer<typeof hostedDomainSettingsSchema>["domains"][number];
 }) {
   const { t } = useTranslation();
-  const mountDeadline = useSet(session.domains.mountDeadline$);
   const expiredThrough = useGet(session.domains.expiredThrough$);
   const deadline = domainVerificationDeadline(domain);
   const timedOut = domainVerificationTimedOut(domain, expiredThrough);
   return (
-    <span
-      key={deadline}
-      ref={mountDeadline}
-      data-verification-expires-at={deadline}
-      className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"
-    >
+    <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
       {domain.ready ? (
         t(($) => {
           return $.artifacts.customDomain.httpsReady;
@@ -658,7 +652,7 @@ function WebsiteUrlEditor({
   const domainSettings = useLoadable(session.domains.settings$);
   const previousDomainSettings = useLastResolved(session.domains.settings$);
   const addressMode = useGet(session.domains.addressMode$);
-  const mountCustomTab = useSet(session.domains.mountCustomTab$);
+
   const changeAddressMode = useSet(session.domains.changeMode$);
   const domainOpen = useGet(session.domains.open$);
   if (!details) {
@@ -722,7 +716,7 @@ function WebsiteUrlEditor({
         <TabsContent value="platform" className="mt-4">
           {platformForm}
         </TabsContent>
-        <TabsContent value="custom" className="mt-4" ref={mountCustomTab}>
+        <TabsContent value="custom" className="mt-4">
           {domainOpen ? (
             <HostedSiteDomains
               session={session}

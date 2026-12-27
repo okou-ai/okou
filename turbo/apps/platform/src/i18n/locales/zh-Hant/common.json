@@ -590,13 +590,6 @@
       "standalone": "獨立節點",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "目前沒有生效的權限",
-      "error": "無法載入權限",
-      "noActions": "所有操作都需要核准或已被禁止",
-      "noResults": "沒有符合的連接器或裝置",
-      "search": "搜尋"
-    },
     "dates": {
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
@@ -666,7 +659,7 @@
       "timeRangeLabel": "時間範圍",
       "typeAriaLabel": "類型"
     },
-    "loadMore": "載入更多",
+    "nextPage": "下一頁",
     "outcomes": {
       "denied": "已拒絕",
       "failure": "失敗",
@@ -677,6 +670,7 @@
       "default": "預設",
       "deny": "拒絕"
     },
+    "previousPage": "上一頁",
     "states": {
       "clearFilters": "清除篩選",
       "emptyDescription": "連接帳號或裝置、允許權限後，紀錄會顯示在這裡。",
@@ -692,7 +686,6 @@
     "tabs": {
       "all": "全部活動",
       "connectors": "連接器",
-      "permissions": "目前權限",
       "remoteDevices": "遠端裝置"
     },
     "timeRanges": {
@@ -1695,8 +1688,7 @@
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使用",
-      "mentionArtifactHint": "搜尋聊天、專案或產物…",
-      "mentionComputersHint": "搜尋聊天、專案或電腦…",
+      "mentionComputersHint": "搜尋聊天、產物或電腦…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
       "presentationFormat": {
@@ -5737,7 +5729,7 @@
         "expiredTitle": "上次匯出已過期",
         "failedDescription": "如果一直這樣，請聯絡客服。",
         "failedTitle": "匯出未完成",
-        "preparingDescription": "這可能需要幾分鐘。你可以讓這個頁面一直開著。",
+        "preparingDescription": "匯出可能需要幾分鐘。請稍後重新整理頁面查看進度。",
         "preparingTitle": "正在準備匯出",
         "rateLimitedFallback": "冷卻結束後可以再次匯出。",
         "rateLimitedTitle": "最近已請求過匯出",

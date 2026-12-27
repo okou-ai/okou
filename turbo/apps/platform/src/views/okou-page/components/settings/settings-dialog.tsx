@@ -559,7 +559,7 @@ function SettingsDialog({
             resolvedSection={resolvedSection}
             showUsageDashboard={showUsageDashboard}
             onSectionChange={(section) => {
-              setActiveSection(section, signal);
+              detach(setActiveSection(section, signal), Reason.DomCallback);
             }}
           />
 

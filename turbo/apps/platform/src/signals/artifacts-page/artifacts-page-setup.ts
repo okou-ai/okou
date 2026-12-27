@@ -24,7 +24,8 @@ import {
 import { libraryArtifactId$ } from "./artifact-location.ts";
 
 const onArtifactsChanged$ = command(({ set }, signal: AbortSignal) => {
-  set(reloadArtifactCatalog$, signal);
+  signal.throwIfAborted();
+  set(reloadArtifactCatalog$);
   return Promise.resolve(false);
 });
 
@@ -34,8 +35,9 @@ export const setupArtifactsPage$ = command(
     signal.addEventListener(
       "abort",
       () => {
+        const changedSession = get(authenticatedSessionKey$) !== sessionKey;
         set(cancelArtifactCatalogQuery$);
-        if (get(authenticatedSessionKey$) !== sessionKey) {
+        if (changedSession) {
           set(artifactCatalogRowDeletionScope.dismiss$);
           set(closeLightboxImmediately$);
           // Retire the previous rows even while the next route awaits its guards.

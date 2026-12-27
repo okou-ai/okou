@@ -50,10 +50,8 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         var injectedBeforeCollection = false
         val directory =
             object : ComposerMentionDirectory by rawDirectory {
-                override fun observe(
-                    destination: MentionDestination,
-                ): ComposerMentionCatalogObservation {
-                    val base = rawDirectory.observe(destination)
+                override fun observe(): ComposerMentionCatalogObservation {
+                    val base = rawDirectory.observe()
                     if (!injectedBeforeCollection) {
                         injectedBeforeCollection = true
                         // Mutate after initial read and before collection starts.
@@ -65,7 +63,6 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                     return ComposerMentionCatalogObservation(
                         initial = base.initial,
                         updates = base.updates.onEach { pauseUpdates.value?.await() },
-                        currentProject = base.currentProject,
                     )
                 }
             }
@@ -73,7 +70,6 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
             ComposerMentions(
                 directory = directory,
                 loadComputers = null,
-                loadArtifacts = null,
                 invalidations = emptyFlow(),
                 authorized = { true },
                 sessionFailure = { throw it },

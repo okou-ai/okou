@@ -46,7 +46,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
-internal const val MentionArtifactId = "eee10041-b45f-47fe-8ca1-ac72f3f67c90"
 
 internal fun parseJsonObject(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 

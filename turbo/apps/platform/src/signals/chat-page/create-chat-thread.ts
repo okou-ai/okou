@@ -2602,8 +2602,8 @@ const onWorkflowsChanged$ = command(
 );
 
 function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(({ set }, signal: AbortSignal) => {
-    set(messages.cardArtifactDetails.restartRequests$, signal);
+  const onArtifactCatalogChanged$ = command(({ set }) => {
+    set(messages.cardArtifactDetails.reload$);
     set(messages.resourceCatalog.reload$);
     set(messages.refreshArtifactPreviews$);
     return Promise.resolve(false);
@@ -2631,7 +2631,7 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.cardArtifactDetails.restartRequests$, signal);
+    set(messages.cardArtifactDetails.reload$);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 

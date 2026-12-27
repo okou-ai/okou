@@ -18,6 +18,7 @@ import {
   setupAuthenticatedBootstrapData$,
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
+import { initializeUserPreferences$ } from "./okou-page/settings/user-preferences.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
@@ -734,6 +735,9 @@ const completeBootstrap$ = command(
       await set(loadFeatureSwitches$, signal);
       signal.throwIfAborted();
       set(setupAuthenticatedRealtime$, signal);
+      // The first render can handle a checkout return that reads the member's locale.
+      await set(initializeUserPreferences$, signal);
+      signal.throwIfAborted();
       view = "app";
     };
     await prepareApp().finally(() => {

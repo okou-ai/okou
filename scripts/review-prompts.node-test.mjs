@@ -96,3 +96,36 @@ test("every review in the repository is valid", () => {
 
   assert.equal(result.status, 0, result.stderr);
 });
+
+test("Platform reviews catch generic refs and direct promise state without matching ordinary reads", (t) => {
+  const repository = createRepository(t);
+  const reviews = ["manual-request-state", "on-ref"].map((name) => {
+    const path = `docs/reviews/${name}.md`;
+    return [path, readFileSync(new URL(`../${path}`, import.meta.url), "utf8")];
+  });
+  const base = repository.commit(Object.fromEntries(reviews));
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/fixture.ts": [
+      "const ref$ = onRef<HTMLDivElement, [string]>(mount$);",
+      "const tasks$ = state<Promise<Page> | null>(null);",
+      "const result$ = state(Promise.resolve(null));",
+      "const draft$ = state<Page | Promise<Page> | null>(null);",
+      "const page$ = computed(async (get) => get(query$));",
+      "const selection$ = state(0);",
+    ].join("\n"),
+  });
+  const result = repository.run(base, head);
+  assert.equal(result.status, 0, result.stderr);
+  const prompts = result.stdout
+    .trim()
+    .split("\n")
+    .map((path) => readFileSync(path, "utf8"));
+  assert.equal(prompts.length, 2);
+  const matches = prompts.join("\n").match(/fixture\.ts:\d+:/g);
+  assert.deepEqual(matches?.sort(), [
+    "fixture.ts:1:",
+    "fixture.ts:2:",
+    "fixture.ts:3:",
+    "fixture.ts:4:",
+  ]);
+});

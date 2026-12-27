@@ -2,11 +2,10 @@ import ChatData
 import ChatDomain
 import Foundation
 
-/// Match Web's workspace-wide sources and restrict project contents to the active composer.
+/// Only connected folder searches need the active project.
 struct ComposerMentionSource: Equatable {
   struct Request: Equatable, Sendable {
     let project: ChatProject
-    let threadID: String?
     let query: String
   }
 
@@ -33,9 +32,9 @@ struct ComposerMentionSource: Equatable {
   }
 
   func request(for query: String) -> Request? {
-    guard let project = activeProject else { return nil }
-    let anchor = threadID ?? threads.first { $0.projectId == project.id && !$0.isHidden }?.id
-    return .init(project: project, threadID: anchor, query: query)
+    guard let project = activeProject, project.connectionId != nil, project.path?.isEmpty == false
+    else { return nil }
+    return .init(project: project, query: query)
   }
 
   func suggestions(
@@ -61,10 +60,6 @@ struct ComposerMentionSource: Equatable {
       return prefix + other.prefix(limit - prefix.count)
     }
 
-    let projectRows = ranked(
-      projects.lazy.map {
-        ComposerMentionSuggestion(referenceID: $0.id, title: $0.name, kind: .project)
-      })
     let chats = ranked(
       ChatThreadReplay.replay(snapshot: threads, events: []).lazy.map {
         ComposerMentionSuggestion(referenceID: $0.id, title: $0.title, kind: .chat)
@@ -84,21 +79,21 @@ struct ComposerMentionSource: Equatable {
           referenceID: device.id.uuidString.lowercased(), title: device.displayName, kind: .computer
         )
       })
-    let matches = ranked(projectRows + chats + computers + ranked(artifacts), limit: 9)
+    let matches = ranked(chats + computers + ranked(artifacts), limit: 9)
     return Array((files.prefix(8) + matches).prefix(9))
   }
 }
 
 struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
   enum Kind: String, Sendable {
-    case project, chat, computer, artifact, file, directory
+    case chat, computer, artifact, file, directory
 
     var icon: String {
       switch self {
-      case .project, .directory: "folder"
+      case .directory: "folder"
+      case .artifact: "package"
       case .chat: "message-circle"
       case .computer: "monitor"
-      case .artifact: "package"
       case .file: "file-text"
       }
     }
@@ -115,10 +110,10 @@ struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
 
   var part: MessageJSON {
     switch kind {
-    case .project:
+    case .artifact:
       .object([
-        "type": .string("project"), "projectId": .string(referenceID),
-        "nameSnapshot": .string(title)
+        "type": .string("artifact"), "artifactId": .string(referenceID),
+        "titleSnapshot": .string(title)
       ])
     case .chat:
       .object([
@@ -129,11 +124,6 @@ struct ComposerMentionSuggestion: Equatable, Identifiable, Sendable {
       .object([
         "type": .string("remote_device"), "deviceId": .string(referenceID),
         "nameSnapshot": .string(title)
-      ])
-    case .artifact:
-      .object([
-        "type": .string("artifact"), "artifactId": .string(referenceID),
-        "titleSnapshot": .string(title)
       ])
     case .file, .directory:
       .object([

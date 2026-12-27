@@ -101,9 +101,7 @@ async function loadShareDetails(
   client: ApiClientFactory,
   source: ArtifactShareSource,
   identity: ArtifactShareIdentity | undefined,
-  signal: AbortSignal,
 ) {
-  signal.throwIfAborted();
   const reference = parseArtifactReference(source.url, location.origin);
   const resolved =
     identity ??
@@ -112,10 +110,11 @@ async function loadShareDetails(
           await accept(
             client(artifactReferencesContract).resolve({
               params: { reference: `${reference.hash}${reference.extension}` },
-              fetchOptions: { cache: "no-store", signal },
+              fetchOptions: { cache: "no-store" },
             }),
             [200],
-            signal,
+            undefined,
+            { showErrorToast: false },
           )
         ).body
       : null);
@@ -151,10 +150,11 @@ async function loadShareDetails(
   const result = await accept(
     client(artifactAccessContract).getVisibility({
       params: { artifactId: queryArtifactId },
-      fetchOptions: { signal, cache: "no-store" },
+      fetchOptions: { cache: "no-store" },
     }),
     [200, 404],
-    signal,
+    undefined,
+    { showErrorToast: false },
   );
   if (result.status === 200) {
     return ownedShareDetails(
@@ -172,47 +172,24 @@ async function loadShareDetails(
     copyUrl: new URL(source.copyUrl ?? source.url, location.origin).href,
   };
 }
-type ShareDetails = Awaited<ReturnType<typeof loadShareDetails>>;
-
 function createAudienceSignals(source: ArtifactShareSource) {
-  const request$ = state<
-    | ((
-        client: ApiClientFactory,
-        identity: ArtifactShareIdentity | undefined,
-      ) => Promise<ShareDetails>)
-    | null
-  >(null);
   const initialRead$ = computed(async (get) => {
-    const request = get(request$);
-    if (!request) {
-      return null;
-    }
     const identity = source.artifactShareIdentity$
       ? ((await get(source.artifactShareIdentity$)) ?? undefined)
       : undefined;
-    return request(get(apiClient$), identity);
+    return loadShareDetails(get(apiClient$), source, identity);
   });
-  const initialize$ = command(({ set }, signal: AbortSignal) => {
-    set(request$, () => {
-      return (
-        client: ApiClientFactory,
-        identity: ArtifactShareIdentity | undefined,
-      ) => {
-        return loadShareDetails(client, source, identity, signal);
-      };
-    });
-  });
-  // A saved response belongs to the same source and client as its initial read.
   const saved$ = state<{
-    readonly initialRead: Promise<ShareDetails>;
+    readonly initial: Awaited<ReturnType<typeof loadShareDetails>>;
     readonly details: ReturnType<typeof ownedShareDetails>;
   } | null>(null);
-  const details$ = computed((get) => {
-    const initialRead = get(initialRead$);
+  const current$ = computed(async (get) => {
+    const initial = await get(initialRead$);
     const saved = get(saved$);
-    return saved?.initialRead === initialRead
-      ? Promise.resolve(saved.details)
-      : initialRead;
+    return saved?.initial === initial ? saved : { initial, details: initial };
+  });
+  const details$ = computed(async (get) => {
+    return (await get(current$)).details;
   });
   // Permission selection comes from server details, not submitted arguments.
   const persist$ = command(
@@ -223,10 +200,9 @@ function createAudienceSignals(source: ArtifactShareSource) {
     ) => {
       const audience = audienceOf(choice);
       const role = typeof choice === "string" ? undefined : choice.role;
-      const initialRead = get(initialRead$);
-      const details = await get(details$);
+      const { initial, details } = await get(current$);
       signal.throwIfAborted();
-      if (!details?.status || get(initialRead$) !== initialRead) {
+      if (!details?.status) {
         return;
       }
       if (
@@ -253,7 +229,7 @@ function createAudienceSignals(source: ArtifactShareSource) {
       );
       signal.throwIfAborted();
       set(saved$, {
-        initialRead,
+        initial,
         details: ownedShareDetails(
           details.target,
           updated.body.artifactId,
@@ -268,11 +244,11 @@ function createAudienceSignals(source: ArtifactShareSource) {
       );
     },
   );
-  return { details$, persist$, initialize$ };
+  return { details$, persist$ };
 }
 
 function createArtifactShareSession(source: ArtifactShareSource) {
-  const { details$, persist$, initialize$ } = createAudienceSignals(source);
+  const { details$, persist$ } = createAudienceSignals(source);
   const open$ = state(false);
   const peopleTarget$ = computed(async (get) => {
     const details = await get(details$);
@@ -293,7 +269,7 @@ function createArtifactShareSession(source: ArtifactShareSource) {
   });
   const show$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
     const signal = set(resetOpenSignal$, parentSignal);
-    set(people.open$, signal);
+    set(people.reload$);
     set(open$, true);
     const details = await get(details$);
     signal.throwIfAborted();
@@ -317,7 +293,6 @@ function createArtifactShareSession(source: ArtifactShareSource) {
   );
   return {
     source,
-    initialize$,
     details$,
     pendingAudience$,
     open$: computed((get) => {
@@ -338,17 +313,11 @@ export type ArtifactShareSession = ReturnType<
 
 function createArtifactShareScope() {
   const selection$ = state<{
-    readonly source: ArtifactShareSource;
+    readonly session: ArtifactShareSession;
     readonly signal: AbortSignal;
   } | null>(null);
   const view$ = computed((get) => {
-    const selection = get(selection$);
-    return (
-      selection && {
-        ...selection,
-        session: createArtifactShareSession(selection.source),
-      }
-    );
+    return get(selection$);
   });
   const session$ = computed((get) => {
     return get(view$)?.session ?? null;
@@ -366,9 +335,9 @@ function createArtifactShareScope() {
         set(selection$, null);
         return;
       }
-      const selection = { source, signal };
+      const selection = { session: createArtifactShareSession(source), signal };
       set(selection$, selection);
-      set(get(session$)!.initialize$, signal);
+
       signal.addEventListener(
         "abort",
         () => {

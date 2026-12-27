@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -2827,6 +2828,7 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const openFilePicker = useSet(signals.draft.openFilePicker$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
+  const pageSignal = useGet(pageSignal$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
   const capabilities = useComposerCapabilities(signals);
@@ -2866,7 +2868,7 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
           return $.workflows.skillImport.action;
         }),
         onSelect: () => {
-          openSkillImportDialog();
+          detach(openSkillImportDialog(pageSignal), Reason.DomCallback);
         },
       },
     ],

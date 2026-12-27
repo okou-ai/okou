@@ -593,13 +593,6 @@
       "standalone": "Nodo independiente",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "No hay permisos activos",
-      "error": "No se pudieron cargar los permisos",
-      "noActions": "No se permiten acciones sin aprobación",
-      "noResults": "No hay conectores ni dispositivos que coincidan",
-      "search": "Buscar"
-    },
     "dates": {
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
@@ -669,7 +662,7 @@
       "timeRangeLabel": "Periodo",
       "typeAriaLabel": "Tipo"
     },
-    "loadMore": "Cargar más",
+    "nextPage": "Página siguiente",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
@@ -680,6 +673,7 @@
       "default": "predeterminado",
       "deny": "denegar"
     },
+    "previousPage": "Página anterior",
     "states": {
       "clearFilters": "Limpiar filtros",
       "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",
@@ -695,7 +689,6 @@
     "tabs": {
       "all": "Toda la actividad",
       "connectors": "Conectores",
-      "permissions": "Permisos actuales",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -1714,8 +1707,7 @@
       "followupAcceptLabel": "Aceptar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Usar",
-      "mentionArtifactHint": "Buscar chats, proyectos y artefactos…",
-      "mentionComputersHint": "Buscar chats, proyectos y ordenadores…",
+      "mentionComputersHint": "Buscar chats, artefactos y ordenadores…",
       "message": "Mensaje",
       "modelForThisChat": "Modelo para este chat",
       "presentationFormat": {
@@ -5819,7 +5811,7 @@
         "expiredTitle": "La exportación anterior expiró",
         "failedDescription": "No se pudo completar la exportación.",
         "failedTitle": "La exportación no terminó",
-        "preparingDescription": "Esto puede tardar unos minutos. Puedes dejar esta página abierta.",
+        "preparingDescription": "Esto puede tardar unos minutos. Actualiza la página para consultar el estado.",
         "preparingTitle": "Preparando tu exportación",
         "rateLimitedFallback": "Puedes iniciar otra exportación cuando termine el periodo de espera.",
         "rateLimitedTitle": "Exportación solicitada recientemente",

@@ -5,7 +5,6 @@ import {
   mockChatEventRows,
   normalizeMockChatEvents,
 } from "./chat-event-test-helpers.ts";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   type Project,
@@ -443,13 +442,6 @@ test("IME preedit preserves the in-flight file search for an unchanged @ mention
     projectId: localProject.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
-  context.mocks.api(artifactMentionCandidatesContract.list, ({ respond }) => {
-    return respond(200, {
-      projectId: localProject.id,
-      artifacts: [],
-      nextCursor: null,
-    });
-  });
   await projectEditor(context, [localProject], {
     threads: [thread],
     path: `/chats/${thread.id}`,

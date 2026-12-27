@@ -1,3 +1,7 @@
+import {
+  artifactCatalogReload$,
+  reloadCatalog$,
+} from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
@@ -10,7 +14,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
-import { apiClient$, type ApiClientFactory } from "./api-client.ts";
+import { apiClient$ } from "./api-client.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 export type ArtifactDeletionSourceKind = "shared-thread" | "reference";
@@ -27,10 +31,6 @@ export const emptyArtifactDeletionDetail$ = computed(() => {
   return Promise.resolve<ArtifactDetail | null>(null);
 });
 
-const internalArtifactCatalogRevision$ = state(0);
-export const artifactCatalogRevision$ = computed((get) => {
-  return get(internalArtifactCatalogRevision$);
-});
 const internalViewport$ = state<HTMLElement | null>(null);
 export const artifactCatalogViewport$ = computed((get) => {
   return get(internalViewport$);
@@ -67,9 +67,7 @@ const deleteOwnedArtifact$ = command(
         return $.artifacts.deletion.success;
       }),
     );
-    set(internalArtifactCatalogRevision$, (revision) => {
-      return revision + 1;
-    });
+    set(reloadCatalog$);
   },
 );
 
@@ -85,72 +83,65 @@ function createArtifactDeletionDetails(
         : await get(source);
     },
   );
-  const detailRequest$ = state<
-    | ((
-        createClient: ApiClientFactory,
-        identity: ArtifactDeletionIdentity,
-      ) => Promise<ArtifactDetail | null>)
-    | null
-  >(null);
+  const verifyOwnership$ = state(surface !== "catalog-row");
   // Shared pages carry source resource IDs. Only an owner-scoped catalog read
   // can resolve the identity accepted by deletion, including for public links.
   const detail$ = computed(async (get) => {
-    const request = get(detailRequest$);
-    if (!request) {
+    if (!get(verifyOwnership$)) {
       return null;
     }
-    get(artifactCatalogRevision$);
+    get(artifactCatalogReload$);
     // A token refresh must not reload the action and unmount its focus target.
     if (surface === "page" && !get(authenticatedSessionKey$)) {
       return null;
     }
     const identity = await get(identity$);
-    return identity ? await request(get(apiClient$), identity) : null;
+    if (!identity) {
+      return null;
+    }
+    const { artifactId, sourceKind } = identity;
+    const createClient = get(apiClient$);
+    // Ownership is a background capability check. A failure keeps Delete
+    // unavailable and must not interrupt another preview.
+    let catalogId = artifactId;
+    if (sourceKind === "reference") {
+      const owner = await accept(
+        createClient(artifactReferencesContract).ownerArtifact({
+          params: { reference: artifactId },
+          fetchOptions: { cache: "no-store" },
+        }),
+        [200, 401, 403, 404],
+        undefined,
+        { showErrorToast: false },
+      );
+
+      if (owner.status !== 200) {
+        return null;
+      }
+      catalogId = owner.body.artifactId;
+    }
+    const result = await accept(
+      createClient(artifactCatalogContract).get({
+        params: { artifactId: catalogId },
+        ...(sourceKind && sourceKind !== "reference"
+          ? { query: { sourceKind } }
+          : {}),
+        fetchOptions: { cache: "no-store" },
+      }),
+      [200, 401, 403, 404],
+      undefined,
+      { showErrorToast: false },
+    );
+
+    return result.status === 200 && result.body.accessRole !== "editor"
+      ? result.body
+      : null;
   });
   return {
     identity$,
     detail$,
-    initialize$: command(({ set }, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      set(detailRequest$, () => {
-        return async (
-          createClient: ApiClientFactory,
-          { artifactId, sourceKind }: ArtifactDeletionIdentity,
-        ) => {
-          signal.throwIfAborted();
-          let catalogId = artifactId;
-          if (sourceKind === "reference") {
-            const owner = await accept(
-              createClient(artifactReferencesContract).ownerArtifact({
-                params: { reference: artifactId },
-                fetchOptions: { cache: "no-store", signal },
-              }),
-              [200, 401, 403, 404],
-              signal,
-            );
-            signal.throwIfAborted();
-            if (owner.status !== 200) {
-              return null;
-            }
-            catalogId = owner.body.artifactId;
-          }
-          const result = await accept(
-            createClient(artifactCatalogContract).get({
-              params: { artifactId: catalogId },
-              ...(sourceKind && sourceKind !== "reference"
-                ? { query: { sourceKind } }
-                : {}),
-              fetchOptions: { cache: "no-store", signal },
-            }),
-            [200, 401, 403, 404],
-            signal,
-          );
-          signal.throwIfAborted();
-          return result.status === 200 && result.body.accessRole !== "editor"
-            ? result.body
-            : null;
-        };
-      });
+    verifyOwnership$: command(({ set }) => {
+      set(verifyOwnership$, true);
     }),
   };
 }
@@ -160,11 +151,8 @@ export function createArtifactDeletionSession(
   surface: "dialog" | "sidebar" | "page" | "catalog-row",
   sourceKind?: ArtifactDeletionSourceKind,
 ) {
-  const { identity$, detail$, initialize$ } = createArtifactDeletionDetails(
-    source,
-    surface,
-    sourceKind,
-  );
+  const { identity$, detail$, verifyOwnership$ } =
+    createArtifactDeletionDetails(source, surface, sourceKind);
   const target$ = state<ArtifactSummary | null>(null);
   const trigger$ = state<HTMLElement | null>(null);
   const completed$ = state(false);
@@ -184,7 +172,7 @@ export function createArtifactDeletionSession(
   return {
     identity$,
     detail$,
-    initialize$,
+    verifyOwnership$,
     target$: computed((get) => {
       return get(target$);
     }),
@@ -290,8 +278,6 @@ function createPreviewDeletionScope(surface: "dialog" | "sidebar" | "page") {
       if (!source) {
         return;
       }
-      const session = get(session$)!;
-      set(session.initialize$, signal);
       signal.addEventListener(
         "abort",
         () => {

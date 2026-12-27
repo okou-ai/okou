@@ -41,6 +41,9 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
     @Volatile var draftReadStatus = 200
 
     init {
+        chats.interceptCommandPath("/api/artifact-mention-candidates", "GET") {
+            """{"artifacts":[]}""".toJsonResponse()
+        }
         chats.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {

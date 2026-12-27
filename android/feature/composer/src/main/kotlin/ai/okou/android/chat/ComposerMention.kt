@@ -47,7 +47,7 @@ sealed interface ComposerMentionTarget {
 
     @Serializable
     @SerialName("project")
-    data class Project(val projectId: String, val nameSnapshot: String) : Suggestion {
+    data class Project(val projectId: String, val nameSnapshot: String) : ComposerMentionTarget {
         override val title: String
             get() = nameSnapshot
     }

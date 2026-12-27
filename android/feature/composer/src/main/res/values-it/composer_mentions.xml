@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">Alcuni riferimenti non sono disponibili</string>
     <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
-    <string name="composer_mention_project_item">%1$s, progetto</string>
     <string name="composer_suggestions_dismiss">Chiudi suggerimenti</string>
     <string name="composer_chrome_profiles">Profili Chrome</string>
     <string name="composer_chrome_apply">Applica</string>

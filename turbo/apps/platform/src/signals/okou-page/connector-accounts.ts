@@ -17,11 +17,7 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { connectorChangeTarget } from "../connector-change.ts";
-import {
-  createDeferredPromise,
-  debounceCommand,
-  resetSignal,
-} from "../utils.ts";
+import { debounceCommand, resetSignal } from "../utils.ts";
 import { userConnectedConnectors$ } from "./connector-overview.ts";
 
 const CONNECTOR_ACCOUNT_PAGE_SIZE = 50;
@@ -52,14 +48,7 @@ export const connectedConnectorsBadge$ = computed(async (get) => {
   };
 });
 
-interface ConnectorAccountPage {
-  readonly connections: readonly ConnectorAccountConnection[];
-  readonly nextCursor: string | null;
-  readonly available: boolean;
-  readonly defaultConnection: ConnectorAccountConnection | null;
-}
-
-function emptyConnectorAccountPage(): ConnectorAccountPage {
+function emptyConnectorAccountPage(): ConnectorAccountList {
   return {
     connections: [],
     nextCursor: null,
@@ -74,28 +63,6 @@ export interface ConnectorAccountList {
   readonly available: boolean;
   readonly defaultConnection: ConnectorAccountConnection | null;
   readonly hasMultiplePages?: boolean;
-}
-
-function mergeConnectorAccountPages(
-  firstPage: ConnectorAccountList,
-  pages: readonly ConnectorAccountPage[],
-): ConnectorAccountList {
-  return {
-    connections: [
-      ...firstPage.connections,
-      ...pages.flatMap((page) => {
-        return page.connections;
-      }),
-    ],
-    // The newest loaded page owns the cursor, including when it ends the list
-    // with a null cursor. Falling back to the first page's cursor there would
-    // keep "Load more" alive and re-request the page after the first one.
-    nextCursor: (pages.at(-1) ?? firstPage).nextCursor,
-    hasMultiplePages:
-      firstPage.hasMultiplePages === true || firstPage.nextCursor !== null,
-    available: firstPage.available,
-    defaultConnection: firstPage.defaultConnection,
-  };
 }
 
 function targetListQuery(
@@ -135,8 +102,8 @@ interface ConnectorAccountPageRequest {
 
 async function fetchConnectorAccountPage(
   args: ConnectorAccountPageRequest,
-  signal: AbortSignal,
-): Promise<ConnectorAccountPage> {
+  signal?: AbortSignal,
+): Promise<ConnectorAccountList> {
   const enriched =
     args.includeBuiltinScopeMismatch && args.target.kind === "builtin";
   const result = await accept(
@@ -155,18 +122,7 @@ async function fetchConnectorAccountPage(
 interface ConnectorAccountQuery {
   readonly target: ConnectorAccountTarget;
   readonly search: string;
-  readonly debounce: boolean;
-  readonly request: (
-    args: ConnectorAccountPageRequest,
-  ) => Promise<ConnectorAccountPage>;
 }
-
-function accountPageRequest(signal: AbortSignal) {
-  return (args: ConnectorAccountPageRequest) => {
-    return fetchConnectorAccountPage(args, signal);
-  };
-}
-
 function createConnectorAccountQuerySubscription(
   query$: State<ConnectorAccountQuery | null>,
   reload$: Command<void, [AbortSignal]>,
@@ -200,121 +156,38 @@ function createConnectorAccountQuerySubscription(
   });
 }
 
-function createConnectorAccountQuerySignals(clearPages$: Command<void, []>) {
-  const query$ = state<ConnectorAccountQuery | null>(null);
-  const resetQuerySignal$ = resetSignal();
-  const search$ = state("");
-  const debouncedSearch$ = state(Promise.resolve(""));
-  const resetSearchDebounceSignal$ = resetSignal();
-  const readSearch$ = command(({ get }, _signal: AbortSignal) => {
-    return get(search$);
-  });
-  const debounceSearch$ = debounceCommand(
-    readSearch$,
+function createAccountSearch(
+  query$: State<ConnectorAccountQuery | null>,
+  search$: State<string>,
+  reload$: Command<void, [AbortSignal]>,
+) {
+  const applySearch$ = debounceCommand(
+    command(
+      ({ get, set }, query: ConnectorAccountQuery, signal: AbortSignal) => {
+        if (get(query$) === query && get(search$) !== query.search) {
+          set(reload$, signal);
+        }
+      },
+    ),
     CONNECTOR_ACCOUNT_SEARCH_DEBOUNCE_MS,
   );
-  const setTarget$ = command(
-    (
-      { get, set },
-      target: ConnectorAccountTarget,
-      ownerSignal: AbortSignal,
-    ) => {
-      const current = get(query$);
-      if (
-        current &&
-        connectorAccountTargetKey(current.target) ===
-          connectorAccountTargetKey(target)
-      ) {
-        return;
-      }
-      set(resetSearchDebounceSignal$);
-      set(search$, "");
-      set(clearPages$);
-      set(debouncedSearch$, Promise.resolve(""));
-      const querySignal = set(resetQuerySignal$, ownerSignal);
-      set(query$, {
-        target,
-        search: "",
-        debounce: false,
-        request: accountPageRequest(querySignal),
-      });
-      set(subscribe$, querySignal);
-    },
-  );
-  const clearTarget$ = command(({ set }) => {
-    set(resetQuerySignal$);
-    set(resetSearchDebounceSignal$);
-    set(debouncedSearch$, Promise.resolve(""));
-    set(query$, null);
-    set(search$, "");
-    set(clearPages$);
-  });
-  const setSearch$ = command(
-    ({ get, set }, search: string, signal: AbortSignal) => {
-      const normalized = search.trimStart();
-      if (get(search$) === normalized) {
-        return;
-      }
-      set(search$, normalized);
-      const current = get(query$);
-      if (!current) {
-        return;
-      }
-      set(clearPages$);
-      if (normalized.length > 0) {
-        const searchSignal = set(resetSearchDebounceSignal$, signal);
-        set(debouncedSearch$, set(debounceSearch$, searchSignal));
-      } else {
-        set(resetSearchDebounceSignal$);
-        set(debouncedSearch$, Promise.resolve(""));
-      }
-      set(query$, {
-        target: current.target,
-        search: normalized,
-        debounce: normalized.length > 0,
-        request: current.request,
-      });
-    },
-  );
-  const resetSearch$ = command(({ set }) => {
-    set(resetSearchDebounceSignal$);
-    set(debouncedSearch$, Promise.resolve(""));
-    set(search$, "");
-  });
-  const reload$ = command(({ get, set }, _signal: AbortSignal) => {
-    set(resetSearchDebounceSignal$);
-    set(debouncedSearch$, Promise.resolve(""));
-    const current = get(query$);
-    if (!current) {
+  return command(async ({ get, set }, value: string, signal: AbortSignal) => {
+    const search = value.trimStart();
+    if (search === get(search$)) {
       return;
     }
-    set(clearPages$);
-    set(query$, {
-      target: current.target,
-      search: get(search$),
-      debounce: false,
-      request: current.request,
-    });
+    set(search$, search);
+    const query = get(query$);
+    if (!query) {
+      return;
+    }
+    if (search) {
+      await set(applySearch$, query, signal);
+    } else {
+      set(reload$, signal);
+    }
   });
-  const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
-  return {
-    query$: computed((get) => {
-      return get(query$);
-    }),
-    search$: computed((get) => {
-      return get(search$);
-    }),
-    debouncedSearch$: computed((get) => {
-      return get(debouncedSearch$);
-    }),
-    setTarget$,
-    clearTarget$,
-    setSearch$,
-    resetSearch$,
-    reload$,
-  };
 }
-
 export function createConnectorAccountListSignals(
   options: {
     readonly includeBuiltinScopeMismatch?: true;
@@ -324,36 +197,50 @@ export function createConnectorAccountListSignals(
   const includeBuiltinScopeMismatch =
     options.includeBuiltinScopeMismatch === true;
   const lastPage$ = state<ConnectorAccountList | null>(null);
-  // A pending rename should follow the latest search if a debounced query is
-  // replaced, without waiting for (or relying on) the old request's failure.
-  const readers$ = computed(() => {
-    return new Set<() => void>();
-  });
-  const clearPages$ = command(({ get, set }) => {
-    for (const notify of get(readers$)) {
-      notify();
+  const query$ = state<ConnectorAccountQuery | null>(null);
+  const search$ = state("");
+  const resetTarget$ = resetSignal();
+  const reload$ = command(({ get, set }, _signal: AbortSignal) => {
+    const query = get(query$);
+    if (query) {
+      set(lastPage$, null);
+      set(query$, { target: query.target, search: get(search$) });
     }
+  });
+  const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
+  const setTarget$ = command(
+    ({ get, set }, target: ConnectorAccountTarget, signal: AbortSignal) => {
+      const current = get(query$);
+      if (
+        current &&
+        connectorAccountTargetKey(current.target) ===
+          connectorAccountTargetKey(target)
+      ) {
+        return;
+      }
+      const owner = set(resetTarget$, signal);
+      set(search$, "");
+      set(lastPage$, null);
+      set(query$, { target, search: "" });
+      set(subscribe$, owner);
+    },
+  );
+  const clearTarget$ = command(({ set }) => {
+    set(resetTarget$);
+    set(query$, null);
+    set(search$, "");
     set(lastPage$, null);
   });
-  const querySignals = createConnectorAccountQuerySignals(clearPages$);
+  const setSearch$ = createAccountSearch(query$, search$, reload$);
   const firstPage$ = computed(async (get): Promise<ConnectorAccountList> => {
-    const query = get(querySignals.query$);
+    const query = get(query$);
     if (!query) {
       return emptyConnectorAccountPage();
     }
     if (options.refreshVersion$) {
       get(options.refreshVersion$);
     }
-    if (query.debounce) {
-      const debouncedSearch = await get(querySignals.debouncedSearch$);
-      if (
-        get(querySignals.query$) !== query ||
-        debouncedSearch !== query.search
-      ) {
-        return emptyConnectorAccountPage();
-      }
-    }
-    return query.request({
+    return await fetchConnectorAccountPage({
       createClient: get(apiClient$),
       target: query.target,
       search: query.search,
@@ -365,71 +252,57 @@ export function createConnectorAccountListSignals(
   });
   const loadMore$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
-      const query = get(querySignals.query$);
+      const query = get(query$);
       if (!query) {
         return;
       }
       const previous = get(lastPage$);
       const previousPage = previous ?? (await get(firstPage$));
       signal.throwIfAborted();
-      if (get(querySignals.query$) !== query) {
+      if (get(query$) !== query) {
         return;
       }
       const cursor = previousPage.nextCursor;
       if (!cursor) {
         return;
       }
-      const page = await query.request({
-        createClient: get(apiClient$),
-        target: query.target,
-        search: query.search,
-        cursor,
-        includeBuiltinScopeMismatch,
-      });
+      const page = await fetchConnectorAccountPage(
+        {
+          createClient: get(apiClient$),
+          target: query.target,
+          search: query.search,
+          cursor,
+          includeBuiltinScopeMismatch,
+        },
+        signal,
+      );
       signal.throwIfAborted();
-      if (get(querySignals.query$) !== query || get(lastPage$) !== previous) {
+      if (get(query$) !== query || get(lastPage$) !== previous) {
         return;
       }
-      const result = page.available
-        ? mergeConnectorAccountPages(previousPage, [page])
-        : page;
-      set(lastPage$, result);
-      if (!result.available) {
-        set(querySignals.reload$, signal);
+      if (page.available) {
+        set(lastPage$, {
+          ...previousPage,
+          connections: [...previousPage.connections, ...page.connections],
+          nextCursor: page.nextCursor,
+          hasMultiplePages: true,
+        });
+      } else {
+        set(reload$, signal);
         await get(accounts$);
         signal.throwIfAborted();
       }
     },
   );
   return {
-    search$: querySignals.search$,
-    accounts$,
-    readCurrentPage$: command(async ({ get }, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      const readers = get(readers$);
-      const changed = createDeferredPromise<void>(signal);
-      const notify = () => {
-        if (!changed.settled()) {
-          changed.resolve();
-        }
-      };
-      readers.add(notify);
-      using _reader = {
-        [Symbol.dispose]() {
-          readers.delete(notify);
-          notify();
-        },
-      };
-      const request = get(accounts$);
-      const page = await Promise.race([request, changed.promise]);
-      signal.throwIfAborted();
-      return request === get(accounts$) ? page : undefined;
+    search$: computed((get) => {
+      return get(search$);
     }),
-    setTarget$: querySignals.setTarget$,
-    clearTarget$: querySignals.clearTarget$,
-    setSearch$: querySignals.setSearch$,
-    resetSearch$: querySignals.resetSearch$,
-    reload$: querySignals.reload$,
+    accounts$,
+    setTarget$,
+    clearTarget$,
+    setSearch$,
+    reload$,
     loadMore$,
   };
 }

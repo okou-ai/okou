@@ -27,7 +27,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
-    FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,

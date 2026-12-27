@@ -620,7 +620,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val workflowState = ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(workflow)))
         val workflowCandidates =
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
-        val mentionTarget = ComposerMentionTarget.Project("proj-1", "Design")
+        val mentionTarget = ComposerMentionTarget.Artifact("artifact-1", "Design")
         val mentionCandidates = listOf(MentionCandidate(mentionTarget, position = 0, match = null))
         compose.setOkouContent {
             Column {
@@ -647,7 +647,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
         }
         text("/release-check").assertIsDisplayed().assertHasNoClickAction()
-        desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
+        desc("Design, Artifact").assertIsDisplayed().assertHasNoClickAction()
         assertAllFalse(workflowClicks > 0, mentionClicks > 0)
     }
 
@@ -655,21 +655,21 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun returningToTouchClearsTheKeyboardMentionIndicator() {
         var keyboard by mutableStateOf(true)
-        val project = ComposerMentionTarget.Project("proj-1", "Design")
+        val artifact = ComposerMentionTarget.Artifact("artifact-1", "Design")
         setScaledContent {
             val input =
                 if (keyboard) WorkspaceKeyboardInputModeManager else LocalInputModeManager.current
             CompositionLocalProvider(LocalInputModeManager provides input) {
                 ComposerMentionRows(
                     source = ComposerMentionSource(emptyList(), emptyList()),
-                    candidates = listOf(MentionCandidate(project, position = 0, match = null)),
+                    candidates = listOf(MentionCandidate(artifact, position = 0, match = null)),
                     position = rememberLazyListState(),
-                    highlighted = project,
+                    highlighted = artifact,
                     focusableRows = false,
                 ) {}
             }
         }
-        val row = desc("Design, Project")
+        val row = desc("Design, Artifact")
         row.assertIsSelected()
         compose.runOnIdle { keyboard = false }
         row.assertIsDisplayed().assertIsNotSelected()

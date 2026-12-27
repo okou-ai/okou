@@ -15,7 +15,6 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   fileArtifactDetail,
@@ -279,11 +278,18 @@ test("Library shows both pages while star statuses are pending and retries a fai
     ).toBeUndefined();
   });
   click(categoryTab("Documents & PDF"));
+  await findArtifactAction(firstPage.title);
+  click(getButtonByName("Load more", viewport));
   await expect(findArtifactAction(nextPage.title)).resolves.toBeEnabled();
   await waitFor(() => {
     expect(getButtonByName("Remove from favorites", viewport)).toBeEnabled();
   });
-  expect(documentCursors).toStrictEqual([undefined, "launch-plan-page"]);
+  expect(documentCursors).toStrictEqual([
+    undefined,
+    "launch-plan-page",
+    undefined,
+    "launch-plan-page",
+  ]);
 });
 
 test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
@@ -330,7 +336,7 @@ test("A missing cover falls back to the website icon without an error toast and 
   expect(screen.queryByText("Artifact unavailable")).not.toBeInTheDocument();
 });
 
-test("Returning to Favorites shows the cached card while its cover permission is refreshed", async () => {
+test("Returning to Favorites waits for fresh access before showing a shared card", async () => {
   const title = "Shared cover.png";
   const initialCover = "https://covers.example.test/initial.png";
   const renewedCover = "https://covers.example.test/renewed.png";
@@ -380,8 +386,8 @@ test("Returning to Favorites shows the cached card while its cover permission is
   click(favoritesToggle());
   await findArtifactAction("Own notes.txt");
   click(favoritesToggle());
-  await expect(findArtifactAction(title)).resolves.toBeEnabled();
   await renewStarted.promise;
+  expect(screen.queryByRole("article", { name: title })).toBeNull();
   releaseRenewal.resolve();
   await waitFor(() => {
     expect(cover()).toHaveAttribute("src", renewedCover);
@@ -898,7 +904,7 @@ test("Switching collections shows the loading skeleton until the new collection 
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
   const favoritesRequested = context.mocks.deferred<void>();
   const favoritesAnswered = context.mocks.deferred<void>();
-  let favoriteReads = 0;
+  let title = "Obsolete prefetch.txt";
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [document], nextCursor: "next-page" });
   });
@@ -906,13 +912,13 @@ test("Switching collections shows the loading skeleton until the new collection 
     return respond(200, { favorites: { [OWN_ID]: false } });
   });
   context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    favoriteReads += 1;
-    favoritesRequested.resolve();
+    const requestedTitle = title;
+    if (!favoritesRequested.settled()) {
+      favoritesRequested.resolve();
+    }
     await favoritesAnswered.promise;
     return respond(200, {
-      favorites: [
-        favorite(SHARED_ID, "Starred brief.txt", "2026-11-27T10:00:00Z"),
-      ],
+      favorites: [favorite(SHARED_ID, requestedTitle, "2026-11-27T10:00:00Z")],
       nextCursor: null,
     });
   });
@@ -923,14 +929,19 @@ test("Switching collections shows the loading skeleton until the new collection 
   ).toBeEnabled();
   expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
 
-  await favoritesRequested.promise;
+  expect(favoritesRequested.settled()).toBeFalsy();
+  title = "Starred brief.txt";
   click(favoritesToggle());
+  await favoritesRequested.promise;
 
   // Neither the previous collection nor a premature empty state stands in
   // for Favorites while they load.
-  await expect(
-    screen.findByRole("status", { name: "Loading artifacts" }),
-  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("status", { name: "Loading artifacts" }),
+    ).toBeVisible();
+  });
   expect(
     queryButtonByName(`Preview ${document.title}`, getCatalogViewport()),
   ).toBeUndefined();
@@ -948,7 +959,7 @@ test("Switching collections shows the loading skeleton until the new collection 
     screen.queryByRole("status", { name: "Loading artifacts" }),
   ).not.toBeInTheDocument();
   expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
-  expect(favoriteReads).toBe(1);
+  expect(screen.queryByText("Obsolete prefetch.txt")).not.toBeInTheDocument();
 
   click(favoritesToggle());
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();
@@ -957,53 +968,9 @@ test("Switching collections shows the loading skeleton until the new collection 
   ).toBeEnabled();
 });
 
-test.each([
-  [5000, "Original brief.txt"],
-  [20_000, "Revised brief.txt"],
-] as const)(
-  "Opening Favorites %i ms after prefetch shows %s",
-  async (elapsed, expectedTitle) => {
-    mockMonotonicNow(0, context.signal);
-    const prefetched = context.mocks.deferred<void>();
-    const latest = artifact({ title: "Latest notes.txt" });
-    const older = artifact({
-      id: crypto.randomUUID(),
-      title: "Older notes.txt",
-    });
-    let title = "Original brief.txt";
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      return respond(200, {
-        artifacts: [query.cursor ? older : latest],
-        nextCursor: query.cursor ? null : "older",
-      });
-    });
-    context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-      if (!prefetched.settled()) {
-        prefetched.resolve();
-      }
-      return respond(200, {
-        favorites: [favorite(SHARED_ID, title, "2026-11-27T10:00:00Z")],
-        nextCursor: null,
-      });
-    });
-    await setupPage({ context, path: "/artifacts" });
-    await findArtifactAction(latest.title);
-    await prefetched.promise;
-    // Finish another page of browsing before opening the prefetched collection.
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await findArtifactAction(older.title);
-
-    title = "Revised brief.txt";
-    mockMonotonicNow(elapsed, context.signal);
-    click(favoritesToggle());
-    await expect(findArtifactAction(expectedTitle)).resolves.toBeEnabled();
-  },
-);
-
-test("a failed Favorites prefetch leaves Library usable and retries once on entry", async () => {
+test("Paging through Library does not fetch Favorites and a failed first visit can be retried", async () => {
   const first = artifact({ title: "Latest list.txt" });
   const second = artifact({ id: crypto.randomUUID(), title: "Older list.txt" });
-  const prefetched = context.mocks.deferred<void>();
   let attempts = 0;
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(200, {
@@ -1014,7 +981,6 @@ test("a failed Favorites prefetch leaves Library usable and retries once on entr
   context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
     attempts++;
     if (attempts === 1) {
-      prefetched.resolve();
       return respond(503, {
         error: {
           code: "INTERNAL_SERVER_ERROR",
@@ -1031,19 +997,20 @@ test("a failed Favorites prefetch leaves Library usable and retries once on entr
   });
   await setupPage({ context, path: "/artifacts" });
   await findArtifactAction(first.title);
-  await prefetched.promise;
   click(getButtonByName("Load more", getCatalogViewport()));
   await findArtifactAction(second.title);
-  expect(screen.queryByText("Favorites unavailable")).toBeNull();
+  expect(attempts).toBe(0);
   expect(screen.queryByText("Couldn't load artifacts.")).toBeNull();
   click(favoritesToggle());
+  await screen.findByText("Couldn't load artifacts.");
+  click(getButtonByName("Try again", getCatalogViewport()));
   await expect(
     findArtifactAction("Recovered favorite.txt"),
   ).resolves.toBeEnabled();
 });
 
 test("Returning to an interrupted Favorites category reloads its first page", async () => {
-  const pending = context.mocks.deferred<AbortSignal>();
+  const pending = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const saved = favorite(OWN_ID, "Saved notes.txt", "2026-11-27T10:00:00Z");
   const old = favorite(SHARED_ID, "Old brief.txt", "2026-11-27T11:00:00Z");
@@ -1051,11 +1018,11 @@ test("Returning to an interrupted Favorites category reloads its first page", as
   let brief = old;
   context.mocks.api(
     artifactFavoritesContract.list,
-    async ({ query, request, respond }) => {
+    async ({ query, respond }) => {
       const item =
         query.category === "document" && !query.cursor ? brief : saved;
       if (item === old) {
-        pending.resolve(request.signal);
+        pending.resolve();
         await release.promise;
       }
       return respond(200, {
@@ -1067,11 +1034,9 @@ test("Returning to an interrupted Favorites category reloads its first page", as
   await setupPage({ context, path: "/artifacts?collection=favorites" });
   await findArtifactAction("Saved notes.txt");
   click(categoryTab("Documents & PDF"));
-  const signal = await pending.promise;
+  await pending.promise;
   click(categoryTab("All"));
   await findArtifactAction("Saved notes.txt");
-  expect(signal.aborted).toBeTruthy();
-
   brief = revised;
   click(categoryTab("Documents & PDF"));
   await expect(findArtifactAction("Revised brief.txt")).resolves.toBeEnabled();
@@ -1081,11 +1046,9 @@ test("Returning to an interrupted Favorites category reloads its first page", as
   expect(screen.getByText("Revised brief.txt")).toBeInTheDocument();
 });
 
-test("Replacing a session retires the old Library prefetch and its visible entries", async () => {
+test("Only a session change retires the old Library entries", async () => {
   const user = { id: "library-owner", fullName: "Library owner" };
   let replaced = false;
-  const prefetch = context.mocks.deferred<AbortSignal>();
-  const release = context.mocks.deferred<void>();
   const replacementRead = context.mocks.deferred<void>();
   const showReplacement = context.mocks.deferred<void>();
   context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
@@ -1103,37 +1066,24 @@ test("Replacing a session retires the old Library prefetch and its visible entri
       nextCursor: null,
     });
   });
-  context.mocks.api(
-    artifactFavoritesContract.list,
-    async ({ request, respond }) => {
-      if (!replaced) {
-        prefetch.resolve(request.signal);
-        await release.promise;
-      }
-      return respond(200, { favorites: [], nextCursor: null });
-    },
-  );
   await setupPage({
     context,
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
   await findArtifactAction("Old workspace.txt");
-  const signal = await prefetch.promise;
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "library-session", token: "renewed" });
     clerk.stateChanged();
   });
-  expect(signal.aborted).toBeFalsy();
+  expect(screen.getByText("Old workspace.txt")).toBeVisible();
   replaced = true;
   act(() => {
     clerk.user(user, { id: "library-session-replaced", token: "new" });
     clerk.stateChanged();
   });
-  release.resolve();
   await replacementRead.promise;
-  expect(signal.aborted).toBeTruthy();
   expect(
     screen.queryByRole("article", { name: "Old workspace.txt" }),
   ).toBeNull();

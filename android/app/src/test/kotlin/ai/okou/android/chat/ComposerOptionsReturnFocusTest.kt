@@ -69,7 +69,6 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
         ComposerMentions(
             directory = emptyComposerMentionDirectory(),
             loadComputers = null,
-            loadArtifacts = null,
             invalidations = emptyFlow(),
             authorized = { true },
             sessionFailure = { throw it },

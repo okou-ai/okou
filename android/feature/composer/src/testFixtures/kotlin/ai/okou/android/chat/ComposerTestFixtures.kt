@@ -296,14 +296,11 @@ val DefaultComposerFixtureIdentity =
 
 fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun observe(destination: MentionDestination) =
+        override fun observe() =
             ComposerMentionCatalogObservation(
                 initial = ComposerMentionCatalog(),
                 updates = emptyFlow(),
-                currentProject = { null },
             )
-
-        override fun containsProject(target: ComposerMentionTarget.Project) = false
 
         override fun containsChat(target: ComposerMentionTarget.Chat) = false
     }
@@ -361,7 +358,6 @@ fun DraftComposerFixture.withDraftComposer(
                                         ComposerMentions(
                                             directory = emptyComposerMentionDirectory(),
                                             loadComputers = null,
-                                            loadArtifacts = null,
                                             invalidations = emptyFlow(),
                                             authorized = it.authorized,
                                             sessionFailure = it.onFailure,

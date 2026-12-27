@@ -8,7 +8,7 @@ import {
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
 import {
@@ -143,23 +143,13 @@ test("paid-tools-settings-003 only Image generation is locked during its confirm
   });
   expect(image).toBeChecked();
 });
-test("paid-tools-settings-008 closing Settings abandons discovery before exit and reopening loads the new catalog", async () => {
+test("paid-tools-settings-008 reopening Settings keeps the new catalog when the previous discovery finishes late", async () => {
   const pending = context.mocks.deferred<void>();
   const started = context.mocks.deferred<void>();
-  const cancelled = context.mocks.deferred<void>();
   let fresh = false;
-  context.mocks.http.post(/\/mcp$/u, async ({ request }) => {
+  context.mocks.http.post(/\/mcp$/u, async () => {
     const title = fresh ? "Current archive" : "Retired archive";
     if (!fresh) {
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          return cancelled.resolve();
-        },
-        {
-          once: true,
-        },
-      );
       started.resolve();
       await pending.promise;
     }
@@ -194,11 +184,9 @@ test("paid-tools-settings-008 closing Settings abandons discovery before exit an
   await started.promise;
   const finishExit = holdElementAnimations(settings);
   click(getAction("button", "Close", settings));
-  await cancelled.promise;
   expect(settings).toBeInTheDocument();
   expect(new URL(location.href).searchParams.has("settings")).toBeFalsy();
   fresh = true;
-  pending.resolve();
   finishExit();
   await waitFor(() => {
     return expect(settings).not.toBeInTheDocument();
@@ -212,6 +200,13 @@ test("paid-tools-settings-008 closing Settings abandons discovery before exit an
   await expect(
     view.findByRole("switch", { name: "Current archive" }),
   ).resolves.not.toBeChecked();
+  await act(() => {
+    pending.resolve();
+    return pending.promise;
+  });
+  expect(
+    view.getByRole("switch", { name: "Current archive" }),
+  ).not.toBeChecked();
   expect(view.queryByRole("switch", { name: "Retired archive" })).toBeNull();
   expect(view.getByRole("switch", { name: "Web search" })).toBeChecked();
 });

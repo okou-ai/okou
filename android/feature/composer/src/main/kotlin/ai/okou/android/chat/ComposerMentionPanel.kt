@@ -147,7 +147,6 @@ fun ComposerMentionRows(
             key = {
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
-                    is ComposerMentionTarget.Project -> "project:${target.projectId}"
                     is ComposerMentionTarget.WorkspaceFile ->
                         "path:${target.workspaceId}:${target.entryKind}:${target.path}"
                     is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
@@ -187,8 +186,6 @@ private fun MentionRow(
     val detail = candidate.sourceChat?.takeIf { it.isNotBlank() }?.let { "$type · $it" } ?: type
     val description =
         when (target) {
-            is ComposerMentionTarget.Project ->
-                stringResource(R.string.composer_mention_project_item, target.title)
             is ComposerMentionTarget.Chat ->
                 stringResource(R.string.composer_mention_chat_item, target.title)
             is ComposerMentionTarget.WorkspaceFile -> "$type, ${target.title}"

@@ -38,7 +38,7 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
   if (suggestion.kind === "workspace_file") {
     return suggestion.entryKind === "directory" ? "directory" : "file";
   }
-  return suggestion.project ? "project" : "chat";
+  return "chat";
 }
 
 // Ranked rows interleave sources, so each row carries its own type icon.
@@ -48,7 +48,6 @@ const SUGGESTION_ICONS = {
   artifact: Package,
   directory: Folder,
   file: FileText,
-  project: Folder,
   chat: MessageCircle,
 } as const;
 
@@ -63,7 +62,7 @@ function ArtifactSource({
   readonly suggestion: ComposerChatThreadSuggestion;
 }) {
   const title =
-    suggestion.kind === "artifact" ? suggestion.sourceChatThread?.title : null;
+    suggestion.kind === "artifact" ? suggestion.sourceChatThread.title : null;
   if (!title) {
     return null;
   }
@@ -131,7 +130,7 @@ function ComposerMentionSuggestionItem({
   );
 }
 
-/** Holds the first artifact row's place while the Project's artifacts load. */
+/** Holds the first artifact row's place while artifacts load. */
 function ArtifactSuggestionPlaceholder() {
   return (
     <div
@@ -157,7 +156,7 @@ export function ComposerMentionSuggestionMenu({
   readonly menuRef: Ref<HTMLDivElement>;
   readonly anchor?: ComponentProps<typeof PopoverContent>["anchor"];
   readonly chatThreads: readonly ComposerChatThreadSuggestion[];
-  /** Project artifacts are still loading below the rows already shown. */
+  /** Artifacts are still loading below the rows already shown. */
   readonly loading: boolean;
   readonly selectedIndex: number;
   readonly onSelectChatThread: (

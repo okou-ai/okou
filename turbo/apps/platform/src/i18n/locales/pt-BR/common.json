@@ -593,13 +593,6 @@
       "standalone": "Nó independente",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Nenhuma permissão ativa",
-      "error": "Não foi possível carregar as permissões",
-      "noActions": "Nenhuma ação permitida sem aprovação",
-      "noResults": "Nenhum conector ou dispositivo correspondente",
-      "search": "Pesquisar"
-    },
     "dates": {
       "today": "Hoje, {{date}}",
       "yesterday": "Ontem, {{date}}"
@@ -669,7 +662,7 @@
       "timeRangeLabel": "Período",
       "typeAriaLabel": "Tipo"
     },
-    "loadMore": "Carregar mais",
+    "nextPage": "Próxima página",
     "outcomes": {
       "denied": "Negado",
       "failure": "Falhou",
@@ -680,6 +673,7 @@
       "default": "padrão",
       "deny": "negar"
     },
+    "previousPage": "Página anterior",
     "states": {
       "clearFilters": "Limpar filtros",
       "emptyDescription": "Quando você conectar uma conta ou um dispositivo ou conceder uma permissão, isso aparecerá aqui.",
@@ -695,7 +689,6 @@
     "tabs": {
       "all": "Toda a atividade",
       "connectors": "Conectores",
-      "permissions": "Permissões atuais",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -1714,8 +1707,7 @@
       "followupAcceptLabel": "Aceitar",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Usar",
-      "mentionArtifactHint": "Buscar conversas, projetos e artefatos…",
-      "mentionComputersHint": "Buscar conversas, projetos e computadores…",
+      "mentionComputersHint": "Buscar conversas, artefatos e computadores…",
       "message": "Mensagem",
       "modelForThisChat": "Modelo para este chat",
       "presentationFormat": {
@@ -5819,7 +5811,7 @@
         "expiredTitle": "A exportação anterior expirou",
         "failedDescription": "Não foi possível concluir a exportação.",
         "failedTitle": "Não foi possível concluir a exportação",
-        "preparingDescription": "Isso pode levar alguns minutos. Você pode deixar esta página aberta.",
+        "preparingDescription": "Isso pode levar alguns minutos. Atualize a página para conferir o andamento.",
         "preparingTitle": "Preparando sua exportação",
         "rateLimitedFallback": "Você poderá iniciar outra exportação após o fim do período de espera.",
         "rateLimitedTitle": "Exportação solicitada recentemente",

@@ -12,7 +12,6 @@ export type ComposerChatThreadSuggestion =
       readonly kind?: undefined;
       readonly id: string;
       readonly title: string;
-      readonly project?: boolean;
       readonly sourceProject?: Project;
     }
   | {
@@ -20,14 +19,12 @@ export type ComposerChatThreadSuggestion =
       readonly id: string;
       readonly title: string;
       readonly deviceKind?: RemoteDeviceConnectionKind;
-      readonly project?: false;
     }
   | {
       readonly kind: "artifact";
       readonly id: string;
       readonly title: string;
-      readonly project?: false;
-      readonly sourceChatThread?: {
+      readonly sourceChatThread: {
         readonly id: string;
         readonly title: string | null;
       };
@@ -36,14 +33,13 @@ export type ComposerChatThreadSuggestion =
       readonly kind: "workspace_file";
       readonly id: string;
       readonly title: string;
-      readonly project?: false;
       readonly workspaceId: string;
       readonly path: string;
       readonly entryKind: "file" | "directory";
     };
 
 /**
- * Matches kept from each suggestion source: @ mention projects, chats, computers and
+ * Matches kept from each suggestion source: @ mention chats, computers and
  * artifacts, and slash search workflows.
  */
 export const SUGGESTIONS_PER_SOURCE = 3;

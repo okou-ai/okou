@@ -64,6 +64,8 @@ function createSiteVisibilitySignals(
         fetchOptions: { cache: "no-store" },
       }),
       [200, 404],
+      undefined,
+      { showErrorToast: false },
     );
     return result.status === 200
       ? {
@@ -413,7 +415,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
     }
   });
   const cancel$ = command(({ get, set }) => {
-    set(domains.back$);
+    set(domains.stop$);
     set(editor.cancel$, get(open$));
   });
   const { visibility, people, banner, hasSettings$ } =
@@ -434,7 +436,7 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   });
   const show$ = command(async ({ get, set }, parentSignal: AbortSignal) => {
     const signal = set(resetOpenSignal$, parentSignal);
-    set(people.open$, signal);
+    set(people.reload$);
     set(open$, true);
     const hasSettings = await get(hasSettings$);
     signal.throwIfAborted();
@@ -528,7 +530,7 @@ function createHostedSiteShareScope() {
         ...(selection.artifactId ? { artifactId: selection.artifactId } : {}),
       };
       set(source$, source);
-      set(get(session$)!.domains.initialize$, signal);
+
       signal.addEventListener(
         "abort",
         () => {

@@ -1,3 +1,4 @@
+import { useLoadableSet } from "ccstate-react/experimental";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -51,16 +52,10 @@ import { now } from "../../lib/time.ts";
 import { artifactCatalogViewportRef$ } from "../../signals/artifact-deletion.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
-  artifactCatalog$,
-  artifactCatalogContent$,
-  artifactCatalogContentCollection$,
-  artifactCatalogContentIdentity$,
   artifactCatalogFirstPage$,
-  artifactCatalogIsSearchQuery$,
-  artifactCatalogPagingState$,
-  artifactCatalogQueryIdentity$,
   artifactLibraryResults$,
-  emptyArtifactLibraryContentRef$,
+  artifactLibraryContentRef$,
+  artifactLibraryContentCommitted$,
   artifactCatalogSearch$,
   artifactCatalogDirection$,
   artifactLibraryCollection$,
@@ -68,7 +63,6 @@ import {
   closeArtifactCatalogPreview$,
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
-  loadMoreArtifactCatalogNearEnd$,
   openArtifactFromTrigger$,
   reloadArtifactCatalog$,
   scrollArtifactCardIntoViewRef$,
@@ -99,7 +93,7 @@ import {
   displayMediumDateFormat$,
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 
 import {
   ArtifactCatalogCover,
@@ -545,19 +539,14 @@ function ArtifactLibraryRow({
 
 function ArtifactLibrarySearch() {
   const { t } = useTranslation();
-  const isSearchQuery = useGet(artifactCatalogIsSearchQuery$);
   const loading = useLoadableState(artifactCatalogFirstPage$) === "loading";
-  const searching = isSearchQuery && loading;
   const search = useGet(artifactCatalogSearch$);
+  const searching = search.trim() && loading;
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
   const SearchIcon = searching ? Loader2 : Search;
   const updateSearch = (value: string) => {
-    detach(
-      setSearch(value, signal),
-      Reason.DomCallback,
-      "search artifact library",
-    );
+    detach(setSearch(value, signal), Reason.DomCallback);
   };
   return (
     <div
@@ -1071,11 +1060,7 @@ function ArtifactLibraryEmpty() {
           size="sm"
           className="mt-4"
           onClick={() => {
-            detach(
-              clearFilters(signal),
-              Reason.DomCallback,
-              "clear artifact library filters",
-            );
+            clearFilters(signal);
           }}
         >
           {t(($) => {
@@ -1187,27 +1172,23 @@ function ArtifactLibraryLoading({ view }: { readonly view: LibraryView }) {
 function ArtifactLibraryArtifacts({
   scrollTargetId,
   view,
+  artifacts,
 }: {
+  readonly artifacts: readonly CatalogArtifactSignal[];
   readonly scrollTargetId?: string | null;
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
-  const results = useLastResolved(artifactLibraryResults$);
-  const contentRef = useSet(
-    results?.contentRef$ ?? emptyArtifactLibraryContentRef$,
-  );
-  const onContentCommit = useSet(
-    results?.contentCommitted$ ?? emptyArtifactLibraryContentRef$,
-  );
+  const contentRef = useSet(artifactLibraryContentRef$);
+  const onContentCommit = useSet(artifactLibraryContentCommitted$);
   const calendarDayFormat = useLastResolved(displayCalendarDayFormat$);
   const dateLabelFormat = useLastResolved(displayLongDateFormat$);
   const open = useGet(artifactCatalogSidebar.open$);
   const previewWidth = useGet(workspacePanelWidth$);
   const detail = useLastLoadable(artifactCatalogSidebar.detail$);
-  if (!results || !calendarDayFormat || !dateLabelFormat) {
+  if (!calendarDayFormat || !dateLabelFormat) {
     return null;
   }
-  const { artifacts } = results;
   const contentRevision = JSON.stringify([
     artifacts.at(-1)?.renderDetails$.id,
     view,
@@ -1297,63 +1278,6 @@ function ArtifactLibraryArtifacts({
   );
 }
 
-/** A collection switch whose results have not arrived yet. */
-function useCollectionSwitching(): boolean {
-  const loading = useLoadableState(artifactCatalogContent$) === "loading";
-  const loaded = useLastResolved(artifactCatalogContentCollection$);
-  const collection = useGet(artifactLibraryCollection$);
-  return loading && loaded !== undefined && loaded !== collection;
-}
-
-/**
- * The results on screen answer an older query that is still refetching. A
- * favorite change refreshes card statuses under the same query, so starring a
- * card is not a reload.
- */
-function useQueryReloading(): boolean {
-  const loading = useLoadableState(artifactCatalogContent$) === "loading";
-  const shown = useLastResolved(artifactCatalogContentIdentity$);
-  const current = useGet(artifactCatalogQueryIdentity$);
-  return loading && shown !== undefined && shown !== current;
-}
-
-/**
- * Keeping the last content through a refetch only holds within one collection:
- * the other collection's items, or its empty state, would be wrong content.
- * The content arrives as children, so a request state change renders this
- * gate alone.
- */
-function ArtifactLibraryCollectionGate({
-  view,
-  children,
-}: {
-  readonly view: LibraryView;
-  readonly children: ReactNode;
-}) {
-  return useCollectionSwitching() ? (
-    <ArtifactLibraryLoading view={view} />
-  ) : (
-    children
-  );
-}
-
-function ArtifactLibraryResults({
-  scrollTargetId,
-  view,
-}: {
-  readonly scrollTargetId?: string | null;
-  readonly view: LibraryView;
-}) {
-  return (
-    <ArtifactLibraryCollectionGate view={view}>
-      <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
-      {/* Inside the gate: the previous collection's "Load more" must not
-          linger under the switch skeleton. */}
-      <ArtifactLibraryPaging />
-    </ArtifactLibraryCollectionGate>
-  );
-}
-
 function ArtifactLibraryContent({
   scrollTargetId,
   view,
@@ -1362,10 +1286,10 @@ function ArtifactLibraryContent({
   readonly view: LibraryView;
 }) {
   const { t } = useTranslation();
-  const content = useLastLoadable(artifactCatalogContent$);
+  const content = useLastLoadable(artifactLibraryResults$);
+  const first = useLoadableState(artifactCatalogFirstPage$);
   const reload = useSet(reloadArtifactCatalog$);
-  const signal = useGet(pageSignal$);
-  if (content.state === "loading") {
+  if (first === "loading" || content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
   if (content.state === "hasError") {
@@ -1389,7 +1313,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            reload(signal);
+            reload();
           }}
         >
           {t(($) => {
@@ -1399,7 +1323,7 @@ function ArtifactLibraryContent({
       </div>
     );
   }
-  if (content.data === "emptyWithMore") {
+  if (!content.data.artifacts.length && content.data.nextCursor) {
     return (
       <p
         role="status"
@@ -1411,41 +1335,34 @@ function ArtifactLibraryContent({
       </p>
     );
   }
-  if (content.data === "empty") {
+  if (!content.data.artifacts.length) {
     return <ArtifactLibraryEmpty />;
   }
   return (
-    <ArtifactLibraryArtifacts scrollTargetId={scrollTargetId} view={view} />
+    <ArtifactLibraryArtifacts
+      artifacts={content.data.artifacts}
+      scrollTargetId={scrollTargetId}
+      view={view}
+    />
   );
 }
 
-function ArtifactLibraryPaging() {
+function ArtifactLibraryPaging({
+  loading,
+  failed,
+  onLoad,
+}: {
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly onLoad: () => void;
+}) {
   const { t } = useTranslation();
-  const catalog = useLastLoadable(artifactCatalog$);
-  const pagingState = useGet(artifactCatalogPagingState$);
-  const loadMore = useSet(loadMoreArtifactCatalog$);
-  const signal = useGet(pageSignal$);
-  if (catalog.state !== "hasData" || catalog.data.nextCursor === null) {
-    return null;
-  }
   return (
     <div className="flex justify-center pt-6">
-      <Button
-        variant="neutral"
-        disabled={pagingState === "loading"}
-        onClick={() => {
-          detach(
-            loadMore(signal),
-            Reason.DomCallback,
-            "load more library artifacts",
-          );
-        }}
-      >
-        {pagingState === "loading" && (
-          <Loader2 className="size-4 animate-spin" />
-        )}
+      <Button variant="neutral" disabled={loading} onClick={onLoad}>
+        {loading && <Loader2 className="size-4 animate-spin" />}
         {t(($) => {
-          return pagingState === "error"
+          return failed
             ? $.artifacts.library.retry
             : $.artifacts.library.loadMore;
         })}
@@ -1465,46 +1382,47 @@ function ArtifactLibraryScrollArea({
   readonly children: ReactNode;
 }) {
   const viewportRef = useSet(artifactCatalogViewportRef$);
-  const busy = useLoadableState(artifactCatalog$) === "loading";
-  const loaded = useLastLoadable(artifactCatalogContent$).state === "hasData";
-  const reloading = useQueryReloading();
-  const switching = useCollectionSwitching();
-  // A refetch keeps the last results on screen; dim them if it is slow, so a
-  // new tab or search reads as pending instead of silently stale.
-  const refreshing = reloading && loaded && !switching;
-  const loadMoreNearEnd = useSet(loadMoreArtifactCatalogNearEnd$);
+  const list = useLoadable(artifactLibraryResults$);
+  const [paging, loadMore] = useLoadableSet(loadMoreArtifactCatalog$);
   const signal = useGet(pageSignal$);
+  const more = list.state === "hasData" && list.data.nextCursor !== null;
+  const loading = paging.state === "loading";
+  const failed = paging.state === "hasError" && !isAbortError(paging.error);
+  const requestPage = () => {
+    detach(loadMore(signal), Reason.DomCallback, "load more library artifacts");
+  };
   return (
     <PageScrollArea
       viewportRef={viewportRef}
       tabIndex={-1}
       onScroll={(event) => {
-        detach(
-          loadMoreNearEnd(event.currentTarget, signal),
-          Reason.DomCallback,
-          "load more library artifacts",
-        );
+        const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+        if (
+          more &&
+          !loading &&
+          !failed &&
+          scrollHeight - scrollTop <= clientHeight * 3
+        ) {
+          requestPage();
+        }
       }}
-      busy={busy}
+      busy={list.state === "loading" || loading}
       className="px-4 pb-safe-or-8 pt-6 sm:px-6"
     >
-      <div
-        className={cn(
-          "mx-auto w-full max-w-[900px] motion-safe:transition-opacity motion-safe:duration-150",
-          refreshing && "opacity-60 motion-safe:delay-150",
-        )}
-      >
+      <div className="mx-auto w-full max-w-[900px]">
         {children}
+        {more && (
+          <ArtifactLibraryPaging
+            loading={loading}
+            failed={failed}
+            onLoad={requestPage}
+          />
+        )}
       </div>
     </PageScrollArea>
   );
 }
 
-/**
- * The category tabs own the selected category. The results arrive as elements
- * created by the page, so a tab change updates the tabs and their panel
- * without re-rendering every loaded card before the new results arrive.
- */
 function ArtifactLibraryTabs({
   view,
   children,
@@ -1512,6 +1430,7 @@ function ArtifactLibraryTabs({
   readonly view: LibraryView;
   readonly children: ReactNode;
 }) {
+  const collection = useGet(artifactLibraryCollection$);
   const category = useGet(selectedArtifactCatalogCategory$) ?? "all";
   const setCategory = useSet(setArtifactCatalogCategory$);
   const signal = useGet(pageSignal$);
@@ -1531,7 +1450,10 @@ function ArtifactLibraryTabs({
     >
       <ArtifactLibraryToolbar view={view} />
       <ArtifactLibraryScrollArea>
-        <TabsContent value={category}>{children}</TabsContent>
+        {/* The viewport keeps focus. A new route starts with fresh results. */}
+        <TabsContent key={`${collection}:${category}`} value={category}>
+          {children}
+        </TabsContent>
       </ArtifactLibraryScrollArea>
     </Tabs>
   );
@@ -1567,7 +1489,7 @@ export function ArtifactLibraryPage({
       }}
     >
       <ArtifactLibraryTabs view={view}>
-        <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
+        <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
       </ArtifactLibraryTabs>
       <ArtifactCatalogRowDeleteDialog />
     </main>

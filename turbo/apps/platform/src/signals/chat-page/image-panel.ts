@@ -70,7 +70,7 @@ const readGallery$ = command(
     const { candidates, shareAvailable } = gallery;
     const { threadId } = location;
     const details = createMessageArtifactDetails(threadId, "snapshot");
-    set(details.restartRequests$, signal);
+
     const entries = await Promise.allSettled(
       [...candidates].map(async ([id, item]) => {
         const artifactReads = set(details.register$, item.url);

@@ -10,7 +10,6 @@ import { referenceAccess } from "../../signals/okou-page/device-chat.ts";
 import {
   remoteDeviceDirectory$,
   deviceAccessAllowed,
-  composerRemoteDeviceClock$,
 } from "../../signals/remote-devices.ts";
 import { now } from "../../lib/time.ts";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
@@ -33,7 +32,6 @@ export function DeviceReference({
   readonly access?: ComposerSignals["folderAccess"];
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  useGet(composerRemoteDeviceClock$);
   const device = devices?.find((item) => {
     return item.id === part.deviceId;
   });

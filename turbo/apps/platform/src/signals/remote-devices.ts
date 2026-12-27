@@ -4,8 +4,6 @@ import {
   computerServicePolicy,
   currentServiceAction,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-import { delay } from "signal-timers";
-import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteDeviceAccess,
@@ -20,7 +18,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { onRef, setLoop } from "./utils.ts";
+import { onRef } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 
@@ -30,24 +28,6 @@ import {
   invalidateRemoteDeviceDirectory$,
 } from "./remote-device-directory.ts";
 export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
-// Browsers cannot schedule a single timeout beyond this delay. The open
-// composer schedules the remaining time again if the grant is still active.
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const remoteDeviceClock$ = state(0);
-export const composerRemoteDeviceClock$ = computed((get) => {
-  return get(remoteDeviceClock$);
-});
-
-export const mountComposerRemoteDeviceExpiry$ = onRef(
-  command(async ({ set }, element: HTMLTimeElement, signal: AbortSignal) => {
-    const remaining = Date.parse(element.dateTime) - now();
-    await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, remaining)), { signal });
-    signal.throwIfAborted();
-    set(remoteDeviceClock$, (tick) => {
-      return tick + 1;
-    });
-  }),
-);
 
 const renameDraft$ = state<{
   readonly deviceId: string;
@@ -432,15 +412,9 @@ export const updateRemoteDeviceAccess$ = command(
 
 export function createFolderAccess() {
   const pane$ = state<"actions" | "device">("actions");
-  const clock$ = state(0);
   return {
     pane$: computed((get) => {
       return get(pane$);
-    }),
-    time$: computed((get) => {
-      get(composerRemoteDeviceClock$);
-      get(clock$);
-      return now();
     }),
     show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
@@ -459,20 +433,10 @@ export function createFolderAccess() {
     ),
     mount$: onRef(
       command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
-        setLoop(
-          () => {
-            set(clock$, now());
-            return false;
-          },
-          30_000,
-          signal,
-          { testIntervalMs: 30_000 },
-        );
         signal.addEventListener(
           "abort",
           () => {
             set(pane$, "actions");
-            set(clock$, 0);
           },
           { once: true },
         );

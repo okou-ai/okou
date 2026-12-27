@@ -147,6 +147,11 @@ const batch$ = computed(async (get) => {
 });
 ```
 
+The Platform type-aware lint pass also runs `ccstate/no-client-in-state`.
+Keep API clients, factories and request functions that take an API client
+factory out of writable state, including request methods on a stored object.
+A closure can capture a lifetime even if the computed never mentions it.
+
 An Ably event, a successful mutation or an explicit retry can increment
 `reload$`. The view reads the result with `useLoadable`. Use `useLastLoadable`
 or `useLastResolved` to keep the last value visible while refreshing the same

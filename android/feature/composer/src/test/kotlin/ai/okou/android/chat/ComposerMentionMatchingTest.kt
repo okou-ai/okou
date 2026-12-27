@@ -42,12 +42,12 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
-    fun prefixMatchesRankAcrossBothSourcesAndTiesKeepSourceOrder() {
+    fun prefixMatchesRankAcrossChatsAndArtifactsAndTiesKeepSourceOrder() {
         val source =
             ComposerMentionSource(
-                projects =
+                artifacts =
                     listOf("A Research", "RESEARCH notes", "Research archive", "Fourth research")
-                        .map { project.copy(nameSnapshot = it) },
+                        .map { MentionTarget.Artifact(CHAT_PROJECT, it) },
                 chats =
                     listOf(
                             "Prior research",
@@ -59,51 +59,43 @@ internal class ComposerMentionMatchingTest {
                         .map { chat.copy(titleSnapshot = it) },
             )
         val matches = source.candidates("research")
-        val expected =
+        assertEquals(
             listOf(
-                "RESEARCH notes",
-                "Research archive",
                 "Research chat",
                 "research notes",
                 "Research follow-up",
+                "RESEARCH notes",
+                "Research archive",
                 "A Research",
-            )
-        assertEquals(expected, matches.map { it.target.title })
+            ),
+            matches.map { it.target.title },
+        )
         assertEquals(2..9, matches.last().match)
         assertEquals(0..7, matches.first().match)
     }
 
     @Test
-    fun chatMatchesFillAllSixSlotsWhenProjectsDoNotMatch() {
+    fun chatMatchesFillAllSixSlotsWhenArtifactsDoNotMatch() {
         val source =
             ComposerMentionSource(
-                projects = listOf(project.copy(nameSnapshot = "Planning")),
+                artifacts = listOf(MentionTarget.Artifact(CHAT_PROJECT, "Planning")),
                 chats =
                     (1..7).map { chat.copy(titleSnapshot = "Prior research $it") } +
                         chat.copy(titleSnapshot = "Research summary"),
             )
-
         val expectedList = listOf("Research summary") + (1..5).map { "Prior research $it" }
         assertEquals(expectedList, source.candidates("research").map { it.target.title })
     }
 
     @Test
-    fun emptyQuerySharesSixSlotsAndFillsAnyUnusedSlotsInEitherDirection() {
-        val projects = (1..7).map { project.copy(nameSnapshot = "Project $it") }
+    fun emptyQueryFillsUnusedArtifactSlotsWithChats() {
+        val artifacts = (1..3).map { MentionTarget.Artifact(CHAT_PROJECT, "Report $it") }
         val chats = (1..7).map { chat.copy(titleSnapshot = "Chat $it") }
-
-        for (fewerMatches in 0..3) {
-            val sparseProjects = ComposerMentionSource(projects.take(fewerMatches), chats)
+        for (count in 0..3) {
+            val source = ComposerMentionSource(artifacts.take(count), chats)
             assertEquals(
-                "$fewerMatches available Projects",
-                projects.take(fewerMatches) + chats.take(6 - fewerMatches),
-                sparseProjects.candidates("").map { it.target },
-            )
-            val sparseChats = ComposerMentionSource(projects, chats.take(fewerMatches))
-            assertEquals(
-                "$fewerMatches available Chats",
-                projects.take(6 - fewerMatches) + chats.take(fewerMatches),
-                sparseChats.candidates("").map { it.target },
+                chats.take(6 - count) + artifacts.take(count),
+                source.candidates("").map { it.target },
             )
         }
     }

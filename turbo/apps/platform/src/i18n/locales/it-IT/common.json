@@ -593,13 +593,6 @@
       "standalone": "Nodo autonomo",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Nessun permesso attivo",
-      "error": "Impossibile caricare i permessi",
-      "noActions": "Nessuna azione consentita senza approvazione",
-      "noResults": "Nessun connettore o dispositivo corrispondente",
-      "search": "Cerca"
-    },
     "dates": {
       "today": "Oggi, {{date}}",
       "yesterday": "Ieri, {{date}}"
@@ -669,7 +662,7 @@
       "timeRangeLabel": "Periodo",
       "typeAriaLabel": "Tipo"
     },
-    "loadMore": "Carica di più",
+    "nextPage": "Pagina successiva",
     "outcomes": {
       "denied": "Negato",
       "failure": "Non riuscito",
@@ -680,6 +673,7 @@
       "default": "predefinito",
       "deny": "nega"
     },
+    "previousPage": "Pagina precedente",
     "states": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "Quando colleghi un account o un dispositivo o concedi un’autorizzazione, comparirà qui.",
@@ -695,7 +689,6 @@
     "tabs": {
       "all": "Tutta l’attività",
       "connectors": "Connettori",
-      "permissions": "Permessi attuali",
       "remoteDevices": "Dispositivi remoti"
     },
     "timeRanges": {
@@ -1714,8 +1707,7 @@
       "followupAcceptLabel": "Accetta",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Usa",
-      "mentionArtifactHint": "Cerca chat, progetti e artefatti…",
-      "mentionComputersHint": "Cerca chat, progetti e computer…",
+      "mentionComputersHint": "Cerca chat, artefatti e computer…",
       "message": "Messaggio",
       "modelForThisChat": "Modello per questa chat",
       "presentationFormat": {
@@ -5819,7 +5811,7 @@
         "expiredTitle": "L'esportazione precedente è scaduta",
         "failedDescription": "Non è stato possibile completare l’esportazione.",
         "failedTitle": "L'esportazione non è terminata",
-        "preparingDescription": "L'operazione può richiedere alcuni minuti. Puoi lasciare questa pagina aperta.",
+        "preparingDescription": "L’esportazione può richiedere alcuni minuti. Aggiorna la pagina per verificarne lo stato.",
         "preparingTitle": "Preparare l'esportazione",
         "rateLimitedFallback": "Puoi avviare un'altra esportazione al termine del periodo di recupero.",
         "rateLimitedTitle": "Esportazione richiesta di recente",

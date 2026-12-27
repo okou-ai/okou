@@ -30,21 +30,15 @@ public struct ChatArtifacts: Sendable {
     public let sourceChatThread: Source
   }
 
-  /// The thread authorizes the project on the server. A move during a read must not leak
-  /// the destination project's candidates into the still-visible source menu.
-  public func mentions(threadID: String, projectID: String, keyword: String) async throws
-    -> [Mention]
-  {
+  public func mentions(keyword: String) async throws -> [Mention] {
     struct Response: Decodable, Sendable {
-      let projectId: String?
       let artifacts: [Mention]
     }
     guard keyword.utf16.count <= 500 else { return [] }
     let query = keyword.isEmpty ? [] : [URLQueryItem(name: "keyword", value: keyword)]
     let result: Response = try await client.request(
-      "/api/chat-threads/\(threadID)/artifact-mention-candidates", query: query)
+      "/api/artifact-mention-candidates", query: query)
     try Task.checkCancellation()
-    guard result.projectId == projectID else { return [] }
     return result.artifacts
   }
 

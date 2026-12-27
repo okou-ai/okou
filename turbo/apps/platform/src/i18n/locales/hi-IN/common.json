@@ -590,13 +590,6 @@
       "standalone": "स्वतंत्र नोड",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "कोई सक्रिय अनुमति नहीं है",
-      "error": "अनुमतियाँ लोड नहीं हो सकीं",
-      "noActions": "बिना मंज़ूरी के किसी भी कार्रवाई की अनुमति नहीं है",
-      "noResults": "कोई मिलता कनेक्टर या डिवाइस नहीं",
-      "search": "खोज"
-    },
     "dates": {
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
@@ -666,7 +659,7 @@
       "timeRangeLabel": "समय सीमा",
       "typeAriaLabel": "प्रकार"
     },
-    "loadMore": "और लोड करें",
+    "nextPage": "अगला पृष्ठ",
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
@@ -677,6 +670,7 @@
       "default": "डिफ़ॉल्ट",
       "deny": "अस्वीकार करें"
     },
+    "previousPage": "पिछला पृष्ठ",
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
       "emptyDescription": "जब आप कोई खाता या डिवाइस कनेक्ट करेंगे या कोई अनुमति देंगे, तो वह यहाँ दिखाई देगा।",
@@ -692,7 +686,6 @@
     "tabs": {
       "all": "सभी गतिविधियाँ",
       "connectors": "कनेक्टर्स",
-      "permissions": "मौजूदा अनुमतियाँ",
       "remoteDevices": "रिमोट डिवाइस"
     },
     "timeRanges": {
@@ -1700,8 +1693,7 @@
       "followupAcceptLabel": "स्वीकारें",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "उपयोग करें",
-      "mentionArtifactHint": "चैट, प्रोजेक्ट और आर्टिफ़ैक्ट खोजें…",
-      "mentionComputersHint": "चैट, प्रोजेक्ट और कंप्यूटर खोजें…",
+      "mentionComputersHint": "चैट, आर्टिफ़ैक्ट और कंप्यूटर खोजें…",
       "message": "संदेश",
       "modelForThisChat": "इस चैट के लिए मॉडल",
       "presentationFormat": {
@@ -5765,7 +5757,7 @@
         "expiredTitle": "पिछला निर्यात समाप्त हो गया",
         "failedDescription": "एक्सपोर्ट पूरा नहीं हो सका।",
         "failedTitle": "निर्यात ख़त्म नहीं हुआ",
-        "preparingDescription": "इसमें कुछ मिनट लग सकते हैं. आप इस पेज को खुला छोड़ सकते हैं.",
+        "preparingDescription": "इसमें कुछ मिनट लग सकते हैं। स्थिति देखने के लिए पेज रीफ़्रेश करें।",
         "preparingTitle": "आपका निर्यात तैयार किया जा रहा है",
         "rateLimitedFallback": "कूलडाउन समाप्त होने के बाद आप दूसरा निर्यात शुरू कर सकते हैं।",
         "rateLimitedTitle": "हाल ही में निर्यात का अनुरोध किया गया",

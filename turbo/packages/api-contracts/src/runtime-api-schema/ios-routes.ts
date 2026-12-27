@@ -149,6 +149,10 @@ export const iosClientContracts: readonly {
     route: artifactCatalogContract.list,
   },
   {
+    id: "ios.artifactMentionCandidatesContract.search",
+    route: artifactMentionCandidatesContract.search,
+  },
+  {
     id: "ios.artifactMentionCandidatesContract.list",
     route: artifactMentionCandidatesContract.list,
   },

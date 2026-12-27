@@ -28,7 +28,7 @@ private const val SEARCH_TAG = "composer-workflow-search"
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private val mentionPopup = hasTestTag("composer-mention-popup")
     private val mentionSearch = hasTestTag("composer-mention-search")
-    private val mentionResearch = hasContentDescription("Research, Project")
+    private val mentionProjectChat = hasContentDescription("Project chat, chat")
     private val mentionPersonal = hasContentDescription("Personal chat, chat")
 
     private fun absentTags(vararg names: String) = names.forEach { tag(it).assertDoesNotExist() }
@@ -296,21 +296,21 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun newChatFiltersAndSendsAnInlineProjectAsStructuredContent() {
+    fun newChatFiltersAndSendsAnInlineChatAsStructuredContent() {
         val app = compose.activity.application as ComposerRootApplication
         app.sendGate.countDown()
         val input = openMentionComposer()
-        input.performClick().performTextInput("Read @research later")
+        input.performClick().performTextInput("Read @project later")
         input.performTextInputSelection(TextRange(10))
-        waitExists(mentionResearch, 8_000)
+        waitExists(mentionProjectChat, 8_000)
         assertDisplayedWithout(node(mentionPopup), node(mentionPersonal))
-        node(mentionResearch).clickAndExpect { input.assertRawDraft("Read @Research later") }
+        node(mentionProjectChat).clickAndExpect { input.assertRawDraft("Read @Project chat later") }
         node(mentionPopup).assertDoesNotExist()
         sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.size == 1 } }
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
-        assertEquals(listOf("text", "project", "text"), parts.map { it.str("type") })
-        assertEquals(CHAT_PROJECT, parts[1].str("projectId"))
+        assertEquals(listOf("text", "chat_thread", "text"), parts.map { it.str("type") })
+        assertEquals(CHAT_IN_PROJECT, parts[1].str("threadId"))
     }
 
     @Test
@@ -363,21 +363,21 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun compactPickerPreservesQueryAndCaretOnBackAndSupportsSelection() {
         val input = openMentionComposer()
-        val draft = "Read @rese later"
+        val draft = "Read @proj later"
         val caret = TextRange(10)
         input.performClick().performTextInput(draft)
         input.performTextInputSelection(caret)
         waitExists(mentionSearch, 8_000)
         node(mentionPopup).assertDoesNotExist()
-        node(mentionSearch).assertIsDisplayed().assertTextContains("rese")
+        node(mentionSearch).assertIsDisplayed().assertTextContains("proj")
         pressDialogBack()
         node(mentionSearch).assertDoesNotExist()
         input.assertIsFocused().assertTextContains(draft)
         assertEquals(caret, input.selectionRange())
-        input.performTextReplacement("@rese")
-        awaitMatch(inDialog(mentionResearch), 8_000).performClick()
+        input.performTextReplacement("@proj")
+        awaitMatch(inDialog(mentionProjectChat), 8_000).performClick()
         node(mentionSearch).assertDoesNotExist()
-        input.assertRawDraft("@Research ")
+        input.assertRawDraft("@Project chat ")
     }
 
     private fun acceptRemoteMention(
@@ -411,7 +411,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val draft = "Compare Report"
         val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, "Report")
         val binding = ComposerInlineMention(8, draft.length, artifact)
-        val input = acceptRemoteMention("@re", mentionResearch, draft, binding, mentionPopup)
+        val input = acceptRemoteMention("@pr", mentionProjectChat, draft, binding, mentionPopup)
         val model = checkNotNull(editor)
         input.assertRawDraft(draft)
         input
@@ -530,15 +530,15 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     private fun verifyVisibleMention(dark: Boolean) {
         val input = openMentionComposer()
-        input.performClick().performTextInput("@rese")
-        waitExists(mentionResearch, 8_000)
+        input.performClick().performTextInput("@proj")
+        waitExists(mentionProjectChat, 8_000)
         // iOS suggestion rows: a body line with 8 dp above and below, never under the 48 dp target.
-        node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        node(mentionResearch).performClick()
-        input.assertIsDisplayed().assertRawDraft("@Research ")
+        node(mentionProjectChat).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        node(mentionProjectChat).performClick()
+        input.assertIsDisplayed().assertRawDraft("@Project chat ")
         val text = input.textLayoutResult().layoutInput.text
         assertTrue(text.text.contains("Project"))
-        assertTrue(text.text.contains("Research"))
+        assertTrue(text.text.contains("Chat"))
         val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         assertEquals(Color.Unspecified, span.item.background)
@@ -546,14 +546,14 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         assertEquals(FontWeight.Medium, span.item.fontWeight)
         val fill = colors.primaryContainer
         assertTrue(input.pixels().containsColor(fill, tolerance = .01f))
-        input.performTextInputSelection(TextRange(0, "@Research ".length))
+        input.performTextInputSelection(TextRange(0, "@Project chat ".length))
         val selected = colors.primary.copy(alpha = if (dark) .20f else .30f).compositeOver(fill)
         assertTrue(input.pixels().containsColor(selected, tolerance = .01f))
         val ink = span.item.color.luminance()
         val background = selected.luminance()
         val contrast = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)
         assertTrue("Selected reference text contrast was $contrast", contrast >= 4.5f)
-        input.assertRawDraft("@Research ")
+        input.assertRawDraft("@Project chat ")
     }
 
     private fun openMentionComposer(name: String = "New Message"): SemanticsNodeInteraction {

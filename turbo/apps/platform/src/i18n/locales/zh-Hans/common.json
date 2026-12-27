@@ -590,13 +590,6 @@
       "standalone": "独立节点",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "暂无生效中的权限",
-      "error": "无法加载权限",
-      "noActions": "所有操作均需批准或已被禁止",
-      "noResults": "没有匹配的连接器或设备",
-      "search": "搜索"
-    },
     "dates": {
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
@@ -666,7 +659,7 @@
       "timeRangeLabel": "时间范围",
       "typeAriaLabel": "类型"
     },
-    "loadMore": "加载更多",
+    "nextPage": "下一页",
     "outcomes": {
       "denied": "已拒绝",
       "failure": "失败",
@@ -677,6 +670,7 @@
       "default": "默认",
       "deny": "拒绝"
     },
+    "previousPage": "上一页",
     "states": {
       "clearFilters": "清除筛选",
       "emptyDescription": "连接账号或设备、允许权限后，记录会显示在这里。",
@@ -692,7 +686,6 @@
     "tabs": {
       "all": "全部活动",
       "connectors": "连接器",
-      "permissions": "当前权限",
       "remoteDevices": "远程设备"
     },
     "timeRanges": {
@@ -1695,8 +1688,7 @@
       "followupAcceptLabel": "采用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使用",
-      "mentionArtifactHint": "搜索聊天、项目或产物…",
-      "mentionComputersHint": "搜索聊天、项目或电脑…",
+      "mentionComputersHint": "搜索聊天、产物或电脑…",
       "message": "消息",
       "modelForThisChat": "本次对话使用的模型",
       "presentationFormat": {
@@ -5737,7 +5729,7 @@
         "expiredTitle": "上次导出已过期",
         "failedDescription": "导出未能完成。",
         "failedTitle": "导出未完成",
-        "preparingDescription": "这可能需要几分钟。你可以让这个页面一直开着。",
+        "preparingDescription": "导出可能需要几分钟。请稍后刷新页面查看进度。",
         "preparingTitle": "正在准备导出",
         "rateLimitedFallback": "冷却结束后可以再次导出。",
         "rateLimitedTitle": "最近已请求过导出",

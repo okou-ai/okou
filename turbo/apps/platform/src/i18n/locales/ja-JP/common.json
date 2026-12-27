@@ -590,13 +590,6 @@
       "standalone": "スタンドアロンノード",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "有効な権限はありません",
-      "error": "権限を読み込めませんでした",
-      "noActions": "承認なしで実行できる操作はありません",
-      "noResults": "一致するコネクターまたはデバイスがありません",
-      "search": "検索"
-    },
     "dates": {
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
@@ -666,7 +659,7 @@
       "timeRangeLabel": "期間",
       "typeAriaLabel": "種類"
     },
-    "loadMore": "さらに読み込む",
+    "nextPage": "次のページ",
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
@@ -677,6 +670,7 @@
       "default": "デフォルト",
       "deny": "拒否"
     },
+    "previousPage": "前のページ",
     "states": {
       "clearFilters": "フィルターをクリア",
       "emptyDescription": "アカウントやデバイスを接続したり権限を許可したりすると、ここに表示されます。",
@@ -692,7 +686,6 @@
     "tabs": {
       "all": "すべてのアクティビティ",
       "connectors": "コネクター",
-      "permissions": "現在の権限",
       "remoteDevices": "リモートデバイス"
     },
     "timeRanges": {
@@ -1695,8 +1688,7 @@
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "使う",
-      "mentionArtifactHint": "チャット、プロジェクト、成果物を検索…",
-      "mentionComputersHint": "チャット、プロジェクト、コンピューターを検索…",
+      "mentionComputersHint": "チャット、成果物、コンピューターを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "presentationFormat": {
@@ -5737,7 +5729,7 @@
         "expiredTitle": "前回のエクスポートの有効期限が切れました",
         "failedDescription": "エクスポートを完了できませんでした。",
         "failedTitle": "エクスポートが完了しませんでした",
-        "preparingDescription": "これには数分かかる場合があります。このページは開いたままにしておいても構いません。",
+        "preparingDescription": "数分かかる場合があります。ページを再読み込みすると進捗を確認できます。",
         "preparingTitle": "エクスポートの準備",
         "rateLimitedFallback": "クールダウンが終了したら、別のエクスポートを開始できます。",
         "rateLimitedTitle": "最近リクエストされたエクスポート",

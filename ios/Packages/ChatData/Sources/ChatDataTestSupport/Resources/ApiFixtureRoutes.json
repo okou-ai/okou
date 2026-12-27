@@ -1,6 +1,15 @@
 [
 {
   "operations": [
+    {"method":"GET","path":"/api/artifact-mention-candidates","query":1}
+  ],
+  "rules": [
+    {"maxLength":500,"types":["string"]},
+    {"properties":{"keyword":0},"types":["object"]}
+  ]
+},
+{
+  "operations": [
     {"method":"GET","path":"/api/artifact-references/:reference","pathParams":1,"query":3}
   ],
   "rules": [

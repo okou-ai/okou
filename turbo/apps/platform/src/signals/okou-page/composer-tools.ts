@@ -50,7 +50,7 @@ function createComposerToolsSignals(
     };
   }
   return {
-    startDiscovery$: catalog.startDiscovery$,
+    reloadCatalog$: catalog.reload$,
     imageGeneration: tools.imageGeneration,
     webSearch: withReceipt(tools.webSearch),
     dataFamilies$: computed(async (get) => {
@@ -100,7 +100,7 @@ export const startComposerToolsDiscovery$ = command(
     }
     tools.assertCurrent();
     set(reloadDisabledPaidTools$);
-    set(tools.startDiscovery$, signal);
+    set(tools.reloadCatalog$);
   },
 );
 

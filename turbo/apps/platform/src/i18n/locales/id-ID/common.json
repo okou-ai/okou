@@ -590,13 +590,6 @@
       "standalone": "Node mandiri",
       "vnc": "VNC"
     },
-    "current": {
-      "empty": "Tidak ada izin aktif",
-      "error": "Gagal memuat izin",
-      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan",
-      "noResults": "Tidak ada konektor atau perangkat yang cocok",
-      "search": "Cari"
-    },
     "dates": {
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
@@ -666,7 +659,7 @@
       "timeRangeLabel": "Rentang waktu",
       "typeAriaLabel": "Jenis"
     },
-    "loadMore": "Muat lebih banyak",
+    "nextPage": "Halaman berikutnya",
     "outcomes": {
       "denied": "Ditolak",
       "failure": "Gagal",
@@ -677,6 +670,7 @@
       "default": "default",
       "deny": "tolak"
     },
+    "previousPage": "Halaman sebelumnya",
     "states": {
       "clearFilters": "Hapus filter",
       "emptyDescription": "Saat kamu menghubungkan akun atau perangkat atau memberikan izin, catatannya akan muncul di sini.",
@@ -692,7 +686,6 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
-      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {
@@ -1695,8 +1688,7 @@
       "followupAcceptLabel": "Terima",
       "followupTabLabel": "Tab",
       "followupTouchLabel": "Gunakan",
-      "mentionArtifactHint": "Cari chat, proyek, dan artefak…",
-      "mentionComputersHint": "Cari chat, proyek, dan komputer…",
+      "mentionComputersHint": "Cari chat, artefak, dan komputer…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "presentationFormat": {
@@ -5737,7 +5729,7 @@
         "expiredTitle": "Ekspor sebelumnya kedaluwarsa",
         "failedDescription": "Ekspor tidak dapat diselesaikan.",
         "failedTitle": "Ekspor tidak selesai",
-        "preparingDescription": "Ini bisa memakan waktu beberapa menit. Anda dapat membiarkan halaman ini tetap terbuka.",
+        "preparingDescription": "Proses ini mungkin memerlukan beberapa menit. Muat ulang halaman untuk memeriksa statusnya.",
         "preparingTitle": "Menyiapkan ekspor Anda",
         "rateLimitedFallback": "Anda dapat memulai ekspor lain setelah masa tunggu berakhir.",
         "rateLimitedTitle": "Ekspor baru saja diminta",

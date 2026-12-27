@@ -10,48 +10,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   actionsForAuditType,
   AUDIT_TIME_RANGES,
-  formatConnectorSlug,
   formatShortId,
   parseAuditActionFilter,
-  parseResourceKey,
   type AuditActionFilter,
   type AuditFilters,
-  type AuditResourceOption,
+  combineResourceOptions,
   type AuditTimeRange,
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  auditPermissionQuery$,
-  setAuditPermissionQuery$,
-} from "../../signals/audit-page/audit-permissions.ts";
-import {
-  setAuditActionFilter$,
-  setAuditResourceFilter$,
-  setAuditRunFilter$,
-  setAuditTimeRange$,
-  selectAuditTab$,
-  showAuditPermissions$,
+  type AuditFilterChange,
+  auditResourceEvents$,
 } from "../../signals/audit-page/audit-page-signals.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { SearchField } from "../okou-page/search-field.tsx";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
-  auditDeviceFallback,
   auditFilterActionLabel,
   auditFilterResourceLabel,
   auditTimeRangeText,
 } from "./audit-labels.ts";
-import {
-  AUDIT_PERMISSION_SEARCH_ID,
-  runAuditCommand,
-} from "./audit-shared.tsx";
 
 // Every filter shows its value, so the row says what is filtered without a
 // count or a second row to open.
@@ -67,43 +49,22 @@ function isAuditTypeFilter(value: unknown): value is AuditTypeFilter {
   return value === "all" || value === "connector" || value === "remote_device";
 }
 
-function resolveSelectedResourceLabel(
-  resourceKey: string,
-  options: readonly AuditResourceOption[],
-  allLabel: string,
-  fallbackConnector: string,
-): string {
-  if (resourceKey === "all") {
-    return allLabel;
-  }
-  const matched = options.find((option) => {
-    return option.key === resourceKey;
-  });
-  if (matched) {
-    return auditFilterResourceLabel(matched);
-  }
-  const parsed = parseResourceKey(resourceKey);
-  if (!parsed) {
-    return allLabel;
-  }
-  if (parsed.kind === "connector") {
-    return formatConnectorSlug(parsed.value);
-  }
-  return parsed.kind === "remote_device"
-    ? auditDeviceFallback(parsed.value)
-    : `${fallbackConnector} ${formatShortId(parsed.value, 4)}`;
-}
+type ChangeFilter = (change: AuditFilterChange) => void;
 
-function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
+function TimeRangeSelect({
+  value,
+  onChange,
+}: {
+  readonly value: AuditTimeRange;
+  readonly onChange: ChangeFilter;
+}) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setTimeRange = useSet(setAuditTimeRange$);
   return (
     <Select
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue !== null && isAuditTimeRange(nextValue)) {
-          runAuditCommand(setTimeRange(nextValue, pageSignal));
+          onChange({ timeRange: nextValue });
         }
       }}
     >
@@ -132,15 +93,15 @@ function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
 }
 
 function ActionFilterSelect({
+  onChange,
   value,
   availableActions,
 }: {
+  readonly onChange: ChangeFilter;
   readonly value: AuditActionFilter;
   readonly availableActions: readonly AuditAction[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setAction = useSet(setAuditActionFilter$);
   const allLabel = t(($) => {
     return $.auditHistory.filters.allEvents;
   });
@@ -152,9 +113,7 @@ function ActionFilterSelect({
         if (nextValue === null) {
           return;
         }
-        runAuditCommand(
-          setAction(parseAuditActionFilter(nextValue), pageSignal),
-        );
+        onChange({ action: parseAuditActionFilter(nextValue) });
       }}
     >
       <SelectTrigger
@@ -183,33 +142,40 @@ function ActionFilterSelect({
 }
 
 function ResourceFilterSelect({
-  value,
-  options,
+  onChange,
+  filters,
 }: {
-  readonly value: string;
-  readonly options: readonly AuditResourceOption[];
+  readonly onChange: ChangeFilter;
+  readonly filters: AuditFilters;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setResource = useSet(setAuditResourceFilter$);
-  const allLabel = t(($) => {
-    return $.auditHistory.filters.allResources;
-  });
-  const selectedLabel = resolveSelectedResourceLabel(
-    value,
-    options,
-    allLabel,
+  const value = filters.resource;
+  const events = useLastResolved(auditResourceEvents$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const options = combineResourceOptions(
+    events ?? [],
+    devices ?? [],
+    filters,
     t(($) => {
       return $.auditHistory.fallbacks.connector;
     }),
   );
-
+  const allLabel = t(($) => {
+    return $.auditHistory.filters.allResources;
+  });
+  const selected = options.find((option) => {
+    return option.key === value?.key;
+  });
   return (
     <Select
-      value={value}
-      onValueChange={(nextValue) => {
-        if (nextValue !== null) {
-          runAuditCommand(setResource(nextValue, pageSignal));
+      value={value?.key ?? "all"}
+      onValueChange={(key) => {
+        if (key !== null) {
+          const resource =
+            options.find((option) => {
+              return option.key === key;
+            }) ?? null;
+          onChange({ resource });
         }
       }}
     >
@@ -220,7 +186,13 @@ function ResourceFilterSelect({
         })}
         className={FILTER_TRIGGER_CLASS}
       >
-        <SelectValue className="min-w-0 truncate">{selectedLabel}</SelectValue>
+        <SelectValue className="min-w-0 truncate">
+          {selected
+            ? auditFilterResourceLabel(selected)
+            : value
+              ? formatShortId(value.id)
+              : allLabel}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         <SelectItem value="all">{allLabel}</SelectItem>
@@ -261,39 +233,12 @@ function ScopedFilterChip({
   );
 }
 
-// Current permissions has no activity filters, so its search takes their place
-// at the end of the row, and a line of its own once the row runs short. It
-// rolls out behind its own switch; without the field the query stays empty.
-function PermissionSearch() {
-  const { t } = useTranslation();
-  const enabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.AuditPermissionSearch
-    ] === true;
-  const query = useGet(auditPermissionQuery$);
-  const setQuery = useSet(setAuditPermissionQuery$);
-  if (!enabled) {
-    return null;
-  }
-  return (
-    <SearchField
-      id={AUDIT_PERMISSION_SEARCH_ID}
-      label={t(($) => {
-        return $.auditHistory.current.search;
-      })}
-      value={query}
-      onChange={setQuery}
-      className="w-full @3xl:ml-auto @3xl:w-56"
-    />
-  );
-}
-
 function AuditSegment({
   value,
   label,
   compact,
 }: {
-  readonly value: AuditTypeFilter | "permissions";
+  readonly value: AuditTypeFilter;
   readonly label: string;
   readonly compact: string;
 }) {
@@ -306,19 +251,13 @@ function AuditSegment({
 }
 
 export function AuditToolbar({
-  permissionsEnabled,
+  onChange,
   filters,
-  resourceOptions,
 }: {
-  readonly permissionsEnabled: boolean;
+  readonly onChange: ChangeFilter;
   readonly filters: AuditFilters;
-  readonly resourceOptions: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const selectTab = useSet(selectAuditTab$);
-  const permissions = useGet(showAuditPermissions$) && permissionsEnabled;
-  const setRun = useSet(setAuditRunFilter$);
 
   return (
     <div className="@container flex flex-col gap-3">
@@ -326,10 +265,10 @@ export function AuditToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 overflow-x-auto [scrollbar-width:none] @max-xl:w-full">
           <SegmentControl
-            value={permissions ? "permissions" : filters.type}
+            value={filters.type}
             onValueChange={(value) => {
-              if (value === "permissions" || isAuditTypeFilter(value)) {
-                runAuditCommand(selectTab(value, pageSignal));
+              if (isAuditTypeFilter(value)) {
+                onChange({ type: value });
               }
             }}
             aria-label={t(($) => {
@@ -360,36 +299,19 @@ export function AuditToolbar({
                 return $.auditHistory.compactTabs.devices;
               })}
             />
-            {permissionsEnabled && (
-              <AuditSegment
-                value="permissions"
-                label={t(($) => {
-                  return $.auditHistory.tabs.permissions;
-                })}
-                compact={t(($) => {
-                  return $.auditHistory.detail.permissions;
-                })}
-              />
-            )}
           </SegmentControl>
         </div>
-        {permissions ? (
-          <PermissionSearch />
-        ) : (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
-            <TimeRangeSelect value={filters.timeRange} />
-            <ActionFilterSelect
-              value={filters.action}
-              availableActions={actionsForAuditType(filters.type)}
-            />
-            <ResourceFilterSelect
-              value={filters.resourceKey}
-              options={resourceOptions}
-            />
-          </div>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
+          <TimeRangeSelect onChange={onChange} value={filters.timeRange} />
+          <ActionFilterSelect
+            onChange={onChange}
+            value={filters.action}
+            availableActions={actionsForAuditType(filters.type)}
+          />
+          <ResourceFilterSelect onChange={onChange} filters={filters} />
+        </div>
       </div>
-      {!permissions && filters.runId !== null && (
+      {filters.runId !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <ScopedFilterChip
             label={t(
@@ -402,7 +324,7 @@ export function AuditToolbar({
               return $.auditHistory.filters.clearRunFilter;
             })}
             onClear={() => {
-              runAuditCommand(setRun(null, pageSignal));
+              onChange({ runId: null });
             }}
           />
         </div>

@@ -5,28 +5,13 @@ import type {
   UpdateUserPreferencesRequest,
   UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
-import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
+import { authenticatedSessionGuard$, clerk$ } from "../../auth.ts";
+import { apiClient$ } from "../../api-client.ts";
 import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fallback.ts";
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
 
-type WorkspacePreferences = ReturnType<typeof workspacePreferences>;
-
-interface ConfirmedPreferences {
-  readonly client: ApiClientFactory;
-  readonly initialRead: Promise<WorkspacePreferences>;
-  readonly fields: Partial<WorkspacePreferences>;
-}
-
-interface PendingPreferenceSaves {
-  readonly client: ApiClientFactory;
-  readonly writes: readonly ReadonlySet<string>[];
-  readonly reconcile: boolean;
-}
-
-const confirmedPreferences$ = state<ConfirmedPreferences | null>(null);
-const pendingPreferenceSaves$ = state<PendingPreferenceSaves | null>(null);
-const preferenceReadRevision$ = state(0);
+const preferenceReload$ = state(0);
 
 function initialTimezone(): string {
   // eslint-disable-next-line no-restricted-syntax -- 20261202: locale-formatters imports this module, so its browser zone would be an import cycle.
@@ -50,99 +35,69 @@ function workspacePreferences(preferences: UserPreferences) {
   if (timezone === null || !isValidTimeZone(timezone) || locale === null) {
     throw new Error("Preferences returned an uninitialized state");
   }
-  return {
-    timezone,
-    locale,
-    supportedLocales: preferences.supportedLocales,
-    sendMode: preferences.sendMode,
-    cloudBrowserEnabledByDefault: preferences.cloudBrowserEnabledByDefault,
-    theme: preferences.theme,
-    colorTheme: preferences.colorTheme,
-    presentationFormat: preferences.presentationFormat,
-    forYouCoverId: preferences.forYouCoverId,
-    debugRunUntil: preferences.debugRunUntil,
-  };
+  return { ...preferences, timezone, locale };
 }
 
-const initialUserPreferences$ = computed(async (get) => {
-  get(preferenceReadRevision$);
-  const createClient = get(apiClient$);
-  const client = createClient(userPreferencesContract);
+const readPreferences$ = computed(async (get) => {
+  get(preferenceReload$);
+  const client = get(apiClient$)(userPreferencesContract);
   const result = await accept(client.get(), [200, 409]);
-  if (result.status === 200 && result.body.memoryInitialized) {
-    return workspacePreferences(result.body);
-  }
-  const initialized = await accept(
-    client.initialize({
-      body: { timezone: initialTimezone(), locale: initialLocale() },
-    }),
-    [200],
-  );
-  return workspacePreferences(initialized.body);
+  return result.status === 200 && result.body.memoryInitialized
+    ? workspacePreferences(result.body)
+    : null;
 });
+
+// A first visit can use the initialization response without another GET.
+const initialized$ = state<ReturnType<typeof workspacePreferences> | null>(
+  null,
+);
+
+export const initializeUserPreferences$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const clerk = await get(clerk$);
+    signal.throwIfAborted();
+    if (!clerk.user || !clerk.organization) {
+      return;
+    }
+    const preferences = await get(readPreferences$);
+    signal.throwIfAborted();
+    if (preferences) {
+      return;
+    }
+    const client = get(apiClient$)(userPreferencesContract);
+    const initialized = await accept(
+      client.initialize({
+        body: { timezone: initialTimezone(), locale: initialLocale() },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(initialized$, workspacePreferences(initialized.body));
+  },
+);
 
 export const userPreferences$ = computed(async (get) => {
-  const client = get(apiClient$);
-  const confirmed = get(confirmedPreferences$);
-  const initialRead = get(initialUserPreferences$);
-  const initial = await initialRead;
-  return confirmed?.client === client && confirmed.initialRead === initialRead
-    ? { ...initial, ...confirmed.fields }
-    : initial;
+  const preferences = get(initialized$) ?? (await get(readPreferences$));
+  if (!preferences) {
+    throw new Error("Workspace preferences have not been initialized");
+  }
+  return preferences;
 });
 
-function confirmedFields(
-  update: UpdateUserPreferencesRequest,
-  result: UserPreferences,
-): Partial<WorkspacePreferences> {
-  const timezone = update.timezone === undefined ? undefined : result.timezone;
-  const locale = update.locale === undefined ? undefined : result.locale;
-  if (timezone === null || locale === null) {
-    throw new Error("Preference write response omitted a written value");
-  }
-  if (
-    update.presentationFormat !== undefined &&
-    result.presentationFormat !== update.presentationFormat
-  ) {
-    throw new Error("Presentation format write was not confirmed");
-  }
-  if (update.debugRunDuration !== undefined && !result.debugRunUntil) {
-    throw new Error("Debug logging deadline was not confirmed");
-  }
-  // Other fields in the response may come from a pre-write snapshot.
-  return {
-    ...(timezone !== undefined && { timezone }),
-    ...(locale !== undefined && { locale }),
-    ...(update.sendMode !== undefined && { sendMode: result.sendMode }),
-    ...(update.cloudBrowserEnabledByDefault !== undefined && {
-      cloudBrowserEnabledByDefault: result.cloudBrowserEnabledByDefault,
-    }),
-    ...(update.theme !== undefined && { theme: result.theme }),
-    ...(update.colorTheme !== undefined && { colorTheme: result.colorTheme }),
-    ...(update.presentationFormat !== undefined && {
-      presentationFormat: result.presentationFormat,
-    }),
-    ...(update.forYouCoverId !== undefined && {
-      forYouCoverId: result.forYouCoverId,
-    }),
-    ...(update.debugRunDuration !== undefined && {
-      debugRunUntil: result.debugRunUntil,
-    }),
-  };
-}
-
-export const updateUserPreferenceWithOptions$ = command(
+export const updateUserPreference$ = command(
   async (
     { get, set },
     update: UpdateUserPreferencesRequest,
-    options: { assertCurrent?: () => void; showErrorToast?: boolean },
     signal: AbortSignal,
   ) => {
+    const format = update.presentationFormat;
+    const assertCurrent =
+      format === undefined ? undefined : await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
-    const createClient = get(apiClient$);
-    const initialRead = get(initialUserPreferences$);
-    const assertCurrent = options.assertCurrent;
-    const client = createClient(userPreferencesContract, {
+    assertCurrent?.();
+    const client = get(apiClient$)(userPreferencesContract, {
       getTokenGuard:
         assertCurrent &&
         (() => {
@@ -150,88 +105,23 @@ export const updateUserPreferenceWithOptions$ = command(
           return assertCurrent;
         }),
     });
-    const fields = Object.entries(update).flatMap(([key, value]) => {
-      return value === undefined ? [] : [key];
+    const saved = await accept(
+      client.update({ body: update, fetchOptions: { signal } }),
+      [200],
+      signal,
+      { showErrorToast: format === undefined },
+    );
+    signal.throwIfAborted();
+    assertCurrent?.();
+    if (format !== undefined && saved.body.presentationFormat !== format) {
+      throw new Error("Presentation format write was not confirmed");
+    }
+    if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
+      throw new Error("Debug logging deadline was not confirmed");
+    }
+    set(initialized$, null);
+    set(preferenceReload$, (value) => {
+      return value + 1;
     });
-    const write = new Set(fields);
-    const pending = get(pendingPreferenceSaves$);
-    const scoped = pending?.client === createClient ? pending : null;
-    const writes = scoped?.writes ?? [];
-    set(pendingPreferenceSaves$, {
-      client: createClient,
-      writes: [...writes, write],
-      reconcile:
-        Boolean(scoped?.reconcile) ||
-        writes.some((other) => {
-          return fields.some((field) => {
-            return other.has(field);
-          });
-        }),
-    });
-
-    const save = (async () => {
-      const saved = await accept(
-        client.update({
-          body: update,
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: options.showErrorToast },
-      );
-      signal.throwIfAborted();
-      assertCurrent?.();
-      const confirmed = confirmedFields(update, saved.body);
-      if (
-        get(apiClient$) === createClient &&
-        get(initialUserPreferences$) === initialRead
-      ) {
-        const previous = get(confirmedPreferences$);
-        set(confirmedPreferences$, {
-          client: createClient,
-          initialRead,
-          fields: {
-            ...(previous?.client === createClient &&
-            previous.initialRead === initialRead
-              ? previous.fields
-              : {}),
-            ...confirmed,
-          },
-        });
-      }
-    })();
-    await save.finally(() => {
-      const current = get(pendingPreferenceSaves$);
-      if (current?.client === createClient) {
-        const remaining = current.writes.filter((entry) => {
-          return entry !== write;
-        });
-        const reconcile =
-          current.reconcile || get(initialUserPreferences$) !== initialRead;
-        if (remaining.length > 0) {
-          set(pendingPreferenceSaves$, {
-            ...current,
-            writes: remaining,
-            reconcile,
-          });
-        } else {
-          set(pendingPreferenceSaves$, null);
-          // A refreshed baseline or competing commits need one authoritative
-          // read after all pending writes have finished.
-          if (reconcile && get(apiClient$) === createClient) {
-            set(confirmedPreferences$, null);
-            set(preferenceReadRevision$, (version) => {
-              return version + 1;
-            });
-          }
-        }
-      }
-    });
-  },
-);
-
-export const updateUserPreference$ = command(
-  ({ set }, update: UpdateUserPreferencesRequest, signal: AbortSignal) => {
-    return set(updateUserPreferenceWithOptions$, update, {}, signal);
   },
 );

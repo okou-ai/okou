@@ -86,7 +86,7 @@ function createArtifactCatalogRowDeletionScope() {
         set(activeRow$, { artifactId, trigger });
         const session = get(session$)!;
         if (change.verifyOwnership) {
-          set(session.initialize$, sessionSignal);
+          set(session.verifyOwnership$);
         }
         sessionSignal.addEventListener(
           "abort",

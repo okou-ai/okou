@@ -1,4 +1,3 @@
-/** Session credentials and server-owned results have independent lifetimes. */
 import { command, computed, state, type Command } from "ccstate";
 import { skillImportSessionsContract } from "@okouai/api-contracts/client/skill-import";
 import type { WorkflowImportSource } from "@okouai/api-contracts/contracts/workflows";
@@ -6,51 +5,42 @@ import { buildSkillImportPrompt } from "@okouai/core/skill-import-prompt";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import { rootVersion$ } from "../root-signal.ts";
 import { writeToClipboard } from "../okou-page/clipboard.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { onRef, settle } from "../utils.ts";
 
 export type SkillImportProvider = WorkflowImportSource;
 const SESSION_MIN_REMAINING_MS = 5 * 60 * 1000;
 
-interface SkillImportOptions {
-  readonly provider: SkillImportProvider | null;
+export const skillImportOwner$ = computed((get) => {
+  return { member: get(authenticatedSessionKey$), root: get(rootVersion$) };
+});
+
+interface ImportSession {
+  readonly owner: ReturnType<typeof skillImportOwner$.read>;
+  readonly provider: SkillImportProvider;
   readonly onboardingImportKey?: string;
-  readonly onPromptShown$?: Command<void, []>;
-  readonly onPromptCopied$?: Command<void, []>;
+  readonly id: string;
+  readonly expiresAt: number;
+  readonly prompt: string;
 }
 
-/** Create once in the dialog/flow's identity-scoped owner, outside render. */
-export function createSkillImportSignals(options: SkillImportOptions) {
-  const sessionVersion$ = state(0);
-  const resultsVersion$ = state(0);
-
-  const session$ = computed(async (get) => {
-    get(sessionVersion$);
-    const provider = options.provider;
-    if (!provider) {
-      throw new Error("Select an import tool");
-    }
-    const result = await accept(
-      get(apiClient$)(skillImportSessionsContract).create({
-        body: { provider, onboardingImportKey: options.onboardingImportKey },
-      }),
-      [200],
-    );
-    return {
-      id: result.body.sessionId,
-      expiresAt: Date.parse(result.body.expiresAt),
-      prompt: buildSkillImportPrompt({
-        ...result.body,
-        provider,
-        onboarding: options.onboardingImportKey !== undefined,
-      }),
-    };
+export function createSkillImportSignals(onCopied$?: Command<void, []>) {
+  const credentials$ = state<ImportSession | null | undefined>(undefined);
+  const session$ = computed((get) => {
+    const session = get(credentials$);
+    return session && session.owner !== get(skillImportOwner$)
+      ? undefined
+      : session;
   });
-
+  const resultsVersion$ = state(0);
   const imported$ = computed(async (get) => {
+    const session = get(session$);
+    if (!session) {
+      return [];
+    }
     get(resultsVersion$);
-    const session = await get(session$);
     const result = await accept(
       get(apiClient$)(skillImportSessionsContract).listSkills({
         params: { sessionId: session.id },
@@ -60,72 +50,92 @@ export function createSkillImportSignals(options: SkillImportOptions) {
     return result.body;
   });
 
-  const renewSession$ = command(({ set }) => {
-    set(sessionVersion$, (version) => {
-      return version + 1;
-    });
-  });
   const reloadImported$ = command(({ set }) => {
     set(resultsVersion$, (version) => {
       return version + 1;
     });
   });
   const copyPrompt$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const session = await get(session$);
-    signal.throwIfAborted();
+    const session = get(session$);
+    if (!session) {
+      return false;
+    }
     const copied = await writeToClipboard(session.prompt);
     signal.throwIfAborted();
-    if (copied && options.onPromptCopied$) {
-      set(options.onPromptCopied$);
+    if (copied && onCopied$) {
+      set(onCopied$);
     }
     return copied;
   });
-  const promptDisplayed$ = onRef(
-    command(({ set }, _element: HTMLPreElement, signal: AbortSignal) => {
+  const start$ = command(
+    async (
+      { get, set },
+      provider: SkillImportProvider,
+      onboardingImportKey: string | undefined,
+      signal: AbortSignal,
+    ) => {
       signal.throwIfAborted();
-      if (options.onPromptShown$) {
-        set(options.onPromptShown$);
+      const owner = get(skillImportOwner$);
+      const session = get(session$);
+      if (
+        session &&
+        session.provider === provider &&
+        session.onboardingImportKey === onboardingImportKey &&
+        session.expiresAt - now() > SESSION_MIN_REMAINING_MS
+      ) {
+        set(reloadImported$);
+      } else {
+        set(credentials$, undefined);
+        // The opener and the prompt are separate consumers. Never leave a
+        // failed issuance looking like a credential still being prepared.
+        using _issuance = {
+          [Symbol.dispose]() {
+            if (
+              !signal.aborted &&
+              owner === get(skillImportOwner$) &&
+              get(credentials$) === undefined
+            ) {
+              set(credentials$, null);
+            }
+          },
+        };
+        const { body } = await accept(
+          get(apiClient$)(skillImportSessionsContract).create({
+            body: { provider, onboardingImportKey },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+        signal.throwIfAborted();
+        if (owner !== get(skillImportOwner$)) {
+          return;
+        }
+        set(credentials$, {
+          owner,
+          provider,
+          onboardingImportKey,
+          id: body.sessionId,
+          expiresAt: Date.parse(body.expiresAt),
+          prompt: buildSkillImportPrompt({
+            ...body,
+            provider,
+            onboarding: onboardingImportKey !== undefined,
+          }),
+        });
       }
-    }),
+      set(
+        setAblyInvalidationLoop$,
+        {
+          scope: "member",
+          topic: "skillImportChanged",
+          invalidations: [reloadImported$],
+        },
+        signal,
+      );
+    },
   );
-  const watch$ = command(async ({ get, set }, signal: AbortSignal) => {
-    // Closing or navigating away aborts only this subscription. A copied
-    // credential stays valid, and reopening resyncs the whole same-session list.
-    set(reloadImported$);
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "member",
-        topic: "skillImportChanged",
-        invalidations: [reloadImported$],
-      },
-      signal,
-    );
-    // Views independently read session$ and own its loading/error UI.
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const session = await settle(get(session$), signal);
-    if (
-      session.ok &&
-      session.value.expiresAt - now() <= SESSION_MIN_REMAINING_MS
-    ) {
-      set(renewSession$);
-    }
-  });
-  // The dialog's mounted content owns this subscription. Ref cleanup also
-  // handles identity/provider replacement, beyond explicit Close and Escape.
-  const dialogRef$ = onRef(
-    command(async ({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      await set(watch$, signal);
-    }),
-  );
-  return {
-    session$,
-    imported$,
-    copyPrompt$,
-    promptDisplayed$,
-    watch$,
-    dialogRef$,
-  };
+  return { session$, imported$, copyPrompt$, start$ };
 }
 
 export type SkillImportSignals = ReturnType<typeof createSkillImportSignals>;

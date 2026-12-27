@@ -8,7 +8,6 @@
     <string name="composer_mention_unavailable">일부 참조를 사용할 수 없습니다</string>
     <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, 채팅</string>
-    <string name="composer_mention_project_item">%1$s, 프로젝트</string>
     <string name="composer_suggestions_dismiss">제안 닫기</string>
     <string name="composer_chrome_profiles">Chrome 프로필</string>
     <string name="composer_chrome_apply">적용</string>
