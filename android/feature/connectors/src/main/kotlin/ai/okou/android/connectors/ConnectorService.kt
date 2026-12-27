@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest
 import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1Kind
@@ -98,8 +99,6 @@ import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVar
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant1Intent
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant2
 import ai.okou.android.api.generated.connectors.ConnectorNoAuthRequestAccountVariant2Intent
-import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackQuery
-import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackQueryResponseMode
 import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackVariant1
 import ai.okou.android.api.generated.connectors.ConnectorOauthCallbackVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant1
@@ -172,12 +171,12 @@ import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAcco
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant2Intent
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestValuesItem
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestValuesItemKind
+import ai.okou.android.api.generated.connectors.completeConnectorOauth
 import ai.okou.android.api.generated.connectors.connectorAccount
 import ai.okou.android.api.generated.connectors.connectorAccountImpact
 import ai.okou.android.api.generated.connectors.connectorAccountInspect
 import ai.okou.android.api.generated.connectors.connectorAccountPolicies
 import ai.okou.android.api.generated.connectors.connectorAccounts
-import ai.okou.android.api.generated.connectors.connectorOauthCallback
 import ai.okou.android.api.generated.connectors.connectorOauthCompletion
 import ai.okou.android.api.parseHttpsUrl
 import kotlin.time.Duration
@@ -1071,6 +1070,7 @@ class ConnectorService(
         target: ConnectorAccountTarget,
         method: ConnectorAuthMethod,
         values: Map<String, String>,
+        proof: ConnectorOAuthProof,
         allowNativeApp: Boolean = true,
     ): ConnectorAuthorization {
         reverify()
@@ -1078,7 +1078,8 @@ class ConnectorService(
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
         val id = target.connectionId
         return when (method.grantKind) {
-            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowNativeApp)
+            ConnectorAuthGrantKind.AuthCode ->
+                startAuthCode(slug, id, method.id, allowNativeApp, proof)
             ConnectorAuthGrantKind.OpenIdAuth -> {
                 val account =
                     if (id == null)
@@ -1100,6 +1101,7 @@ class ConnectorService(
                                 account,
                                 nativeCallback =
                                     ConnectorOpenIdStartRequestNativeCallback.ANDROID_HTTPS,
+                                completion = proof.binding,
                             ),
                         )
                     }
@@ -1129,6 +1131,7 @@ class ConnectorService(
                                 account,
                                 nativeCallback =
                                     ConnectorAutomaticStartRequestNativeCallback.ANDROID_HTTPS,
+                                completion = proof.binding,
                             ),
                         )
                     }
@@ -1242,10 +1245,12 @@ class ConnectorService(
     internal suspend fun startBrowserOAuthFallback(
         target: ConnectorAccountTarget,
         methodId: String,
+        proof: ConnectorOAuthProof,
     ): ConnectorAuthorization.Browser {
         val slug =
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
-        val response = requestOauthStart(slug, target.connectionId, methodId, nativeApp = null)
+        val response =
+            requestOauthStart(slug, target.connectionId, methodId, nativeApp = null, proof = proof)
         return ConnectorAuthorization.Browser(
             authorizationUrl(response.authorizationUrl),
             response.oauthAttemptId,
@@ -1257,6 +1262,7 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         allowNativeApp: Boolean,
+        proof: ConnectorOAuthProof,
     ): ConnectorAuthorization {
         val requestGoogleNative = allowNativeApp && isGoogleNativeConnector(slug)
         val requestStravaNative = allowNativeApp && isStravaNativeConnector(slug)
@@ -1266,7 +1272,7 @@ class ConnectorService(
             } else {
                 null
             }
-        val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
+        val response = requestOauthStart(slug, connectionId, methodId, nativeApp, proof)
         when (val native = response.nativeAppAuthorization) {
             null -> Unit
             is ConnectorOauthStartNativeAppAuthorizationVariant2 -> {
@@ -1317,6 +1323,7 @@ class ConnectorService(
         connectionId: String?,
         methodId: String,
         nativeApp: ConnectorOauthStartRequestNativeAppAuthorization?,
+        proof: ConnectorOAuthProof,
     ): ConnectorOauthStart {
         val account =
             if (connectionId == null)
@@ -1336,27 +1343,15 @@ class ConnectorService(
                     methodId,
                     nativeCallback = ConnectorOauthStartRequestNativeCallback.ANDROID_HTTPS,
                     nativeAppAuthorization = nativeApp,
+                    completion = proof.binding,
                     account = account,
                 ),
             )
         }
     }
 
-    internal suspend fun completeGoogleNative(slug: String, state: String, code: String) {
-        when (
-            val result =
-                transport.write(service) {
-                    connectorOauthCallback(
-                        it,
-                        slug,
-                        ConnectorOauthCallbackQuery(
-                            code = code,
-                            state = state,
-                            responseMode = ConnectorOauthCallbackQueryResponseMode.JSON,
-                        ),
-                    )
-                }
-        ) {
+    internal suspend fun completeOAuth(request: CompleteConnectorOauthRequest) {
+        when (val result = transport.write(service) { completeConnectorOauth(it, request) }) {
             is ConnectorOauthCallbackVariant1 -> Unit
             is ConnectorOauthCallbackVariant2 ->
                 throw ApiFailure.Http(
@@ -1492,6 +1487,7 @@ class ConnectorService(
     internal suspend fun startCustomOAuth(
         customConnectorId: String,
         connectionId: String?,
+        proof: ConnectorOAuthProof,
     ): CustomConnectorOAuthStartResult {
         reverify()
         val account =
@@ -1510,7 +1506,7 @@ class ConnectorService(
                     customConnectorOauthStart(
                         it,
                         customConnectorId,
-                        CustomConnectorOauthStartRequest(account),
+                        CustomConnectorOauthStartRequest(account, completion = proof.binding),
                         headerXOkouNativeConnectorCallback =
                             ApiHeaders.NATIVE_CONNECTOR_CALLBACK_ANDROID,
                     )

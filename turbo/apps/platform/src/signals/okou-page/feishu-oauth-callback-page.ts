@@ -10,7 +10,13 @@ import { apiClient$ } from "../api-client.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import { searchParams$ } from "../route.ts";
+import { setupConnectorOAuthReturnPage$ } from "../connectors-page/connector-callback-page-setup.ts";
+import {
+  stageConnectorReturn$,
+  takeConnectorProviderQuery$,
+} from "../connectors-page/connector-oauth-continuation.ts";
+import { ROUTES } from "../route-paths.ts";
+import { replacePathSilently$, searchParams$ } from "../route.ts";
 
 function searchParam(
   searchParams: URLSearchParams,
@@ -21,7 +27,7 @@ function searchParam(
 
 export const setupFeishuOAuthCallbackPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const searchParams = get(searchParams$);
+    const searchParams = set(takeConnectorProviderQuery$) ?? get(searchParams$);
     set(updatePage$, createElement(FeishuOAuthCallbackPage));
     set(
       updateDocumentTitle$,
@@ -31,6 +37,24 @@ export const setupFeishuOAuthCallbackPage$ = command(
     );
     await set(hideAppSkeleton$, signal);
 
+    // Dedicated installation callbacks carry signed state. Only managed
+    // connector starts use the opaque connector state and issue a receipt.
+    if (
+      searchParams.has("state") &&
+      !searchParams.get("state")?.includes(".")
+    ) {
+      const status = await set(
+        stageConnectorReturn$,
+        { kind: "custom" },
+        Object.fromEntries(searchParams),
+        signal,
+      );
+      if (status !== "legacy") {
+        set(replacePathSilently$, ROUTES.connectorOAuthReturn);
+        await set(setupConnectorOAuthReturnPage$, signal);
+        return;
+      }
+    }
     const client = get(apiClient$)(feishuOauthContract, {
       apiBase: "api",
     });

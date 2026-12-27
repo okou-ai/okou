@@ -116,7 +116,9 @@ class ConnectorServiceTest {
     fun oauthReceiptIsBoundToTheAttemptAndConnector() = withConnectorService { fixture, service ->
         val method = service.detail("gmail").methods.single()
         val target = ConnectorAccountTarget(Target.Builtin("gmail"), null)
-        val pending = service.start(target, method, emptyMap()) as ConnectorAuthorization.Browser
+        val pending =
+            service.start(target, method, emptyMap(), ConnectorOAuthProof())
+                as ConnectorAuthorization.Browser
         assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
         assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
         assertNull(service.oauthCompletion("gmail", pending.attemptId))
@@ -163,9 +165,14 @@ class ConnectorServiceTest {
                     runCatching {
                         val connectorAccountTarget =
                             ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null)
-                        service.start(connectorAccountTarget, method, emptyMap())
+                        service.start(
+                            connectorAccountTarget,
+                            method,
+                            emptyMap(),
+                            ConnectorOAuthProof(),
+                        )
                     },
-                    runCatching { service.startCustomOAuth(customId, null) },
+                    runCatching { service.startCustomOAuth(customId, null, ConnectorOAuthProof()) },
                     runCatching {
                         service.setCustomValues(
                             customId,

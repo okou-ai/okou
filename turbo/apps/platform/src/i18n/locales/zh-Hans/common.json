@@ -3252,6 +3252,9 @@
       "nativeConnectedAs": "已连接为 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "账号已连接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 后重试。",
+      "oauthConfirm": "仅当你以 {{user}} 的身份为工作区「{{workspace}}」发起了此连接时，才继续。",
+      "oauthRecovery": "链接可能已过期。请确认使用的是发起连接时的账号和工作区。",
+      "oauthReturn": "请回到发起连接的 App 完成授权。",
       "success": "已连接"
     },
     "card": {

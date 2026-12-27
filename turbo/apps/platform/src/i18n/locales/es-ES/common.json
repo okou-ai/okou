@@ -3316,6 +3316,9 @@
       "nativeConnectedAs": "Conectado como {{username}}. Volviendo a Okou…",
       "nativeConnectedDescription": "Tu cuenta se ha conectado. Volviendo a Okou…",
       "nativeErrorDescription": "{{error}} Vuelve a Okou para intentarlo de nuevo.",
+      "oauthConfirm": "Continúa solo si solicitaste esta conexión para {{workspace}} como {{user}}.",
+      "oauthRecovery": "Puede que el enlace haya caducado. Comprueba que usas la cuenta y el espacio de trabajo originales.",
+      "oauthReturn": "Abre la aplicación en la que iniciaste la conexión para terminar.",
       "success": "Conectado"
     },
     "card": {

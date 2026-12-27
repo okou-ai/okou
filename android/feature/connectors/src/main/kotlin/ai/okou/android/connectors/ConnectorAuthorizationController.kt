@@ -126,8 +126,8 @@ internal class ConnectorAuthorizationController(
 
     fun refreshPendingVerification() = runner.refreshPendingVerification()
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
-        runner.onNativeAuthorizationReturn(attemptId)
+    fun onNativeAuthorizationReturn(attemptId: String, ticket: String? = null): Boolean =
+        runner.onNativeAuthorizationReturn(attemptId, ticket)
 
     fun change(
         target: ConnectorAccountTarget,
@@ -208,9 +208,10 @@ internal class ConnectorAuthorizationController(
             action = ConnectorAction(target, startsAuthorization = true, addedAccount = id == null),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize) },
         ) {
+            val proof = ConnectorOAuthProof()
             when (
                 val step = runner.fenced {
-                    service.start(target, method, values, allowNativeApp)
+                    service.start(target, method, values, proof, allowNativeApp)
                 }
             ) {
                 is ConnectorAuthorization.Receipt ->
@@ -226,6 +227,11 @@ internal class ConnectorAuthorizationController(
                             is ConnectorAuthorization.External -> step.expiresIn
                             else -> OAUTH_AUTHORIZATION_WINDOW
                         }
+                    if (
+                        step is ConnectorAuthorization.Browser ||
+                            step is ConnectorAuthorization.NativeApp
+                    )
+                        runner.retainProof(proof)
                     val deadline = runner.setDeadline(duration)
                     updateAction { it.copy(authorization = step) }
                     if (step is ConnectorAuthorization.Device) {
@@ -348,9 +354,11 @@ internal class ConnectorAuthorizationController(
                 ),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
         ) {
+            val proof = ConnectorOAuthProof()
             val browser = runner.fenced {
-                service.startBrowserOAuthFallback(action.target, step.methodId)
+                service.startBrowserOAuthFallback(action.target, step.methodId, proof)
             }
+            runner.retainProof(proof)
             runner.setDeadline(OAUTH_AUTHORIZATION_WINDOW)
             updateAction {
                 it.copy(
@@ -395,7 +403,10 @@ internal class ConnectorAuthorizationController(
             onStart = { startBusyAction(action) },
             onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
         ) {
-            runner.fenced { service.completeGoogleNative(slug, step.state, trimmed) }
+            val proof = runner.takeProof() ?: throw ApiFailure.IncompatibleResponse()
+            runner.fenced {
+                service.completeOAuth(proof.google(step.attemptId, step.state, trimmed))
+            }
             runner.clearDeadline()
             updateAction {
                 it.copy(
@@ -615,6 +626,8 @@ internal class ConnectorAuthorizationController(
         if (!action.browserOpened) return
         val slug = action.target.slug ?: return
         runner.checkBrowserCompletion(
+            service = service,
+            attemptId = attemptId,
             onStart = { startBusyAction(action) },
             readCompletion = { service.oauthCompletion(slug, attemptId) },
             onReceipt = { receipt -> finishAuthorization(action.target, receipt) },

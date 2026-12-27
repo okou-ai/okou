@@ -1,5 +1,10 @@
+import {
+  confirmConnectorAuthorization$,
+  delegatedConnectorSource$,
+} from "../services/connector-oauth-confirmation.service";
 import { boundConnectorRedirect$ } from "../services/connector-oauth-return.service";
 import {
+  connectorStartUrl,
   connectorCallbackResultUrl,
   connectorNativeDirectCallbackUrl,
 } from "../services/connector-native-return";
@@ -123,6 +128,24 @@ const startBuiltinAutomaticInner$ = command(
     }
 
     const request = get(request$).raw;
+    const { completion } = body.data;
+    if (completion?.mode === "web" && completion.confirmationId) {
+      return set(
+        confirmConnectorAuthorization$,
+        {
+          id: completion.confirmationId,
+          family: "automatic",
+          authMethod: resolved.authMethodId,
+          target: { slug: params.connectorSlug },
+          account: body.data.account,
+        },
+        signal,
+      );
+    }
+    const source = completion
+      ? undefined
+      : await get(delegatedConnectorSource$);
+    signal.throwIfAborted();
     const binding = set(prepareConnectorBinding$, {
       completion: body.data.completion,
       family: "automatic",
@@ -131,10 +154,13 @@ const startBuiltinAutomaticInner$ = command(
     if (!binding.ok) {
       return binding.response;
     }
+    const completionBinding = source
+      ? ({ family: "automatic", mode: "confirmation", source } as const)
+      : binding.binding;
     const result = await set(
       startBuiltinConnectorAutomatic$,
       {
-        completionBinding: binding.binding,
+        completionBinding,
         orgId: auth.orgId,
         userId: auth.userId,
         resolved,
@@ -159,7 +185,11 @@ const startBuiltinAutomaticInner$ = command(
         status: 200 as const,
         body: {
           result: "authorization" as const,
-          authorizationUrl: result.authorizationUrl,
+          authorizationUrl: connectorStartUrl(
+            result.oauthAttemptId,
+            result.authorizationUrl,
+            completionBinding,
+          ),
           oauthAttemptId: result.oauthAttemptId,
           nativeCallbackUrl: result.nativeCallbackUrl,
           connectionId:

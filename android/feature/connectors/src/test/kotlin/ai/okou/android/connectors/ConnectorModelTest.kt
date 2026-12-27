@@ -1275,6 +1275,24 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
 internal class ConnectorNativeAuthorizationReturnTest : ConnectorModelTestFixture() {
     @Test
+    fun onlyTheMatchingLinkSubmitsTheProofAndDuplicateLinksOnlyCheckTheReceipt() =
+        withModel("gmail") { fixture, model ->
+            model.startBrowserAuth(open = true, verifyUrl = true)
+            val ticket = "t".repeat(43)
+            assertFalse(
+                model.onNativeAuthorizationReturn("99999999-9999-4999-8999-999999999999", ticket),
+            )
+            assertTrue(model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket))
+            model.onNativeAuthorizationReturn(CONNECTOR_OAUTH_ATTEMPT, ticket)
+            assertEquals(
+                CONNECTOR_GMAIL_ACCOUNT,
+                model.awaitAuthorized().action?.target?.connectionId,
+            )
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
+            assertTrue(fixture.oauthCompletionRequests.get() >= 1)
+        }
+
+    @Test
     fun nativeAuthorizationReturnWakesImmediateReceiptCheckOnlyForMatchingAttempt() =
         withModel("gmail") { fixture, model ->
             model.startBrowserAuth(open = true, verifyUrl = true)

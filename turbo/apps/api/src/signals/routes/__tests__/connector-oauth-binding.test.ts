@@ -1,5 +1,8 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { http, HttpResponse } from "msw";
 import {
   connectorOAuthCompletionContract,
@@ -50,6 +53,9 @@ const completion = setupApp({
 })(connectorOAuthCompletionContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
+);
+const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+  featureSwitchesContract,
 );
 const builtin = setupApp({ context, routes: builtinConnectorsRoutes, baseUrl })(
   builtinConnectorOauthStartContract,
@@ -215,6 +221,190 @@ function captureExchanges(challenges: string[] = []) {
   );
   return codes;
 }
+
+test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
+  const actor = owner();
+  const headers = bdd.authenticate(actor);
+  await accept(
+    switches.update({
+      headers,
+      body: {
+        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
+      },
+    }),
+    [200],
+  );
+  const request = {
+    params: { connectorSlug: "github" as const },
+    headers,
+    body: { account: { intent: "add" as const }, authMethod: "oauth" as const },
+  };
+  const { body } = await accept(
+    builtin.start({ ...request, extraHeaders: { "x-client-type": "CLI" } }),
+    [200],
+  );
+  const id = body.oauthAttemptId;
+  expect(body.authorizationUrl).toBe(
+    `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+  );
+  const preview = await accept(
+    accounts.inspect({ headers, body: { selections: [], oauthAttemptId: id } }),
+    [200],
+  );
+  expect(preview.body.pendingAuthorization?.source).toBe("cli");
+  await withMockNowForTest(now() + 16 * 60 * 1000, async () => {
+    await accept(
+      builtin.start({
+        ...request,
+        extraHeaders: { origin },
+        body: {
+          ...request.body,
+          completion: { mode: "web", confirmationId: id },
+        },
+      }),
+      [400],
+    );
+  });
+});
+
+test("only an unbound pre-upgrade attempt may use the original callback", async () => {
+  const actor = owner();
+  const { body } = await accept(
+    builtin.start({
+      headers: bdd.authenticate(actor),
+      params: { connectorSlug: "github" },
+      body: { authMethod: "oauth", account: { intent: "add" } },
+    }),
+    [200],
+  );
+  const legacy = await accept(
+    completion.submitReturn({
+      body: {
+        target: github,
+        query: { state: stateOf(body.authorizationUrl), code: randomUUID() },
+      },
+    }),
+    [409],
+  );
+  expect(legacy.headers.get("cache-control")).toBe("no-store");
+  await accept(
+    completion.submitReturn({
+      body: {
+        target: github,
+        query: { state: randomUUID(), code: randomUUID() },
+      },
+    }),
+    [400],
+  );
+});
+
+test("keeps the original iOS receipt and approves the browser once for the original owner", async () => {
+  const actor = owner();
+  const other = bdd.user();
+  const codes = captureExchanges([]);
+  const headers = bdd.authenticate(actor);
+  await accept(
+    switches.update({
+      headers,
+      body: {
+        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
+      },
+    }),
+    [200],
+  );
+  const params = { connectorSlug: "github" } as const;
+  const account = { intent: "add" } as const;
+  const started = await accept(
+    builtin.start({
+      headers,
+      extraHeaders: {
+        "x-client-type": "iOS",
+        "x-client-version": "0.105.0",
+        "x-client-distribution": "app-store",
+      },
+      params,
+      body: {
+        account,
+        authMethod: "oauth",
+        nativeCallback: "ios-https",
+        nativeAppAuthorization: "ios",
+      },
+    }),
+    [200],
+  );
+  const { oauthAttemptId: id, authorizationUrl } = started.body;
+  expect(authorizationUrl).toBe(
+    `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+  );
+  expect(started.body.nativeAppAuthorization).toBeUndefined();
+  expect(started.body.nativeCallbackUrl).toContain(id);
+  const inspect = (user: ApiTestUser) => {
+    return accept(
+      accounts.inspect({
+        headers: bdd.authenticate(user),
+        body: { selections: [], oauthAttemptId: id },
+      }),
+      [200],
+    );
+  };
+  expect((await inspect(other)).body.pendingAuthorization).toBeUndefined();
+  expect((await inspect(actor)).body.pendingAuthorization).toMatchObject({
+    target: github,
+    account,
+    source: "ios",
+    authMethod: "oauth",
+  });
+  const approve = (user: ApiTestUser) => {
+    return accept(
+      builtin.start({
+        headers: bdd.authenticate(user),
+        extraHeaders: { origin },
+        params,
+        body: {
+          account,
+          authMethod: "oauth",
+          completion: { mode: "web", confirmationId: id },
+        },
+      }),
+      [200, 400],
+    );
+  };
+  expect((await approve(other)).status).toBe(400);
+  await expect(receipt(actor, id, github)).resolves.toBeUndefined();
+  const results = await Promise.all([approve(actor), approve(actor)]);
+  expect(
+    results
+      .map((result) => {
+        return result.status;
+      })
+      .sort(),
+  ).toStrictEqual([200, 400]);
+  const approved = results.find((result) => {
+    return result.status === 200;
+  });
+  if (!approved || approved.status !== 200) {
+    throw new Error("Missing browser authorization");
+  }
+  expect(approved.body.oauthAttemptId).toBe(id);
+  expect(codes).toHaveLength(0);
+  const result = await stage(github, {
+    code: randomUUID(),
+    state: stateOf(approved.body.authorizationUrl),
+  });
+  expect(result.nativeAppReturn).toBeUndefined();
+  const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const completed = await finish(
+    actor,
+    { kind: "return", ...result },
+    { origin, cookie },
+  );
+  expect(completed.body).toMatchObject({
+    status: "success",
+    nativeAppReturn: { platform: "ios", attemptId: id },
+  });
+  await expect(receipt(actor, id, github)).resolves.toBe(id);
+  expect(codes).toHaveLength(1);
+});
 
 describe("Bound connector OAuth completion", () => {
   it("does not issue a Web proof to another origin or permit mismatched native platforms", async () => {
@@ -746,6 +936,48 @@ async function legacyJson(
     }
   }
 }
+
+test.each(["android", "ios"] as const)(
+  "keeps the %s ticket in the verified return fragment and waits for the app",
+  async (platform) => {
+    const actor = owner();
+    const { binding } = freshProof();
+    const params = { connectorSlug: "github" as const };
+    const started = await accept(
+      builtin.start({
+        headers: bdd.authenticate(actor),
+        params,
+        body: {
+          authMethod: "oauth",
+          account: { intent: "add" },
+          completion: binding,
+          nativeCallback: platform === "ios" ? "ios-https" : "android-https",
+        },
+      }),
+      [200],
+    );
+    const id = started.body.oauthAttemptId;
+    const redirect = await accept(
+      callbacks.callback({
+        params,
+        query: {
+          state: stateOf(started.body.authorizationUrl),
+          code: randomUUID(),
+        },
+      }),
+      [307],
+    );
+    const location = new URL(redirect.headers.get("location") ?? "");
+    expect(location.origin + location.pathname).toBe(
+      origin + "/native/connector-authorization",
+    );
+    expect(location.searchParams.get("attemptId")).toBe(id);
+    expect(location.searchParams.get("platform") ?? "ios").toBe(platform);
+    expect(location.searchParams.has("ticket")).toBeFalsy();
+    expect(location.hash).toMatch(/^#ticket=[A-Za-z0-9_-]{43}$/u);
+    await expect(receipt(actor, id, github)).resolves.toBeUndefined();
+  },
+);
 
 describe.each(families)("Bound %s HTTPS return", (family) => {
   it("can recover after mismatches and gives only one concurrent completion a receipt", async () => {

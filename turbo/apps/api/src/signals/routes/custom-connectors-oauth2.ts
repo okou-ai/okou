@@ -1,3 +1,7 @@
+import {
+  confirmConnectorAuthorization$,
+  delegatedConnectorSource$,
+} from "../services/connector-oauth-confirmation.service";
 import { finishBoundFeishuConnector$ } from "./feishu-oauth";
 import {
   connectorHttpsReturn,
@@ -393,6 +397,25 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (managedFeishu && "response" in managedFeishu) {
     return managedFeishu.response;
   }
+  const { completion } = body.data;
+  if (completion?.mode === "web" && completion.confirmationId) {
+    return set(
+      confirmConnectorAuthorization$,
+      {
+        id: completion.confirmationId,
+        family: "custom",
+        authMethod: "oauth",
+        target: {
+          customId: existing.id,
+          storageVersion: existing.storageVersion,
+        },
+        account: managedFeishu?.account ?? body.data.account,
+      },
+      signal,
+    );
+  }
+  const source = completion ? undefined : await get(delegatedConnectorSource$);
+  signal.throwIfAborted();
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
   const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
     get(request$).raw.headers.get("x-okou-native-connector-callback"),
@@ -408,7 +431,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const result = await set(
     startCustomConnectorOAuth2$,
     {
-      completionBinding: binding.binding,
+      completionBinding: source
+        ? { family: "custom", mode: "confirmation", source }
+        : binding.binding,
       ...scope,
       ...(managedFeishu ?? {
         connector: existing,

@@ -1,3 +1,4 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import {
   customConnectorByIdContract,
   customConnectorOAuth2Contract,
@@ -15,6 +16,14 @@ const iconDataUrl =
 
 test("an OAuth callback identifies the connected custom connector and retains its ID for refresh", async () => {
   const connector = customConnector({ displayName: "Acme API", iconDataUrl });
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ respond }) => {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Original callback" },
+      });
+    },
+  );
   context.mocks.api(customConnectorOAuth2Contract.callback, ({ respond }) => {
     return respond(200, {
       status: "success",

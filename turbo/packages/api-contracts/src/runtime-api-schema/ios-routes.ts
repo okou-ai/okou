@@ -54,7 +54,7 @@ import {
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
-import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
+import { connectorOAuthCompletionContract } from "../contracts/connector-oauth-completion";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -517,8 +517,8 @@ export const iosClientContracts: readonly {
     route: builtinConnectorOauthStartContract.start,
   },
   {
-    id: "ios.builtinConnectorsSlugCallbackContract.callback",
-    route: builtinConnectorsSlugCallbackContract.callback,
+    id: "ios.connectorOAuthCompletionContract.complete",
+    route: connectorOAuthCompletionContract.complete,
   },
   {
     id: "ios.builtinConnectorOpenIdStartContract.start",

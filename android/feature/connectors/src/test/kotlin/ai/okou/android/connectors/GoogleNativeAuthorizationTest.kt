@@ -53,7 +53,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
             val (slug, query) = fixture.googleNativeCallbackRequests.single()
             assertEquals("gmail", slug)
-            assertEquals("json", query["responseMode"])
+            assertEquals(setOf("code", "state"), query.keys)
             assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, query["state"])
             assertEquals(CONNECTOR_GOOGLE_NATIVE_CODE, query["code"])
             assertTrue(fixture.oauthCompletionRequests.get() >= 1)

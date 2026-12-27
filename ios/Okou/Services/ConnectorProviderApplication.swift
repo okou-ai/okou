@@ -221,29 +221,40 @@ enum ConnectorProviderAuthorization {
 
   static func validateCallback(_ receipt: ChatConnectorReceipt) throws {
     guard let url = receipt.nativeCallbackUrl else { return }
-    guard url.scheme == "https", let id = returnAttemptID(url),
+    guard url.scheme == "https", url.fragment == nil, let id = returnAttemptID(url),
       id == receipt.oauthAttemptId?.lowercased()
     else { throw APIClientError.invalidResponse }
   }
 
   static func returnAttemptID(_ url: URL) -> String? {
-    guard url.user == nil, url.password == nil, url.port == nil, url.fragment == nil else {
+    returnLink(url)?.attemptID
+  }
+
+  static func returnLink(_ url: URL) -> (attemptID: String, ticket: String?)? {
+    guard url.user == nil, url.password == nil, url.port == nil,
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else {
       return nil
     }
     if url.scheme == "https",
       url.host == Bundle.main.object(forInfoDictionaryKey: "ConnectorCallbackHost") as? String,
-      url.path == "/native/connector-authorization",
-      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+      components.percentEncodedPath == "/native/connector-authorization",
+      let items = components.queryItems,
       items.count == 1, items[0].name == "attemptId", let value = items[0].value,
       let id = UUID(uuidString: value)
     {
-      return id.uuidString.lowercased()
+      var ticket: String?
+      if let fragment = components.percentEncodedFragment {
+        guard fragment.wholeMatch(of: /ticket=[A-Za-z0-9_-]{43}/) != nil else { return nil }
+        ticket = String(fragment.dropFirst("ticket=".count))
+      }
+      return (id.uuidString.lowercased(), ticket)
     }
-    if url.scheme == "ai.okou.ios", url.host == "connector-authorization",
+    if url.scheme == "ai.okou.ios", url.host == "connector-authorization", url.fragment == nil,
       url.query == nil, url.pathComponents.count == 2,
       let id = UUID(uuidString: url.lastPathComponent)
     {
-      return id.uuidString.lowercased()
+      return (id.uuidString.lowercased(), nil)
     }
     return nil
   }

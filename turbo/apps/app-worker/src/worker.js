@@ -9,10 +9,7 @@ import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifa
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
 
 import { isBoundPublicPreview } from "./preview-origin.js";
-import {
-  androidConnectorCallbackApiPath,
-  nativeConnectorAuthorizationResponse,
-} from "./native-connector-authorization.js";
+import { nativeConnectorAuthorizationResponse } from "./native-connector-authorization.js";
 
 import posthogClientMetadata from "../assets/posthog-metadata.json" with { type: "json" };
 
@@ -837,10 +834,12 @@ function withAppHeaders(response, requestUrl) {
   }
   if (
     hasPrefillContinuation(requestUrl) ||
-    requestUrl.pathname === COPPER_CALLBACK_PATH ||
+    /^\/connectors\/(?:[^/]+\/callback|oauth\/(?:return|confirm))\/?$/iu.test(
+      requestUrl.pathname,
+    ) ||
+    requestUrl.pathname === "/integrations/lark/callback" ||
     isDomainConnectReturn(requestUrl) ||
-    requestUrl.pathname === "/native/connector-authorization" ||
-    androidConnectorCallbackApiPath(requestUrl) !== null
+    requestUrl.pathname === "/native/connector-authorization"
   ) {
     headers.set("Cache-Control", "no-store");
     headers.set("CDN-Cache-Control", "no-store");

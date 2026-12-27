@@ -1,3 +1,4 @@
+import { connectorNativeAppReturnUrl } from "@okouai/api-contracts/validators/connectors";
 import { randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
@@ -138,15 +139,17 @@ export const boundConnectorRedirect$ = command(
     if (result === undefined) {
       return undefined;
     }
-    const url = new URL("/connectors/oauth/return", env("APP_URL"));
+    // Cross from the API host directly to the verified app link. A second
+    // same-site navigation in Safari can stay in the browser instead.
+    const native = result?.nativeAppReturn;
+    const url = native
+      ? new URL(connectorNativeAppReturnUrl(native))
+      : new URL("/connectors/oauth/return", env("APP_URL"));
     // Fragments stay out of referrers and the next server request.
     url.hash = result
       ? new URLSearchParams({
-          attemptId: result.attemptId,
+          ...(native ? {} : { attemptId: result.attemptId }),
           ticket: result.ticket,
-          ...(result.nativeAppReturn
-            ? { platform: result.nativeAppReturn.platform }
-            : {}),
         }).toString()
       : "error=invalid_return";
     const response = connectorOAuthRedirectResponse(url.toString());

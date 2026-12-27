@@ -1,6 +1,16 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/client/connector-oauth-completion";
+import { ConnectorHandoffPage } from "../../views/okou-page/connector-authorization-page.tsx";
+import { showConnectorRecovery$ } from "./connector-authorization-page-setup.ts";
+import {
+  clearConnectorReturn$,
+  readConnectorReturn$,
+  stageConnectorReturn$,
+  takeConnectorProviderQuery$,
+} from "./connector-oauth-continuation.ts";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/client/connectors-slug-callback";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
+  connectorNativeHttpsReturnHostSchema,
   connectorNativeAppReturnSchema,
   connectorNativeAppReturnUrl,
   type ConnectorNativeAppReturn,
@@ -317,6 +327,88 @@ const showConnectorCallbackResult$ = command(
   },
 );
 
+const completeBrowserReturn$ = setupAuthPageWrapper(
+  command(async ({ get, set }, signal: AbortSignal) => {
+    const staged = set(readConnectorReturn$);
+    if (!staged || staged.platform) {
+      await set(showConnectorRecovery$, signal);
+      return;
+    }
+    const { attemptId, ticket, slug } = staged;
+    const response = await accept(
+      get(apiClient$)(connectorOAuthCompletionContract).complete({
+        body: { kind: "return", attemptId, ticket },
+        fetchOptions: { signal, credentials: "include" },
+      }),
+      [200, 400, 401, 403],
+      signal,
+    );
+    signal.throwIfAborted();
+    if (response.status !== 200) {
+      // The server deliberately does not distinguish a wrong owner from
+      // expiry. Keep the tab's original ticket during account selection.
+      await set(showConnectorRecovery$, signal);
+      return;
+    }
+    set(clearConnectorReturn$);
+    const result = response.body;
+    const label = connectorLabel(slug ?? null);
+    if (slug) {
+      set(showConnectorCallbackResult$, {
+        callbackConnectorSlug: slug,
+        connectorIcon: undefined,
+        label,
+        result,
+      });
+    } else {
+      set(updatePage$, callbackPageElement(undefined, null, label, result));
+      if (result.nativeAppReturn) {
+        window.location.assign(nativeBrowserReturnUrl(result.nativeAppReturn));
+      }
+    }
+    await set(hideAppSkeleton$, signal);
+  }),
+);
+
+export const setupConnectorOAuthReturnPage$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    const staged = set(readConnectorReturn$);
+    const host = connectorNativeHttpsReturnHostSchema.safeParse(
+      location.hostname,
+    );
+    if (!staged || (staged.platform && !host.success)) {
+      const label = connectorLabel(null);
+      set(
+        updatePage$,
+        callbackPageElement(undefined, null, label, {
+          status: "error",
+          message: i18n.t(($) => {
+            return $.connectors.callback.invalidUrl;
+          }),
+        }),
+      );
+      await set(hideAppSkeleton$, signal);
+      return;
+    }
+    if (staged.platform && host.success) {
+      const url = new URL(
+        connectorNativeAppReturnUrl({
+          platform: staged.platform,
+          attemptId: staged.attemptId,
+          httpsHost: host.data,
+        }),
+      );
+      url.hash = new URLSearchParams({ ticket: staged.ticket }).toString();
+      set(clearConnectorReturn$);
+      set(updatePage$, createElement(ConnectorHandoffPage, { href: url.href }));
+      await set(hideAppSkeleton$, signal);
+      window.location.assign(url.href);
+      return;
+    }
+    await set(completeBrowserReturn$, signal);
+  },
+);
+
 export const setupConnectorCallbackPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const integration = integrationOAuthCallbackProvider(
@@ -330,7 +422,7 @@ export const setupConnectorCallbackPage$ = command(
         : undefined,
     );
     const label = connectorLabel(callbackConnectorSlug);
-    const searchParams = get(searchParams$);
+    const searchParams = set(takeConnectorProviderQuery$) ?? get(searchParams$);
     const connectorIcon = connectorIconFromSearchParams(searchParams);
     const pathResult = resultFromPath(
       typeof params?.status === "string" ? params.status : undefined,
@@ -375,6 +467,33 @@ export const setupConnectorCallbackPage$ = command(
     }
 
     const query = Object.fromEntries(searchParams);
+    if (query.state) {
+      const status = await set(
+        stageConnectorReturn$,
+        callbackConnectorSlug === "custom"
+          ? { kind: "custom" }
+          : { kind: "builtin", connectorSlug: callbackConnectorSlug },
+        query,
+        signal,
+      );
+      if (status === "staged") {
+        set(replacePathSilently$, ROUTES.connectorOAuthReturn);
+        await set(setupConnectorOAuthReturnPage$, signal);
+        return;
+      }
+      if (status === "invalid") {
+        set(
+          updatePage$,
+          callbackPageElement(connectorIcon, callbackConnectorSlug, label, {
+            status: "error",
+            message: i18n.t(($) => {
+              return $.connectors.callback.invalidUrl;
+            }),
+          }),
+        );
+        return;
+      }
+    }
     const result =
       callbackConnectorSlug === "custom"
         ? await set(completeCustomConnectorCallback$, query, signal)

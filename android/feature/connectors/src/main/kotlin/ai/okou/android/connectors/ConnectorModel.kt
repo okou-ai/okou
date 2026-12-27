@@ -1731,9 +1731,9 @@ class ConnectorModel(
 
     fun checkAuthorization() = authorization.checkAuthorization()
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean {
-        val builtin = authorization.onNativeAuthorizationReturn(attemptId)
-        val custom = open && customAuthorization.onNativeAuthorizationReturn(attemptId)
+    fun onNativeAuthorizationReturn(attemptId: String, ticket: String? = null): Boolean {
+        val builtin = authorization.onNativeAuthorizationReturn(attemptId, ticket)
+        val custom = open && customAuthorization.onNativeAuthorizationReturn(attemptId, ticket)
         return builtin || custom
     }
 

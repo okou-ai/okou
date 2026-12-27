@@ -175,7 +175,7 @@ test("The signed-out Feishu callback renders its catalog mark before opening the
     async ({ query, respond }) => {
       await allow.promise;
       return query.code === "oauth-code" &&
-        query.state === "signed+return" &&
+        query.state === "signed.return" &&
         query.responseMode === "json"
         ? respond(200, { redirectUrl: destination })
         : respond(400, {
@@ -187,7 +187,7 @@ test("The signed-out Feishu callback renders its catalog mark before opening the
     context,
     auth: null,
     host,
-    path: "/connectors/feishu/callback?code=oauth-code&state=signed%2Breturn",
+    path: "/connectors/feishu/callback?code=oauth-code&state=signed.return",
   });
   await page.content;
   await screen.findByText("Connecting Feishu…");

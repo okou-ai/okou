@@ -1492,6 +1492,7 @@ const startConnectorBrowserAuthorization$ = command(
     const body = {
       account: options.account,
       authMethod: args.method.id,
+      completion: { mode: "web" as const },
     };
     const request = {
       params: { connectorSlug: args.connectorSlug },
@@ -1501,7 +1502,10 @@ const startConnectorBrowserAuthorization$ = command(
       const result = await accept(
         get(apiClient$)(builtinConnectorAutomaticContract, {
           apiBase: "api",
-        }).start({ ...request, fetchOptions: { signal } }),
+        }).start({
+          ...request,
+          fetchOptions: { signal, credentials: "include" },
+        }),
         [200],
       );
       signal.throwIfAborted();
@@ -1514,7 +1518,10 @@ const startConnectorBrowserAuthorization$ = command(
       const result = await accept(
         get(apiClient$)(builtinConnectorOpenIdStartContract, {
           apiBase: "api",
-        }).start({ ...request, fetchOptions: { signal } }),
+        }).start({
+          ...request,
+          fetchOptions: { signal, credentials: "include" },
+        }),
         [200],
       );
       signal.throwIfAborted();
@@ -1523,7 +1530,7 @@ const startConnectorBrowserAuthorization$ = command(
     const result = await accept(
       get(apiClient$)(builtinConnectorOauthStartContract).start({
         ...request,
-        fetchOptions: { signal },
+        fetchOptions: { signal, credentials: "include" },
         body: { ...body, callbackTarget: "app" },
       }),
       [200],

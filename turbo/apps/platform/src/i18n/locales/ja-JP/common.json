@@ -3252,6 +3252,9 @@
       "nativeConnectedAs": "{{username}} として接続しました。Okou に戻ります…",
       "nativeConnectedDescription": "アカウントを接続しました。Okou に戻ります…",
       "nativeErrorDescription": "{{error}} Okou に戻ってもう一度お試しください。",
+      "oauthConfirm": "{{user}} として {{workspace}} にこの接続をリクエストした場合のみ続行してください。",
+      "oauthRecovery": "リンクの期限が切れている可能性があります。開始時のアカウントとワークスペースを確認してください。",
+      "oauthReturn": "接続を開始したアプリを開いて完了してください。",
       "success": "接続済み"
     },
     "card": {

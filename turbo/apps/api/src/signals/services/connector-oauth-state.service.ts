@@ -179,6 +179,7 @@ export const getConnectorOAuthStateStatus$ = command(
     args: {
       readonly state: string;
       readonly target: OAuthStateTarget;
+      readonly unboundOnly?: boolean;
     },
     signal: AbortSignal,
   ): Promise<ConnectorOAuthStateStatus> => {
@@ -191,7 +192,14 @@ export const getConnectorOAuthStateStatus$ = command(
         expiresAt: connectorOauthStates.expiresAt,
       })
       .from(connectorOauthStates)
-      .where(eq(connectorOauthStates.state, args.state))
+      .where(
+        and(
+          eq(connectorOauthStates.state, args.state),
+          args.unboundOnly
+            ? isNull(connectorOauthStates.completionBinding)
+            : undefined,
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
 
@@ -285,6 +293,7 @@ export const readReturnTarget$ = command(
         and(
           eq(connectorOauthStates.state, state),
           isNotNull(connectorOauthStates.completionBinding),
+          sql`${connectorOauthStates.completionBinding}->>'mode' <> 'confirmation'`,
           isNull(connectorOauthStates.consumedAt),
           gt(connectorOauthStates.expiresAt, nowDate()),
         ),
@@ -306,6 +315,7 @@ function liveAttempt(identity: CompletionIdentity) {
     eq(connectorOauthStates.userId, identity.userId),
     eq(connectorOauthStates.orgId, identity.orgId),
     isNotNull(connectorOauthStates.completionBinding),
+    sql`${connectorOauthStates.completionBinding}->>'mode' <> 'confirmation'`,
     isNull(connectorOauthStates.consumedAt),
     gt(connectorOauthStates.expiresAt, nowDate()),
   );

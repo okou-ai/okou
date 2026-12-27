@@ -1,3 +1,4 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -20,6 +21,135 @@ import {
 } from "./chat-run-test-fixtures.ts";
 
 const context = testContext();
+
+function legacyAttempt() {
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ respond }) => {
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Original callback" },
+      });
+    },
+  );
+}
+
+const attemptId = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
+const ticket = "a".repeat(43);
+
+function stageGitHub() {
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        target: { kind: "builtin", connectorSlug: "github" },
+        query: { code: "port-code", state: "review" },
+      });
+      return respond(200, { attemptId, ticket });
+    },
+  );
+}
+
+test("sign-in continues the same tab without sending provider credentials or the ticket to Clerk", async () => {
+  stageGitHub();
+  await startPage({
+    context,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/github/callback?state=review&code=port-code",
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-in");
+  });
+  expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
+    "https://app.okou.ai/connectors/oauth/return",
+  );
+});
+
+test.each([
+  ["android", "app.okou.ai"],
+  ["ios", "staging-app.omby.ai"],
+] as const)(
+  "%s returns to the verified app without signing in or claiming success",
+  async (platform, host) => {
+    const navigation = context.mocks.browser.locationAssign();
+    await setupPage({
+      context,
+      auth: null,
+      host,
+      path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}&platform=${platform}`,
+    });
+    const destination = `https://${host}/native/connector-authorization?attemptId=${attemptId}${platform === "android" ? "&platform=android" : ""}#ticket=${ticket}`;
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      destination,
+    );
+    expect(navigation.calls).toStrictEqual([destination]);
+    expect(location.hash).toBe("");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  },
+);
+
+test("a wrong account can recover the browser return without disclosing the ticket", async () => {
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ respond }) => {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Wrong session" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: `/connectors/oauth/return#attemptId=${attemptId}&ticket=${ticket}`,
+  });
+  await expect(findButton("Switch account")).resolves.toBeInTheDocument();
+  expect(location.hash).toBe("");
+});
+
+test("preview requires an explicit click and confirms only the reserved account and method", async () => {
+  const navigation = context.mocks.browser.locationAssign();
+  context.mocks.api(connectorAccountsContract.inspect, ({ body, respond }) => {
+    expect(body).toStrictEqual({ selections: [], oauthAttemptId: attemptId });
+    return respond(200, {
+      results: [],
+      pendingAuthorization: {
+        connector: "GitHub",
+        target: { kind: "builtin", connectorSlug: "github" },
+        authMethod: "oauth",
+        family: "builtin",
+        account: { intent: "add" },
+        source: "cli",
+        scopes: ["read:user"],
+      },
+    });
+  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        authMethod: "oauth",
+        account: { intent: "add" },
+        completion: { mode: "web", confirmationId: attemptId },
+      });
+      return respond(200, {
+        authorizationUrl: "https://github.example.test/approval",
+        oauthAttemptId: attemptId,
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: `/connectors/oauth/confirm?attemptId=${attemptId}`,
+  });
+  await screen.findByText("read:user");
+  expect(navigation.calls).toStrictEqual([]);
+  click(await findEnabledButton("Connect"));
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([
+      "https://github.example.test/approval",
+    ]);
+  });
+});
 
 test("a saved callback with an explicit icon retains its published URL", async () => {
   const url = "https://static.vm0.io/test-fixtures/connectors/github.svg";
@@ -59,6 +189,7 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
   context.mocks.api(connectorCatalogContract.get, ({ never }) => {
     return never();
   });
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ never }) => {
@@ -77,6 +208,7 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
 });
 
 test("connector-callbacks-008 a denied Notion callback replaces the provider query with a recoverable error", async () => {
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ params, query, respond }) => {
@@ -108,18 +240,17 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
   expect(result.searchParams.has("state")).toBeFalsy();
 });
 
-test("connector-callbacks-002 GitHub publishes its account and mark after the public callback", async () => {
+test("connector-callbacks-002 GitHub publishes its account only after authenticated completion", async () => {
+  stageGitHub();
   context.mocks.api(
-    builtinConnectorsSlugCallbackContract.callback,
-    ({ query, params, respond }) => {
-      expect(params.connectorSlug).toBe("github");
-      expect(query).toMatchObject({ code: "port-code", state: "review" });
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
       return respond(200, { status: "success", username: "octocat" });
     },
   );
   await setupPage({
     context,
-    auth: null,
     path: "/connectors/github/callback?state=review&code=port-code",
     host: "app.okou.ai",
   });
@@ -139,6 +270,7 @@ test("a native denial keeps the connector error and an app return fallback after
   const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
   const destination = `ai.okou.ios://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ respond }) => {
@@ -178,6 +310,7 @@ test.each([null, "app.okou.ai"] as const)(
     const destination = "ai.okou.ios://connector-authorization/" + attempt;
     const navigation = context.mocks.browser.locationAssign();
     const grant = context.mocks.deferred<void>();
+    legacyAttempt();
     context.mocks.api(
       builtinConnectorsSlugCallbackContract.callback,
       async ({ query, respond }) => {
@@ -237,6 +370,7 @@ test.each([
     const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
     const destination = "ai.okou.ios://connector-authorization/" + attempt;
     const navigation = context.mocks.browser.locationAssign();
+    legacyAttempt();
     context.mocks.api(
       builtinConnectorsSlugCallbackContract.callback,
       ({ never }) => {
@@ -273,6 +407,7 @@ test("an Android callback returns via the Android scheme and persists nativeAppP
   const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
   const destination = `ai.okou.android://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ respond }) => {
@@ -311,6 +446,7 @@ test("a saved Android callback result reopens Android via nativeAppPlatform", as
   const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
   const destination = `ai.okou.android://connector-authorization/${attempt}`;
   const navigation = context.mocks.browser.locationAssign();
+  legacyAttempt();
   context.mocks.api(
     builtinConnectorsSlugCallbackContract.callback,
     ({ never }) => {
@@ -346,9 +482,13 @@ test("connector-oauth-receipts-001 closing the pending Stripe authorization retu
   context.mocks.browser.open(popup);
   const attempt = crypto.randomUUID();
   const authorizationUrl = "https://stripe.example.test/approval";
-  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
-    return respond(200, { authorizationUrl, oauthAttemptId: attempt });
-  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ body, respond }) => {
+      expect(body.completion).toStrictEqual({ mode: "web" });
+      return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+    },
+  );
   const finalLookup = context.mocks.deferred<void>();
   context.mocks.api(
     connectorAccountsContract.oauthCompletion,

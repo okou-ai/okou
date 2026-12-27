@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
-import { badRequestMessage } from "../../lib/error";
+import { badRequestMessage, conflict } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
@@ -15,6 +15,7 @@ import { clearConnectorProofCookie$ } from "../services/connector-oauth-binding.
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import {
   claimBoundOAuthAttempt$,
+  getConnectorOAuthStateStatus$,
   type StoredBuiltinOAuthState,
   type StoredCustomConnectorOAuthState,
 } from "../services/connector-oauth-state.service";
@@ -48,6 +49,18 @@ const submitReturn$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const result = await set(stageConnectorReturn$, body.data, signal);
+  const { target, query } = body.data;
+  // Only a live pre-upgrade attempt can use the old JSON callback (#60266).
+  if (result === undefined && query.state && target.kind !== "automatic") {
+    const status = await set(
+      getConnectorOAuthStateStatus$,
+      { state: query.state, target, unboundOnly: true },
+      signal,
+    );
+    if (status.kind === "usable") {
+      return conflict("Use the original connector callback");
+    }
+  }
   return result ? { status: 200 as const, body: result } : invalidReturn();
 });
 

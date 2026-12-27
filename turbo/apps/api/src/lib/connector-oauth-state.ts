@@ -1,3 +1,4 @@
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { nowDate } from "./time";
 
 const CONNECTOR_OAUTH_STATE_COOKIE_NAME = "connector_oauth_state";
@@ -15,8 +16,15 @@ export function generateConnectorOAuthState(): string {
   }).join("");
 }
 
-export function connectorOAuthStateExpiresAt(): Date {
-  return new Date(nowDate().getTime() + CONNECTOR_OAUTH_STATE_TTL_MS);
+export function connectorOAuthStateExpiresAt(
+  binding?: ConnectorOAuthBinding,
+): Date {
+  // Pinned iOS 0.105.0 stops checking for its receipt after ten minutes (#60266).
+  const ttl =
+    binding?.mode === "confirmation" && binding.source === "ios"
+      ? 10 * 60 * 1000
+      : CONNECTOR_OAUTH_STATE_TTL_MS;
+  return new Date(nowDate().getTime() + ttl);
 }
 
 function buildDeleteConnectorOAuthCookieHeader(name: string): string {

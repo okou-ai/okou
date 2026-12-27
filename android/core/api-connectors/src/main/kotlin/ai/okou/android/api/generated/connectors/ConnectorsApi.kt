@@ -144,11 +144,10 @@ interface ConnectorsApi {
         @Body body: ConnectorOauthStartRequest,
     ): Response<ConnectorOauthStart>
 
-    @GET("/api/connectors/{connectorSlug}/callback")
-    suspend fun `connectorOauthCallbackWire`(
+    @POST("/api/connector-oauth/complete")
+    suspend fun `completeConnectorOauth`(
         @Header("Authorization") token: String,
-        @Path("connectorSlug") `pathConnectorSlug`: String,
-        @QueryMap parameters: Map<String, String>,
+        @Body body: CompleteConnectorOauthRequest,
     ): Response<ConnectorOauthCallback>
 
     @POST("/api/connectors/{connectorSlug}/openid/start")
@@ -588,32 +587,6 @@ fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ConnectorOauthCompletionQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
-suspend fun ConnectorsApi.`connectorOauthCallback`(
-    token: String,
-    `pathConnectorSlug`: String,
-    query: ConnectorOauthCallbackQuery,
-): Response<ConnectorOauthCallback> =
-    `connectorOauthCallbackWire`(token, `pathConnectorSlug`, query.toQueryParameters())
-
-fun ConnectorOauthCallbackQuery.toQueryParameters(): Map<String, String> {
-    val value =
-        Json.encodeToJsonElement(ConnectorOauthCallbackQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("code", "state", "responseMode") } &&
-                    value["code"].let { field -> (field is JsonPrimitive && field.isString) } &&
-                    value["state"].let { field -> (field is JsonPrimitive && field.isString) } &&
-                    value["responseMode"].let { field ->
-                        (field is JsonPrimitive && field.isString && field.content == "json")
-                    }),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ConnectorOauthCallbackQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
