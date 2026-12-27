@@ -192,6 +192,12 @@ which = { version = "8", default-features = false }
 zeroize = { version = "1", default-features = false }
 zstd = { version = "0.14", default-features = false }
 
+[patch.crates-io]
+# simple-dns 0.13.1 reads the low EDNS flag byte as the extended RCODE.
+# When Clash sets bit 0, iroh rejects valid relay DNS answers as BADVERS.
+# Remove this pin once a compatible crates.io release includes the OPT mask fix.
+simple-dns = { git = "https://github.com/balliegojr/simple-dns", rev = "ac57c6b6d4fec37ac0a79f0eacb9c81d91414330" }
+
 # Keep routine local validation usable in constrained environments while
 # retaining workspace source locations in backtraces.
 [profile.local]
