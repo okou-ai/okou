@@ -118,15 +118,18 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(1, reverifyCalls.get())
             val expected = listOf("gmail" to "android", "gmail" to null)
             assertEquals(expected, fixture.oauthStartNativeAuthorizations.toList())
+            assertEquals(2, fixture.oauthProofHashes.distinct().size)
 
             model.openBrowser { url ->
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
                 true
             }
-            fixture.authorizeGmail()
-            assertTrue(model.onNativeAuthorizationReturn(browserStep.attemptId))
+            val ticket = "t".repeat(43)
+            assertFalse(model.onNativeAuthorizationReturn(step.attemptId, ticket))
+            assertTrue(model.onNativeAuthorizationReturn(browserStep.attemptId, ticket))
             val authorized = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
+            assertEquals(listOf(ticket), fixture.oauthReturnTickets.toList())
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
         }
     }

@@ -309,7 +309,7 @@ class ConnectorApiFixture(
     @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
     @Volatile var googleNativeCallbackReplyGate: CountDownLatch? = null
     val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
-    @Volatile private var proofHash: String? = null
+    val oauthProofHashes = CopyOnWriteArrayList<String>()
     val oauthReturnTickets = CopyOnWriteArrayList<String>()
     @Volatile var denyBrowserReturn = false
     val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
@@ -1249,7 +1249,7 @@ class ConnectorApiFixture(
                 val nativeAppAuthorization = requestBody.textOrNull("nativeAppAuthorization")
                 val binding = requestBody["completion"]?.jsonObject ?: return rejected(400)
                 if (binding.textOrNull("mode") != "native") return rejected(400)
-                proofHash = binding.textOrNull("proofHash") ?: return rejected(400)
+                oauthProofHashes += binding.textOrNull("proofHash") ?: return rejected(400)
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
                     requestBody.textOrNull("authMethod") != "oauth" ||
@@ -1316,7 +1316,7 @@ class ConnectorApiFixture(
                         !proof.matches(Regex("[A-Za-z0-9_-]{43}")) ||
                         java.security.MessageDigest.getInstance("SHA-256")
                             .digest(proof.toByteArray())
-                            .toHexString() != proofHash
+                            .toHexString() != oauthProofHashes.lastOrNull()
                 )
                     return rejected(400)
                 val slug = oauthStartNativeAuthorizations.last().first

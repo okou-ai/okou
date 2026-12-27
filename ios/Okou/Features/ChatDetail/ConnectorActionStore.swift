@@ -384,7 +384,11 @@ final class ConnectorActionStore {
       guard let self, let flow else { return }
       while active === flow, !closed, !Task.isCancelled {
         do {
-          if flow.pendingReturn == nil { try await pollSleep(.seconds(flow.pollInterval)) }
+          // A canceled receipt read may still own the check when the app reopens.
+          // Give it time to finish before handling a queued provider return.
+          if flow.pendingReturn == nil || flow.checking {
+            try await pollSleep(.seconds(flow.pollInterval))
+          }
           if try await checkCompletion(flow) { return }
           if flow.browserClosed, !flow.checking, !flow.providerCallbackInFlight,
             flow.session?.oauthAttemptId != nil

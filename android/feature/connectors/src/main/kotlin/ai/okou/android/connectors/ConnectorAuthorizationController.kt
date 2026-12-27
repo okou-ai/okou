@@ -354,6 +354,8 @@ internal class ConnectorAuthorizationController(
                 ),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
         ) {
+            // The native attempt is over even if starting the browser attempt fails.
+            runner.resetTracking()
             val proof = ConnectorOAuthProof()
             val browser = runner.fenced {
                 service.startBrowserOAuthFallback(action.target, step.methodId, proof)

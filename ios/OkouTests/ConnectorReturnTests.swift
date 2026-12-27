@@ -108,4 +108,70 @@ final class ConnectorReturnTests: XCTestCase {
     XCTAssertNil(store.active)
     XCTAssertEqual(store.notices[action.id], String(localized: "Authorization canceled."))
   }
+
+  func testStravaReturnDuringReceiptCancellationAllowsRetryAfterDenial() async throws {
+    let reading = HTTPResponseGate()
+    let release = HTTPResponseGate()
+    let ticks = AsyncStream<Void>.makeStream()
+    let denied = "Connector authorization cancelled"
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/connector-catalog/strava") {
+        return .init(body: API.catalog(grantKind: "auth-code", slug: "strava"))
+      }
+      if matchesChatRequest(request, method: "POST", path: "/api/connectors/strava/oauth/start") {
+        return .init(
+          body: """
+            {"authorizationUrl":"https://www.strava.com/oauth/mobile/authorize?state=opaque&response_type=code",
+             "nativeAppAuthorization":{"provider":"strava"},"oauthAttemptId":"\(API.attemptID)"}
+            """)
+      }
+      if API.matchesBuiltinRead(
+        request, path: "/api/connector-accounts/oauth-completions/\(API.attemptID)", slug: "strava")
+      {
+        reading.open()
+        await release.wait()
+        return .init(status: 404, errorCode: "NOT_FOUND", message: "No receipt")
+      }
+      if matchesChatRequest(request, method: "POST", path: "/api/connector-oauth/complete") {
+        return .init(body: #"{"status":"error","message":"\#(denied)"}"#)
+      }
+      throw URLError(.unsupportedURL)
+    }
+    let store = ConnectorActionStore(
+      service: ChatConnectorService(client: http.client), graph: makeTestWorkspaceGraph(),
+      didContinue: { XCTFail("A denial must not continue the chat") },
+      didFail: { XCTAssertEqual($0.localizedDescription, denied) },
+      providerApplication: StravaApplication(),
+      pollSleep: { _ in
+        for await _ in ticks.stream { return }
+      })
+    defer {
+      store.close()
+      release.open()
+      ticks.continuation.finish()
+    }
+    store.activate(.configuration(target: .builtin("strava"), threadID: nil))
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    store.submit()
+    ticks.continuation.yield(())
+    await reading.wait()
+    store.authorizationSceneChanged(isActive: false, isBackground: true)
+    store.receiveProviderReturn(try link(API.attemptID))
+    store.authorizationSceneChanged(isActive: true, isBackground: false)
+    release.open()
+    try await waitForBusinessResult { !flow.checking }
+    ticks.continuation.yield(())
+    try await waitForBusinessResult { flow.error != nil }
+    XCTAssertEqual(flow.error, denied)
+    XCTAssertTrue(flow.canSubmit)
+  }
+}
+
+private struct StravaApplication: ConnectorProviderApplication {
+  var dropboxAppKey: String? { nil }
+  func supports(_ target: ChatConnectorTarget) -> Bool { target == .builtin("strava") }
+  func authorize(_ request: ConnectorProviderRequest) async throws -> ConnectorProviderLaunch {
+    .opened
+  }
 }
