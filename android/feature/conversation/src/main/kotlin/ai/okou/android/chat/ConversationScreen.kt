@@ -129,6 +129,7 @@ private val TurnGap = OkouSpace.xxl
 private val ContinuedRowGap = OkouSpace.sm
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
+internal val LocalShowReplyAvatars = compositionLocalOf { true }
 
 /** Conversation panels cover the transcript and the input together, even before the next frame. */
 class ConversationInteraction(
@@ -226,6 +227,7 @@ fun ConversationRoute(
     debugRunLinksEnabled: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
+    showReplyAvatars: Boolean = true,
     overlayDismissEpoch: Int = 0,
     /** The height of the title in the floating bar over the transcript, and a composer below it. */
     titleHeight: Dp? = null,
@@ -1376,6 +1378,7 @@ fun ConversationRoute(
                     remember(
                         timeline,
                         interactive,
+                        showReplyAvatars,
                         shareSelectionActive,
                         baseTurnActionsFor,
                         usageState,
@@ -1385,7 +1388,7 @@ fun ConversationRoute(
                     ) {
                         derivedStateOf {
                             timeline
-                                .takeIf { interactive && !shareSelectionActive }
+                                .takeIf { showReplyAvatars && interactive && !shareSelectionActive }
                                 ?.liveAvatarRow { row ->
                                     baseTurnActionsFor(row)
                                         ?.isVisibleFor(
@@ -1429,6 +1432,7 @@ fun ConversationRoute(
                         CompositionLocalProvider(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
+                            LocalShowReplyAvatars provides showReplyAvatars,
                             LocalHtmlViewport provides htmlViewport,
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
@@ -1534,6 +1538,7 @@ fun ConversationRoute(
                                             }
                                         }
                                         is ConversationActivityRow -> {
+                                            val showAvatar = showReplyAvatars && entry.showHeader
                                             Column(
                                                 trackSize
                                                     .fillMaxWidth()
@@ -1541,7 +1546,7 @@ fun ConversationRoute(
                                                         top =
                                                             when {
                                                                 index == timeline.lastIndex -> 0.dp
-                                                                entry.showHeader -> TurnGap
+                                                                showAvatar -> TurnGap
                                                                 else -> OkouSpace.md
                                                             },
                                                     )
@@ -1553,9 +1558,8 @@ fun ConversationRoute(
                                                 // iOS `ConversationFooterView`: the avatar shares
                                                 // the activity line unless actions sit between.
                                                 val inlineHeader =
-                                                    entry.showHeader &&
-                                                        baseActions?.isVisible != true
-                                                if (entry.showHeader && !inlineHeader) {
+                                                    showAvatar && baseActions?.isVisible != true
+                                                if (showAvatar && !inlineHeader) {
                                                     ConversationReplyHeader(
                                                         avatarPlayback = headerPlayback,
                                                     )
@@ -1829,6 +1833,7 @@ fun ConversationRoute(
                                             waitingForTimeline ->
                                                 if (showSkeleton)
                                                     OkouChatSkeleton(
+                                                        showReplyAvatars = showReplyAvatars,
                                                         contentDescription =
                                                             stringResource(
                                                                 R.string.history_loading,

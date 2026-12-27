@@ -86,14 +86,14 @@ struct ChatDetailView: View {
   private var isRecoveringFailure: Bool {
     (resolvedRecovery ?? conversation.failureRecoveryActions.currentRecovery).isRecovering
   }
-  private var rows: [ConversationCollectionRow] {
+  private var projection: ConversationRowProjection {
     var localCalendar = calendar
     localCalendar.timeZone = timeZone
     return ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: window,
       isSending: delivery.isSending, models: models,
       timeline: ConversationTimeline(now: localDay, calendar: localCalendar, locale: locale)
-    ).rows
+    )
   }
   /// This render's follow-up, only for the key this render's transcript selects. A pending read
   /// for a newer key, or a newly sent message, hides an older key's follow-up.
@@ -107,8 +107,9 @@ struct ChatDetailView: View {
     // A half-open screen has little room for text. Keep the header outside the
     // scrolling area and let its safe area reserve the space exactly once.
     let separateHeader = display.division != nil
+    let projection = self.projection
     ConversationCollectionView(
-      rows: rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
+      rows: projection.rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
       measurements: conversation.measurements,
       contentInsets: EdgeInsets(
         top: separateHeader ? 0 : topContentInset, leading: 0,
@@ -117,6 +118,7 @@ struct ChatDetailView: View {
       scroll: scrolling.scroll,
       followsBottom: scrolling.followsBottom,
       sendTransition: scrolling.sendTransition,
+      showsReplyAvatars: projection.showsReplyAvatars,
       isLoadingHistory: syncStatus.isLoading && transcript.history == nil,
       phaseChanged: scrolling.phaseChanged, metricsChanged: scrolling.metricsChanged,
       rowsPresented: { id in
@@ -315,6 +317,7 @@ extension ChatDetailView {
   private func rowContent(_ row: ConversationCollectionRow, anchor: ConversationScrollAnchor?)
     -> some View
   {
+    let showsAvatar = row.showsAvatar
     let motion: OkouAvatar.Motion = row.animatesAvatar && anchor != nil ? .animated : .still
     switch row.content {
     case .dateDivider(_, let label):
@@ -323,14 +326,15 @@ extension ChatDetailView {
         .padding(.top, OkouSpace.xl)
     case .share(let group, let topSpacing):
       sharingRow(
-        group, interiorDates: row.interiorDates, motion: motion, loadsAttachments: anchor != nil
+        group, interiorDates: row.interiorDates, motion: showsAvatar ? motion : nil,
+        loadsAttachments: anchor != nil
       )
       .background {
         if let anchor { ConversationRowAnchor(messageID: group.id, anchor: anchor) }
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
       .padding(.top, topSpacing)
-    case .failure(let message, let state, let showsAvatar, let topSpacing):
+    case .failure(let message, let state, _, let topSpacing):
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
         AssistantFailureRecoveryCard(failure: state.failure, conversation: conversation)
@@ -343,11 +347,11 @@ extension ChatDetailView {
       questionCard(form, loadsState: anchor != nil)
         .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
         .padding(.top, OkouSpace.lg)
-    case .finished(let label, let showsAvatar):
+    case .finished(let label, _):
       finishedRow(label: label, avatar: showsAvatar ? motion : nil)
     case .earlier:
       ConversationEarlierMessagesButton(conversation: conversation, scrolling: scrolling)
-    case .work(let section, let expanded, let showsAvatar, let topSpacing):
+    case .work(let section, let expanded, let topSpacing):
       // The avatar shares the work summary's line instead of taking a line of its own.
       HStack(spacing: OkouSpace.sm) {
         if showsAvatar { assistantAvatar(motion) }
@@ -362,7 +366,7 @@ extension ChatDetailView {
       }
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
     case .message(
-      let message, let showsAvatar, let topSpacing, let pendingRetry, let isSending,
+      let message, _, let topSpacing, let pendingRetry, let isSending,
       let isWorkHistory, let actions, let collapsedWorkSources):
       messageRow(
         message, pendingRetry: pendingRetry, isSending: isSending,
@@ -385,7 +389,7 @@ extension ChatDetailView {
           top: topSpacing, leading: ConversationCollectionRow.messageHorizontalInset,
           bottom: actions == .usageRow ? OkouSpace.sm : 0,
           trailing: ConversationCollectionRow.messageHorizontalInset))
-    case .footer(let executionState, let showsAvatar):
+    case .footer(let executionState, _):
       ConversationFooterView(
         state: executionState, showsAvatar: showsAvatar, avatarMotion: motion,
         summary: conversation.activitySummary,
@@ -569,7 +573,7 @@ extension ChatDetailView {
   }
 
   private func sharingRow(
-    _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
+    _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion?,
     loadsAttachments: Bool
   ) -> some View {
     ChatSharingRow(group: group, sharing: conversation.sharing) {
@@ -585,6 +589,10 @@ extension ChatDetailView {
               loadsAttachments: loadsAttachments))
         }
       }
+      .padding(
+        .leading,
+        motion == nil && group.messages.first?.role == .assistant
+          ? OkouAvatarSize.message + OkouSpace.sm : 0)
     }
   }
 

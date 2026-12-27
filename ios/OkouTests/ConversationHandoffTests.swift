@@ -103,6 +103,35 @@ final class ConversationHandoffTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(sheet.link).lastPathComponent, writes.first?["id"]?.string)
   }
 
+  func testReplyAvatarSwitchKeepsTheDatedAnswerInHistoryAndShareSelection() async throws {
+    for hide in [false, true] {
+      let service = ForkFixture(enabledSwitches: hide ? ["hideChatReplyAvatar"] : [])
+      let app = try await service.workspace(owner: self)
+      await app.modelStore.load()
+      let chat = try XCTUnwrap(app.selectedConversation)
+      let answer = try XCTUnwrap(chat.messages.first)
+      func projection() -> ConversationRowProjection {
+        ConversationRowProjection(
+          conversation: chat, transcript: chat.currentTranscript, window: chat.currentWindow,
+          isSending: chat.currentDelivery.isSending, models: chat.modelSelection?.presentation,
+          timeline: ConversationTimeline(now: answer.createdAt.addingTimeInterval(172_800)))
+      }
+      let rows = projection().rows
+      XCTAssertTrue(rows.contains { $0.message?.id == answer.id })
+      XCTAssertEqual(rows.contains(where: \.showsAvatar), !hide)
+      XCTAssertEqual(rows.contains(where: \.animatesAvatar), !hide)
+      XCTAssertTrue(
+        rows.contains { row in
+          if case .dateDivider = row.content { return true }
+          return false
+        })
+      chat.startSharing()
+      let choice = try XCTUnwrap(projection().rows.first { $0.isShareSelection })
+      XCTAssertEqual(choice.message?.id, answer.id)
+      XCTAssertEqual(choice.showsAvatar, !hide)
+    }
+  }
+
   private func branch(_ root: WorkspaceStore) throws -> ChatForkStore {
     let source = try XCTUnwrap(root.selectedConversation)
     let answer = try XCTUnwrap(source.messages.first)
@@ -184,7 +213,7 @@ private final class ForkFixture: Sendable {
   let history: ConversationHistoryFixture
 
   init(
-    firstSendStatus: Int? = nil, projectID: String? = nil
+    firstSendStatus: Int? = nil, projectID: String? = nil, enabledSwitches: [String] = []
   ) {
     let writes = writes
     history = ConversationHistoryFixture(
@@ -220,7 +249,7 @@ private final class ForkFixture: Sendable {
         switch (request.httpMethod, path) {
         case ("GET", "/api/feature-switches/enabled"):
           return try ChatHTTPResponse(json: [
-            "enabled": [String]()
+            "enabled": enabledSwitches
           ])
         case ("GET", "/api/indicators"):
           return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)

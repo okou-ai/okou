@@ -257,6 +257,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
   },
+  [FeatureSwitchKey.HideChatReplyAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {
     maintainer: "bingjie@okou.ai",
     description:

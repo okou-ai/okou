@@ -92,6 +92,8 @@ extension View {
 /// on the trailing side and an answer under a small avatar, the second shorter, instead of a
 /// spinner in an empty page.
 struct OkouChatSkeleton: View {
+  var showsReplyAvatars = true
+
   var body: some View {
     GeometryReader { geometry in
       let width = geometry.size.width
@@ -115,8 +117,10 @@ struct OkouChatSkeleton: View {
         radius: OkouRadius.control)
     }
     VStack(alignment: .leading, spacing: OkouSpace.sm) {
-      OkouSkeletonBlock(
-        width: OkouAvatarSize.message, height: OkouAvatarSize.message, radius: OkouRadius.small)
+      if showsReplyAvatars {
+        OkouSkeletonBlock(
+          width: OkouAvatarSize.message, height: OkouAvatarSize.message, radius: OkouRadius.small)
+      }
       OkouSkeletonBlock(width: width * (compact ? 0.85 : 0.9), height: OkouControl.skeletonLine)
       OkouSkeletonBlock(width: width * (compact ? 0.6 : 0.75), height: OkouControl.skeletonLine)
       if !compact {
