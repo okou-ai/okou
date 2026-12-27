@@ -56,7 +56,7 @@
   "crates/runner-rpc-proto": "0.6.3",
   "crates/guest-home-mount": "0.2.188",
   "crates/linux-mountinfo": "0.2.0",
-  "ios": "0.139.0",
+  "ios": "0.139.1",
   "crates/okou-node": "1.49.4",
   "crates/okou-node-android": "0.3.4",
   "desktop": "1.58.1"

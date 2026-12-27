@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.139.1](https://github.com/okou-ai/okou/compare/ios-v0.139.0...ios-v0.139.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ios:** match iPad hover highlights to button shapes ([#60335](https://github.com/okou-ai/okou/issues/60335)) ([b4ba5d2](https://github.com/okou-ai/okou/commit/b4ba5d23acdd37ab9964d7d572bad18da79baec2))
+
 ## [0.139.0](https://github.com/okou-ai/okou/compare/ios-v0.138.0...ios-v0.139.0) (2026-12-27)
 
 
