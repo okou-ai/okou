@@ -236,7 +236,6 @@ internal class ChatComposerOwner(
     }
 
     fun detach(connection: Connection): Boolean {
-        val retiredUploads = attachmentUploads.retire(connection)
         val retiredDrafts = draftSynchronizer.retire(connection)
         if (contextConnection === connection) {
             contextJob?.cancel()
@@ -261,7 +260,6 @@ internal class ChatComposerOwner(
             ?.let { next ->
                 retiredDrafts.forEach { draftSynchronizer.synchronize(next, it, refresh = true) }
                 resumeSends(next)
-                attachmentUploads.resumeAfter(next, retiredUploads)
             }
         if (connections.isNotEmpty()) return false
         if (hasRetainedLocalWork()) {
