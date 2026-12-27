@@ -26,7 +26,7 @@ final class ComposerMentionSearch {
     guard let self, !closed else { throw CancellationError() }
     let request = try get(input)
     let signal = options.signal
-    let task = Task<Matches, Error> { [devices] in
+    let task = Task<Matches, Error> { @MainActor [devices] in
       guard let request else { return Matches(request: nil, values: []) }
       let values = try await Self.paths(for: request, devices: devices)
       try Task.checkCancellation()
