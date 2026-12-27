@@ -518,7 +518,7 @@ internal constructor(
         refreshAfterWrite = false
         stopRead()
         // Discard queued choices and retries. A dispatched save can still confirm its own value.
-        if (!keepConfirmation) discardConfirmation()
+        if (keepConfirmation) clearPendingChoice() else discardConfirmation()
     }
 
     private fun resolve(

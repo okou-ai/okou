@@ -1174,6 +1174,42 @@ class ProactiveFeedAccessTest {
     @Test fun successfulSaveSupersedesAnOlderFeedDenial() = checkSaveDuringDenial(200)
 
     @Test
+    fun keepingASavedValueDoesNotKeepRetriesForANewerEdit() = withProactive { api, fixture ->
+        val offers = coroutineScope {
+            val model = proactiveModel(api, scope = this)
+            val row = model[Setting.Offers]
+            val other = model[Setting.WhatsNew]
+            row.show()
+            other.show()
+            row.awaitConfirmed(true)
+            other.awaitConfirmed(true)
+
+            val feed = BlockingGate()
+            val edit = BlockingGate()
+            fixture.sourcesReadStatus = 403
+            fixture.beforeSourcesReadResponse = feed::block
+            releaseLatches(feed.release, edit.release) {
+                model.refresh()
+                feed.awaitStarted()
+                row.choose(false)
+                row.awaitConfirmed(false)
+
+                fixture.sourceWriteStatus = 429
+                fixture.beforeSourceWriteResponse = { edit.block() }
+                row.choose(true)
+                edit.awaitStarted()
+                model.refresh()
+                feed.release.signalAndAwait { other.state.first { it.readFailed } }
+                assertNull(row.state.value.choice)
+            }
+            row
+        }
+        assertEquals(false, offers.state.value.enabled)
+        assertEquals(listOf(Setting.Offers to false, Setting.Offers to true), fixture.writes)
+        assertEquals(2, fixture.reads.count { it == "feed-sources" })
+    }
+
+    @Test
     fun feedDenialStopsSaveRetriesAndTheRefreshQueuedBehindTheSave() =
         withProactive({ sourceWriteStatus = 429 }) { api, fixture ->
             val offers = coroutineScope {
