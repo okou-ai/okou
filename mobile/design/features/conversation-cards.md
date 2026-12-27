@@ -258,7 +258,9 @@ foreground return and realtime updates.
   loads. Each newly loaded screenshot fades in over `150ms` (`press` ease-out)
   within the fixed frame. Cached screenshots appear immediately, as do all
   screenshots when motion is reduced. Refreshing the same image does not
-  replay the fade. A missing or failed screenshot does not change session status.
+  replay the fade. If a screenshot link expires while the card refreshes,
+  the picture loads from the renewed link without reopening the chat.
+  A missing or failed screenshot does not change session status.
   Refreshes mounted cards on foreground return (including from
   the authenticated in-app WebView), session updates, and realtime resync
   without acquiring a viewer, extending leases, or resuming runs. Tapping opens
@@ -852,6 +854,8 @@ and a primary filled `Choose file` button:
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation
     paywall cards, Link Wallet consent continuation).
+  - Verify that returning to the foreground recovers a Cloud Browser preview
+    after its old link expires and that an already loaded picture stays visible.
   - On the website APK, revoke banking access elsewhere with the review open.
     Hold the status response and verify `Continue` is disabled. Release it
     and verify the card and sheet return to account selection without sending.
