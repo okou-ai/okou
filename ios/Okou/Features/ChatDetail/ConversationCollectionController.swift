@@ -115,7 +115,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
         let spacing: CGFloat =
           lastContent == nil ? 20 : (lastContent?.message?.role == .user ? 8 : 24)
         let footerHeight = Measurer.footerHeight(
-          state: .running, showsAvatar: true, traits: traitCollection)
+          state: .running, showsAvatar: source.showsReplyAvatars, traits: traitCollection)
         source.sendTransition?.projectFlight(
           insertionY: frame.minY, topSpacing: spacing, footerHeight: footerHeight)
       }
@@ -236,7 +236,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   }
 
   private func prepareRowsIfNeeded() {
-    defer { loading.update() }
+    defer { loading.update(showsReplyAvatars: source.showsReplyAvatars) }
     // The composer reports its inset after the first SwiftUI layout.
     guard collection.bounds.height > 0, source.contentInsets.bottom > 0 else { return }
     guard !stopped, collection.bounds.width > 0 else { return }
@@ -386,7 +386,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       collection.layoutIfNeeded()
       // A newer source may still be measuring. Confirm only the applied snapshot.
       scrolling.presentedReadEventID = rows.last?.readEventID
-      loading.update()
+      loading.update(showsReplyAvatars: source.showsReplyAvatars)
       let firstItemID = rows.first(where: { $0.readingContentTopSpacing != nil })?.id
       DispatchQueue.main.async { [weak self] in
         guard let self, !stopped else { return }

@@ -154,8 +154,11 @@ fun ConversationShareChoice(
                     .extendBy(OkouSpace.sm)
                     .background(okou.fillSelected, shape),
             )
+        val markInset = OkouAvatarSize.message + OkouSpace.sm
+        val markBesideBody = !LocalShowReplyAvatars.current && message.role != HistoryRole.User
         Box(
             Modifier.fillMaxWidth()
+                .padding(start = if (markBesideBody) markInset else 0.dp)
                 .heightIn(min = OkouControl.minimumTarget)
                 .focusProperties { canFocus = false }
                 .clearAndSetSemantics {},
@@ -164,7 +167,7 @@ fun ConversationShareChoice(
                 entry,
                 artifacts = artifacts,
                 optionsText = optionsText,
-                avatarInset = OkouAvatarSize.message + OkouSpace.sm,
+                avatarInset = markInset,
             )
         }
         Box(Modifier.size(OkouAvatarSize.message), contentAlignment = Alignment.Center) {

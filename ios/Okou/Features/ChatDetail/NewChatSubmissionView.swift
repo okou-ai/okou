@@ -63,6 +63,7 @@ struct NewChatSubmissionView: View {
   let submission: NewChatSubmission
   let conversation: ConversationStore?
   let webURL: URL
+  let showsReplyAvatars: Bool
 
   var body: some View {
     ScrollView {
@@ -82,7 +83,7 @@ struct NewChatSubmissionView: View {
         .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset)
         .padding(.top, OkouSpace.xl)
         ConversationFooterView(
-          state: .running, showsAvatar: true, avatarMotion: .animated,
+          state: .running, showsAvatar: showsReplyAvatars, avatarMotion: .animated,
           sendTransition: submission.transition)
       }
       .frame(maxWidth: ConversationCollectionRow.readableWidth)

@@ -399,7 +399,12 @@ is active or if it fails or stops.
 
 ### Reply identity
 
-The `28 × 28` Okou avatar (corners at `0.3×` its size, shared brand texture,
+With the Alpha switch `hideChatReplyAvatar` enabled, omit the Okou avatar,
+its animation, accessibility element, loading placeholder and any avatar-only
+spacing throughout the transcript. Keep activity, work summaries, status cards,
+actions and share selection controls. The New Chat welcome is unchanged.
+
+By default, the `28 × 28` Okou avatar (corners at `0.3×` its size, shared brand texture,
 character cropped so head and green collar fill the tile) stands alone on the
 line above the reply, `8` over its text, with no visible name label beside it
 and accessible name `Okou`. The avatar shares its line with the turn's work
@@ -833,6 +838,10 @@ rules deliver here.
 
 ## Verification
 
+- Toggle `hideChatReplyAvatar` on and off. Check first send, history loading,
+  queued and streaming replies, completion, failure, stop and share selection.
+  Check that dates and work summaries remain visible and the selection mark
+  never overlaps a reply.
 - Verify transcript layout, spacing, and visual details in light and dark on
   both Android and iOS: `20`-unit margins, `6`-unit assistant prose inset, user
   bubble fill/inset, attachments above bubbles, avatar-only reply header,
