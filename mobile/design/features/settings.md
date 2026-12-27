@@ -41,7 +41,7 @@ with destructive `Sign out` last.
   `GroupedBackground` with `28`-unit leading icon slots (`40`-unit mark slots
   in profile/workspace cards), `TrailingValue` current values before disclosure
   chevrons, section notes under cards rather than second lines inside control
-  rows, and no amber outside primary commits and checked switches.
+  rows, and neutral labels on navigation rows.
 
 ### Platform differences (Settings layout)
 
@@ -333,8 +333,10 @@ ID is absent).
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify
-  all 8 palettes in light/dark modes, live language switching without losing
-  drafts/routes, optimistic preference rollback Snackbars, Proactive services
+  all 8 palettes in light and dark modes (check focused fields, form controls,
+  switches, pressed dialog text and filled actions against the selected palette),
+  live language switching without losing drafts or routes, optimistic
+  preference rollback Snackbars, Proactive services
   partial-Suggestions panel and independent source switches, Personal
   instructions Markdown styling and discard restoration, Built-in tools plan
   gating + Data tools cache expiry, Time zone ordering/aliases, Email updates

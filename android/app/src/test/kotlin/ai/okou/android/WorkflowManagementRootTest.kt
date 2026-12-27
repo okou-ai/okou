@@ -31,6 +31,7 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    @Config(shadows = [NoOpMagnifierShadow::class])
     fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {
         val path = "release notes.txt"
         app.fixture.releaseFiles = mapOf(path to "old")
@@ -42,7 +43,15 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         desc("File content").performTextInput("new")
         tag("workflow_save").assertEnabledAndClick()
         assertDisplayed("Replace existing file?")
-        node(hasText("old") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        val original =
+            unmergedNode(hasText("old") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        original.assertTextColor(colors.onSurfaceVariant)
+        val point = original.textLayoutResult().getBoundingBox(1).center
+        original.performTouchInput { longClick(point) }
+        original.assertTextColor(colors.onSurface)
+        original.performTouchInput { click(point) }
+        original.assertTextColor(colors.onSurfaceVariant)
         app.fixture.releaseFiles = mapOf(path to "two")
         text("Replace").performClick()
         awaitText(str(WorkflowsR.string.workflow_write_conflict)).assertIsDisplayed()

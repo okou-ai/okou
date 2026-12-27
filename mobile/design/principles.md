@@ -9,10 +9,10 @@ platform-specific specifications.
 Okou is warm, clear, and capable across Web, Android, and iOS. Preserve the
 shared Amber/Ink action pair, Geist and Geist Mono typography, Lucide icons
 with native optical weight, the Okou wordmark, and the default assistant
-artwork. Quiet neutral surfaces let work and agent identity lead; reserve amber
-for primary commitments rather than decorating every control. Use a bottom
-composer, predictable navigation, grouped tool entries, and an immediately
-available send/stop action.
+artwork. Quiet neutral surfaces let work and agent identity lead. Reserve filled
+actions for primary commitments. Android uses a readable workspace accent for
+text buttons and interactive states. Use a bottom composer, predictable
+navigation, grouped tool entries, and an immediately available send/stop action.
 
 ## Core principles
 

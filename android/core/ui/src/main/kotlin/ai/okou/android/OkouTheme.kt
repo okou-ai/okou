@@ -22,6 +22,7 @@ import android.os.Build
 import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.core.content.res.ResourcesCompat
 import java.util.concurrent.ConcurrentHashMap
 
 val LocalOkouDarkMode = staticCompositionLocalOf { false }
+private val LocalOkouPalette = staticCompositionLocalOf { OkouColorPalette.DEFAULT }
 
 private val GeistRegisteredWeights =
     listOf(
@@ -218,7 +220,7 @@ fun resolvePalette(palette: OkouColorPalette, dark: Boolean): ColorScheme =
 @Composable
 fun OkouTheme(
     dark: Boolean = isSystemInDarkTheme(),
-    palette: OkouColorPalette = OkouColorPalette.DEFAULT,
+    palette: OkouColorPalette = LocalOkouPalette.current,
     content: @Composable () -> Unit,
 ) {
     val okou = okouColors(dark, palette)
@@ -235,8 +237,10 @@ fun OkouTheme(
         content = {
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
+                LocalOkouPalette provides palette,
                 LocalOkouColors provides okou,
                 LocalContentColor provides colors.onSurface,
+                LocalTextSelectionColors provides okou.textSelection,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
                 LocalOkouAnimationClock provides animationClock,
             ) {

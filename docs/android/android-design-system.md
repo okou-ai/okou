@@ -121,10 +121,10 @@ roles and constructs the Material `ColorScheme`:
 | Page canvas, menus             | `background`, `popover`                                            | `background` / `surface`; in light `surfaceContainerLowest…surfaceContainer` are white, `surfaceContainerHigh` is `fillHover`, `surfaceContainerHighest` is `fillSelected`. `surfaceTint` matches background so elevation never tints |
 | Main / supporting copy         | `foreground` / `muted-foreground`                                  | `onSurface` / `onSurfaceVariant`                                                                                                                                                                                                     |
 | Brand CTA and Send             | `primary` + `primary-foreground`                                   | `primaryAction` fill, `onPrimaryAction` glyph, `primaryActionLabel` text and `primaryActionPressed` pressed fill. Default uses amber with ink.                                                                                       |
-| Material `primary`             | `foreground`                                                       | Ink, with the page as `onPrimary`: text actions, focus edges, caret, selection controls, tab indicators, and progress draw ink                                                                                                       |
+| Material `primary`             | `brand-text`                                                       | Accent for field focus, search carets, form controls and linear progress. `onPrimary` uses the page color.                                                                                                       |
 | Neutral action color           | `foreground`                                                       | `secondary` is ink, `onSecondary` the page                                                                                                                                                                                           |
 | Content hyperlinks             | `link`                                                             | `tertiary` (`tertiaryContainer` is 12 % link over the page)                                                                                                                                                                          |
-| Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600` (3:1 on page) for checkboxes, off switches, field focus, and latched terminal keys; `outlineVariant` is the `0.5dp` hairline for dividers, tables, and picture frames                                         |
+| Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600` (3:1 on page) for unchecked boxes, off switches and latched terminal keys; `outlineVariant` is the `0.5dp` hairline for dividers, tables, and picture frames                                         |
 | Neutral fills on white         | `state-hover`, `state-selected`, `state-pressed` over `background` | `fillHover`, `fillSelected`, `fillPressed`; Material `surfaceVariant`, `surfaceContainerHigh`, and `secondaryContainer` / `surfaceContainerHighest` map here                                                                          |
 | Controls over page / content   | `card`, neutral gray ramp                                          | `floatingControl`, `floatingControlPressed`, `composerFill` (`gray-200`), `cardFill`, `tonalFill`, `fieldFill`                                                                                                                       |
 | Placeholder, trailing, quiet   | `gray-600`, `gray-700`, `gray-500`                                 | `placeholder`, `trailingValue`, `quietMark` (`quietMark` is under 3:1, so text or semantics always name state)                                                                                                                        |
@@ -139,8 +139,22 @@ roles and constructs the Material `ColorScheme`:
 
 - `OkouTheme(dark, palette)` supplies the same `OkouColors` to `LocalOkouColors` and its
   `scheme` to Material. Changing the selection updates page and sidebar surfaces, action
-  fills, state layers and Settings previews together. Material `primary` stays ink for
-  focus and text. Grouped surfaces and native status colors keep their platform roles.
+  fills, control accents, state layers and Settings previews together. A nested
+  `OkouTheme` that only changes appearance inherits the workspace palette. Grouped
+  surfaces and native status colors keep their platform roles.
+- Use `textAction` for text buttons and `menuAction` for action labels in menu
+  rows. A button's ripple matches the label. A menu row's `onSurface` ripple
+  covers both the label and the menu background. If that 10% layer over
+  `surfaceContainer` would put the accent below 4.5:1, use Web `brand-text-hover`
+  throughout the interaction. Keep tonal labels and standalone keyboard outlines neutral.
+- `OkouTheme` provides the same `LocalTextSelectionColors` to text, fields and inline
+  references. The handles use `primary`. The highlight keeps Material's 40% opacity
+  in light mode. For each dark palette, composite 22% `primary` over `fieldFill`
+  on `surfaceContainer`. If `onSurface` text falls below 4.5:1 on that background,
+  use 16% opacity throughout the palette. Use `OkouSelectableText` for a single
+  selectable value or message. For selection across multiple text nodes, keep the
+  existing container and use its `SelectionState.selectableTextColor` for secondary
+  text. Both use `onSurface` during selection and keep the shared highlight.
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press
@@ -278,7 +292,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 
 | Android (`designsystem/components/actions/`)                                           | Source                                                   | iOS counterpart                                 | Engineering role                                                          |
 | -------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `OkouActionButton`, `OkouActionSurface`                                                | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `OkouButtonStyle`                               | Amber primary, borderless `tonalFill` secondary, ink text; compact/pending |
+| `OkouActionButton`, `OkouActionSurface`                                                | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `OkouButtonStyle`                               | Filled primary, borderless `tonalFill` secondary, accent text |
 | `OkouCloseButton`                                                                      | `Material 3 · IconButton`                                | `OkouCloseButton`, `OkouCloseToolbarItem`       | Trailing Lucide `x` in sheets and viewers                                 |
 | `OkouProviderButton`                                                                   | `Material 3 · FilledTonalButton`                         | `OkouProviderButtonStyle` / `OkouProviderLabel` | Full-width 52 dp tonal button (`tonalFill`, 14 dp corners)                |
 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` (`ChatRowSwipe`, `app`)           | `Okou`                                                   | `OkouSwipeTint`                                 | Icon-only swipe capsules with white glyphs                                |
@@ -288,10 +302,10 @@ cross-platform lookup for engineers maintaining mobile parity.
 
 | Android (`designsystem/components/selectionandinput/`)                               | Source                                                | iOS counterpart                             | Engineering role                                                                      |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | `OkouTextFieldStyle`                        | 14 dp corners, `fieldFill` with no border at rest, 2 dp ink focus / error border      |
+| `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | `OkouTextFieldStyle`                        | 14 dp corners, `fieldFill` with no border at rest, 2 dp accent or error border      |
 | `OkouValuePicker`, `OkouValuePickerRow`; `SettingsPickerRow`                         | `Material 3 · ListItem` + `DropdownMenu`              | `okouValuePicker()`                         | Value + `chevron-down` in `trailingValue` opening anchored `WorkspaceMenu`            |
-| `OkouToggleRow`, `OkouSwitch`, `SettingsSwitchRowPlaceholder`                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle with a `primaryAction` checked track and white thumb                    |
-| `OkouCheckboxDefaults`, `OkouRadioButtonDefaults`, `OkouChoiceRow`, `OkouCheckmark`  | `Material 3 · Checkbox`, `RadioButton`                | Selection buttons                           | Ink selection controls; row-owned touch target                                        |
+| `OkouToggleRow`, `OkouSwitch`, `SettingsSwitchRowPlaceholder`                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle with a Web `primary-400` checked track and white thumb                    |
+| `OkouCheckboxDefaults`, `OkouRadioButtonDefaults`, `OkouChoiceRow`, `OkouCheckmark`  | `Material 3 · Checkbox`, `RadioButton`                | Selection buttons                           | Accent form controls and neutral trailing marks in row-owned targets                                        |
 | `OkouTimePickerDialog`                                                               | `Material 3 · TimePicker`                             | System `DatePicker` (time)                  | Ink dial, falling back to typed fields in compact/large-text layouts                  |
 | Model mark in `ComposerActions.kt` (`app`)                                           | `Okou`                                                | `OkouComposerModelMark`                     | Opens model settings; warning badge when attention is required                        |
 | `OkouChip`, `OkouChipLabel`, `WorkspaceFilterRow`; `OkouFilterChip`                  | `Material 3 · FilterChip`                             | `OkouChip` / `OkouChipRail`                 | 36 dp borderless capsule: `cardFill` → `gray-300` (`groupedRow` → `groupedSelected` when `grouped = true`) |
@@ -414,10 +428,9 @@ SDK constraints:
 - **Touch targets and row heights:** Standalone interactive controls use Android's 48 dp
   minimum target (`OkouControl.minimumTarget`) with 20 dp glyphs; inbox rows are 48 dp
   and grouped rows at least 56 dp.
-- **Ink `primary` and borderless tonal fills:** Material's `primary` is ink so text
-  actions, focus rings, carets, tabs, progress, checkboxes, and radios keep >= 4.5:1
-  contrast. Filled primary actions and checked `Switch` tracks use the workspace's
-  `primaryAction` (amber by default). Controls, cards, secondary buttons, chips, and resting
+- **Accent controls and borderless tonal fills:** Use the workspace's `brand-text`
+  for Material `primary`, `primaryAction` for filled commits and `checkedSwitchTrack`
+  for enabled and faded checked switches. Controls, cards, secondary buttons, chips and resting
   fields use tonal fills. Fields show borders on focus and error.
 - **Opaque, flat surfaces (no blur or control shadows):** Floating controls, the composer,
   segments, the For You deck, and feedback cards are opaque and flat with zero elevation.

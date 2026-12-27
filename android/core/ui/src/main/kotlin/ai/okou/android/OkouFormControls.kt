@@ -145,9 +145,8 @@ class FormFieldValidation {
 @Composable fun okouFormInputStyle() = MaterialTheme.typography.bodyLarge
 
 /**
- * Material's OutlinedTextField themed as iOS `OkouTextFieldStyle`: the 14 dp control corner, the
- * `input` fill, placeholder grey hints and an ink cursor. Material keeps its edges (the 3:1
- * `outline` at rest, a 2 dp ink edge when focused), its label above the field and its 56 dp row.
+ * A Material outlined field with 14 dp corners, a tonal fill, muted hints and an ink cursor. Its 2
+ * dp focus border uses the workspace accent. The label sits above the 56 dp field.
  */
 object OkouTextFieldDefaults {
     val shape: Shape = RoundedCornerShape(OkouRadius.control)
@@ -589,13 +588,13 @@ fun okouActionContentPadding(
 
 /**
  * The app's action button: Material's Button, FilledTonalButton or TextButton themed as iOS
- * `OkouButtonStyle` (see [OkouButtonDefaults]). [OkouActionTreatment.Primary] is amber with an ink
- * label, [OkouActionTreatment.Outline] iOS's name for the neutral tonal button, and
- * [OkouActionTreatment.Text] an ink text action; a disabled one is drawn at half opacity. It is
- * iOS's compact size by default (15 sp semibold, 48 dp tall, a leading glyph 6 dp before the title)
- * on a capsule; [isCompact] = false gives the full-size 52 dp, 17 sp action and [isCapsule] = false
- * the 14 dp corner. Inside a card's action row ([LocalChatCardActions]) it takes iOS
- * `ChatCardButtonStyle`'s metrics instead (see [OkouActionSurface]).
+ * `OkouButtonStyle` (see [OkouButtonDefaults]). [OkouActionTreatment.Primary] uses the action fill,
+ * [OkouActionTreatment.Outline] is a neutral tonal button, and [OkouActionTreatment.Text] uses the
+ * workspace accent. A disabled button is drawn at half opacity. It is iOS's compact size by default
+ * (15 sp semibold, 48 dp tall, a leading glyph 6 dp before the title) on a capsule; [isCompact] =
+ * false gives the full-size 52 dp, 17 sp action and [isCapsule] = false the 14 dp corner. Inside a
+ * card's action row ([LocalChatCardActions]) it takes iOS `ChatCardButtonStyle`'s metrics instead
+ * (see [OkouActionSurface]).
  */
 @Composable
 fun OkouActionButton(

@@ -61,8 +61,7 @@ fun WorkspaceSearchInput(
     onSearchAction: (() -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    // iOS OkouSearchField: Body text in the text colour with an ink caret; the prompt and the clear
-    // glyph in placeholder gray, as the capsule's search glyph (OkouSearchBarDefaults).
+    // Keep body text neutral and use the workspace accent for the search caret.
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
     val cursor = SolidColor(MaterialTheme.colorScheme.primary)
     val commitHistory =

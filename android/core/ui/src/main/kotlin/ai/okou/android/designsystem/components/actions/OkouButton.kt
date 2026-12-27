@@ -59,10 +59,8 @@ import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.Flow
 
 /**
- * The theming of Material's Button, FilledTonalButton and TextButton for iOS `OkouButtonStyle`: the
- * palette's action fill and label for the primary commit, a neutral fill and ink label for the
- * rest, and an ink text action. Material keeps its ripple, focus ring and touch target; Okou sets
- * the colors, shape, type, heights and paddings. Buttons are flat: no elevation.
+ * Primary buttons use the workspace action fill, tonal buttons keep neutral labels and text buttons
+ * use the readable accent. All three keep Material's ripple, focus ring and touch target.
  */
 object OkouButtonDefaults {
     /** iOS `OkouControl.largeHeight`: a page's one full-width action. */
@@ -111,11 +109,6 @@ object OkouButtonDefaults {
         )
     }
 
-    /** An ink label, or the `destructive` red (Material's `error`, Web `destructive`). */
-    @Composable
-    private fun label(destructive: Boolean): Color =
-        if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-
     /**
      * The secondary button: iOS outlines it, Android fills it with the neutral
      * [OkouColors.tonalFill] and draws no line. A destructive one keeps the fill and turns its
@@ -123,7 +116,8 @@ object OkouButtonDefaults {
      */
     @Composable
     fun tonalColors(destructive: Boolean = false): ButtonColors {
-        val label = label(destructive)
+        val colors = MaterialTheme.colorScheme
+        val label = if (destructive) colors.error else colors.onSurface
         val container = LocalOkouColors.current.tonalFill
         return ButtonColors(
             containerColor = container,
@@ -135,7 +129,8 @@ object OkouButtonDefaults {
 
     @Composable
     fun textColors(destructive: Boolean = false): ButtonColors {
-        val label = label(destructive)
+        val label =
+            if (destructive) MaterialTheme.colorScheme.error else LocalOkouColors.current.textAction
         return ButtonColors(
             containerColor = Color.Transparent,
             contentColor = label,

@@ -7,6 +7,7 @@ import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.components.content.selectableTextColor
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -766,17 +767,19 @@ private fun MessageBody(
     val replyArtifacts = scopedArtifacts?.first
     val replyLinks = scopedArtifacts?.second ?: links
     val highlighted = bodyHighlight?.target?.highlighted == true
+    val mutedForeground =
+        if (highlighted) colors.onSecondaryContainer
+        else selectionState.selectableTextColor(colors.onSurfaceVariant)
     val foreground =
         when {
             highlighted -> colors.onSecondaryContainer
-            compact -> colors.onSurfaceVariant
+            compact -> mutedForeground
             else -> colors.onSurface
         }
-    val mutedForeground = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
     val quoteBorderColor = if (highlighted) colors.onSecondaryContainer else colors.outlineVariant
     val style =
         when {
-            earlierReply -> typography.bodyMedium.copy(color = colors.onSurfaceVariant)
+            earlierReply -> typography.bodyMedium.copy(color = mutedForeground)
             compact -> typography.bodyMedium
             userProse -> typography.userMessageBody
             else -> typography.bodyLarge

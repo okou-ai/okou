@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import android.graphics.Color as AndroidColor
 import android.view.Window
 import androidx.compose.material3.*
@@ -82,32 +83,47 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun forceDarkFullScreenModalFromLightThemeKeepsHostBarsAndAppliesDarkDialogBars() {
+    fun forcedDarkModalFollowsWorkspacePaletteAndKeepsHostBarsLight() {
         compose.runOnUiThread { compose.activity.enableOkouEdgeToEdge(dark = false) }
+        val palette = mutableStateOf(OkouColorPalette.BLUE_HORIZON)
         lateinit var modalWindow: Window
         var observedContent = Color.Unspecified
-        var expectedDarkOnSurface = Color.Unspecified
-        compose.setOkouContent {
-            SettingsModal(onDismiss = {}, fullScreen = true, forceDark = true) {
-                CaptureDialogWindow { modalWindow = it }
-                observedContent = LocalContentColor.current
-                expectedDarkOnSurface = MaterialTheme.colorScheme.onSurface
-                Text("Remote session")
+        var observedPrimary = Color.Unspecified
+        var observedAction = Color.Unspecified
+        compose.setContent {
+            OkouTheme(dark = false, palette = palette.value) {
+                SettingsModal(onDismiss = {}, fullScreen = true, forceDark = true) {
+                    CaptureDialogWindow { modalWindow = it }
+                    observedContent = LocalContentColor.current
+                    observedPrimary = MaterialTheme.colorScheme.primary
+                    OkouActionSurface(onClick = {}, treatment = OkouActionTreatment.Text) {
+                        observedAction = LocalContentColor.current
+                        Text("Reconnect at 1080p")
+                    }
+                }
             }
         }
 
-        compose.runOnIdle {
+        fun assertModalTheme() = compose.runOnIdle {
+            val expected = okouColors(dark = true, palette = palette.value)
+            assertEquals(expected.scheme.onSurface, observedContent)
+            assertEquals(expected.scheme.primary, observedPrimary)
+            assertEquals(expected.textAction, observedAction)
+
             val dialogBars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
             assertFalse(dialogBars.isAppearanceLightStatusBars)
             assertFalse(dialogBars.isAppearanceLightNavigationBars)
             assertFalse(modalWindow.isNavigationBarContrastEnforced)
-            assertEquals(expectedDarkOnSurface, observedContent)
 
             val hostWindow = compose.activity.window
             val hostBars = WindowCompat.getInsetsController(hostWindow, hostWindow.decorView)
             assertTrue(hostBars.isAppearanceLightStatusBars)
             assertTrue(hostBars.isAppearanceLightNavigationBars)
         }
+
+        assertModalTheme()
+        compose.runOnIdle { palette.value = OkouColorPalette.DAYDREAM }
+        assertModalTheme()
     }
 
     @Test

@@ -359,9 +359,11 @@ that stops being ready.
     in the panel Snackbar.
   - **Inline CID images:** Load authenticated inline draft images
     up to `280dp` tall (`250ms` skeleton `Loading image…`, styled
-    `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure),
-    caching Outlook inline parts while unchanged and reloading Gmail inline
-    images/previews whenever Gmail replaces the draft message.
+    `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure).
+    Keep the failure message outside the body selection so users can copy or
+    quote the text on both sides of an image without including the message.
+    Cache unchanged Outlook inline parts and reload Gmail inline images and
+    previews whenever Gmail replaces the draft message.
   - **Attachments:** Offer `Open in Gmail` / `Open in Outlook` via
     [External links](../shared/layout-and-navigation.md#external-links) when
     available. Cancel pending downloads when leaving.
@@ -476,7 +478,7 @@ that stops being ready.
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete
     checks).
-  - Verify amber only on `Send`, `Try again`, and the one-time Google approval:
+  - Verify filled `Send`, `Try again`, and one-time Google approval actions,
     tonal red `Discard` / `Move to Trash` / denial, muted card details and
     `Reconnect`, green `Sent` in the panel, the `16dp` card glyph and chevron,
     and the neutral logo tile, in light and dark themes.
