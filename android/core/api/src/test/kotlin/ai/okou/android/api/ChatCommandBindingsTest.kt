@@ -26,16 +26,7 @@ class ChatCommandBindingsTest {
                 JsonPrimitive(true),
                 JsonPrimitive(false),
             )) {
-            val body = buildJsonObject {
-                put("sent", sent)
-                put("draftUserMessage", JsonNull)
-                if (sent == JsonPrimitive("replaceIfUnchanged")) {
-                    putJsonObject("replacement") {
-                        put("id", "e1b6d613-7d13-4483-809f-5edc11246902")
-                        put("revision", 7)
-                    }
-                }
-            }
+            val body = JsonObject(mapOf("sent" to sent, "draftUserMessage" to JsonNull))
             val write = json.decodeFromJsonElement<ConditionalThreadDraft>(body)
             assertEquals(body, json.encodeToJsonElement(write))
         }

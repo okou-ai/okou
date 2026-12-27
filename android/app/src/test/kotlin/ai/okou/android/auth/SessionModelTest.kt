@@ -719,10 +719,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             object : TestChatComposerService() {
                 override suspend fun newChatReady() = context.await()
 
-                override suspend fun composerDraft(
-                    target: ServerDraftTarget,
-                    replacementId: String?,
-                ) = plainDraftDocument(remote[target].orEmpty()).also { reads += target }
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    plainDraftDocument(remote[target].orEmpty()).also { reads += target }
             }
         check(composerService = service, immediateMain = true) { session, resources ->
             runCurrent()
@@ -789,10 +787,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             object : TestChatComposerService() {
                 override suspend fun newChatReady() = true
 
-                override suspend fun composerDraft(
-                    target: ServerDraftTarget,
-                    replacementId: String?,
-                ) =
+                override suspend fun composerDraft(target: ServerDraftTarget) =
                     plainDraftDocument(remoteText).also {
                         reads += target
                         holdRead?.let { gate -> withContext(NonCancellable) { gate.await() } }

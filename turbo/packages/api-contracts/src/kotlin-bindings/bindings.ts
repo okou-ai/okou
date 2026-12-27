@@ -2838,12 +2838,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     representation: "raw-object",
   },
   {
-    name: "DraftReplacementReceipt",
-    schema:
-      chatThreadDraftContract.get.responses[200].shape.replacement.unwrap(),
-    direction: "output",
-  },
-  {
     name: "DraftReceipt",
     schema: composerDraftContract.sync.responses[200],
     direction: "output",

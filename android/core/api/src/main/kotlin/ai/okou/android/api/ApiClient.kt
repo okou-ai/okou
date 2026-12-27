@@ -134,12 +134,8 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun onboardingStatus() = read { onboardingStatus(it) }
 
-    suspend fun composerDraft(
-        target: ServerDraftTarget,
-        replacementId: String? = null,
-    ): ComposerDraft = read {
-        if (target.threadId != null) threadDraft(it, target.threadId, replacementId)
-        else workspaceDraft(it)
+    suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft = read {
+        if (target.threadId != null) threadDraft(it, target.threadId) else workspaceDraft(it)
     }
 
     suspend fun saveComposerDocument(target: ServerDraftTarget, body: JsonObject) {

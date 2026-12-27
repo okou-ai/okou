@@ -267,10 +267,8 @@ open class FakeDraftComposerService(
 
     override suspend fun newChatReady(): Boolean = ready
 
-    override suspend fun composerDraft(
-        target: ServerDraftTarget,
-        replacementId: String?,
-    ): ComposerDraft = plainDraftDocument("")
+    override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
+        plainDraftDocument("")
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) = Unit
 

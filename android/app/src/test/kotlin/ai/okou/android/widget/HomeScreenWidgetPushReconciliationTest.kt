@@ -58,10 +58,8 @@ import org.junit.Test
 private class WidgetPushComposerService : ChatComposerService by TestChatComposerService() {
     val drafts = ConcurrentHashMap<ServerDraftTarget, ComposerDraft>()
 
-    override suspend fun composerDraft(
-        target: ServerDraftTarget,
-        replacementId: String?,
-    ): ComposerDraft = drafts[target] ?: plainDraftDocument("")
+    override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
+        drafts[target] ?: plainDraftDocument("")
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
         drafts[target] = plainDraftDocument(text)

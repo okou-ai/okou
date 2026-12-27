@@ -30,10 +30,7 @@ interface ChatComposerService {
 
     suspend fun projectSkills(projectId: String): ProjectSkills
 
-    suspend fun composerDraft(
-        target: ServerDraftTarget,
-        replacementId: String? = null,
-    ): ComposerDraft
+    suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft
 
     suspend fun saveComposerDraft(target: ServerDraftTarget, text: String)
 

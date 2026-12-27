@@ -1,13 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.ConditionalThreadDraftReplacement
 import ai.okou.android.api.generated.DraftReceipt
-import ai.okou.android.api.generated.DraftReplacementReceipt
-import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -19,7 +15,6 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         val eventId: String,
         val localRevision: Long,
         val threadSnapshot: JsonObject?,
-        val replacementId: String?,
     )
 
     private var submission: Submission? = null
@@ -29,16 +24,16 @@ class DraftSyncSession(private val isThread: Boolean = false) {
     var readable = false
 
     private fun loaded(document: ComposerDraft) {
-        pendingWrite(null)
+        pendingPatch(null)
         patchBase = document.takeUnless { it["sync"] is JsonObject }
     }
 
-    fun pendingWrite(write: Write.Replacement?) {
-        unconfirmedPatch = write as? Write.Patch
+    fun pendingPatch(write: Write.Patch?) {
+        unconfirmedPatch = write
         readable = write == null
     }
 
-    // The journal stores a version to clear, replace conditionally or edit.
+    // A signed version can be cleared, replaced if unchanged, or used as an editing baseline.
     // A quick reply cannot claim the version still awaiting an earlier clear.
     private val EditableComposerDraft.editBase: JsonObject?
         get() = sync.takeUnless { isThread && resetAfterSend }
@@ -48,12 +43,8 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         val base = draft.editBase
         submission =
             if (base == null && patchBase == null) null
-            else Submission(eventId, draft.revision, base.takeIf { isThread }, draft.replacementId)
+            else Submission(eventId, draft.revision, base.takeIf { isThread })
         return draft.cleared(isThread)
-    }
-
-    private fun advanceSubmission(snapshot: JsonObject) {
-        submission = submission?.copy(threadSnapshot = snapshot, replacementId = null)
     }
 
     fun retry(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
@@ -68,28 +59,11 @@ class DraftSyncSession(private val isThread: Boolean = false) {
 
     fun isSubmitting(eventId: String) = submission?.eventId == eventId
 
-    // Unsigned PATCH has no receipt identity. Compare bindings and uploads as well as text.
+    // PATCH has no version. Include bindings and uploads, normalizing computer mentions
+    // projected as text by the read API.
     private fun ComposerDraft.matches(document: ComposerDraft) =
         this["draftAttachments"] == document["draftAttachments"] &&
             messageParts() == document.messageParts()
-
-    internal fun pendingReplacementId(draft: EditableComposerDraft?) =
-        draft?.replacementId ?: submission?.replacementId
-
-    private fun ComposerDraft.replacementReceipt(
-        id: String?,
-        base: JsonObject?,
-    ): DraftReplacementReceipt? {
-        if (id == null || base == null) return null
-        val marker = this["replacement"] ?: return null
-        val saved = Json.decodeFromJsonElement<DraftReplacementReceipt>(marker)
-        if (saved.id != id) return null
-        val sync = saved.sync ?: return saved
-        return saved.takeIf {
-            sync.epoch == base.getValue("epoch").jsonPrimitive.long &&
-                sync.revision == base.getValue("revision").jsonPrimitive.long + 1
-        }
-    }
 
     fun read(
         current: EditableComposerDraft,
@@ -102,29 +76,9 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         val confirmed = unconfirmedPatch?.takeIf {
             snapshot == null && it.draft.draftDocument().matches(document)
         }
-        // If Send freed the editor, the write belongs to the submission until acceptance
-        // transfers its version to the journal for a conditional clear.
-        val base = current.sync ?: submission?.threadSnapshot
-        // Confirm the original save first. Later edits use its signed branch, even if
-        // the latest draft has since changed or been erased on another device.
-        val saved = document.replacementReceipt(pendingReplacementId(current), base)
-        // Delivery confirms the edit without leaving a merge base or a version to clear.
-        val confirmedBase =
-            if (saved == null) base else saved.sync?.let { Json.encodeToJsonElement(it).jsonObject }
-        val local =
-            when {
-                confirmed != null -> current.acknowledged(confirmed)
-                saved != null && current.replacementId != null ->
-                    current.copy(
-                        sync = confirmedBase,
-                        dirty = current.dirty && current.revision != saved.revision,
-                        replacementId = null,
-                    )
-                else -> current
-            }
-        // A receipt for an earlier version never authorizes clearing a later one.
+        val local = if (confirmed == null) current else current.acknowledged(confirmed)
         val sameBase =
-            if (snapshot != null) confirmedBase == snapshot
+            if (snapshot != null) (local.sync ?: submission?.threadSnapshot) == snapshot
             else confirmed != null || patchBase?.matches(document) == true
         // Sending frees the editor. Even after rejection, a refresh of the same baseline
         // can read the handoff we already loaded, without adopting unrelated hidden parts.
@@ -139,7 +93,7 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             sameBase &&
                 (local.resetAfterSend || pendingEventId != null && isSubmitting(pendingEventId))
         val independentInput =
-            isThread && snapshot != null && (local.editBase == null || local.replacementId != null)
+            isThread && snapshot != null && (local.editBase == null || local.replaceIfUnchanged)
         // A forwarded document still requires an explicit handoff before it can be combined.
         val separateEdits =
             local.dirty &&
@@ -152,23 +106,17 @@ class DraftSyncSession(private val isThread: Boolean = false) {
                 keepSubmitted -> local
                 separateEdits ->
                     EditableComposerDraft(revision = local.revision).refreshed(remote, snapshot)
-                useRemote ->
-                    local
-                        .copy(resetAfterSend = false, replacementId = null)
-                        .refreshed(remote, snapshot)
+                useRemote -> local.copy(resetAfterSend = false).refreshed(remote, snapshot)
                 else ->
                     local.copy(
                         sync = document.syncForEdit(local),
                         resetAfterSend = false,
-                        replacementId =
-                            if (independentInput && sameBase)
-                                local.replacementId ?: UUID.randomUUID().toString()
-                            else null,
+                        replaceIfUnchanged = independentInput && sameBase,
                     )
             }
         val updated =
             when {
-                // Native quote editors cannot carry hidden parts from a pending handoff.
+                // A preset can already be part of the local input when a competing save wins.
                 suggestion != null || separateEdits && local.structuredParts != null ->
                     destination.combineHandoff(
                         suggestion,
@@ -182,7 +130,6 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
         if (!sameBase || (!keepSubmitted && local.dirty)) submission = null
-        else if (saved != null) advanceSubmission(checkNotNull(snapshot))
         return updated
     }
 
@@ -216,7 +163,6 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         lastAcceptedEventId = eventId
         return remaining.copy(
             sync = original.threadSnapshot ?: remaining.sync,
-            replacementId = original.replacementId,
             resetAfterSend = true,
         )
     }
@@ -226,15 +172,7 @@ class DraftSyncSession(private val isThread: Boolean = false) {
     data object Read : Step
 
     sealed interface Write : Step {
-        sealed interface Replacement : Write
-
-        data class Patch(
-            val draft: EditableComposerDraft,
-            val lastAcceptedEventId: String?,
-        ) : Replacement
-
-        data class ReplaceIfUnchanged(val replacement: ConditionalThreadDraftReplacement) :
-            Replacement
+        data class Patch(val draft: EditableComposerDraft, val lastAcceptedEventId: String?) : Write
 
         data object Save : Write
 
@@ -246,10 +184,6 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             !draft.needsSave -> null
             draft.resetAfterSend && draft.sync != null -> Write.Reset
             sending -> null
-            draft.replacementId != null ->
-                Write.ReplaceIfUnchanged(
-                    ConditionalThreadDraftReplacement(draft.replacementId, draft.revision),
-                )
             draft.editBase != null -> Write.Save
             patchBase != null -> Write.Patch(draft, lastAcceptedEventId)
             // A follow-up after rejection needs its own baseline before autosave.
@@ -277,38 +211,35 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             return current.acknowledged(write)
         }
         val confirmed = checkNotNull(receipt)
-        if (write is Write.ReplaceIfUnchanged) pendingWrite(null)
         val base = checkNotNull(sent.sync)
         val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
         // An autosave already in flight at submission can advance the clear by one revision.
         // Identical concurrent edits merge with refresh=false but still consume a revision.
         val savingSubmission = isThread && current.editBase == null
-        val edited = current.revision != sent.revision
-        val reread =
+        val superseded =
             when {
-                // Another device may have sent the replacement before its response arrived.
-                // Resolve the pending ID before attaching newer input to that epoch.
-                write is Write.ReplaceIfUnchanged ->
-                    confirmed.refresh || (edited && !savingSubmission)
-                write == Write.Reset || snapshot["epoch"] != base["epoch"] -> confirmed.refresh
+                sent.replaceIfUnchanged ||
+                    write == Write.Reset ||
+                    snapshot["epoch"] != base["epoch"] -> confirmed.refresh
                 savingSubmission ->
                     confirmed.sync.revision > base.getValue("revision").jsonPrimitive.long + 1
                 else -> false
             }
-        if (reread) {
-            readable = false
-            // A retry or clear may have lost to our own replacement. Check the winner first.
-            if (current.replacementId != null || submission?.replacementId != null) return current
+        if (superseded) {
             submission = null
+            readable = false
+            // Keep the independent edit pending until a read can join it to the winning draft.
+            if (current.replaceIfUnchanged) return current
         } else if (isThread && current.sync == null) {
             // This save started before Send. Its receipt belongs to the frozen submission.
-            advanceSubmission(snapshot)
+            submission = submission?.copy(threadSnapshot = snapshot)
             return current
         }
+        val edited = current.revision != sent.revision
         return current.copy(
-            sync = snapshot.takeUnless { reread },
-            replacementId = null,
-            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !reread,
+            sync = snapshot.takeUnless { superseded },
+            replaceIfUnchanged = false,
+            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }

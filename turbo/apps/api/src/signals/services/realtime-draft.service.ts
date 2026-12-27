@@ -1,6 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { command, computed } from "ccstate";
-import { and, eq, getTableColumns } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -11,7 +11,6 @@ import {
 } from "@okouai/core/realtime-draft";
 import {
   readStoredDraftMessage,
-  type DraftReplacement,
   type DraftSnapshot,
 } from "@okouai/api-contracts/validators/chat-threads";
 import type { ThreadComposerDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
@@ -25,11 +24,6 @@ import { badRequestMessage, chatThreadNotFound } from "../../lib/error";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { publishChatDatabaseSignal$ } from "../external/realtime";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
-import {
-  draftReplacementWithoutSync,
-  findReplacement,
-  recordReplacement,
-} from "./chat-thread-draft-receipts";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { repairUserMessageText } from "./chat-user-message.service";
 import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
@@ -81,13 +75,7 @@ function signed(
   return { ...state, signature: signature(target, state) };
 }
 
-type ReceiptRead = "recover" | "supersede";
-
-async function readRow(
-  db: ReadonlyDb,
-  target: Target,
-  receiptRead?: ReceiptRead,
-) {
+async function readRow(db: ReadonlyDb, target: Target) {
   if (target.threadId === null) {
     const [draft] = await db
       .select()
@@ -98,14 +86,10 @@ async function readRow(
           eq(composerDrafts.userId, target.userId),
         ),
       );
-    return { draft, receipts: null };
+    return { draft };
   }
-  // Do not fetch a second Y.Doc for ordinary reads or compare-and-swap attempts.
-  const { draftReplacement, ...draft } = getTableColumns(chatThreadDrafts);
-  const receipts =
-    receiptRead === "recover" ? draftReplacement : draftReplacementWithoutSync;
   const [row] = await db
-    .select({ draft, ...(receiptRead ? { receipts } : {}) })
+    .select({ draft: chatThreadDrafts })
     .from(chatThreads)
     .leftJoin(
       chatThreadDrafts,
@@ -126,12 +110,8 @@ async function readRow(
   return row;
 }
 
-async function readSnapshot(
-  db: ReadonlyDb,
-  target: Target,
-  receiptRead?: ReceiptRead,
-) {
-  const row = await readRow(db, target, receiptRead);
+async function readSnapshot(db: ReadonlyDb, target: Target) {
+  const row = await readRow(db, target);
   if (!row) {
     return null;
   }
@@ -154,7 +134,6 @@ async function readSnapshot(
     : editDraft(emptyDraft(), content, 1);
   return {
     ...content,
-    receipts: row.receipts,
     draftUserMessage: readStoredDraftMessage(content.draftUserMessage),
     sync: signed(
       target,
@@ -165,19 +144,9 @@ async function readSnapshot(
   };
 }
 
-export function realtimeDraft(target: Target, replacementId?: string) {
-  return computed(async (get) => {
-    const current = await readSnapshot(
-      get(db$),
-      target,
-      replacementId ? "recover" : undefined,
-    );
-    if (!current) {
-      return null;
-    }
-    const { receipts, ...draft } = current;
-    const replacement = findReplacement(receipts, replacementId);
-    return replacement ? { ...draft, replacement } : draft;
+export function realtimeDraft(target: Target) {
+  return computed((get) => {
+    return readSnapshot(get(db$), target);
   });
 }
 
@@ -227,7 +196,6 @@ export const commitDraft$ = command(
         epoch: base.epoch,
         branch: sent ? emptyDraft() : editBranch(body, base),
         sent,
-        replacement: body.replacement ?? null,
         expectedSignature:
           typeof body.sent === "string" ? base.signature : undefined,
       },
@@ -266,7 +234,6 @@ type DraftEdit =
       epoch: number;
       branch: Uint8Array;
       sent: boolean;
-      replacement: DraftReplacement | null;
       expectedSignature: string | undefined;
     }
   | { kind: "ios"; readSignature: string; body: ThreadComposerDraftRequest };
@@ -288,18 +255,13 @@ const publishDraftChanged$ = command(
 
 const writeDraft$ = command(
   async ({ set }, target: Target, edit: DraftEdit, signal: AbortSignal) => {
-    const { sent, replacement } =
-      edit.kind === "sync" ? edit : { sent: false, replacement: null };
+    const sent = edit.kind === "sync" && edit.sent;
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
     // Only a competing commit requires another merge.
     for (;;) {
       signal.throwIfAborted();
-      const current = await readSnapshot(
-        db,
-        target,
-        replacement ? "supersede" : undefined,
-      );
+      const current = await readSnapshot(db, target);
       signal.throwIfAborted();
       if (!current) {
         return chatThreadNotFound();
@@ -336,16 +298,10 @@ const writeDraft$ = command(
         sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
       );
-      const committed = signed(
-        target,
-        sent ? epoch + 1 : epoch,
-        revision + 1,
-        merged.bytes,
-      );
       const fields = {
-        draftEpoch: committed.epoch,
-        draftRevision: committed.revision,
-        draftYdoc: committed.ydoc,
+        draftEpoch: sent ? epoch + 1 : epoch,
+        draftRevision: revision + 1,
+        draftYdoc: Buffer.from(merged.bytes).toString("base64"),
       };
       const { draftUserMessage, draftAttachments, suggestionPreset } =
         merged.content;
@@ -359,15 +315,7 @@ const writeDraft$ = command(
             draftUserMessage: draftUserMessage ?? { version: 1, parts: [] },
             draftAttachments: draftAttachments ?? null,
             suggestionPreset,
-            snapshot: {
-              ...fields,
-              sent,
-              draftReplacement: recordReplacement(
-                current.receipts,
-                replacement,
-                committed,
-              ),
-            },
+            snapshot: fields,
           },
           signal,
         );
@@ -396,13 +344,27 @@ const writeDraft$ = command(
       }
       // When a concurrent edit merged, the typing device still has its own
       // branch on screen. Keep that baseline until it installs the merged view.
-      const refresh = Buffer.compare(branch, merged.bytes) !== 0;
-      const local = refresh
-        ? signed(target, committed.epoch, committed.revision, branch)
-        : committed;
+      const local = signed(
+        target,
+        fields.draftEpoch,
+        fields.draftRevision,
+        branch,
+      );
+      const refresh = local.ydoc !== fields.draftYdoc;
       // Subscribers compare against the committed document, even when the
       // writer's receipt has the same revision but a different branch.
-      await set(publishDraftChanged$, target, committed);
+      await set(
+        publishDraftChanged$,
+        target,
+        refresh
+          ? signed(
+              target,
+              fields.draftEpoch,
+              fields.draftRevision,
+              merged.bytes,
+            )
+          : local,
+      );
       signal.throwIfAborted();
       return {
         status: 200 as const,

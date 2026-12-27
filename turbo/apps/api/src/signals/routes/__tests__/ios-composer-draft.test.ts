@@ -201,19 +201,13 @@ test("a thread edit on another device survives an older iOS clear and a fresh re
   expect(stale.headers.get("set-cookie")).toContain(
     `Path=/api/chat-threads/${id}/composer-draft;`,
   );
-  const android = await accept(threads.get({ headers, params }), [200]);
+  const web = await accept(threads.readComposer({ headers, params }), [200]);
   const remote = textDraft("Keep this change");
-  const replacement = { id: randomUUID(), revision: 4 };
-  const committed = await accept(
+  await accept(
     threads.syncComposer({
       headers,
       params,
-      body: {
-        ...remote,
-        sync: android.body.sync,
-        sent: "replaceIfUnchanged",
-        replacement,
-      },
+      body: { ...remote, sync: web.body.sync },
     }),
     [200],
   );
@@ -241,16 +235,6 @@ test("a thread edit on another device survives an older iOS clear and a fresh re
   const saved = await accept(threads.readComposer({ headers, params }), [200]);
   expect(saved.body.draftUserMessage).toStrictEqual(local.draftUserMessage);
   expect(saved.body.sync?.revision).toBe(2);
-  expect(saved.body.replacement).toBeUndefined();
-  const recovered = await accept(
-    threads.get({ headers, params, query: { replacementId: replacement.id } }),
-    [200],
-  );
-  expect(recovered.body.sync).toStrictEqual(saved.body.sync);
-  expect(recovered.body.replacement).toStrictEqual({
-    ...replacement,
-    sync: committed.body.sync,
-  });
 });
 
 test("only the old iOS session that read the draft can replace it during the read window", async () => {

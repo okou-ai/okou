@@ -1851,58 +1851,26 @@ refresh. Only acceptance records the version to clear in the journal. The
 private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
 
 After rejection, Android reads the draft before saving independent input.
-If it reads the submitted version, the journal assigns the new input a
-replacement ID. The ID survives edits and restarts. Each conditional PUT
-sends that ID and the local edit revision with `sent: "replaceIfUnchanged"`.
-At commit the server checks the submitted version again. A match saves the
-draft and a receipt with the ID, local edit revision and signed snapshot in
-one operation. A conflict leaves the winning draft untouched. Ordinary edits
-and erasures preserve the receipt. Only the latest replacement can carry a
-signed snapshot. Delivery removes that snapshot and keeps the ID and local
-edit revision.
+If the submitted version is unchanged, the journal marks the new input
+for a conditional save. The private composer endpoint checks the signed
+version again at commit with `sent: "replaceIfUnchanged"`. A match saves
+the new input alone without advancing the delivery epoch.
 
-When another conditional replacement succeeds, the server moves the previous
-ID and revision into the same draft row's history. It keeps up to 128 past
-receipts per draft for 30 days from the time each was superseded. Expired
-receipts stop matching immediately and are pruned on the next replacement.
-A legacy draft write discards all receipts. Once a receipt is unavailable,
-Android cannot distinguish a lost response from a save that never committed.
+If another device saved a draft before the read or the commit, Android
+loads that draft, appends the new input after a blank line and saves both
+against the new version. This preserves quotes, notes and For You context.
+Retrying the rejected message cannot clear the newer draft. Edits to a
+loaded draft keep their own merge base. Sending before a replacement
+loads sends only the local input.
 
-After a conflict or lost response, Android includes the pending ID in the
-next draft GET. It also makes this read if the user edits the draft while
-the conditional save is in flight. Another device may already have sent the
-draft by the time the response arrives.
+An unconfirmed save stays pending locally. After a lost response, the
+next read may show the same input twice or restore text edited elsewhere.
+Identical text alone cannot tell Android which device saved it.
 
-Only a matching ID returns the receipt alongside the current draft.
-If the acknowledged edit is still the last local edit, Android adopts the
-current draft, including a later deletion. While a signed snapshot is
-available, newer typing or an explicit erase merges from it, even after a
-restart. If another device sent the draft or independently replaced it,
-the ID and revision still confirm the save. Android keeps the latest draft
-and treats newer local input as independent. The old receipt can no longer
-authorize a clear.
-
-If the user sends the replacement before the save response arrives, the
-pending send keeps the replacement ID. On acceptance Android records it
-alongside the version to clear in the journal. A read can then confirm the
-save without restoring sent text. Only an exact match between the current
-and submitted snapshots permits a clear. The same text from a different writer
-remains independent. An unreadable success response stops automatic retries
-and leaves the save pending for the next read.
-
-When another device replaces the original before the read or the commit,
-Android shows the saved draft first, appends the independent input after a
-blank line and saves both against the new snapshot. When a For You preset
-is pending, the combined message keeps its hidden context alongside the
-other device's quotes and notes. Retrying the rejected
-message keeps its original event ID and cannot clear the replacement.
-Edits to a loaded draft keep their own merge base. Sending before a
-replacement loads sends only the local input.
-
-After process death, an unconfirmed send is never replayed. If Android exited
-before acquiring a replacement ID, the first signed read combines independent
-input with the saved draft, even if it is still the original message. A later
-manual send includes the visible text.
+After process death, an unconfirmed send is never replayed. If Android
+exited before reading the submitted version after rejection, the first
+signed read combines independent input with the saved draft, even if it
+is still the original message. A later manual send includes the visible text.
 
 Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels

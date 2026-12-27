@@ -202,8 +202,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
             return true
         }
 
-        override suspend fun composerDraft(target: ServerDraftTarget, replacementId: String?) =
-            draftRead(target)
+        override suspend fun composerDraft(target: ServerDraftTarget) = draftRead(target)
 
         var draftCommit: suspend (ServerDraftTarget, JsonObject) -> DraftReceipt = { _, _ ->
             error("Unexpected realtime draft commit")

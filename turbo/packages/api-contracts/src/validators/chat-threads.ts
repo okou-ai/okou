@@ -771,22 +771,6 @@ export const suggestionPresetSchema = object({
 });
 export type SuggestionPreset = zInfer<typeof suggestionPresetSchema>;
 
-// Identifies the independent editor and the local edit that won the version check.
-export const draftReplacementSchema = object({
-  id: uuid(),
-  revision: number().int().nonnegative(),
-});
-export type DraftReplacement = zInfer<typeof draftReplacementSchema>;
-
-// Delivery retires the signed merge base but still confirms the saved edit.
-export const draftReplacementReceiptSchema = draftReplacementSchema.extend({
-  sync: draftSnapshotSchema.optional(),
-});
-export type DraftReplacementReceipt = zInfer<
-  typeof draftReplacementReceiptSchema
->;
-
 export const chatThreadDraftSchema = composerDraftSchema.safeExtend({
   suggestionPreset: suggestionPresetSchema.optional(),
-  replacement: draftReplacementReceiptSchema.optional(),
 });

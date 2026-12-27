@@ -13,7 +13,7 @@ import { rememberIosDraft$ } from "../services/ios-composer-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { chatThreadNotFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
-import { pathParamsOf, queryOf } from "../context/request";
+import { pathParamsOf } from "../context/request";
 import { chatThreadDraft } from "../services/chat-thread.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -27,19 +27,13 @@ function getThreadDraft(
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(route));
     if (await get(realtimeDrafts$)) {
-      const replacementId = legacyMemberDraft
-        ? get(queryOf(chatThreadDraftContract.get))?.replacementId
-        : undefined;
       const draft = await get(
-        realtimeDraft(
-          {
-            threadId: params.id,
-            legacyMemberDraft,
-            orgId: auth.orgId,
-            userId: auth.userId,
-          },
-          replacementId,
-        ),
+        realtimeDraft({
+          threadId: params.id,
+          legacyMemberDraft,
+          orgId: auth.orgId,
+          userId: auth.userId,
+        }),
       );
       signal.throwIfAborted();
       if (!legacyMemberDraft) {

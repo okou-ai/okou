@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isTransientApiFailure
-import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -17,13 +17,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Serializes canonical draft reads and writes by target for the shared workspace composer. */
 internal class ServerDraftSynchronizer(
@@ -201,17 +198,14 @@ internal class ServerDraftSynchronizer(
     }
 
     private suspend fun DraftWork.fetch(): DraftRead {
-        val session = session(target.key)
-        session.readable = false
+        session(target.key).readable = false
         while (true) {
             val read =
                 ChatDependencyRetry().read(isCurrent = { current() }) {
                     // Each attempt covers refreshes received during the preceding backoff.
                     refresh = false
                     val order = ChatDraftOrder.next()
-                    val draft = state.value.journal?.drafts?.get(target.key)
-                    val replacementId = session.pendingReplacementId(draft)
-                    DraftRead(order, connection.service.composerDraft(target, replacementId))
+                    DraftRead(order, connection.service.composerDraft(target))
                 }
             currentCoroutineContext().ensureActive()
             if (!current()) throw CancellationException("Draft connection retired")
@@ -233,10 +227,11 @@ internal class ServerDraftSynchronizer(
         val session = session(target.key)
         val reset = write == DraftSyncSession.Write.Reset
         val started = ChatDraftOrder.next()
-        // A replacement connection must read before retrying an interrupted write.
-        if (write is DraftSyncSession.Write.Replacement) session.pendingWrite(write)
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
+                // A replacement connection may read this PATCH before this worker gets a
+                // response. Keep its identity in the shared session across cancellation.
+                session.pendingPatch(write)
                 when {
                     draft.structuredParts != null ||
                         draft.mentions.isNotEmpty() ||
@@ -247,7 +242,7 @@ internal class ServerDraftSynchronizer(
                     else -> {
                         val uploads = service.attachmentService
                         if (uploads == null) {
-                            session.pendingWrite(null)
+                            session.pendingPatch(null)
                             return false
                         }
                         uploads.saveAttachmentDraft(target, draft.text, attachments)
@@ -257,16 +252,18 @@ internal class ServerDraftSynchronizer(
             } else {
                 val content =
                     if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
+                val sent =
+                    if (draft.replaceIfUnchanged) JsonPrimitive("replaceIfUnchanged")
+                    else JsonPrimitive(reset)
                 service.commitDraft(
                     target,
-                    buildJsonObject {
-                        for ((name, value) in content) put(name, value)
-                        put("sync", checkNotNull(draft.sync))
-                        if (write is DraftSyncSession.Write.ReplaceIfUnchanged) {
-                            put("sent", "replaceIfUnchanged")
-                            put("replacement", Json.encodeToJsonElement(write.replacement))
-                        } else put("sent", reset)
-                    },
+                    JsonObject(
+                        content +
+                            mapOf(
+                                "sync" to checkNotNull(draft.sync),
+                                "sent" to sent,
+                            ),
+                    ),
                 )
             }
 
@@ -367,7 +364,7 @@ internal class ServerDraftSynchronizer(
                             throw IOException("Draft is not durable")
                         var failures = 0
                         while (canContinue()) {
-                            // A failed write may already have replaced the previous draft.
+                            // A failed PATCH may already have replaced the previous draft.
                             // Confirm it before retrying or moving on to a newer send's clear.
                             if (!session.readable && !work.read()) return@launch
                             if (state.value.journal?.drafts?.get(target.key) != draft) break
@@ -376,13 +373,13 @@ internal class ServerDraftSynchronizer(
                                 break
                             } catch (error: ApiFailure) {
                                 if (!work.current()) return@launch
-                                // An unreadable success stops retries but still needs confirmation.
+                                val transient = error.isTransientApiFailure()
                                 if (
-                                    write is DraftSyncSession.Write.Replacement &&
-                                        error.writeDidNotExecute()
+                                    write is DraftSyncSession.Write.Patch &&
+                                        (!transient || error.canRetryUnexecutedWrite())
                                 )
-                                    session.pendingWrite(null)
-                                if (!error.isTransientApiFailure()) throw error
+                                    session.pendingPatch(null)
+                                if (!transient) throw error
                                 if (state.value.journal?.drafts?.get(target.key) != draft) continue
                                 val wait =
                                     error.boundedApiRetryDelayMillis(failures++) ?: throw error

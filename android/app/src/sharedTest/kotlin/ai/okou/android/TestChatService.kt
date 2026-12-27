@@ -147,10 +147,8 @@ open class TestChatComposerService(
 
     override suspend fun newChatReady(): Boolean = false
 
-    override suspend fun composerDraft(
-        target: ServerDraftTarget,
-        replacementId: String?,
-    ): ComposerDraft = plainDraftDocument("")
+    override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
+        plainDraftDocument("")
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         error("No draft backend in this fixture")

@@ -1,1 +1,0 @@
-ALTER TABLE "chat_thread_drafts" ADD COLUMN "draft_replacement" jsonb;

@@ -25,8 +25,8 @@ data class EditableComposerDraft(
     val textGaps: List<ComposerTextGap> = emptyList(),
     val sync: JsonObject? = null,
     val resetAfterSend: Boolean = false,
-    // Follows the version being replaced, including a clear after the input was sent.
-    val replacementId: String? = null,
+    // The blank editor never displayed this version. It can only replace it unchanged.
+    val replaceIfUnchanged: Boolean = false,
 )
 
 // A user edit (including an explicit deletion) and an accepted send can both be outstanding.
@@ -43,7 +43,6 @@ fun EditableComposerDraft.cleared(isThread: Boolean = false) =
         revision = revision,
         sync = sync.takeUnless { isThread && !resetAfterSend },
         resetAfterSend = resetAfterSend,
-        replacementId = replacementId.takeIf { resetAfterSend },
     )
 
 internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =

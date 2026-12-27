@@ -658,21 +658,6 @@ typealias ComposerDraft = Map<String, JsonElement>
 typealias ThreadDraft = Map<String, JsonElement>
 
 @Serializable
-data class DraftReplacementReceiptSync(
-    val `epoch`: Long,
-    val `revision`: Long,
-    val `ydoc`: String,
-    val `signature`: String,
-)
-
-@Serializable
-data class DraftReplacementReceipt(
-    val `id`: String,
-    val `revision`: Long,
-    val `sync`: DraftReplacementReceiptSync? = null,
-)
-
-@Serializable
 data class DraftReceiptSync(
     val `epoch`: Long,
     val `revision`: Long,
@@ -4140,12 +4125,6 @@ object ConditionalThreadDraftSentSerializer : KSerializer<ConditionalThreadDraft
 }
 
 @Serializable
-data class ConditionalThreadDraftReplacement(
-    val `id`: String,
-    val `revision`: Long,
-)
-
-@Serializable
 data class ConditionalThreadDraft(
     val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
     val `sync`: SaveThreadDraftSync? = null,
@@ -4153,7 +4132,6 @@ data class ConditionalThreadDraft(
     val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,
-    val `replacement`: ConditionalThreadDraftReplacement? = null,
 )
 
 @Serializable
