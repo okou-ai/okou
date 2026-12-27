@@ -1,6 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
+import java.net.ConnectException
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -24,12 +28,17 @@ class ModelAccountAccessTest {
 
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
+    private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
 
     private fun withAccess(block: suspend TestScope.(MockWebServer, ModelAccountAccess) -> Unit) =
         runTest {
-            withMockApiTransport(tokens = { "workspace-token" }, version = "0.134.1") {
-                server,
-                transport ->
+            withMockApiTransport(
+                tokens = {
+                    tokenSteps.poll()?.invoke()
+                    "workspace-token"
+                },
+                version = "0.134.1",
+            ) { server, transport ->
                 CanonicalWorkspaceSettingsService(transport, server.url("/")).use { service ->
                     val access =
                         ModelAccountAccess(
@@ -62,8 +71,8 @@ class ModelAccountAccessTest {
     private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
         prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
-    private fun chatGptSession() =
-        """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}"""
+    private fun chatGptSession(token: String = "first", expiresIn: Int = 60) =
+        """{"sessionToken":"$token","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":$expiresIn,"browserUrl":"https://auth.example/device"}"""
             .toJsonResponse()
 
     @Test
@@ -104,9 +113,123 @@ class ModelAccountAccessTest {
         server.expectPost("codex/device-auth/sessions/cancel", token)
     }
 
-    private fun googleSession() =
-        """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}"""
+    private fun googleSession(token: String = "g", expiresIn: Int = 60) =
+        """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
             .toJsonResponse()
+
+    private fun retryCrossesExpiry(provider: ModelAccountProvider, retryAfter: Int? = null) =
+        withAccess { server, access ->
+            val polling = provider == ModelAccountProvider.ChatGPT
+            val path =
+                if (polling) "codex/device-auth/sessions" else "antigravity/device-auth/sessions"
+            val token = if (polling) "first" else "g"
+            val account = if (polling) null else google
+            // At 4s the default 3s delay crosses 5s, but only Retry-After reaches 9s.
+            val expiry = if (retryAfter == null) 5 else 9
+            fun session(token: String, expiresIn: Int) =
+                if (polling) chatGptSession(token, expiresIn) else googleSession(token, expiresIn)
+            server.enqueue(session(token, expiry))
+            access.connect(provider, account?.id)
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest()
+            if (retryAfter != null) {
+                server.enqueue(
+                    errorResponse("RATE_LIMITED", "Wait", 429).setHeader("Retry-After", retryAfter),
+                )
+            } else {
+                tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
+            }
+            server.enqueueJson("""{"status":"cancelled"}""")
+            advanceTimeBy(4_000)
+            if (!polling) access.submit("original")
+
+            val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
+            assertEquals(expiry * 1_000L, testScheduler.currentTime)
+            assertEquals(AccountPrompt.Link(provider, account, LinkPhase.Expired), expired)
+            assertTrue(changes.isEmpty())
+            runCurrent()
+            if (retryAfter != null)
+                server.requireRequest("POST", "/api/model-providers/$path/complete")
+            server.expectPost("$path/cancel", """{"sessionToken":"$token"}""")
+
+            server.enqueue(session("new", 60))
+            access.restart()
+            access.awaitLink(LinkPhase.Waiting)
+            server.requireRequest("POST", "/api/model-providers/$path")
+            server.enqueueJson("""{"status":"complete","created":true}""")
+            advanceTimeBy(4_000)
+            if (!polling) access.submit("fresh")
+            access.prompt.first { it == null }
+            val payload =
+                if (polling) """{"sessionToken":"new"}"""
+                else """{"sessionToken":"new","authorizationCode":"fresh"}"""
+            server.expectPost("$path/complete", payload)
+            assertEquals(listOf<String?>(null), changes)
+        }
+
+    @Test
+    fun chatGptExpiresDuringConnectionBackoff() = retryCrossesExpiry(ModelAccountProvider.ChatGPT)
+
+    @Test
+    fun chatGptExpiresDuringRetryAfter() =
+        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 7)
+
+    @Test
+    fun submittedCodeExpiresDuringConnectionBackoff() =
+        retryCrossesExpiry(ModelAccountProvider.GoogleAi)
+
+    @Test
+    fun submittedCodeExpiresDuringRetryAfter() =
+        retryCrossesExpiry(ModelAccountProvider.GoogleAi, retryAfter = 7)
+
+    @Test
+    fun retryAtTheDeadlineDoesNotPollAgain() =
+        retryCrossesExpiry(ModelAccountProvider.ChatGPT, retryAfter = 5)
+
+    @Test
+    fun tokenResolvedAfterExpiryCannotSubmitTheCode() = withAccess { server, access ->
+        server.enqueue(googleSession(expiresIn = 5))
+        server.enqueueJson("""{"status":"cancelled"}""")
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        val token = CompletableDeferred<Unit>()
+        tokenSteps.add { token.await() }
+        access.submit("old")
+        access.awaitLink(LinkPhase.Submitting)
+        advanceTimeBy(5_000)
+        token.complete(Unit)
+        val expired = access.prompt.first { it !is AccountPrompt.Link || it.session == null }
+        assertEquals(
+            AccountPrompt.Link(ModelAccountProvider.GoogleAi, google, LinkPhase.Expired),
+            expired,
+        )
+        runCurrent()
+        server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test
+    fun retrySentBeforeExpiryCanStillConfirmAfterExpiry() = withAccess { server, access ->
+        server.enqueue(googleSession(expiresIn = 5))
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        val retry = CompletableDeferred<Unit>()
+        tokenSteps.add { throw ApiFailure.Network(ConnectException()) }
+        tokenSteps.add { retry.complete(Unit) }
+        access.submit("valid")
+        retry.await()
+        assertEquals(3_000L, testScheduler.currentTime)
+        server.expectPost(
+            "antigravity/device-auth/sessions/complete",
+            """{"sessionToken":"g","authorizationCode":"valid"}""",
+        )
+        advanceTimeBy(3_000)
+        server.enqueueJson("""{"status":"complete","created":false}""")
+        access.prompt.first { it == null }
+        assertEquals(listOf<String?>(null), changes)
+    }
 
     @Test
     fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =
