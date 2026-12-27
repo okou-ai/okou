@@ -250,7 +250,10 @@ that stops being ready.
     before dispatch. Even if a later refresh restores the original content,
     the user must confirm the draft again.
     For both actions, count each draft once. Include confirmations received
-    while later drafts are in progress. Distinguish an interrupted request
+    while later drafts are in progress. If another device completes Gmail
+    approval, count the result even when a card or detail refresh arrives
+    before the approval response. Close the stale prompt without submitting
+    again. Distinguish an interrupted request
     with an unknown outcome from a draft that never started. An individual
     retry does not change the result of the earlier batch attempt.
   - **Bulk Send:** Confirms in the

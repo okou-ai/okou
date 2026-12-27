@@ -72,6 +72,11 @@ internal class GmailReviewedSend(
     private val visible = MutableStateFlow<Map<String, GmailReview>>(emptyMap())
     val reviews = visible.asStateFlow()
 
+    fun hasOpenBatchReview(id: String, batchId: String): Boolean {
+        val op = operations[id] ?: return false
+        return op.batchId == batchId && !op.closed
+    }
+
     fun changed(changes: ChatChanges) {
         for ((id, op) in operations.toList()) {
             if (

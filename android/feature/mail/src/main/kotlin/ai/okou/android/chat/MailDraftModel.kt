@@ -213,7 +213,7 @@ class MailDraftModel(
         val unconfirmedError: Error
             get() = if (action == Write.Send) Error.SendUnconfirmed else Error.DeleteUnconfirmed
 
-        var confirmedStatus: MailDraftStatus? = null
+        var observedStatus: MailDraftStatus? = null
         var receipt = BatchOutcome.NotStarted
 
         // A read can settle this attempt before its response or while the next draft is pending.
@@ -221,7 +221,7 @@ class MailDraftModel(
             get() {
                 if (receipt != BatchOutcome.Unconfirmed && receipt != BatchOutcome.Queued)
                     return receipt
-                return when (confirmedStatus) {
+                return when (observedStatus) {
                     MailDraftStatus.SENT ->
                         if (action == Write.Send) BatchOutcome.Sent else BatchOutcome.Skipped
                     MailDraftStatus.QUEUED -> BatchOutcome.Queued
@@ -1327,7 +1327,7 @@ class MailDraftModel(
                             member.status,
                             member.mailDraftId in read.outlookDeletes,
                         ) ->
-                            read.outlookDeletes[member.mailDraftId]?.confirmedStatus
+                            read.outlookDeletes[member.mailDraftId]?.observedStatus
                                 ?: knownStatus
                                 ?: MailDraftStatus.DRAFT
                         knownStatus?.isTerminal == true && member.status?.isTerminal == false ->
@@ -1459,7 +1459,7 @@ class MailDraftModel(
         if (id in activeWrites) null else unconfirmedWrites[id]?.unconfirmedError
 
     private fun hasDispatchedWrite(id: String): Boolean =
-        id in unconfirmedWrites || activeWrites[id]?.confirmedStatus != null
+        id in unconfirmedWrites || activeWrites[id]?.observedStatus != null
 
     // Retire the confirmation without releasing the reservation. A late read can restore the
     // original summary, but only the user can confirm a changed or unavailable draft again.
@@ -1493,28 +1493,31 @@ class MailDraftModel(
                 id in activeWrites
     }
 
-    private fun resolvePendingWrite(
+    private fun recordWriteStatus(
         id: String,
         status: MailDraftStatus,
         canVerifyOutlookDelete: Boolean = true,
     ): Boolean {
         val pending = unconfirmedWrites[id]
         val write = pending ?: activeWrites[id] ?: return false
-        val resolved =
+        // Another device can answer a Gmail prompt. Capture that result before closing the
+        // review resumes the batch, even if the prompt itself is still in flight.
+        val reviewing = write.batchId != null && reviewedSend.hasOpenBatchReview(id, write.batchId)
+        val started = pending != null || reviewing
+        val accepted =
             when (status) {
                 MailDraftStatus.SENT,
-                MailDraftStatus.DELETED ->
-                    pending != null || write.confirmedStatus == MailDraftStatus.QUEUED
-                MailDraftStatus.QUEUED -> pending?.action == Write.Send
+                MailDraftStatus.DELETED -> started || write.observedStatus == MailDraftStatus.QUEUED
+                MailDraftStatus.QUEUED -> started && write.action == Write.Send
                 MailDraftStatus.DRAFT ->
                     pending?.outlookDeleteAcknowledged == true && canVerifyOutlookDelete
-                MailDraftStatus.SENDING -> false
+                MailDraftStatus.SENDING -> reviewing && write.action == Write.Send
             }
-        if (resolved) {
-            unconfirmedWrites.remove(id)
-            write.confirmedStatus = status
-        }
-        return resolved
+        if (!accepted) return false
+        if (pending == null && reviewing) trackPendingWrite(id)
+        if (status != MailDraftStatus.SENDING) unconfirmedWrites.remove(id)
+        write.observedStatus = status
+        return true
     }
 
     // A refresh can settle a dispatched write or retire an earlier confirmation. Intermediate
@@ -1526,7 +1529,7 @@ class MailDraftModel(
         summary: MailReviewDraft? = null,
         canVerifyOutlookDelete: Boolean = false,
     ): Boolean {
-        val resolved = resolvePendingWrite(id, status, canVerifyOutlookDelete)
+        val resolved = recordWriteStatus(id, status, canVerifyOutlookDelete)
         val retired = retireApproval(id, summary)
         if (!resolved && (!retired || hasDispatchedWrite(id))) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
@@ -1900,7 +1903,7 @@ class MailDraftModel(
 
     private fun applyDraft(id: String, draft: MailDraft) {
         if (isProvisionalDelete(id, draft.provider, draft.status)) return
-        val resolved = resolvePendingWrite(id, draft.status)
+        val resolved = recordWriteStatus(id, draft.status)
         val summary = draft.toReviewDraft()
         retireApproval(id, summary)
         publishReview(id, summary, resolved, draft = draft)
@@ -2056,7 +2059,7 @@ class MailDraftModel(
         status: MailDraftStatus,
         error: Error? = null,
     ) {
-        resolvePendingWrite(id, status)
+        recordWriteStatus(id, status)
         publishBatchMemberStatus(id, status, error)
     }
 
@@ -2400,6 +2403,10 @@ class MailDraftModel(
                                 authFailed = error.isAuthorizationLostFailure()
                                 report(error)
                                 when {
+                                    write.observedStatus != null -> {
+                                        rateLimited = error.isMailRateLimited()
+                                        null
+                                    }
                                     error.isMailRateLimited() ->
                                         MailDraftBatchSendResult(
                                             id,
@@ -2431,13 +2438,17 @@ class MailDraftModel(
                             write.receipt = if (sent) BatchOutcome.Sent else BatchOutcome.Deleted
                         }
                         MailDraftBatchSendOutcome.QUEUED -> {
-                            if (write.confirmedStatus != null) continue
+                            if (write.observedStatus?.isTerminal == true) continue
                             applyBatchMemberStatus(id, MailDraftStatus.QUEUED)
                             suppressPendingRefresh += id
                             write.receipt = BatchOutcome.Queued
                         }
                         MailDraftBatchSendOutcome.SENDING -> {
-                            if (write.confirmedStatus != null) continue
+                            if (
+                                write.observedStatus?.isTerminal == true ||
+                                    write.observedStatus == MailDraftStatus.QUEUED
+                            )
+                                continue
                             val draft = item.mailDraft
                             if (draft == null) {
                                 applyBatchMemberStatus(
@@ -2564,8 +2575,8 @@ class MailDraftModel(
         if (action == GmailAction.Read) return service.reviewGmail(id, messageId, answer, action)
         val write = trackPendingWrite(id)
         val result = service.reviewGmail(id, messageId, answer, action)
-        // Prompts and declines complete without a write.
-        if (result !is GmailSendResult.Updated) {
+        // A prompt or decline did not write locally. Another device may already have acted.
+        if (result !is GmailSendResult.Updated && write.observedStatus == null) {
             unconfirmedWrites.remove(id)
             write.receipt = BatchOutcome.NotStarted
         }
@@ -2582,7 +2593,7 @@ class MailDraftModel(
         id: String,
         expected: MailReviewDraft?,
         generation: Long,
-    ): MailDraftBatchSendResult {
+    ): MailDraftBatchSendResult? {
         val initialMember = approvedBatchMember(batchId, id)
         val initialReview = batchRowReview(batchId, id)
         if (
@@ -2626,6 +2637,7 @@ class MailDraftModel(
             if (fresh.provider == MailDraftProvider.GMAIL)
                 reviewedSend.review(id, fresh, batchId, GmailAction.Send)
             else sendDirect(id)
+        if (result == null && hasDispatchedWrite(id)) return null
         // Approval on another device can advance the send without a local submission.
         if (result?.status?.isInFlight == true && !hasDispatchedWrite(id)) trackPendingWrite(id)
         val outcome =
@@ -2722,10 +2734,11 @@ class MailDraftModel(
                                 val result =
                                     reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
                                 if (result != null) acceptWriteDraft(id, result)
-                                write.receipt =
-                                    if (result?.gmailReview == GmailReviewState.TRASHED)
-                                        BatchOutcome.Discarded
-                                    else BatchOutcome.Skipped
+                                if (result?.gmailReview == GmailReviewState.TRASHED) {
+                                    write.receipt = BatchOutcome.Discarded
+                                } else if (write.observedStatus == null) {
+                                    write.receipt = BatchOutcome.Skipped
+                                }
                                 stopLoop = batchReviewGeneration(batchId) != generation
                             }
                             allowPendingRefresh = false
@@ -2750,6 +2763,12 @@ class MailDraftModel(
                     } catch (error: ApiFailure) {
                         currentCoroutineContext().ensureActive()
                         when {
+                            write.observedStatus != null -> {
+                                rateLimited = error.isMailRateLimited()
+                                authStopped = error.isAuthorizationLostFailure()
+                                stopLoop = rateLimited || authStopped
+                                report(error)
+                            }
                             error.isMailRateLimited() -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.RateLimited)
@@ -2850,7 +2869,7 @@ class MailDraftModel(
         } finally {
             if (provider == MailDraftProvider.OUTLOOK) retireProvisionalReads(id, write)
         }
-        if (write.confirmedStatus != null) return DeleteResult(write.confirmedStatus)
+        if (write.observedStatus != null) return DeleteResult(write.observedStatus)
         if (provider != MailDraftProvider.OUTLOOK) {
             val draft = mutable.value[id]?.draft
             if (draft == null) applyBatchMemberStatus(id, MailDraftStatus.DELETED)
@@ -2871,13 +2890,13 @@ class MailDraftModel(
                 currentCoroutineContext().ensureActive()
                 readFailure(id, error)
                 return DeleteResult(
-                    write.confirmedStatus,
+                    write.observedStatus,
                     mutable.value[id]?.draft?.needsReconnect == true,
                     error,
                 )
             }
         currentCoroutineContext().ensureActive()
-        if (write.confirmedStatus?.isTerminal == true) return DeleteResult(write.confirmedStatus)
+        if (write.observedStatus?.isTerminal == true) return DeleteResult(write.observedStatus)
         acceptWriteDraft(id, verified)
         return DeleteResult(verified.status, verified.needsReconnect)
     }
@@ -2997,10 +3016,7 @@ class MailDraftModel(
                                 if (sending) GmailAction.Send else GmailAction.Trash,
                             )
                         else sendDirect(id)
-                    if (
-                        activeWrites[id]?.confirmedStatus != null &&
-                            result?.status?.isTerminal != true
-                    )
+                    if (write.observedStatus != null && result?.status?.isTerminal != true)
                         return@launch
                     if (result == null) {
                         unconfirmedWrites.remove(id)
@@ -3026,7 +3042,7 @@ class MailDraftModel(
                 }
             } catch (error: ApiFailure) {
                 if (
-                    activeWrites[id]?.confirmedStatus != null &&
+                    write.observedStatus != null &&
                         !error.isMailRateLimited() &&
                         !error.isDefinitivelyRejectedMailWrite()
                 ) {
