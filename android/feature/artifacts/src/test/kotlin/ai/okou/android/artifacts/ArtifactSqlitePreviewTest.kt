@@ -5,6 +5,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.artifacts.SqliteTableOverlay as Overlay
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
@@ -17,7 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -229,17 +231,20 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         val nullCell = compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
         val blobCell = compose.text("[BLOB, $blobSize]").assertIsDisplayed()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        fun checkCellColors(secondary: Color) {
-            assertEquals(secondary, nullCell.textLayout().layoutInput.style.color)
-            assertEquals(secondary, blobCell.textLayout().layoutInput.style.color)
+        fun checkCellColors() {
+            assertEquals(colors.onSurfaceVariant, nullCell.textLayout().layoutInput.style.color)
+            assertEquals(colors.onSurfaceVariant, blobCell.textLayout().layoutInput.style.color)
             assertEquals(colors.onSurface, textCell.textLayout().layoutInput.style.color)
         }
-        checkCellColors(colors.onSurfaceVariant)
+        checkCellColors()
+        val highlight = OkouLightColors.textSelection.backgroundColor.toArgb()
         val point = nullCell.textLayout().getBoundingBox(1).center
         nullCell.performTouchInput { longClick(point) }
-        checkCellColors(colors.onSurface)
+        checkCellColors()
+        assertTrue(highlight in nullCell.captureToImage().toPixelMap().buffer)
         nullCell.performTouchInput { click(point) }
-        checkCellColors(colors.onSurfaceVariant)
+        checkCellColors()
+        assertFalse(highlight in nullCell.captureToImage().toPixelMap().buffer)
     }
 
     @Test

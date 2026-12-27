@@ -79,6 +79,7 @@ internal fun CatalogColor() {
             Swatches(
                 "Primary action" to okou.primaryAction,
                 "Text action" to okou.textAction,
+                "Text selection" to okou.textSelection.backgroundColor,
                 "Checked switch" to okou.checkedSwitchTrack,
                 "On primary action" to okou.onPrimaryAction,
                 "Primary pressed" to okou.primaryActionPressed,

@@ -2,7 +2,6 @@ package ai.okou.android.designsystem.components.statusandfeedback
 
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.content.OkouSelectableText
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -53,12 +53,9 @@ fun OkouLoadErrorRow(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
     ) {
         // The action sits on the message's first baseline, as iOS's `.firstTextBaseline`.
-        OkouSelectableText(
-            message,
-            Modifier.weight(1f).alignByBaseline(),
-            style,
-            tokens.mutedForeground,
-        )
+        SelectionContainer(Modifier.weight(1f).alignByBaseline()) {
+            Text(message, color = tokens.mutedForeground, style = style)
+        }
         if (onRetry != null) {
             val enabled = !isRetrying
             Box(

@@ -28,7 +28,6 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.content.OkouSelectableText
 import ai.okou.android.designsystem.components.selectionandinput.OkouTimePickerDialog
 import ai.okou.android.designsystem.components.statusandfeedback.OkouAttentionLabel
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -525,7 +524,7 @@ internal fun WorkflowEditor(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(existing.path)
-                OkouSelectableText(existing.content)
+                SelectionContainer { Text(existing.content) }
             }
         }
     }

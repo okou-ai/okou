@@ -7,6 +7,7 @@ import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionOption as SelectOption
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
@@ -830,7 +831,7 @@ class BrowserUserActionCardTest {
                     hasText("Couldn’t allow Cloud Browser access.") and hasAnyAncestor(isDialog()),
                     useUnmergedTree = true,
                 )
-                .assertTextColor(colors.error)
+                .assertTextColor(OkouLightColors.approvalDestructive)
             assertAbsent("Check status")
             text("Allow Cloud Browser").assertIsEnabled()
             emitResync(changes) { approved.set(true) }

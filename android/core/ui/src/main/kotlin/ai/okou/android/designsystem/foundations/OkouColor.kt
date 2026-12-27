@@ -11,6 +11,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -129,22 +130,34 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
 
+    // An opaque highlight keeps the same contrast on a page, a shaded table row and a bubble.
+    // The first Oklab component is lightness. Keep the workspace accent's other two components.
     val textSelection =
-        TextSelectionColors(handleColor = scheme.primary, backgroundColor = selectionHighlight())
+        TextSelectionColors(
+            handleColor = scheme.primary,
+            backgroundColor =
+                scheme.primary
+                    .convert(ColorSpaces.Oklab)
+                    .copy(red = if (dark) 0.33f else 0.92f)
+                    .convert(ColorSpaces.Srgb),
+        )
+
+    /** Approval labels need a single shade that works on the grouped row and the selection fill. */
+    val approvalValue: Color = approvalText(trailingValue)
+    val approvalSuccess: Color = approvalText(success)
+    val approvalWarning: Color = approvalText(warning)
+    val approvalDestructive: Color = approvalText(tokens.destructive)
+
+    private fun approvalText(color: Color): Color {
+        if (dark) return color
+        val lightness = color.convert(ColorSpaces.Oklab).red
+        // Compose lerp interpolates in Oklab. Cap lightness without changing the hue.
+        return if (lightness > 0.45f) lerp(Color.Black, color, 0.45f / lightness) else color
+    }
 
     /** Text buttons tint their own ripple. Menu actions share the whole row's neutral ripple. */
     val textAction: Color = actionTextColor(scheme.primary)
     val menuAction: Color = actionTextColor(scheme.onSurface)
-
-    /** The rename field on a dialog is the lightest input background in dark mode. */
-    private fun selectionHighlight(): Color {
-        if (!dark) return scheme.primary.copy(alpha = 0.40f)
-        val field = fieldFill.compositeOver(scheme.surfaceContainer)
-        val highlight = scheme.primary.copy(alpha = 0.22f)
-        return if (scheme.onSurface.contrastAgainst(highlight.compositeOver(field)) >= 4.5f)
-            highlight
-        else scheme.primary.copy(alpha = 0.16f)
-    }
 
     private fun actionTextColor(rippleColor: Color): Color {
         val layer = rippleColor.copy(alpha = 0.10f)

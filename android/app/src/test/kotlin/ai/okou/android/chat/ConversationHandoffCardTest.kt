@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConversationActionCards as Cards
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.httpStatusResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
@@ -119,7 +120,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
             }
             val failed = "Couldn’t send the follow-up."
             compose.waitForCardText(failed)
-            compose.assertStatusColor(failed, colors.error)
+            compose.assertStatusColor(failed, OkouLightColors.approvalDestructive)
             text("Continue").assertIsEnabled()
             val beforeResume = reads.get()
             compose.reenterForeground()

@@ -166,7 +166,7 @@ is recorded here or in
 - **Android:**
   - Uses Material 3 `SearchBar` styling on the
     [floating control](#floating-controls) surface (`OnSurface`,
-    `OnSurfaceVariant`, `Primary` cursor, `40%` `Primary` selection, full-pill
+    `OnSurfaceVariant`, `Primary` cursor, shared text selection highlight, full-pill
     radius):
     - _Workspace Search and reference panels:_ minimum height is the larger of
       `48dp` and scaled `bodyLarge` line height + `16dp`, `12dp` inner

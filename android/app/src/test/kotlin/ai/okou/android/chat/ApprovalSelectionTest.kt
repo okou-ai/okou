@@ -11,14 +11,13 @@ import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
 internal class ApprovalSelectionTest : TextSelectionFixture() {
     @Test
-    fun selectionUsesBodyInkAndClearingRestoresEachRowColor() {
+    fun selectingAnApprovalHighlightsTheRangeAndKeepsEachLabelColor() {
         val palette = OkouColorPalette.DAYDREAM
         val colors = okouColors(false, palette)
         val toolbar = CapturingToolbarProvider()
@@ -32,26 +31,39 @@ internal class ApprovalSelectionTest : TextSelectionFixture() {
                             UiR.drawable.okou_ic_circle_alert,
                             tone = OkouApprovalTone.Destructive,
                         )
+                        OkouApprovalStatusRow(
+                            "Approved",
+                            UiR.drawable.okou_ic_circle_check,
+                            tone = OkouApprovalTone.Success,
+                        )
+                        OkouApprovalStatusRow(
+                            "Expiring",
+                            UiR.drawable.okou_ic_circle_alert,
+                            tone = OkouApprovalTone.Warning,
+                        )
                         OkouLoadErrorRow("Unavailable")
                     }
                 }
             }
         }
 
-        val highlight = colors.textSelection.backgroundColor.compositeOver(colors.groupedRow)
+        val highlight = colors.textSelection.backgroundColor
         fun checkSelection(label: String, resting: Color) {
             val node = unmergedText(label)
             node.assertTextColor(resting)
             val point = node.textLayoutResult().getBoundingBox(2).center
             node.performTouchInput { longClick(point) }
-            node.assertTextColor(colors.scheme.onSurface)
+            node.assertTextColor(resting)
             assertTrue(label, node.pixels().containsColor(highlight))
             node.performTouchInput { click(point) }
             node.assertTextColor(resting)
+            assertFalse(label, node.pixels().containsColor(highlight))
         }
 
-        checkSelection("example.org", colors.trailingValue)
-        checkSelection("Rejected", colors.scheme.error)
+        checkSelection("example.org", colors.approvalValue)
+        checkSelection("Rejected", colors.approvalDestructive)
+        checkSelection("Approved", colors.approvalSuccess)
+        checkSelection("Expiring", colors.approvalWarning)
         checkSelection("Unavailable", colors.scheme.onSurfaceVariant)
     }
 }

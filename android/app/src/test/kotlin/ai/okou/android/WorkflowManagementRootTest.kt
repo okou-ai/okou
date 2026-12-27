@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import android.app.Activity
 import android.content.Intent
@@ -32,6 +33,7 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
 
     @Test
     @Config(shadows = [NoOpMagnifierShadow::class])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun addingTextAtAnExistingPathWaitsForExplicitReplacement() {
         val path = "release notes.txt"
         app.fixture.releaseFiles = mapOf(path to "old")
@@ -49,9 +51,12 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         original.assertTextColor(colors.onSurfaceVariant)
         val point = original.textLayoutResult().getBoundingBox(1).center
         original.performTouchInput { longClick(point) }
-        original.assertTextColor(colors.onSurface)
+        original.assertTextColor(colors.onSurfaceVariant)
+        val highlight = OkouLightColors.textSelection.backgroundColor
+        assertTrue(original.pixels().containsColor(highlight))
         original.performTouchInput { click(point) }
         original.assertTextColor(colors.onSurfaceVariant)
+        assertFalse(original.pixels().containsColor(highlight))
         app.fixture.releaseFiles = mapOf(path to "two")
         text("Replace").performClick()
         awaitText(str(WorkflowsR.string.workflow_write_conflict)).assertIsDisplayed()

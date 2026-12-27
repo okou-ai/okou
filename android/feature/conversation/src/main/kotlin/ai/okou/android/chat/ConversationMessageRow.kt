@@ -7,7 +7,6 @@ import ai.okou.android.designsystem.components.content.ChatCardDefaults
 import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.ChatCardSurface
-import ai.okou.android.designsystem.components.content.selectableTextColor
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -767,9 +766,7 @@ private fun MessageBody(
     val replyArtifacts = scopedArtifacts?.first
     val replyLinks = scopedArtifacts?.second ?: links
     val highlighted = bodyHighlight?.target?.highlighted == true
-    val mutedForeground =
-        if (highlighted) colors.onSecondaryContainer
-        else selectionState.selectableTextColor(colors.onSurfaceVariant)
+    val mutedForeground = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant
     val foreground =
         when {
             highlighted -> colors.onSecondaryContainer

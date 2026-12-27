@@ -6,6 +6,9 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -34,6 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -672,7 +678,7 @@ private fun ConversationFormattedText(
         } else Modifier
     Text(
         shown,
-        finalModifier.then(returnModifier).conversationLinkFocus(
+        finalModifier.then(returnModifier).preventLongPressLinkClick().conversationLinkFocus(
             focus,
             interactive,
             style,
@@ -686,6 +692,20 @@ private fun ConversationFormattedText(
         onTextLayout = onTextLayout,
     )
 }
+
+// Compose's inline link consumes the down and treats even a held release as a click.
+// Cancel only that release before it reaches the link. Prose drags stay with SelectionContainer.
+private fun Modifier.preventLongPressLinkClick(): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!down.isConsumed || down.type == PointerType.Mouse) return@awaitEachGesture
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            if (up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                up.consume()
+            }
+        }
+    }
 
 fun Modifier.conversationLinkFocus(
     focus: FocusRequester,

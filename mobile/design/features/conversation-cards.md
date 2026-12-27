@@ -64,9 +64,9 @@ previews free of active links. Long press selects text.
   [collapsed-work deliverables](conversation.md#run-activity-and-turn-summaries)
   presentation unless the latest reply already shows the same artifact.
 - **Android focus & selection color:** A focused URL uses a `2dp` outline and
-  the surrounding text color inside the outline; while text is selected, URLs
-  take the selection foreground color so they stay readable on the selection
-  fill.
+  the surrounding text color inside the outline. URLs and quoted text retain
+  their colors when a selection starts, expands or clears. A long press or
+  a selection dragged across a link must leave the link unopened.
 
 ## Conversation resource cards
 

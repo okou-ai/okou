@@ -279,16 +279,14 @@ Android also uses the workspace accent for interactive states and text buttons.
     or its stronger `brand-text-hover` shade when the pressed label needs
     more contrast on a dialog. Keep body text, tonal buttons, navigation and
     standalone keyboard outlines neutral. Keep loading spinners muted.
-  - Use `Primary` for text selection handles and highlights. Use `40%` highlight
-    opacity in light mode and `22%` in dark mode. If selected text in the dark
-    rename dialog field falls below `4.5:1` contrast, reduce the opacity to `16%`
-    for that palette. Keep the same highlight across body text, inline references and
-    fields, with at least `4.5:1` contrast for selected text. While a selection
-    is active, use `OnSurface` for secondary or status text in the same selection
-    container. This includes approval details, load errors, the existing file in
-    a workflow replacement dialog, and quoted text and questions in a user
-    message. Restore the original colors when selection clears. Keep status
-    icons in their original colors.
+  - Use `Primary` handles and a fixed, opaque workspace highlight for text
+    selection. Derive the highlight from `Primary` at Oklab lightness `0.92`
+    in light mode and `0.33` in dark mode. Keep it distinct from page, bubble,
+    row and field backgrounds. Body text, links, quotes, secondary text and
+    inline references keep their colors throughout selection and need at
+    least `4.5:1` contrast against the highlight. In light mode, approval
+    values and status messages use deeper shades even at rest so they read
+    on both the white row and the highlight. Keep the original icon colors.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple

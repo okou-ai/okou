@@ -2,6 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import kotlin.math.pow
+import kotlin.math.sqrt
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,48 +63,6 @@ class PaletteColorsTest {
                     assertEquals(okou.tokens.background, colors.onPrimary)
                     assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
                     check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
-                    val highlight = okou.textSelection.backgroundColor
-                    for (ground in
-                        listOf(
-                            colors.surface,
-                            colors.surfaceContainerLow,
-                            colors.surfaceContainerHigh,
-                            colors.surfaceContainer,
-                            okou.groupedBackground,
-                            okou.groupedRow,
-                        )) {
-                        check(
-                            "selected text on $ground",
-                            colors.onSurface,
-                            highlight.compositeOver(ground),
-                            4.5f,
-                        )
-                        val field = okou.fieldFill.compositeOver(ground)
-                        check(
-                            "selected input on $ground",
-                            colors.onSurface,
-                            highlight.compositeOver(field),
-                            4.5f,
-                        )
-                    }
-                    check(
-                        "selected text on alternating table rows",
-                        colors.onSurface,
-                        highlight.compositeOver(okou.fillHover),
-                        4.5f,
-                    )
-                    check(
-                        "selected composer text",
-                        colors.onSurface,
-                        highlight.compositeOver(okou.composerFill),
-                        4.5f,
-                    )
-                    check(
-                        "selected reference",
-                        colors.onPrimaryContainer,
-                        highlight.compositeOver(colors.primaryContainer),
-                        4.5f,
-                    )
                     check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
                     val actionRipple = okou.primaryActionRipple.copy(alpha = 0.10f)
                     check(
@@ -196,6 +157,77 @@ class PaletteColorsTest {
                     okou.primaryAction
                 }
             assertEquals(OkouColorPalette.entries.size, actionFills.toSet().size)
+        }
+    }
+
+    @Test
+    fun selectionKeepsRichTextReadableAndStandsOutOnShadedSurfaces() {
+        for (dark in listOf(false, true)) {
+            for (palette in OkouColorPalette.entries) {
+                val okou = okouColors(dark, palette)
+                val colors = okou.scheme
+                val highlight = okou.textSelection.backgroundColor
+                val label = "$palette dark=$dark"
+                fun readable(text: Color, ground: Color) {
+                    val ratio = contrastRatio(text, ground)
+                    assertTrue("$label $text on $ground contrast $ratio", ratio >= 4.5f)
+                }
+
+                assertEquals("$label handle", colors.primary, okou.textSelection.handleColor)
+                assertEquals("$label opaque fill", 1f, highlight.alpha, 0f)
+                for (text in
+                    listOf(
+                        colors.onSurface,
+                        colors.onSurfaceVariant,
+                        colors.tertiary,
+                        colors.onPrimaryContainer,
+                    )) {
+                    readable(text, highlight)
+                }
+                for (text in
+                    listOf(
+                        okou.approvalValue,
+                        okou.approvalSuccess,
+                        okou.approvalWarning,
+                        okou.approvalDestructive,
+                    )) {
+                    readable(text, okou.groupedRow)
+                    readable(text, highlight)
+                }
+
+                val surfaces =
+                    listOf(
+                        colors.surface,
+                        colors.surfaceContainerLow,
+                        colors.surfaceContainerHigh,
+                        colors.surfaceContainer,
+                        okou.groupedBackground,
+                        okou.groupedRow,
+                    )
+                val grounds =
+                    surfaces +
+                        surfaces.map { okou.fieldFill.compositeOver(it) } +
+                        listOf(
+                            okou.fillSelected,
+                            okou.fillHover,
+                            okou.cardFill,
+                            okou.floatingControl,
+                            okou.composerFill,
+                            colors.primaryContainer,
+                        )
+                // Check perceptual distance since two similar luminances can have distinct hues.
+                val fill = highlight.convert(ColorSpaces.Oklab)
+                for (ground in grounds) {
+                    val base = ground.convert(ColorSpaces.Oklab)
+                    val distance =
+                        sqrt(
+                            (base.red - fill.red).pow(2) +
+                                (base.green - fill.green).pow(2) +
+                                (base.blue - fill.blue).pow(2),
+                        )
+                    assertTrue("$label highlight on $ground distance $distance", distance >= 0.04f)
+                }
+            }
         }
     }
 
