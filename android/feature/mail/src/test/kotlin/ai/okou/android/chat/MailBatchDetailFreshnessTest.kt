@@ -1,0 +1,214 @@
+package ai.okou.android.chat
+
+import ai.okou.android.SuspendGate
+import ai.okou.android.api.httpError
+import ai.okou.android.completeOnExit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.flow
+import org.junit.Assert.*
+import org.junit.Test
+
+class MailBatchDetailFreshnessTest {
+    private enum class SummaryArrival {
+        BeforeDetail,
+        WhileOpen,
+        AfterBack,
+    }
+
+    @Test
+    fun aNewBatchConfirmationUsesTheRecipientsAndSubjectVerifiedInDetail() {
+        val edited = mailDraft("Updated").copy(to = listOf("updated@example.com"))
+        for (arrival in SummaryArrival.entries) verifyBatchAfterDetail(arrival, edited)
+    }
+
+    @Test
+    fun aHealthySummaryCannotMakeAReconnectRequiredDetailSelectable() {
+        val disconnected = mailDraft().asReconnect()
+        for (arrival in SummaryArrival.entries) verifyBatchAfterDetail(arrival, disconnected)
+    }
+
+    private fun verifyBatchAfterDetail(arrival: SummaryArrival, detail: MailDraft) =
+        withDelayedSummary { release ->
+            if (arrival == SummaryArrival.BeforeDetail) idle { release.complete(Unit) }
+            visitDetail(detail) {
+                if (arrival == SummaryArrival.WhileOpen) idle { release.complete(Unit) }
+            }
+            if (arrival == SummaryArrival.AfterBack) idle { release.complete(Unit) }
+
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            val selected = review().selectedIds
+            val displayed = batchDrafts().selectedBatchDrafts(selected) { row(it) }
+            model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, displayed)
+            if (detail.needsReconnect) {
+                assertFalse(arrival.name, row().canSend)
+                assertFalse(row().canDelete)
+                assertTrue(selected.isEmpty())
+                assertNull(review().dialog)
+            } else {
+                val preview = (review().dialog as MailBatchDialog.Confirmation).drafts
+                assertEquals(arrival.name, listOf(firstMailId to detail.toReviewDraft()), preview)
+            }
+            assertEquals(detail.toReviewDraft(), row().summary)
+            assertNull(model.state.value[firstMailId])
+        }
+
+    @Test
+    fun conflictBlocksConfirmationWhileSiblingsStreamAndAcceptsALaterEdit() =
+        withDelayedSummary { release ->
+            val seen = visitDetail()
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to seen),
+            )
+            assertNotNull(review().dialog)
+
+            val later = mailDraft("Edited again").copy(to = listOf("later@example.com"))
+            fixture[firstMailId] = later
+            withHeldRead({ release.complete(Unit) }) {
+                assertEquals(seen, row().summary)
+                assertFalse(row().canSend)
+                assertFalse(row().canDelete)
+                assertTrue(row(secondMailId).canSend)
+                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                assertTrue(review().selectedIds.isEmpty())
+                assertNull(review().dialog)
+            }
+
+            assertEquals(later.toReviewDraft(), row().summary)
+            assertTrue(row().canSend)
+            assertTrue(review().selectedIds.isEmpty())
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertNull(model.state.value[firstMailId])
+        }
+
+    @Test
+    fun refreshStartedBeforeTheConflictCannotReplaceItsVerifiedResult() =
+        withDelayedSummary { release ->
+            fixture[firstMailId] = mailDraft("Opened")
+            activateReviewing(firstMailId)
+            withHeldRead({ model.refresh(firstMailId) }) {
+                fixture.beforeRead = {}
+                fixture[firstMailId] = mailDraft("Latest")
+                step { release.complete(Unit) }
+            }
+            assertEquals("Latest", entryOf(firstMailId).draft?.subject)
+            assertEquals("Latest", row().summary?.subject)
+        }
+
+    @Test
+    fun returningWhileTheCheckIsRunningKeepsOnlyTheBatchObserver() = withDelayedSummary { release ->
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        fixture[firstMailId] = mailDraft("Changed")
+        activateReviewing(firstMailId)
+        fixture[firstMailId] = mailDraft("Latest")
+        withHeldRead({ release.complete(Unit) }) {
+            model.selectBatchDraft(mailBatchId, null)
+            deactivate(firstMailId)
+            assertFalse(row().canSend)
+        }
+        assertEquals("Latest", row().summary?.subject)
+        assertTrue(row().canSend)
+        assertNull(model.state.value[firstMailId])
+    }
+
+    @Test
+    fun missingOrSentRowSupersedesAnOutstandingBatchRecheck() {
+        for (replacement in listOf(null, mailDraft().copy(status = MailDraftStatus.SENT))) {
+            val changed = CompletableDeferred<Unit>()
+            withDelayedSummary(
+                tail = {
+                    changed.await()
+                    emit(MailReviewItem(firstMailId, replacement?.toReviewDraft()))
+                },
+            ) { release ->
+                visitDetail()
+                withHeldRead({ release.complete(Unit) }) { step { changed.complete(Unit) } }
+                assertEquals(replacement?.toReviewDraft(), row().summary)
+                assertEquals(replacement == null, row().unavailable)
+                assertFalse(row().canSend)
+            }
+        }
+    }
+
+    @Test
+    fun failedRecheckKeepsTheDraftDisabledUntilAFreshRead() = withDelayedSummary { release ->
+        val seen = visitDetail()
+        fixture.readFailure = httpError(503)
+        idle { release.complete(Unit) }
+        assertTrue(row().failed)
+        assertFalse(row().canSend)
+        assertEquals(seen, row().summary)
+        fixture.readFailure = null
+        activateReviewing(firstMailId)
+        assertTrue(row().canSend)
+    }
+
+    @Test
+    fun accessLossDuringRecheckClearsTheVerifiedContent() = withDelayedSummary { release ->
+        visitDetail()
+        fixture.readFailure = httpError(403)
+        idle { release.complete(Unit) }
+        assertTrue(row().unavailable)
+        assertNull(row().summary)
+        assertFalse(row().canSend)
+    }
+
+    @Test
+    fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() =
+        withDelayedSummary { release ->
+            val seen = visitDetail()
+            fixture[firstMailId] = mailDraft("During recheck")
+            withHeldRead({ release.complete(Unit) }) { step { model.pauseBatch(mailBatchId) } }
+            assertEquals(seen, row().summary)
+
+            fixture.reviewStreamHandler = null
+            fixture[firstMailId] = mailDraft("Fresh")
+            idle { model.observeBatchResumed(mailBatchId, refresh = false) }
+            assertEquals("Fresh", row().summary?.subject)
+            assertTrue(row().canSend)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        }
+
+    private fun MailTestScope.review() = model.batchReviews.value.getValue(mailBatchId)
+
+    private fun MailTestScope.row(id: String = firstMailId) =
+        model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
+
+    private suspend fun MailTestScope.visitDetail(
+        detail: MailDraft = mailDraft("Changed"),
+        whileOpen: suspend () -> Unit = {},
+    ): MailReviewDraft {
+        fixture[firstMailId] = detail
+        model.selectBatchDraft(mailBatchId, firstMailId)
+        activateReviewing(firstMailId)
+        assertEquals(detail.toReviewDraft(), row().summary)
+        whileOpen()
+        model.selectBatchDraft(mailBatchId, null)
+        deactivate(firstMailId)
+        return detail.toReviewDraft()
+    }
+
+    private fun withDelayedSummary(
+        tail: suspend FlowCollector<MailReviewItem>.() -> Unit = {},
+        test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
+    ) = mailTest {
+        val original = MailReviewItem(firstMailId.uppercase(), fixture[firstMailId].toReviewDraft())
+        val gate = SuspendGate()
+        fixture.reviewStreamHandler = {
+            flow {
+                gate.hold()
+                emit(original)
+                emit(MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()))
+                tail()
+            }
+        }
+        completeOnExit(gate.release) {
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            gate.started.await()
+            test(gate.release)
+        }
+    }
+}

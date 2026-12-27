@@ -235,6 +235,13 @@ that stops being ready.
     `Select all ready` tri-state checkbox row when `Drafts` is non-empty outside
     the `Sent` filter. Ignore a delayed checkbox or Select all tap if any
     draft it would select is no longer ready. Recovery requires a fresh tap.
+    If a streamed summary conflicts with details just loaded during the same
+    review, keep the verified subject in the row, even after Back. Show
+    `Loading email draft…` and clear that row's selection and any affected
+    confirmation while rechecking it. Other rows remain usable. A new
+    confirmation uses the refreshed recipients and subject. If the check
+    fails, keep the row unselectable until a successful refresh. A missing
+    draft or loss of access clears its content.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /

@@ -1874,6 +1874,8 @@ private fun mailBatchRowStatusLabel(
         item?.unavailable == true || !member.isAvailable -> MailR.string.mail_review_unavailable
         item?.writing == MailDraftModel.Write.Send -> UiR.string.composer_sending
         item?.writing == MailDraftModel.Write.Delete -> MailR.string.mail_review_discarding
+        item?.rechecking == true && status == MailDraftStatus.DRAFT ->
+            MailR.string.mail_review_loading
         item?.failed == true ->
             if (unconfirmed) MailR.string.mail_review_batch_row_unconfirmed
             else MailR.string.mail_review_read_failed

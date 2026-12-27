@@ -288,6 +288,7 @@ class MailDraftModel(
         val summary: MailReviewDraft? = null,
         val accessLoss: AccessLoss? = null,
         val failed: Boolean = false,
+        val rechecking: Boolean = false,
         val error: Error? = null,
         val writing: Write? = null,
     ) {
@@ -302,6 +303,7 @@ class MailDraftModel(
                 !error.isUnconfirmed &&
                     !unavailable &&
                     !failed &&
+                    !rechecking &&
                     summary?.status == MailDraftStatus.DRAFT &&
                     summary.detailAvailable &&
                     !summary.needsReconnect
@@ -370,6 +372,7 @@ class MailDraftModel(
 
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
+        val verifiedDetails = mutableSetOf<String>()
         val writesAcknowledgedDuringStream = mutableSetOf<String>()
         val outlookDeletes = mutableSetOf<String>()
 
@@ -1367,7 +1370,7 @@ class MailDraftModel(
     }
 
     private fun BatchMemberReview.onSessionLoss(error: Error?) =
-        copy(summary = null, failed = !unavailable, error = error)
+        copy(summary = null, rechecking = false, failed = !unavailable, error = error)
 
     private fun acceptBatch(id: String, batch: MailDraftBatch, read: BatchRead) {
         val previous = batchEntries.value[id]?.batch
@@ -1691,6 +1694,25 @@ class MailDraftModel(
         val predatesWrite = memberId in stream.writesAcknowledgedDuringStream || overlapsDelete
         // A stale draft must not undo a newer reconnect requirement or revive a disabled row.
         if (predatesWrite && incoming.status == MailDraftStatus.DRAFT && existing != null) return
+        // Header reads can finish on either side of a detail GET. Back evicts the detail,
+        // so keep the verified row and resolve disagreements under the batch's lifetime.
+        if (
+            incoming.status == MailDraftStatus.DRAFT &&
+                memberId in stream.verifiedDetails &&
+                existing?.summary?.status == MailDraftStatus.DRAFT &&
+                !existing.busy &&
+                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT &&
+                (existing.rechecking || existing.summary != incoming)
+        ) {
+            putBatchMemberReview(
+                batchId,
+                memberId,
+                existing.copy(rechecking = true, failed = false),
+            )
+            pruneBatchReviewSelectionsForDraft(memberId)
+            refresh(memberId)
+            return
+        }
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
                 ?: existing?.summary?.status?.takeIf { it.isTerminal }
@@ -1787,6 +1809,17 @@ class MailDraftModel(
     }
 
     private fun cancelBatchReviewStream(id: String, finishing: BatchReviewStream? = null) {
+        // The stream may already have ended while a conflicting row is still being checked.
+        val rows = mutableBatchMemberReviews.value[id]
+        if (rows != null) {
+            for (draftId in draftReads.keys.toList()) {
+                if (rows[draftId]?.rechecking != true) continue
+                updateBatchMemberReview(id, draftId) {
+                    it.copy(rechecking = false, failed = true)
+                }
+                if (!observesDraft(draftId)) cancelRead(draftId, keepPending = false)
+            }
+        }
         batchReviewStarted.remove(id)
         val stream = batchReviewStreams.remove(id) ?: return
         if (stream !== finishing) stream.job.cancel()
@@ -1909,7 +1942,7 @@ class MailDraftModel(
             resumedDrafts.leave(id)
             if (id in resumedDrafts) continue
             if (drafts.isVisible(id)) pausedDrafts += id
-            cancelRead(id, keepPending = false)
+            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
         }
     }
 
@@ -1917,7 +1950,7 @@ class MailDraftModel(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
-            cancelRead(id, keepPending = false)
+            if (!needsBatchRecheck(id)) cancelRead(id, keepPending = false)
             cancelGmailRead(id)
             mutable.update { entries ->
                 if (entries[id]?.busy != true) entries - id else entries
@@ -1961,8 +1994,17 @@ class MailDraftModel(
     private val Entry?.defersRefresh: Boolean
         get() = this?.draft != null && busy
 
+    private fun needsBatchRecheck(id: String): Boolean = reviewingBatches.any { batchId ->
+        mutableBatchMemberReviews.value[batchId]?.get(id)?.rechecking == true &&
+            canReadBatch(batchId) &&
+            currentBatchMember(batchId, id)?.status == MailDraftStatus.DRAFT
+    }
+
+    private fun observesDraft(id: String): Boolean =
+        drafts.isVisible(id) && id !in pausedDrafts || needsBatchRecheck(id)
+
     fun refresh(id: String) {
-        if (!scope.isActive || !drafts.isVisible(id) || id in pausedDrafts) return
+        if (!scope.isActive || !observesDraft(id)) return
         if (mutable.value[id].defersRefresh) {
             drafts.requestPending(id)
             return
@@ -1971,22 +2013,24 @@ class MailDraftModel(
         draftReads.getOrPut(id) { DraftRead(id) }.request.refresh()
     }
 
-    private inner class DraftRead(id: String) {
+    private inner class DraftRead(private val id: String) {
         val changedConnectorSlugs = mutableSetOf<String>()
         val request =
             mailRead(
-                canRead = {
-                    drafts.isVisible(id) && id !in pausedDrafts && !mutable.value[id].defersRefresh
-                },
+                canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
                 read = {
                     changedConnectorSlugs.clear()
                     service.get(id)
                 },
-                onSuccess = { draft ->
-                    applyDraft(id, draft)
-                    if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
+                onSuccess = ::accept,
+                onFailure = { error ->
+                    readFailure(id, error, fromDetailRead = true)
+                    if (needsBatchRecheck(id)) {
+                        updateAllBatchMemberReviews(id) {
+                            if (it.rechecking) it.copy(rechecking = false, failed = true) else it
+                        }
+                    }
                 },
-                onFailure = { readFailure(id, it, fromDetailRead = true) },
                 onFinish = {
                     if (draftReads.remove(id, this)) {
                         clearChecking(id)
@@ -1994,6 +2038,15 @@ class MailDraftModel(
                     }
                 },
             )
+
+        private fun accept(draft: MailDraft) {
+            // An overlapping read can establish a send or deletion, but only a read
+            // dispatched after the conflicting headers can make the draft actionable.
+            if (draft.status == MailDraftStatus.DRAFT && request.pending && needsBatchRecheck(id))
+                return
+            applyDraft(id, draft)
+            if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
+        }
     }
 
     private fun cancelRead(id: String, keepPending: Boolean = true) {
@@ -2069,7 +2122,10 @@ class MailDraftModel(
         val currentReviews = mutableBatchMemberReviews.value
         for ((batchId, batchEntry) in batchSnapshot) {
             if (batchId !in reviewingBatches && batchId !in currentReviews) continue
-            batchEntry.batch?.let { batchIndexFor(batchId, it) }
+            val index = batchEntry.batch?.let { batchIndexFor(batchId, it) } ?: continue
+            if (sourceBatchId == null && index.memberOf(id)?.isAvailable == true) {
+                batchReviewStreams[batchId]?.verifiedDetails?.add(id)
+            }
         }
         mutableBatchMemberReviews.update { batches ->
             var changed = false
@@ -2189,7 +2245,11 @@ class MailDraftModel(
     private fun publishBatchMemberStatus(id: String, status: MailDraftStatus, error: Error?) {
         if (status.isInFlight) markWriteForActiveStreams(id)
         updateAllBatchMemberReviews(id) { existing ->
-            existing.copy(summary = existing.summary?.withStatus(status), error = error)
+            existing.copy(
+                summary = existing.summary?.withStatus(status),
+                rechecking = false,
+                error = error,
+            )
         }
         syncBatchMemberStatus(id, status)
         applyDetailStatus(id, status, error)
