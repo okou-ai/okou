@@ -336,7 +336,7 @@ class LicenseCatalogTest(unittest.TestCase):
             metadata(replace(verifier, coordinate="org.rustls:rustls-platform-verifier:0.3.0"), set())
         with self.assertRaisesRegex(ValueError, "unapproved license"):
             metadata(replace(verifier, poms=[pom("LGPL-2.1-or-later")]), set())
-        native = make_module("org.connectbot:termlib:0.4.0", pom("Apache-2.0"))
+        native = make_module("org.connectbot:termlib:0.5.1", pom("Apache-2.0"))
         (self.licenses / "libvterm.txt").write_text("Terminal terms.", encoding="utf-8")
         attribution = LicenseCatalog(self.licenses, self.bundled).attribution(native, ["Apache-2.0"])
         self.assertEqual(["Apache-2.0", "MIT"], [item[0] for item in attribution.licenses])

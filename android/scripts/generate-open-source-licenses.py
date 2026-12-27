@@ -381,7 +381,7 @@ class LicenseCatalog:
                 )
             )
             notices.append(read_text(self.bundled / "KaTeX-fonts-NOTICE.txt"))
-        if module.coordinate == "org.connectbot:termlib:0.4.0":
+        if module.coordinate == "org.connectbot:termlib:0.5.1":
             licensed.append(self.license_text("MIT", read_text(self.licenses / "libvterm.txt")))
         return Attribution(
             tuple(sorted(set(licensed))),
