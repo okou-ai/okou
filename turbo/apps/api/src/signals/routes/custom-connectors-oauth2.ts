@@ -830,26 +830,14 @@ export const finishBoundCustom$ = command(
       nativeAppReturn: connectorHttpsReturn(stored),
     };
     if (context.providerContext) {
-      const url = await set(
+      const result = await set(
         finishBoundFeishuConnector$,
         stored,
         { ...context, providerContext: context.providerContext },
         code,
         signal,
       );
-      return url.pathname === "/connectors/custom/callback/success"
-        ? {
-            ...identity,
-            status: "success",
-            username: url.searchParams.get("username"),
-          }
-        : {
-            ...identity,
-            status: "error",
-            message:
-              url.searchParams.get("message") ??
-              "Connector authorization failed",
-          };
+      return { ...identity, ...result };
     }
     const persistence = await set(
       completeCurrentOAuthCallback$,

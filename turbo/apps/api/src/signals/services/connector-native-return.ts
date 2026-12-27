@@ -1,6 +1,5 @@
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import type { StoredBuiltinOAuthState } from "./connector-oauth-state.service";
-import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   connectorNativeAppReturnUrl,
   connectorNativeHttpsReturnHostSchema,
@@ -88,55 +87,4 @@ export function connectorHttpsReturn(
   return platform && httpsHost
     ? { platform, attemptId: state.id, httpsHost }
     : undefined;
-}
-
-/** Direct Android callbacks redirect to the verified App Link host. */
-export function connectorNativeDirectCallbackUrl(
-  result: ConnectorOauthCallbackResult,
-): string | undefined {
-  if (
-    result.nativeAppReturn?.platform === "android" &&
-    result.nativeAppReturn.httpsHost
-  ) {
-    return connectorNativeAppReturnUrl(result.nativeAppReturn);
-  }
-  return undefined;
-}
-
-/** Browser callbacks keep their result visible if the OS cannot open the app. */
-export function connectorCallbackResultUrl(
-  connectorSlug: string,
-  result: ConnectorOauthCallbackResult,
-): string {
-  const url = new URL(
-    `/connectors/${encodeURIComponent(connectorSlug)}/callback/${result.status}`,
-    env("APP_URL"),
-  );
-  if (result.status === "error") {
-    url.searchParams.set("message", result.message);
-  } else if (result.username) {
-    url.searchParams.set("username", result.username);
-  }
-  if (result.nativeAppReturn) {
-    url.searchParams.set(
-      "nativeAppAttemptId",
-      result.nativeAppReturn.attemptId,
-    );
-    if (result.nativeAppReturn.platform !== "ios") {
-      url.searchParams.set(
-        "nativeAppPlatform",
-        result.nativeAppReturn.platform,
-      );
-    }
-    if (result.nativeAppReturn.httpsHost) {
-      url.searchParams.set(
-        "nativeAppHttpsHost",
-        result.nativeAppReturn.httpsHost,
-      );
-    }
-  }
-  if (result.customConnectorId) {
-    url.searchParams.set("customConnectorId", result.customConnectorId);
-  }
-  return url.toString();
 }

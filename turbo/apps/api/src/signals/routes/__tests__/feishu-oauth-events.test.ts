@@ -1589,86 +1589,120 @@ describe("feishu integration", () => {
     });
   });
 
-  it("completes a bound managed connector through its installation only after the browser proves ownership", async () => {
-    const { member, appCallback } = await installBotWithMember("feishu");
-    const { exchanges } = acceptFeishuAuthorizationWithWelcome(
-      "feishu",
-      `ou_custom_${randomUUID()}`,
-    );
-    const headers = await signIn(member);
-    const listed = await accept(
-      customConnectorsClient().list({ headers }),
-      [200],
-    );
-    const connector = listed.body.connectors[0];
-    if (!connector) {
-      throw new Error("Expected managed connector");
-    }
-    const origin = ORIGINS.app;
-    const started = await accept(
-      customConnectorOAuth2Client().start({
-        headers,
-        extraHeaders: { origin },
-        params: { id: connector.id },
-        body: { account: { intent: "add" }, completion: { mode: "web" } },
-      }),
-      [200],
-    );
-    const cookie = started.headers.get("set-cookie")?.split(";")[0];
-    if (!cookie || started.body.result !== "authorization") {
-      throw new Error("Expected a bound start");
-    }
-    const url = new URL(started.body.authorizationUrl);
-    expect(url.searchParams.get("redirect_uri")).toBe(appCallback);
-    const query = {
-      state: url.searchParams.get("state") ?? "",
-      code: "managed-code",
-    };
-    await accept(
-      oauthClient().callback({
-        headers,
-        query: { ...query, responseMode: "json" },
-      }),
-      [400],
-    );
-    const client = setupApp({
-      context,
-      routes: connectorOAuthCompletionRoutes,
-    })(connectorOAuthCompletionContract);
-    const staged = await accept(
-      client.submitReturn({ body: { target: { kind: "custom" }, query } }),
-      [200],
-    );
-    const attemptId = started.body.oauthAttemptId;
-    const body = {
-      kind: "return",
-      attemptId,
-      ticket: staged.body.ticket,
-    } as const;
-    await accept(
-      client.complete({ headers, extraHeaders: { origin }, body }),
-      [400],
-    );
-    expect(exchanges).toHaveLength(0);
-    const result = await accept(
-      client.complete({ headers, extraHeaders: { origin, cookie }, body }),
-      [200],
-    );
-    expect(result.body).toMatchObject({
-      status: "success",
-      customConnectorId: connector.id,
-      username: "Feishu Member",
-    });
-    expect(exchanges).toStrictEqual([{ redirectUri: appCallback }]);
-    await accept(
-      connectorAccountsClient().oauthCompletion({
-        headers,
-        params: { attemptId },
-        query: { kind: "custom", customConnectorId: connector.id },
-      }),
-      [200],
-    );
-  });
+  it.each(["web", "android"] as const)(
+    "completes a managed Feishu connection only after the initiating %s client proves ownership",
+    async (clientType) => {
+      const { member } = await installBotWithMember("feishu");
+      const origin = "https://app.okou.ai";
+      mockEnv("APP_URL", origin);
+      const appCallback = `${origin}${PLATFORMS.feishu.callbackPath}`;
+      const { exchanges } = acceptFeishuAuthorizationWithWelcome(
+        "feishu",
+        `ou_custom_${randomUUID()}`,
+      );
+      const headers = await signIn(member);
+      const listed = await accept(
+        customConnectorsClient().list({ headers }),
+        [200],
+      );
+      const connector = listed.body.connectors[0];
+      if (!connector) {
+        throw new Error("Expected managed connector");
+      }
+      const proof =
+        clientType === "android"
+          ? randomBytes(32).toString("base64url")
+          : undefined;
+      const started = await accept(
+        customConnectorOAuth2Client().start({
+          headers,
+          extraHeaders: proof
+            ? { "x-okou-native-connector-callback": "android-https" }
+            : { origin },
+          params: { id: connector.id },
+          body: {
+            account: { intent: "add" },
+            completion: proof
+              ? {
+                  mode: "native",
+                  proofHash: createHash("sha256").update(proof).digest("hex"),
+                }
+              : { mode: "web" },
+          },
+        }),
+        [200],
+      );
+      const cookie = started.headers.get("set-cookie")?.split(";")[0];
+      if (started.body.result !== "authorization") {
+        throw new Error("Expected a bound start");
+      }
+      const url = new URL(started.body.authorizationUrl);
+      expect(url.searchParams.get("redirect_uri")).toBe(appCallback);
+      const query = {
+        state: url.searchParams.get("state") ?? "",
+        code: "managed-code",
+      };
+      await accept(
+        oauthClient().callback({
+          headers,
+          query: { ...query, responseMode: "json" },
+        }),
+        [400],
+      );
+      const client = setupApp({
+        context,
+        routes: connectorOAuthCompletionRoutes,
+      })(connectorOAuthCompletionContract);
+      const staged = await accept(
+        client.submitReturn({ body: { target: { kind: "custom" }, query } }),
+        [200],
+      );
+      const attemptId = started.body.oauthAttemptId;
+      const nativeAppReturn = {
+        attemptId,
+        platform: "android",
+        httpsHost: "app.okou.ai",
+      };
+      expect(staged.body.nativeAppReturn).toStrictEqual(
+        proof ? nativeAppReturn : undefined,
+      );
+      const body = {
+        kind: "return",
+        attemptId,
+        ticket: staged.body.ticket,
+      } as const;
+      await accept(
+        client.complete({ headers, extraHeaders: { origin }, body }),
+        [400],
+      );
+      expect(exchanges).toHaveLength(0);
+      const result = await accept(
+        client.complete({
+          headers,
+          extraHeaders: cookie ? { origin, cookie } : {},
+          body: { ...body, proof },
+        }),
+        [200],
+      );
+      expect(result.body.nativeAppReturn).toStrictEqual(
+        proof ? nativeAppReturn : undefined,
+      );
+      expect(result.body).toMatchObject({
+        status: "success",
+        customConnectorId: connector.id,
+        username: "Feishu Member",
+      });
+      expect(exchanges).toStrictEqual([{ redirectUri: appCallback }]);
+      await accept(
+        connectorAccountsClient().oauthCompletion({
+          headers,
+          params: { attemptId },
+          query: { kind: "custom", customConnectorId: connector.id },
+        }),
+        [200],
+      );
+    },
+  );
 
   it("feishu-oauth-events-011 connects and reconnects a managed Feishu connector through custom OAuth landing endpoints", async () => {
     await expect(
