@@ -566,8 +566,7 @@ fun ConversationShareSheet(
             panel == ConversationSharePanel.Review &&
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating
-            panel == ConversationSharePanel.Access &&
-                state.progress == ConversationShareProgress.Saving -> UiR.string.settings_saving
+            panel == ConversationSharePanel.Access && busy -> UiR.string.settings_saving
             else -> actionLabels.first()
         }
     SettingsSheet(
@@ -863,5 +862,6 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.Unconfirmed -> R.string.conversation_share_unconfirmed
         ConversationShareProblem.Unavailable -> UiR.string.okou_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
+        ConversationShareProblem.AccessCheckFailed,
         ConversationShareProblem.AccessFailed -> UiR.string.okou_link_save_failed
     }

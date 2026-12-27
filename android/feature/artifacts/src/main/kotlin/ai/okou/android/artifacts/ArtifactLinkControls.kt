@@ -311,7 +311,7 @@ private fun ArtifactLinkPanel(
         when {
             state.phase == ArtifactLinkPhase.Unavailable -> UiR.string.okou_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            state.phase == ArtifactLinkPhase.SaveFailed -> UiR.string.okou_link_save_failed
+            state.saveFailed -> UiR.string.okou_link_save_failed
             state.phase == ArtifactLinkPhase.AccessChanged -> R.string.artifact_access_changed
             else -> actionFailure
         }

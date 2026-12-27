@@ -373,6 +373,23 @@ class ConversationSharingTest {
     }
 
     @Test
+    fun rateLimitedAccessCheckKeepsTheDraftAndReportsANeutralNotice() = runTest {
+        val service = ShareService()
+        val (visit, initial) = createSharedLink(service)
+        visit.manageAccess()
+        visit.selectAudience(ShareAudience.ORGANIZATION)
+        service.readError = 429
+        visit.saveAccess()
+        val failed = visit.settled()
+        assertEquals(Problem.AccessCheckFailed, failed.problem)
+        assertFalse(failed.statusIsError(actionFailed = true))
+        assertEquals(initial, failed.link)
+        assertEquals(ShareAudience.ORGANIZATION, failed.audience)
+        assertTrue(failed.canSaveAccess)
+        assertTrue(service.updates.isEmpty())
+    }
+
+    @Test
     fun rejectedAndRateLimitedAccessSavesKeepTheOriginalAudienceAndTheDraft() = runTest {
         val service = ShareService().apply { accessError = 400 }
         val (visit, initial) = createSharedLink(service)
@@ -400,6 +417,7 @@ class ConversationSharingTest {
         assertEquals(limitedInitial, limited.link)
         assertTrue(checkNotNull(limited.link).accessConfirmed)
         assertEquals(Problem.AccessFailed, limited.problem)
+        assertTrue(limited.statusIsError())
         assertEquals(ShareAudience.ORGANIZATION, limited.audience)
     }
 
@@ -443,6 +461,7 @@ class ConversationSharingTest {
         var failBeforeCreate = false
         var rejectSize = false
         var loseAccessResponse = false
+        var readError: Int? = null
         var accessError: Int? = null
         private var created: ConversationShareVisibility? = null
 
@@ -471,6 +490,7 @@ class ConversationSharingTest {
 
         override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {
             reads += id
+            readError?.let { throw httpError(it) }
             return created?.takeIf { it.id == id } ?: throw httpError(404)
         }
 

@@ -79,7 +79,7 @@ internal fun WorkflowChangeDialog(
         dismissEnabled = !state.writing,
         destructive = destructive,
         onDismiss = onDismiss,
-        onConfirm = { submitted = onConfirm() },
+        onConfirm = { if (onConfirm()) submitted = true },
         actionStatus = {
             if (submitted && state.issue != null) {
                 Text(

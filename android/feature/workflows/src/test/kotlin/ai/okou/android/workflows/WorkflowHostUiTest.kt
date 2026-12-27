@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.*
@@ -23,6 +24,7 @@ import java.time.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.*
@@ -336,14 +338,14 @@ class WorkflowHostUiTest {
         var currentSummary = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
         var currentAccess = viewers
         val shareWrites = mutableListOf<UpdateWorkflowAccessRequest>()
-        var failNextShare = false
+        val rejectFirstShare = CompletableDeferred<Unit>()
         service.catalogRead = { listOf(currentSummary) }
         service.detailRead = { currentDetail }
         service.access = { currentAccess }
         service.share = { request ->
             shareWrites += request
-            if (failNextShare) {
-                failNextShare = false
+            if (shareWrites.size == 1) {
+                rejectFirstShare.await()
                 throw httpError(503)
             }
             currentDetail = currentDetail.copy(visibility = WorkflowDetailVisibility.PRIVATE)
@@ -486,9 +488,12 @@ class WorkflowHostUiTest {
             save.assertIsEnabled()
             assertTrue(shareWrites.isEmpty())
 
-            // Failed save keeps the draft across readback and retry submits Only me.
-            failNextShare = true
-            save.performClick()
+            // A second click before recomposition must not hide the first save's failure.
+            save.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                assertTrue(click())
+                assertTrue(click())
+            }
+            rejectFirstShare.complete(Unit)
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
                     val ui = model.state.value

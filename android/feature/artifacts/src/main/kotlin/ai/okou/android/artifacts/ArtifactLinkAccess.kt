@@ -469,6 +469,7 @@ enum class ArtifactLinkPhase {
     Saving,
     Unavailable,
     ReadFailed,
+    PrecheckFailed,
     SaveFailed,
     AccessChanged,
 }
@@ -485,6 +486,7 @@ data class ArtifactLinkState(
             ArtifactLinkPhase.SaveFailed -> !accessUnconfirmed
             ArtifactLinkPhase.Unavailable,
             ArtifactLinkPhase.ReadFailed,
+            ArtifactLinkPhase.PrecheckFailed,
             ArtifactLinkPhase.AccessChanged -> false
             else -> actionFailed
         }
@@ -495,10 +497,13 @@ data class ArtifactLinkState(
     val usable: ArtifactLink?
         get() = confirmed.takeIf { hasAccessData && !accessUnconfirmed }
 
+    internal val saveFailed: Boolean
+        get() = phase == ArtifactLinkPhase.SaveFailed || phase == ArtifactLinkPhase.PrecheckFailed
+
     private val hasAccessData: Boolean
         get() =
             phase == ArtifactLinkPhase.Ready ||
-                phase == ArtifactLinkPhase.SaveFailed ||
+                saveFailed ||
                 phase == ArtifactLinkPhase.AccessChanged
 
     val canEdit: Boolean
@@ -612,20 +617,11 @@ internal constructor(
         val confirmed = current.confirmed ?: return
         if (current.busy || current.accessUnconfirmed) return
         val defaultDraft = confirmed.draftFor()
-        if (
-            current.draft == defaultDraft &&
-                current.phase != ArtifactLinkPhase.SaveFailed &&
-                current.phase != ArtifactLinkPhase.AccessChanged
-        ) {
-            return
-        }
         val nextPhase =
-            if (
-                current.phase == ArtifactLinkPhase.SaveFailed ||
-                    current.phase == ArtifactLinkPhase.AccessChanged
-            )
+            if (current.saveFailed || current.phase == ArtifactLinkPhase.AccessChanged)
                 ArtifactLinkPhase.Ready
             else current.phase
+        if (current.draft == defaultDraft && current.phase == nextPhase) return
         mutable.value = current.copy(phase = nextPhase, draft = defaultDraft)
     }
 
@@ -692,6 +688,9 @@ internal constructor(
                 if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
                 else if (result.rechecked != null)
                     ArtifactLinkState(ArtifactLinkPhase.SaveFailed, result.rechecked, draft)
+                // A role PATCH always leaves a rechecked policy or an uncertain result.
+                else if (requested.audience == confirmed?.audience && !result.accessUnconfirmed)
+                    copy(phase = ArtifactLinkPhase.PrecheckFailed)
                 else
                     copy(
                         phase = ArtifactLinkPhase.SaveFailed,
@@ -736,7 +735,7 @@ internal constructor(
                 return afterSave(ArtifactLinkUpdate.Confirmed(updated), requested)
         }
         return copy(
-            phase = if (phase == ArtifactLinkPhase.SaveFailed) ArtifactLinkPhase.Ready else phase,
+            phase = if (saveFailed) ArtifactLinkPhase.Ready else phase,
             confirmed = updated,
             draft = refreshedDraft(updated),
             accessUnconfirmed = false,

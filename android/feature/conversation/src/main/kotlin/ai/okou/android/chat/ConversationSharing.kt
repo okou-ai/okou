@@ -60,6 +60,7 @@ enum class ConversationShareProblem {
     Unconfirmed,
     Unavailable,
     AccessChanged,
+    AccessCheckFailed,
     AccessFailed,
 }
 
@@ -92,6 +93,7 @@ data class ConversationShareState(
             ConversationShareProblem.ChangedSelection,
             ConversationShareProblem.Unconfirmed,
             ConversationShareProblem.Unavailable,
+            ConversationShareProblem.AccessCheckFailed,
             ConversationShareProblem.AccessChanged -> false
             null -> actionFailed
         }
@@ -446,7 +448,7 @@ class ConversationShareVisit(
         val current = mutable.value
         val link = current.link ?: return
         if (!current.canSaveAccess) return
-        launch(ConversationShareProgress.Saving) {
+        launch(ConversationShareProgress.Checking) {
             val before = readLink(link.id)
             if (before.audience != link.audience || before.audience == current.audience) {
                 adoptAccess(before, current.audience)
@@ -457,6 +459,7 @@ class ConversationShareVisit(
                     UpdateConversationShareVisibilityRequestAudience.valueOf(current.audience.name),
                     before.revision,
                 )
+            setProgress(ConversationShareProgress.Saving)
             val updated =
                 retryUnexecutedWrite(canWrite = ::active) {
                     service.updateConversationShareVisibility(link.id, request)
@@ -546,6 +549,7 @@ class ConversationShareVisit(
                     when {
                         status == 404 || status == 410 || status == 403 && editingAccess ->
                             ConversationShareProblem.Unavailable
+                        editingAccess && checking -> ConversationShareProblem.AccessCheckFailed
                         status == 413 -> ConversationShareProblem.TooLarge
                         editingAccess -> ConversationShareProblem.AccessFailed
                         checking -> ConversationShareProblem.Unconfirmed
