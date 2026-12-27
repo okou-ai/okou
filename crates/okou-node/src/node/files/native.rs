@@ -223,22 +223,14 @@ impl Backend for Native<'_> {
 
     async fn open_write(self, path: String, overwrite: bool) -> Result<Upload> {
         let path = resolve(&self.ctx.directories, &path)?;
-        if path.file_name().is_none() {
-            return Err(Error::BadRequest("path must name a file"));
-        }
-        // The destination name may already use the entire component length.
-        let temp = path.with_file_name(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
+        let parent = path
+            .parent()
+            .ok_or(Error::BadRequest("path must name a file"))?
+            .to_owned();
         let started_at = now_iso8601();
-        let (file, temp) = tokio::task::spawn_blocking(move || {
-            let file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temp)?;
-            Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
-        })
-        .await
-        .map_err(io::Error::from)??;
+        let (file, temp) = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
+            .await
+            .map_err(io::Error::from)??;
         Ok(Upload {
             index: self.ctx.fs_index.clone(),
             file: tokio::fs::File::from_std(file),
@@ -275,10 +267,64 @@ impl Reader for LocalFile {
     }
 }
 
+// Another request can rename the parent while bytes are still arriving.
+// Create and discard the temporary name in the same directory, even then.
+struct StagedFile {
+    directory: fs::File,
+    name: String,
+    published: bool,
+}
+
+impl StagedFile {
+    fn create(parent: &Path) -> io::Result<(fs::File, Self)> {
+        use rustix::fs::{Mode, OFlags, openat};
+        // Creating a file needs directory search access, not permission to list it.
+        #[cfg(target_os = "linux")]
+        let flags = libc::O_DIRECTORY | libc::O_PATH;
+        #[cfg(target_os = "macos")]
+        let flags = libc::O_SEARCH;
+        let directory = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags)
+            .open(parent)?;
+        // The destination name may already use the entire component length.
+        let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
+        let file = openat(
+            &directory,
+            &name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?;
+        Ok((
+            file.into(),
+            Self {
+                directory,
+                name,
+                published: false,
+            },
+        ))
+    }
+
+    fn publish(mut self, target: &Path, overwrite: bool) -> Result<()> {
+        // Publication still requires the original wire path to reach the upload.
+        local::publish(&target.with_file_name(&self.name), target, overwrite)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = rustix::fs::unlinkat(&self.directory, &self.name, rustix::fs::AtFlags::empty());
+        }
+    }
+}
+
 pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
     file: tokio::fs::File,
-    temp: tempfile::TempPath,
+    temp: StagedFile,
     overwrite: bool,
     path: PathBuf,
     started_at: String,
@@ -302,9 +348,8 @@ impl Writer for Upload {
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
-            local::publish(&self.temp, &self.path, self.overwrite)?;
+            self.temp.publish(&self.path, self.overwrite)?;
             self.index.invalidate();
-            let _ = self.temp.keep();
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
@@ -328,6 +373,60 @@ impl Writer for Upload {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::{
+        context::{NodeContextOptions, NodeKind},
+        ticket::TicketKeys,
+    };
+
+    fn context(home: &Path) -> Arc<NodeContext> {
+        NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: TicketKeys::from_static(Default::default()),
+            directories: Arc::new(DirectoryBrowser::new(home.to_owned())),
+            node_id: None,
+        })
+    }
+
+    fn native(ctx: &NodeContext) -> Native<'_> {
+        Native {
+            ctx,
+            labels: ActivityLabels::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn interrupted_uploads_clean_up_after_the_parent_is_renamed() {
+        let home = tempfile::tempdir().unwrap();
+        let ctx = context(home.path());
+        let parent = home.path().join("drafts");
+        let moved = home.path().join("archive");
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("note"), b"original").unwrap();
+        let mut upload = native(&ctx)
+            .open_write("~/drafts/note".into(), true)
+            .await
+            .unwrap();
+        upload.append(Bytes::from_static(b"new")).await.unwrap();
+        let cancelled = native(&ctx)
+            .open_write("~/drafts/other".into(), false)
+            .await
+            .unwrap();
+        native(&ctx)
+            .mutate(Mutation::Rename {
+                source: "~/drafts".into(),
+                destination: "~/archive".into(),
+            })
+            .await
+            .unwrap();
+        fs::create_dir(&parent).unwrap();
+
+        drop(cancelled);
+        assert!(upload.commit().await.is_err());
+        assert_eq!(fs::read(moved.join("note")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&moved).unwrap().count(), 1);
+    }
 
     #[test]
     fn read_only_filesystem_denies_writes() {
@@ -339,19 +438,11 @@ mod tests {
     async fn a_competing_create_wins_even_after_the_upload_has_started() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
-        let (file, temp) = tempfile::NamedTempFile::new_in(dir.path())
-            .unwrap()
-            .into_parts();
-        let mut upload = Upload {
-            index: Arc::default(),
-            file: tokio::fs::File::from_std(file),
-            temp,
-            overwrite: false,
-            path: path.clone(),
-            started_at: now_iso8601(),
-            labels: ActivityLabels::default(),
-            written: 0,
-        };
+        let ctx = context(dir.path());
+        let mut upload = native(&ctx)
+            .open_write("~/note".into(), false)
+            .await
+            .unwrap();
         upload.append(Bytes::from_static(b"upload")).await.unwrap();
         std::fs::write(&path, b"competing").unwrap();
         assert!(matches!(upload.commit().await, Err(Error::Conflict(_))));
@@ -364,20 +455,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note");
         std::fs::write(&path, b"previous").unwrap();
-        let temp = tempfile::NamedTempFile::new_in(dir.path())
-            .unwrap()
-            .into_temp_path();
+        let ctx = context(dir.path());
+        let mut upload = native(&ctx)
+            .open_write("~/note".into(), true)
+            .await
+            .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.
-        let mut upload = Upload {
-            index: Arc::default(),
-            file: tokio::fs::File::open(&temp).await.unwrap(),
-            temp,
-            overwrite: true,
-            path: path.clone(),
-            started_at: now_iso8601(),
-            labels: ActivityLabels::default(),
-            written: 0,
-        };
+        upload.file = tokio::fs::File::open(dir.path().join(&upload.temp.name))
+            .await
+            .unwrap();
         let save = async {
             upload.append(Bytes::from_static(b"new")).await?;
             upload.commit().await
