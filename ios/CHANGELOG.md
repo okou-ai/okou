@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.138.0](https://github.com/okou-ai/okou/compare/ios-v0.137.0...ios-v0.138.0) (2026-12-27)
+
+
+### Features
+
+* add a voice-only recording option to chat composers ([#60237](https://github.com/okou-ai/okou/issues/60237)) ([96e09b5](https://github.com/okou-ai/okou/commit/96e09b510e3365f090bf8213d47c04e85680c2b4))
+* **app:** hide okou avatars in chat replies behind an alpha switch ([#60221](https://github.com/okou-ai/okou/issues/60221)) ([21ac5b0](https://github.com/okou-ai/okou/commit/21ac5b01d01267ca478af2db5518563e8e1ada75))
+
 ## [0.137.0](https://github.com/okou-ai/okou/compare/ios-v0.136.0...ios-v0.137.0) (2026-12-27)
 
 

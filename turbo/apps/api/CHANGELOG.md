@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.116.1](https://github.com/okou-ai/okou/compare/api-v3.116.0...api-v3.116.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **api:** stream original artifact uploads to google drive ([#60240](https://github.com/okou-ai/okou/issues/60240)) ([da9330e](https://github.com/okou-ai/okou/commit/da9330e64a013df49a03259c62b78f0c835530ab))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1041.0
+    * @okouai/db bumped to 3.53.15
+    * @okouai/pi-agent-runtime bumped to 1.59.71
+
 ## [3.116.0](https://github.com/okou-ai/okou/compare/api-v3.115.17...api-v3.116.0) (2026-12-27)
 
 

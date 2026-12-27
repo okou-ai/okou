@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1371.0](https://github.com/okou-ai/okou/compare/app-v0.1370.0...app-v0.1371.0) (2026-12-27)
+
+
+### Features
+
+* add a voice-only recording option to chat composers ([#60237](https://github.com/okou-ai/okou/issues/60237)) ([96e09b5](https://github.com/okou-ai/okou/commit/96e09b510e3365f090bf8213d47c04e85680c2b4))
+* **app:** hide okou avatars in chat replies behind an alpha switch ([#60221](https://github.com/okou-ai/okou/issues/60221)) ([21ac5b0](https://github.com/okou-ai/okou/commit/21ac5b01d01267ca478af2db5518563e8e1ada75))
+* **app:** separate remote devices from workspace cloud computers ([#60238](https://github.com/okou-ai/okou/issues/60238)) ([d5f6e7a](https://github.com/okou-ai/okou/commit/d5f6e7a1a3a9b98bc7bc05a80c6712f43df97d30))
+
+
+### Bug Fixes
+
+* **app:** remove manage plans from the composer model picker ([#60241](https://github.com/okou-ai/okou/issues/60241)) ([84a524b](https://github.com/okou-ai/okou/commit/84a524baaebcae4c3e72f8c8ad657ad51f02cfea))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1041.0
+    * @okouai/ui bumped to 1.38.7
+
 ## [0.1370.0](https://github.com/okou-ai/okou/compare/app-v0.1369.0...app-v0.1370.0) (2026-12-27)
 
 
