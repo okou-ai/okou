@@ -22,6 +22,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,6 +57,9 @@ import kotlinx.coroutines.CoroutineScope
  * colors, opacity and layout tied to the underlying action's availability.
  */
 val LocalDestinationInteractive = compositionLocalOf { true }
+
+/** A delayed detail action must yield to focus in the adjacent list, when present. */
+val LocalListPaneFocus = compositionLocalOf<State<Boolean>?> { null }
 
 val LocalPagerSettled = compositionLocalOf { true }
 

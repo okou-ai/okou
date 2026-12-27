@@ -19,11 +19,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -94,6 +96,7 @@ internal class WorkspaceTwoPaneScene(
 
     override val content: @Composable () -> Unit = {
         val detailExpanded = detailEntry != null && isPaneActive(key) && expandHost.expanded
+        val listHasFocus = remember { mutableStateOf(false) }
         // A side bar or cutout widens the list pane, whose ground runs under it.
         val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val listEnd =
@@ -104,6 +107,7 @@ internal class WorkspaceTwoPaneScene(
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
+                    .onFocusChanged { listHasFocus.value = it.hasFocus }
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
             LiveTransitionLayer(
@@ -129,7 +133,11 @@ internal class WorkspaceTwoPaneScene(
                                 Modifier.padding(start = listEnd)
                                     .consumeWindowInsets(sides.only(WindowInsetsSides.Start)),
                         )
-                Box(detailModifier) { detailEntry.Content() }
+                Box(detailModifier) {
+                    CompositionLocalProvider(LocalListPaneFocus provides listHasFocus) {
+                        detailEntry.Content()
+                    }
+                }
             }
         }
     }

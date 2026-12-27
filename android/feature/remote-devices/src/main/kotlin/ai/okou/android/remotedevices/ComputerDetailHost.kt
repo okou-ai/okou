@@ -6,6 +6,7 @@ import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalListPaneFocus
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -261,9 +262,12 @@ fun ComputerDetailHost(
                 hasUpdate &&
                 !updating
         val canFocusSharing = device != null && device.canShare && device.sharing != null
-        val canFocusAccess = device?.controlPolicy(now) != null
+        val canFocusAccess =
+            restoreFocus == DetailFocusTarget.Access &&
+                device?.controlPolicy(now) != null &&
+                LocalListPaneFocus.current?.value != true
         val policyPending = device != null && device.id in displayedState.pendingPolicyDeviceIds
-        val waitingForAccess = restoreFocus == DetailFocusTarget.Access && policyPending
+        val waitingForAccess = canFocusAccess && policyPending
         LaunchedWhenInteractive(
             restoreFocus,
             canFocusUpdate,

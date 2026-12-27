@@ -47,11 +47,13 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         selected: String? = null,
         dark: Boolean = false,
         limit: Int? = null,
+        listWidth: Int? = null,
         newChat: (suspend (String, String) -> Boolean)? = null,
     ) =
         OkouTheme(dark) {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
+                listWidth = listWidth,
                 computers = model,
                 initialComputerId = selected,
                 computerLimit = limit,
@@ -174,6 +176,15 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         access.assertIsFocused()
     }
 
+    private fun SemanticsNodeInteraction.confirmAccess(verification: SuspendGate) {
+        scrollAndClick()
+        text("Allow for 1 hour").performClick()
+        tag("computer-access-confirm").performClick()
+        tag("computer-access-sheet").assertDoesNotExist()
+        assertIsNotEnabled()
+        assertTrue(verification.started.isCompleted)
+    }
+
     @Test
     @KeyboardInput
     fun accessWriteReturnsFocusWhenEnabledUnlessTheUserHasMovedOn() {
@@ -183,25 +194,33 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val access = tag("computer-agent-access-row")
         val sharing = tag("computer-sharing-row")
 
-        fun confirmAccess() {
-            access.scrollAndClick()
-            text("Allow for 1 hour").performClick()
-            tag("computer-access-confirm").performClick()
-            tag("computer-access-sheet").assertDoesNotExist()
-            access.assertIsNotEnabled()
-            assertTrue(verification.started.isCompleted)
-        }
-
         completeOnExit(verification.release) {
-            confirmAccess()
+            access.confirmAccess(verification)
             verification.release.signalAndAwait { access.assertIsEnabled().assertIsFocused() }
         }
         verification = SuspendGate()
         completeOnExit(verification.release) {
-            confirmAccess()
+            access.confirmAccess(verification)
             sharing.performScrollTo().focus().assertIsFocused()
             verification.release.signalAndAwait { access.assertIsEnabled() }
             sharing.assertIsFocused()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun accessWritePreservesSearchFocusInTheOtherPane() {
+        val verification = SuspendGate()
+        val model = buildModel(DirectoryStub(reverifyHandler = { verification.hold() }))
+        compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
+        val access = tag("computer-agent-access-row")
+        val search = tag("chat_search_query")
+        completeOnExit(verification.release) {
+            access.confirmAccess(verification)
+            search.assertIsNotFocused().focus().assertIsFocused()
+            verification.release.signalAndAwait { access.assertIsEnabled() }
+            search.assertIsFocused()
         }
     }
 

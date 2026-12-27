@@ -415,7 +415,7 @@ probes.
   the choices. On Android, restore keyboard focus to the selected duration
   if it is still available. After applying a choice, return keyboard focus
   to the access row when it becomes enabled again, unless the user has
-  already focused another control.
+  already focused another control, including one in the adjacent list pane.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
@@ -512,6 +512,8 @@ iOS, outdated computers surface the Help card message
 - On Android, go back from the duration review with both Back and
   `Choose a different duration`. Check the originating row with a keyboard
   and verify that touch leaves it unfocused. Neither action grants access.
+- In a two-pane layout, focus the search field while access is being saved.
+  Verify that the field keeps focus when the write finishes.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Cancel at the picker and at confirmation. Rename a
   shared folder without losing permission, return and check its name and access level.
