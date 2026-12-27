@@ -18,7 +18,6 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
@@ -53,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -246,7 +246,8 @@ fun ArtifactCatalogBody(
                     items(count) { index ->
                         ArtifactRowPlaceholder(
                             segmented = SegmentedRowPosition(index, count),
-                            trailingSize = OkouControl.minimumTarget,
+                            // The list item's padding contributes to the menu's touch target.
+                            trailingSize = IconButtonDefaults.smallContainerSize().width,
                         )
                     }
                 }

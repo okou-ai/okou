@@ -38,7 +38,7 @@ Both Android and iOS surface artifact search inside the `Artifacts` category of
     localized month/day, year when different; omitting weekdays and empty
     groups), displaying local clock time per row. Initial loading shows a day
     heading placeholder above four segmented rows. Each row reserves the
-    overflow button's touch target without exposing an action. Pagination
+    overflow button's layout space without exposing an action. Pagination
     appends a trailing placeholder (`2dp` segmented gap).
   - File-kind photos, videos, and PDFs returned under `All` or `Files` keep
     their file row type/icon and open in the image, video, or PDF viewer based

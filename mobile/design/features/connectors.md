@@ -145,7 +145,8 @@ connectors).
   - Reserve the action area in the loading card below the service description.
     Size the account action for both `Connect` and `Add account` at the current
     text scale and width. When the buttons stack, keep `Permissions` in place
-    while the account list loads.
+    while the account list loads. If the full card placeholder was already
+    visible, keep the account placeholder visible as the details arrive.
   - Direct opens from a workflow use
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
     Keep
@@ -416,6 +417,8 @@ closing and reopening a modal:
 
 - On Android, check cold detail and permissions opens. The search field stays
   in place and no placeholder can change permissions or connect an account.
+  On a cold open, let the details arrive while accounts are still loading.
+  Check that the action placeholder stays visible until the account result.
   At `320dp` with large text, delay the account response and check the bounds
   of `Permissions` before and after both empty and populated results.
   Delay the account response and then the grants. Check that the rows stay

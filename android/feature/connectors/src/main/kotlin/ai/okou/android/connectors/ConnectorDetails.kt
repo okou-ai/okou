@@ -145,11 +145,21 @@ fun ConnectorDetails(
     val topPadding = workspaceDetailTopPadding(wide)
     val detailSnackbar = remember { SnackbarHostState() }
     WorkspaceFeedbackTimeout(detailSnackbar)
+    val accountContent = state.selectedAccountContent
+    val hasAccountContent = accountContent != null
+    val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
+    val awaitingAction =
+        if (detail == null) detailFailure == null && startupRecovery == null
+        else hasMethod && !hasAccountContent && state.accounts.failure == null
+    // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
-        entry == null &&
-            detailFailure == null &&
-            startupRecovery == null &&
-            rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
+        awaitingAction &&
+            rememberContentPresentationSkeleton(
+                startedAt =
+                    if (detail == null) state.detail.startedAt else state.accounts.startedAt,
+                preparing = model == null,
+                readScope = state.target,
+            )
     if (model == null) {
         Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
             if (!wide && onBack != null) {
@@ -166,16 +176,13 @@ fun ConnectorDetails(
                 inset = inset,
                 topPadding = topPadding,
                 startupRecovery = startupRecovery,
-                showSkeleton = showSkeleton,
+                showSkeleton = entry == null && showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         }
         return
     }
-    val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
-    val hasAccountContent = accountContent != null
-    val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
     val showsAddAccount = hasAccountContent && hasMethod
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
     val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
@@ -525,9 +532,6 @@ fun ConnectorDetails(
                         }
                         val accountsLoaded = detail != null && hasAccountContent
                         val showsPermissions = detail?.hasPermissions == true
-                        val awaitingAction =
-                            if (detail == null) detailFailure == null && startupRecovery == null
-                            else hasMethod && !hasAccountContent && state.accounts.failure == null
                         // iOS `ComposerConnectorDetail`'s hero card: the logo tile, the name and
                         // what the connector does, then Connect (or Add account) and Permissions.
                         OkouSurfaceCard {
@@ -585,16 +589,9 @@ fun ConnectorDetails(
                                     if (showsAccountAction || showsPermissions || awaitingAction) {
                                         ConnectorHeroActions { buttonModifier ->
                                             if (awaitingAction) {
-                                                val startedAt =
-                                                    if (detail == null) state.detail.startedAt
-                                                    else state.accounts.startedAt
                                                 ConnectorActionSkeleton(
                                                     buttonModifier,
-                                                    visible =
-                                                        rememberContentPresentationSkeleton(
-                                                            startedAt,
-                                                            readScope = state.target,
-                                                        ),
+                                                    visible = showSkeleton,
                                                 )
                                             } else if (showsAccountAction) {
                                                 ConnectorHeroAccountButton(
@@ -1320,7 +1317,9 @@ private fun ConnectorActionSkeleton(modifier: Modifier, visible: Boolean = true)
             first = true,
             onClick = {},
             enabled = false,
-            modifier = if (visible) Modifier.okouActionSkeleton() else Modifier.drawWithContent {},
+            modifier =
+                if (visible) Modifier.okouActionSkeleton().testTag("connector-account-skeleton")
+                else Modifier.drawWithContent {},
         )
     }
 }
