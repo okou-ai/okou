@@ -440,7 +440,9 @@ summary above it. Stop stands only in the composer's send position; see
 
 When a stop cannot be confirmed, show a status banner over the composer reading
 `Stopping has not been confirmed.` with `Check status` and `Stop again`,
-clearing automatically once the run settles.
+clearing automatically once the run settles. On Android, keep the actions on
+one line when they fit. Otherwise, move `Stop again` below `Check status` so
+both labels remain readable and each action has its own touch target.
 
 - **Activity fallback copy & icon:**
   - **Android:** Falls back to `Waiting in queue…` (Unicode ellipsis) when
@@ -864,6 +866,8 @@ rules deliver here.
   voice playback (`245 × 48` full vs. `136 × 44` compact), and native selection
   `Quote` and `Fork`.
 - On Android:
+  - Check that both stop banner actions remain reachable with long translations
+    and large text in a narrow window. Both are disabled during a status check.
   - In `Related chats`, verify that a chat created here and later contacted
     appears once, ordered by the latest exchange. When one source fails to
     refresh, check for updated and retained rows together with one Snackbar.
