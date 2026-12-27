@@ -1,22 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
 data class MentionDestination(
@@ -95,27 +90,47 @@ internal class MentionChoices(
     val accepts: (ComposerMentionTarget) -> Boolean,
 )
 
-// A read belongs to the visible picker. An invalidation retires its choices even while
-// the editor has an IME composition or a previously highlighted row.
+// A replacement with identical rows still retires the previous keyboard selection.
+internal class MentionSnapshot<T>(val result: Result<T>)
+
 @Composable
-private fun <T> ComposerMentions.mentionRead(
+internal fun <T, I> mentionRead(
+    invalidations: Flow<I>,
+    authorized: () -> Boolean,
+    sessionFailure: (Exception) -> Unit,
+    invalidates: (I) -> Boolean = { true },
+    debounce: Boolean = false,
+    onSuccess: (T) -> Unit = {},
     read: suspend () -> T,
-): State<Result<T>?> {
-    val result = remember(rememberDestinationResumed()) { mutableStateOf<Result<T>?>(null) }
-    LaunchedWhileInteractive(result) {
-        val response: Result<T> =
-            try {
-                Result.success(readWithBoundedRetry(authorized, read))
-            } catch (failure: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (!authorized()) return@LaunchedWhileInteractive
-                if (failure.isWorkspaceSessionFailure()) sessionFailure(failure)
-                Result.failure(failure)
+): State<MentionSnapshot<T>?> {
+    val snapshot =
+        remember(rememberDestinationResumed()) { mutableStateOf<MentionSnapshot<T>?>(null) }
+    LaunchedWhileInteractive(snapshot) {
+        if (debounce) delay(250)
+        lateinit var request: CoalescedRead<MentionSnapshot<T>>
+        request =
+            CoalescedRead(
+                scope = this,
+                canRead = authorized,
+                read = { MentionSnapshot(Result.success(read())) },
+                onSuccess = { value ->
+                    if (!request.pending) {
+                        onSuccess(value.result.getOrThrow())
+                        snapshot.value = value
+                    }
+                },
+                onFailure = { error, _ -> snapshot.value = MentionSnapshot(Result.failure(error)) },
+                onSessionFailure = sessionFailure,
+            )
+        request.join()
+        invalidations.collect { change ->
+            if (invalidates(change)) {
+                snapshot.value = null
+                request.refresh()
             }
-        currentCoroutineContext().ensureActive()
-        if (authorized()) result.value = response
+        }
     }
-    return result
+    return snapshot
 }
 
 @Composable
@@ -123,20 +138,23 @@ private fun ComposerMentions.artifactResults(
     loadArtifacts: suspend (threadId: String, query: String?) -> ComposerArtifactMentionPage,
     project: MentionProject,
     query: String,
-): State<Result<ComposerArtifactMentionPage>?> {
+): State<MentionSnapshot<ComposerArtifactMentionPage>?> {
     // Keep only the active page. After a server search the original page may contain
     // removed artifacts, even if the current chat list has not caught up yet.
     var searchRemotely by remember(rememberDestinationResumed()) { mutableStateOf(false) }
     val keyword = query.takeIf { searchRemotely && it.isNotEmpty() && it.hasAtMostCodePoints(500) }
     return key(keyword) {
-        mentionRead {
-            if (keyword != null) delay(250)
-            val page = loadArtifacts(project.anchor, keyword)
-            if (keyword == null) {
-                currentCoroutineContext().ensureActive()
-                searchRemotely = page.projectId == project.id && page.hasMore
-            }
-            page
+        mentionRead(
+            invalidations = invalidations,
+            invalidates = { it.invalidatesArtifacts(project) },
+            authorized = authorized,
+            sessionFailure = sessionFailure,
+            debounce = keyword != null,
+            onSuccess = { page ->
+                if (keyword == null) searchRemotely = page.projectId == project.id && page.hasMore
+            },
+        ) {
+            loadArtifacts(project.anchor, keyword)
         }
     }
 }
@@ -158,37 +176,32 @@ internal fun currentComposerMentionSource(
             observation.updates.collectAsStateWithLifecycle(initialValue = observation.initial)
         val local = remember(catalog.local) { ComposerMentionSource(catalog.local) }
         val project = catalog.project
-        val deviceRefresh = remember { mutableIntStateOf(0) }
-        val artifactRefresh = remember { mutableIntStateOf(0) }
-        LaunchedWhileInteractive(project) {
-            inputs.invalidations.collect { change ->
-                if (change.refreshDevices) deviceRefresh.intValue++
-                if (project != null && change.invalidatesArtifacts(project)) {
-                    artifactRefresh.intValue++
-                }
-            }
-        }
-        val deviceVersion = deviceRefresh.intValue
-        val artifactVersion = artifactRefresh.intValue
         val devices =
             inputs.loadComputers?.let { load ->
-                key(deviceVersion) {
-                    inputs.mentionRead { load().filter(ComposerMentionTarget::isValidMention) }
+                mentionRead(
+                    invalidations = inputs.invalidations,
+                    invalidates = { it.refreshDevices },
+                    authorized = inputs.authorized,
+                    sessionFailure = inputs.sessionFailure,
+                ) {
+                    load().filter(ComposerMentionTarget::isValidMention)
                 }
             }
         val results =
             if (project != null && inputs.loadArtifacts != null) {
-                key(project, artifactVersion) {
+                key(project) {
                     inputs.artifactResults(inputs.loadArtifacts, project, query)
                 }
             } else null
-        val page = results?.value?.getOrNull()
+        val deviceSnapshot = devices?.value
+        val artifactSnapshot = results?.value
+        val page = artifactSnapshot?.result?.getOrNull()
         val items = page?.takeIf { project != null && it.projectId == project.id }?.items.orEmpty()
         val resumed = rememberDestinationResumed()
         val source =
-            remember(local, devices?.value, results?.value, project) {
+            remember(local, deviceSnapshot, artifactSnapshot, project) {
                 local.copy(
-                    computers = devices?.value?.getOrNull().orEmpty(),
+                    computers = deviceSnapshot?.result?.getOrNull().orEmpty(),
                     artifacts =
                         items.mapNotNull {
                             ComposerMentionTarget.Artifact(it.id, it.title)
@@ -196,11 +209,11 @@ internal fun currentComposerMentionSource(
                         },
                     sourceChats = items.associate { it.id to it.sourceChatTitle },
                     loading =
-                        devices != null && devices.value == null ||
-                            results != null && results.value == null,
+                        devices != null && deviceSnapshot == null ||
+                            results != null && artifactSnapshot == null,
                     unavailable =
-                        devices?.value?.isFailure == true ||
-                            results?.value?.isFailure == true ||
+                        deviceSnapshot?.result?.isFailure == true ||
+                            artifactSnapshot?.result?.isFailure == true ||
                             page != null && page.projectId != project?.id,
                 )
             }
@@ -212,13 +225,12 @@ internal fun currentComposerMentionSource(
                     is ComposerMentionTarget.WorkspaceFile ->
                         workspace.current() && workspace.candidates.any { it.target === item }
                     is ComposerMentionTarget.Computer ->
-                        deviceRefresh.intValue == deviceVersion &&
-                            devices?.value?.getOrNull()?.contains(item) == true
+                        devices?.value === deviceSnapshot &&
+                            deviceSnapshot?.result?.getOrNull()?.contains(item) == true
                     is ComposerMentionTarget.Artifact ->
-                        artifactRefresh.intValue == artifactVersion &&
+                        results?.value === artifactSnapshot &&
                             project != null &&
                             observation.currentProject() == project &&
-                            results?.value?.getOrNull() == page &&
                             item in source.artifacts
                     is ComposerMentionTarget.Project -> inputs.directory.containsProject(item)
                     is ComposerMentionTarget.Chat -> inputs.directory.containsChat(item)

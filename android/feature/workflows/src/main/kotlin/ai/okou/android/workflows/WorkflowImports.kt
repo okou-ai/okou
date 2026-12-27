@@ -106,11 +106,13 @@ internal class WorkflowImports(
     suspend fun observe(id: String) {
         fun valid() = active() && mutable.value?.sessionId == id
         val initial = resultRevision.value
-        resultRevision.collect {
-            if (!valid()) return@collect
+        var dispatched: Long? = null
+        resultRevision.collect { revision ->
+            if (!valid() || revision == dispatched) return@collect
             val items =
                 try {
                     readWithBoundedRetry(::valid) {
+                        dispatched = resultRevision.value
                         operations.importedSkills(id)
                     }
                 } catch (cancelled: CancellationException) {

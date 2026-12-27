@@ -407,6 +407,10 @@ class MemberPreferencesDebugRunTest {
         val before = state.confirmed
         api.load = { throw offlineError() }
         runStep { model.refreshDebugRun() }
+        advance(5_999)
+        assertNull(state.debugRunRefreshFailure)
+        advance(1)
+        assertReadTimes(0, 3_000, 6_000)
         val failure = checkNotNull(state.debugRunRefreshFailure)
         assertTrue(model.notices.value.isEmpty())
         assertEquals(before, state.confirmed)
@@ -416,6 +420,7 @@ class MemberPreferencesDebugRunTest {
         assertNull(state.debugRunRefreshFailure)
         api.load = { throw offlineError() }
         runStep { model.refreshDebugRun() }
+        advance(6_000)
         model.dismissDebugRunRefreshFailure(failure)
         assertNotNull(state.debugRunRefreshFailure)
         model.stopDebugRunRefresh()

@@ -932,6 +932,8 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             current.copy(
                 devices = current.devices?.filterNot { it.id == deviceId },
+                directoryConfirmedAt =
+                    current.directoryConfirmedAt?.let { snapshotClock.markNow() },
                 directoryRefreshing = if (replaceRead) current.directoryRefreshing else false,
                 directoryStartedAt = if (replaceRead) current.directoryStartedAt else null,
                 presenceByHostId = current.presenceByHostId - removedHostIds,
@@ -1097,7 +1099,11 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             val updated =
                 current.devices?.map { item -> if (item.id == deviceId) transform(item) else item }
-            current.copy(devices = updated)
+            current.copy(
+                devices = updated,
+                directoryConfirmedAt =
+                    current.directoryConfirmedAt?.let { snapshotClock.markNow() },
+            )
         }
     }
 

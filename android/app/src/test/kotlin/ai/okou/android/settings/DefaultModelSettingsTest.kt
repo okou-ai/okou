@@ -1037,6 +1037,27 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
     }
 
     @Test
+    fun realtimeNoticesAreCoveredByTheNextDefaultModelAttempt() = withDefaultModel { api, _ ->
+        val catalog = api.service.userModels()
+        val attempts = mutableListOf<Long>()
+        val remote =
+            api.service.onModels {
+                attempts += currentTime
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+                catalog
+            }
+        val m = model(api, service = remote, onFailure = {})
+        runStep { m.openOverview() }
+        val started = checkNotNull(m.ui.catalogReadStartedAt)
+        advanceTimeBy(1_000)
+        runStep { repeat(2) { m.invalidateRealtime(preferenceChanged = true) } }
+        expectAfter(7_999) { assertEquals(listOf(0L), attempts) }
+        assertSame(started, m.ui.catalogReadStartedAt)
+        expectAfter(1) { assertEquals(listOf(0L, 9_000L), attempts) }
+        assertEquals(GPT, m.ui.selectedModel)
+    }
+
+    @Test
     fun aFailedReadCannotConsumeANewerAccountNotice() = withDefaultModel { api, fixture ->
         val connected = api.service.userModels()
         fixture.onlyAuto = true
@@ -1435,6 +1456,36 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertNull(confirmed.record?.confirmed?.serviceTier)
         val expected = listOf(jp("priority"), jp("priority"), JsonNull)
         assertEquals(expected, fixture.writes.map { it["serviceTier"] })
+    }
+}
+
+internal class DefaultModelAccessTest : DefaultModelSettingsTestFixture() {
+    @Test
+    fun save403EvictsThePersistedRecordAndRetiresAnOverlappingRead() = withDefaultModel { api, _ ->
+        val store = temporary.modelStore(backgroundScope)
+        val gate = SuspendGate()
+        val catalog = api.service.userModels()
+        var hold = false
+        val service =
+            api.service
+                .onModels {
+                    if (hold) withContext(NonCancellable) { gate.hold() }
+                    catalog
+                }
+                .onUpdate { throw httpError(403) }
+        val m = model(api, store, service = service, onFailure = {})
+        assertEquals(GPT, m.openWithModels().selectedModel)
+        assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
+        completeOnExit(gate.release) {
+            hold = true
+            m.invalidateRealtime()
+            gate.started.await()
+            runStep { m.select(CLAUDE) }
+            assertTrue(m.ui.catalogUnavailable)
+            assertAllNull(m.ui.pending, m.ui.options, m.ui.record)
+        }
+        expectCurrent { assertAllNull(m.ui.options, m.ui.record) }
+        assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 
     @Test

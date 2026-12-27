@@ -1429,9 +1429,11 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(1, detailAttempts)
             assertEquals(ChatReadPhase.Loading, model.state.detailPhase)
 
+            runStep { model.invalidateDetail(CHAT_PERSONAL) }
             expectAfter(1_999) { assertEquals(1, detailAttempts) }
             expectAfter(1) { assertEquals(2, detailAttempts) }
 
+            runStep { model.invalidateDetail() }
             expectAfter(2_999) { assertEquals(2, detailAttempts) }
             expectAfter(1) { assertEquals(3, detailAttempts) }
             assertEquals(ChatReadPhase.Ready, model.state.detailPhase)

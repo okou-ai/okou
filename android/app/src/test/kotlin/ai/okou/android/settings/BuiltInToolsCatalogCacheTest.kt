@@ -75,8 +75,9 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         val s = builtInTools(service = toolsCatalog { read() })
         completeOnExit(oldResponse) {
             runStep { s.show() }
+            s.hidePage()
             read = { finance }
-            runStep { s.refresh() }
+            runStep { s.show() }
             assertEquals(finance, s.cat.value)
             runStep { oldResponse.complete(Unit) }
             assertEquals(finance, s.cat.value)
@@ -315,7 +316,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
     }
 
     @Test
-    fun defaultModelCatalogEvictsOptionsOn401And403WhileKeepingCatalogOnWrite403() =
+    fun defaultModelCatalogEvictsOnAccessDenialAndRetainsChoicesOnValidationFailure() =
         runChatApiTest { api ->
             DefaultModelApiFixture(api)
             var catalogError: Exception? = null
@@ -361,11 +362,19 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 m.foreground(true)
             }
             m.openOverview(requireRecord = true)
-            writeError = httpError(403)
+            writeError = httpError(400)
             m.select("claude-test")
             val rolledBack = m.state.first { it.saveFeedback != null }
             assertNotNull(rolledBack.options)
             assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
+            writeError = httpError(403)
+            runStep { m.select("claude-test") }
+            assertTrue(auth.ok)
+            assertTrue(m.ui.catalogUnavailable)
+            assertAllNull(m.ui.options, m.ui.record, m.ui.pending)
+            assertEquals(DefaultModelNotice.SaveRolledBack, m.ui.saveFeedback?.value)
+            reforeground()
+            val _ = m.state.first { it.options != null }
             writeError = httpError(401)
             runStep { m.select("claude-test") }
             assertFalse(auth.ok)
