@@ -231,27 +231,32 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 }
             }
         val factory = WorkspaceSessionFactory { identity, tokens ->
-            object : WorkspaceSession by Resource(identity, tokens, composer) {
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
+            val chats =
+                object : TestChatService() {
+                    override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                        throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
-                override suspend fun historyRows(threadId: String, cursor: Cursor): HistoryPage {
-                    val event =
-                        accepted?.takeIf { it.seqId > cursor.seqId }
-                            ?: return HistoryPage(emptyList(), cursor, false)
-                    return HistoryPage(listOf(event), Cursor(event.id, event.seqId), false)
-                }
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: Cursor,
+                    ): HistoryPage {
+                        val event =
+                            accepted?.takeIf { it.seqId > cursor.seqId }
+                                ?: return HistoryPage(emptyList(), cursor, false)
+                        return HistoryPage(listOf(event), Cursor(event.id, event.seqId), false)
+                    }
 
-                override suspend fun threadDetail(threadId: String): ThreadDetail {
-                    if (accepted == null) return ThreadDetail(null)
-                    refreshing.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
+                    override suspend fun threadDetail(threadId: String): ThreadDetail {
+                        if (accepted == null) return ThreadDetail(null)
+                        refreshing.complete(Unit)
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            cancelled.complete(Unit)
+                        }
                     }
                 }
-            }
+            Resource(identity, tokens, composer, chats = chats)
         }
         check(workspaceFactory = factory) { session, _ ->
             runCurrent()
@@ -1470,25 +1475,26 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                             mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
                             emptyMap(),
                         )
-                }
-            val resource = Resource(identity, tokens, TestChatComposerService(), chats = chats)
-            object : WorkspaceSession by resource {
-                override suspend fun historyCatchUp(cursors: Map<String, Cursor>): HistoryBatch {
-                    if (identity.workspaceId == "org-a")
-                        return HistoryBatch(emptyMap(), cursors.keys.toList())
-                    val event = HistoryEvent.decode(historyEventWire(seq = 42))
-                    return HistoryBatch(mapOf(CHAT_PERSONAL to listOf(event)), emptyList())
-                }
 
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot {
-                    recovering.complete(Unit)
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        cancelled.complete(Unit)
+                    override suspend fun historyCatchUp(
+                        cursors: Map<String, Cursor>,
+                    ): HistoryBatch {
+                        if (identity.workspaceId == "org-a")
+                            return HistoryBatch(emptyMap(), cursors.keys.toList())
+                        val event = HistoryEvent.decode(historyEventWire(seq = 42))
+                        return HistoryBatch(mapOf(CHAT_PERSONAL to listOf(event)), emptyList())
+                    }
+
+                    override suspend fun historySnapshot(threadId: String): HistorySnapshot {
+                        recovering.complete(Unit)
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            cancelled.complete(Unit)
+                        }
                     }
                 }
-            }
+            Resource(identity, tokens, TestChatComposerService(), chats = chats)
         }
         check(workspaceFactory = factory) { model, _ ->
             step { model.foregroundChanged(true) }

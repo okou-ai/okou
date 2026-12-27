@@ -125,7 +125,7 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
                 shown.value?.let { ConversationStopNotice(it, model.history, CHAT_PERSONAL) }
             }
         }
-        val controls = createRunControlsModel(model.history, control.service)
+        val controls = createRunControlsModel(model.history, control.service.conversation)
         compose.runOnIdle { shown.value = controls }
         val notice = compose.onNodeWithTag("conversation_stop_notice")
         notice.assertDoesNotExist()

@@ -42,7 +42,6 @@ open class ComposerRootApplication : TestOkouApplication() {
         chatService = fixture.workspace
         composerService = fixture.service
         workflows = fixture.workspace.workflowService
-        controlService = fixture.workspace
         journalStore = createJournalStore()
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()

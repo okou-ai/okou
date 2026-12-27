@@ -266,7 +266,6 @@ open class TestOkouApplication : OkouApplication() {
     var realtimeService: RealtimeService = TestRealtimeService()
     var composerService: ChatComposerService = TestChatComposerService()
     var journalStore: ComposerJournalStore? = null
-    var controlService: RunControlService? = null
     var recoveryService: ai.okou.android.chat.AssistantRecoveryService =
         TestAssistantRecoveryService()
     override val composerJournal
@@ -299,9 +298,6 @@ open class TestOkouApplication : OkouApplication() {
         val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
         fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService
-        val history =
-            if (fixture == null) testChats
-            else object : TestHistoryBackend, WorkspaceSession by fixture {}
         val canonical = lazy {
             CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
         }
@@ -309,7 +305,6 @@ open class TestOkouApplication : OkouApplication() {
             WorkspaceSession,
             ai.okou.android.chat.AssistantRecoveryService by recoveryService,
             RealtimeService by realtimeService,
-            TestHistoryBackend by history,
             ai.okou.android.chat.WorkspaceSearchService by searchService {
 
             override val chatList = fixture?.chatList ?: testChats
@@ -317,8 +312,13 @@ open class TestOkouApplication : OkouApplication() {
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage
-            override val responseFeedback =
-                if (fixture == null) history.responseFeedback else createResponseFeedback(identity)
+            override val conversation =
+                if (fixture == null) testChats
+                else
+                    object : RunControlService by fixture.conversation {
+                        override val responseFeedback = createResponseFeedback(identity)
+                    }
+            override val historyWarming = fixture?.historyWarming ?: testChats
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService
@@ -393,10 +393,6 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun updateEmailSubscription(subscribed: Boolean) =
                 checkNotNull(fixture) { "No email subscription backend in this fixture" }
                     .updateEmailSubscription(subscribed)
-
-            override suspend fun sendControl(request: SendRequest) =
-                checkNotNull(controlService) { "No control backend in this external fixture" }
-                    .sendControl(request)
 
             override suspend fun personalInstructions() =
                 checkNotNull(instructionsService).personalInstructions()

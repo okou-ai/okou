@@ -2,6 +2,10 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import ai.okou.android.api.*
+import ai.okou.android.api.generated.ConversationShareVisibilityAudience
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.RunControlIntent
+import ai.okou.android.chat.RunControlKind
 import ai.okou.android.preferences.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.*
@@ -15,9 +19,9 @@ class CanonicalWorkspaceSessionTest {
 
     @After fun stop() = server.shutdown()
 
-    private fun owner(timezone: String? = "Asia/Shanghai") =
+    private fun owner(timezone: String? = "Asia/Shanghai", workspaceId: String = "org-a") =
         CanonicalWorkspaceSession(
-            WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a"),
+            WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", workspaceId),
             WorkspaceTokenProvider { "token" },
             ::testImageContext,
             TEST_APP_VERSION,
@@ -119,7 +123,7 @@ class CanonicalWorkspaceSessionTest {
         val receipt = """{"lastReadAt":"$CHAT_DATE"}"""
         server.enqueueJson(receipt, receipt)
         assertEquals(CHAT_DATE, it.chatList.markRead(CHAT_PERSONAL).lastReadAt)
-        assertEquals(CHAT_DATE, it.markRead(CHAT_PERSONAL, CHAT_EVENT).lastReadAt)
+        assertEquals(CHAT_DATE, it.conversation.markRead(CHAT_PERSONAL, CHAT_EVENT).lastReadAt)
 
         val path = "/api/chat-threads/$CHAT_PERSONAL/mark-read"
         val explicit = server.requireRequest("POST", path)
@@ -143,6 +147,46 @@ class CanonicalWorkspaceSessionTest {
             assertTrue(replacement.chatList.chatEvents(null).events.isEmpty())
             assertTrue(replacement.chatList.chatArchive(archive).chatThreads.isEmpty())
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun replacingTheWorkspaceRetiresConversationRequestsAndSignedHistory() = runTest {
+        val retired = owner().use { it }
+        val archive = server.url("/history").toString()
+        val cursors = mapOf(CHAT_PERSONAL to HistoryCursor())
+        val interrupt =
+            RunControlIntent(CHAT_EVENT, CHAT_PERSONAL, RunControlKind.Interrupt, HISTORY_RUN)
+                .request()
+
+        owner(workspaceId = "org-b").use { replacement ->
+            server.enqueueBody("${historyEventWire()}\n")
+            server.enqueueJson("""{"events":{"$CHAT_PERSONAL":[]},"notFoundThreads":[]}""")
+            server.enqueue("""{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201))
+            server.enqueueJson(
+                """{"id":"$CHAT_EVENT","audience":"private","revision":null,"organization":{"id":"org-b","name":"B"}}""",
+            )
+
+            expectFailure<IllegalStateException> { retired.conversation.historyArchive(archive) }
+            expectFailure<IllegalStateException> { retired.historyWarming.historyCatchUp(cursors) }
+            expectFailure<IllegalStateException> { retired.conversation.sendControl(interrupt) }
+            expectFailure<IllegalStateException> {
+                retired.conversationRunUsage.read(CHAT_PERSONAL, listOf(HISTORY_RUN))
+            }
+            expectFailure<IllegalStateException> {
+                retired.conversationSharing.conversationShareVisibility(CHAT_EVENT)
+            }
+
+            val rows = replacement.conversation.historyArchive(archive)
+            assertEquals(HISTORY_LAST_EVENT, rows.single().id)
+            assertNull(server.requireRequest("GET", "/history").getHeader("Authorization"))
+            val batch = replacement.historyWarming.historyCatchUp(cursors)
+            assertTrue(batch.events.getValue(CHAT_PERSONAL).isEmpty())
+            assertEquals(CHAT_PERSONAL, replacement.conversation.sendControl(interrupt).threadId)
+            val link = replacement.conversationSharing.conversationShareVisibility(CHAT_EVENT)
+            assertEquals(ConversationShareVisibilityAudience.PRIVATE, link.audience)
+            assertEquals("org-b", link.organization.id)
+            assertEquals(4, server.requestCount)
         }
     }
 

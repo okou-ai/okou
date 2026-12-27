@@ -785,7 +785,8 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     private fun seedAutomationResources(workflowTitle: String) = runBlocking {
         val store = workspaceCache
         val checkpoint =
-            ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
+            ConversationHistorySync(app.fixture.service.conversation)
+                .synchronize(CHAT_PERSONAL, null)
         val now = System.currentTimeMillis()
         store.saveHistory(checkpoint, now)
         val items = listOf(WorkflowResource(WORKFLOW_RELEASE, workflowTitle))

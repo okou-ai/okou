@@ -110,7 +110,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                     owners
                         .workspaceChats(
                             api.service.chatList,
-                            api.service,
+                            api.service.conversation,
                             lease,
                             api.identity,
                             auth::get,
@@ -126,7 +126,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
             val activeHistory =
                 models?.history
                     ?: ConversationHistoryModel(
-                        api.service,
+                        api.service.conversation,
                         lease,
                         backgroundScope,
                         auth::get,
@@ -137,7 +137,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
             history = activeHistory
             val controls =
                 RunControlsModel(
-                        api.service,
+                        api.service.conversation,
                         controlOwners,
                         api.identity,
                         activeHistory,

@@ -99,7 +99,7 @@ internal fun ViewModelStore.workspaceEntries(
     val realtime = realtime()
     val warming = workspaceModel {
         ChatHistoryWarming(
-            service = owner,
+            service = owner.historyWarming,
             cache = cache,
             authorized = authorized,
             candidates = chats::historyWarmingCandidates,
