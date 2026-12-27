@@ -1875,6 +1875,42 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun initialChatKeepsTheRefreshedRoleWhenPermissionsAreMissing() =
+        checkInitialChatRoleChange(permissions = null)
+
+    @Test
+    fun initialChatKeepsTheRefreshedRoleWhenOpeningWithCachedPermissions() =
+        checkInitialChatRoleChange(permissions = emptyList())
+
+    private fun checkInitialChatRoleChange(permissions: List<String>?) {
+        val auth = noWorkspaceAuth()
+        val other = WorkspaceMembership("org-a", "Workspace A", "org:admin")
+        val target = WorkspaceMembership("org-b", "Workspace B", "org:admin")
+        auth.available = listOf(other, target)
+        val taps = NotificationTapInbox().apply { submit(notificationTap()) }
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            auth.available
+        }
+        val select = auth.selectAction
+        auth.selectAction = { session, id ->
+            auth.available = listOf(other, target.copy(role = "org:member"))
+            auth.setAccess(memberAccess(id, permissions))
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertFalse(
+                model.readyWorkspace().settings.creditBalance.state.value.showWorkspaceCredits,
+            )
+            assertEquals(auth.available, model.state.memberships)
+            assertEquals(1, reads)
+        }
+    }
+
+    @Test
     fun anAppEntryTakesOverTheNotificationLookupForTheSameWorkspace() {
         val auth = TestAuthentication()
         val memberships = auth.available

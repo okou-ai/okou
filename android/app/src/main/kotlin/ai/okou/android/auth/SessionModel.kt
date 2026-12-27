@@ -739,7 +739,8 @@ class SessionModel(
                                 verifyCached(scoped, known, draft, local) ?: return@launchOperation
                             open(
                                 prepared,
-                                launchMemberships ?: listOfNotNull(cachedMembership),
+                                launchMemberships?.withSelectedRole(known)
+                                    ?: listOfNotNull(cachedMembership),
                                 null,
                                 local,
                             )
@@ -766,6 +767,17 @@ class SessionModel(
             if (authorized() && state.opening?.identity?.workspaceId == restored.workspaceId) {
                 setUiState(state.copy(cachedPreferences = preferences))
             }
+        }
+
+        // The launch list predates activation. Refresh can confirm a new role even without
+        // returning the full permission list.
+        private fun List<WorkspaceMembership>.withSelectedRole(
+            access: MembershipAccess?,
+        ): List<WorkspaceMembership> {
+            if (access == null) return this
+            val index = indexOfFirst { it.id == access.workspaceId && it.role != access.role }
+            if (index < 0) return this
+            return toMutableList().also { it[index] = it[index].copy(role = access.role) }
         }
 
         private fun hasSelectedPermissions(access: MembershipAccess) =
@@ -817,7 +829,7 @@ class SessionModel(
             val memberships =
                 when {
                     entry != null -> entry.memberships
-                    launchMemberships != null -> launchMemberships
+                    launchMemberships != null -> launchMemberships.withSelectedRole(refreshed)
                     fastAccess == null -> authentication.memberships(session)
                     else -> listOfNotNull(cachedMembership)
                 }
