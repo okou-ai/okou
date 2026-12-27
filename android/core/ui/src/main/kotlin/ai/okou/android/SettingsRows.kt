@@ -60,6 +60,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -414,6 +415,7 @@ fun SettingsTrigger(
         awaitFallbackFocus = awaitFallbackFocus,
         keepOpenWhenHidden = keepOpenWhenHidden,
         dismissToken = dismissToken,
+        holdFocusReturn = !LocalWindowInfo.current.isWindowFocused,
         menu = { expanded, dismiss -> if (expanded) content(dismiss) },
         trigger = trigger,
     )
@@ -472,7 +474,6 @@ fun SettingsMenuTrigger(
     val focusManager = LocalFocusManager.current
     val inputModeManager = LocalInputModeManager.current
     val inputMode = inputModeManager.inputMode
-    val listFocus = LocalListPaneFocus.current
     val dismissPending = dismissToken > 0 && dismissToken != handledDismissToken
     LaunchedEffect(dismissToken) {
         handledDismissToken = dismissToken
@@ -524,6 +525,14 @@ fun SettingsMenuTrigger(
         }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
+    // Clearing the trigger on open can leave focus in the list behind the sheet.
+    // Only yield while the user can navigate away from a still-disabled trigger.
+    val yieldToList =
+        restoreFocus &&
+            !open &&
+            !holdFocusReturn &&
+            !enabled &&
+            LocalListPaneFocus.current?.value == true
     LaunchedWhenInteractive(
         open,
         enabled,
@@ -534,10 +543,11 @@ fun SettingsMenuTrigger(
         inputMode,
         restoreFocus,
         holdFocusReturn,
+        yieldToList,
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
-        if (!open && restoreFocus && listFocus?.value == true) restoreFocus = false
+        if (yieldToList) restoreFocus = false
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false

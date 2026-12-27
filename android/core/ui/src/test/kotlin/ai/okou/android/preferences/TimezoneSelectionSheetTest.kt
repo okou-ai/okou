@@ -103,6 +103,44 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun timezoneSelectionWaitsForTheHostWindowAndIgnoresFocusBehindTheSheet() =
+        withGatedStore(initiallyHeld = false) { _, store ->
+            compose.withKeyboardInput {
+                val current = mutableStateOf("Asia/Shanghai")
+                val listFocused = mutableStateOf(false)
+                var hostFocused by mutableStateOf(true)
+                renderPicker(store) {
+                    val window = LocalWindowInfo.current
+                    CompositionLocalProvider(
+                        LocalListPaneFocus provides listFocused,
+                        LocalWindowInfo provides
+                            object : WindowInfo by window {
+                                override val isWindowFocused: Boolean
+                                    get() = hostFocused
+                            },
+                    ) {
+                        TimezoneRowHost(current.value, WINTER_MILLIS) { current.value = it }
+                    }
+                }
+
+                val trigger = openTriggerWithKeyboard()
+                awaitChoice("Shanghai (UTC+8)").assertActiveChoice()
+                compose.runOnIdle {
+                    hostFocused = false
+                    listFocused.value = true
+                }
+                compose.onNode(hasScrollToIndexAction()).performScrollToKey("Europe/London")
+                choiceNode("London (UTC+0)").requestFocus().performKeyInput { pressKey(Key.Enter) }
+                sheetHeading().assertDoesNotExist()
+                assertEquals("Europe/London", current.value)
+                trigger.assertIsNotFocused()
+                compose.runOnIdle { hostFocused = true }
+                trigger.assertIsFocused()
+            }
+        }
+
+    @Test
     fun reopenWithinSameLocaleAndOffsetPeriodReusesCacheSynchronouslyWithoutNewDispatch() =
         withGatedStore(initiallyHeld = false) { dispatcher, store ->
             compose.withKeyboardInput {
