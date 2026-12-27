@@ -2398,12 +2398,12 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
     });
   });
 
-  it("chat-threads.bdd-077 distinguishes account-scope 403s from other upload refusals and preserves retry safety", async () => {
+  async function prepareMemberDriveReport(label: string) {
     const actor = fixture.bdd.user();
     installArtifactStorageHttp(context);
     const [thread] = await Promise.all([
       createThread(actor),
-      connectDrive(actor, "upload-403-owner"),
+      connectDrive(actor, label),
     ]);
 
     const source = simpleWordDocument();
@@ -2435,7 +2435,116 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
       }),
       [200],
     );
-    const artifactId = prepared.body.id;
+    const url = new URL(prepared.body.uploadUrl);
+    return {
+      actor,
+      thread,
+      artifactId: prepared.body.id,
+      source,
+      objectUrl: url.origin + url.pathname,
+    };
+  }
+
+  it("chat-threads.bdd-111 reopens the original file after Drive consumes the body and rejects the token", async () => {
+    const { actor, thread, artifactId, source, objectUrl } =
+      await prepareMemberDriveReport("upload-refresh");
+    mockGoogleDriveConnectorOAuth({
+      refreshOutcome: { type: "ok", accessToken: "refreshed-upload" },
+    });
+    const file = {
+      id: "drive-report",
+      name: "report.docx",
+      mimeType: wordMime,
+    };
+    let expired = true;
+    const upload = mockGoogleDriveArtifactUpload(file, {
+      contentResponse: () => {
+        if (expired) {
+          expired = false;
+          return new HttpResponse(null, { status: 401 });
+        }
+        return HttpResponse.json(file);
+      },
+    });
+    const readAfterSession: number[] = [];
+    server.use(
+      http.get(objectUrl, () => {
+        readAfterSession.push(upload.metadata.length);
+      }),
+    );
+
+    const result = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [200],
+      ),
+      [200],
+    );
+    expect(result.body).toStrictEqual({ ...file, webViewLink: null });
+    expect(upload.authorizationHeaders).toStrictEqual([
+      "Bearer drive-access-upload-refresh",
+      "Bearer refreshed-upload",
+    ]);
+    expect(readAfterSession).toStrictEqual([1, 2]);
+    expect(upload.contentLengthHeaders).toStrictEqual([
+      String(source.byteLength),
+      String(source.byteLength),
+    ]);
+    const range = `bytes 0-${String(source.byteLength - 1)}/${String(source.byteLength)}`;
+    expect(upload.contentRangeHeaders).toStrictEqual([range, range]);
+    expect(upload.bodies).toStrictEqual([
+      new Uint8Array(source),
+      new Uint8Array(source),
+    ]);
+  });
+
+  it("chat-threads.bdd-112 refuses to send a same-size replacement during Drive token refresh", async () => {
+    const { actor, thread, artifactId, source, objectUrl } =
+      await prepareMemberDriveReport("replaced-upload");
+    mockGoogleDriveConnectorOAuth({
+      refreshOutcome: { type: "ok", accessToken: "refreshed-upload" },
+    });
+    const upload = mockGoogleDriveArtifactUpload(
+      { id: "unexpected-copy", name: "report.docx", mimeType: wordMime },
+      {
+        contentResponse: () => {
+          server.use(
+            http.get(objectUrl, () => {
+              return HttpResponse.arrayBuffer(
+                new ArrayBuffer(source.byteLength),
+                {
+                  headers: {
+                    "Content-Length": String(source.byteLength),
+                    ETag: '"replacement"',
+                  },
+                },
+              );
+            }),
+          );
+          return new HttpResponse(null, { status: 401 });
+        },
+      },
+    );
+    const result = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [400],
+      ),
+      [400],
+    );
+    expect(result.body.error.message).toBe(
+      "The artifact changed during upload. Try again.",
+    );
+    expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+  });
+
+  it("chat-threads.bdd-077 distinguishes account-scope 403s from other upload refusals and preserves retry safety", async () => {
+    const { actor, thread, artifactId } =
+      await prepareMemberDriveReport("upload-403-owner");
 
     const [account, ...others] =
       await fixture.connectors.listBuiltinConnectorAccounts(
