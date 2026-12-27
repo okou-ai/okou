@@ -1803,7 +1803,7 @@ private suspend fun ChatCacheStore.seedStartupChat(
         }
 }
 
-class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
+class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     @Test
     fun initialNotificationSharesTheMembershipReadAndSelectsOnceBeforeInvitationsReturn() {
         val auth = noWorkspaceAuth()
@@ -1899,6 +1899,89 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
         }
     }
 
+    @Test
+    fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() {
+        val auth = noWorkspaceAuth()
+        val first = gate()
+        val retry = gate()
+        val activation = gate()
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        val select = auth.selectAction
+        var invitations = 0
+        var selecting = false
+        auth.pendingInvitationsAction = {
+            if (++invitations == 1) {
+                first.await()
+                throw httpError(503)
+            }
+            retry.await()
+            emptyList()
+        }
+        auth.selectAction = { session, id ->
+            selecting = true
+            activation.await()
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps) { model, resources ->
+            step { model.foregroundChanged(true) }
+            step { taps.submit(tap) }
+            assertTrue(selecting)
+            auth.available = emptyList()
+            open(first)
+            expectAfter(3_000) { assertEquals(2, invitations) }
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertTrue(model.state.memberships.isEmpty())
+            assertNull(taps.pending.value)
+            assertEquals(tap.id, model.notificationSwitchFailureId.value)
+            open(activation)
+            assertNull(auth.state.value.session?.workspaceId)
+            open(retry)
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
+    fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val invitations = gate()
+        val taps = NotificationTapInbox()
+        val shares = IncomingShareInbox()
+        val share = IncomingShare(text = "New share")
+        val select = auth.selectAction
+        var cancelled = false
+        auth.pendingInvitationsAction = {
+            invitations.await()
+            emptyList()
+        }
+        auth.selectAction = { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
+            runCurrent()
+            step { taps.submit(notificationTap()) }
+            step {
+                taps.clear()
+                shares.submit(share)
+            }
+            assertTrue(cancelled)
+            auth.selectAction = select
+            open(invitations)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("org-b", resources.single().identity.workspaceId)
+            assertEquals(listOf(share), shares.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+}
+
+class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     @Test
     fun missingColdMembershipWithdrawsTheStartupDraftWhileInvitationsArePending() {
         val memberships = gate()

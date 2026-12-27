@@ -370,7 +370,7 @@ class SessionModel(
     private var presentation: ViewModelStore? = null
     private var requiredUpdate = false
     private var entrySelection: EntrySelection? = null
-    private var initialSwitchTarget: String? = null
+    private var failedInitialSwitchTarget: String? = null
     private var workspaceSetup: SessionWorkspaceSetupState? = null
     private var workspaceSwitchJob: Job? = null
     private val notificationSwitch = ExternalWorkspaceSwitchState()
@@ -449,7 +449,7 @@ class SessionModel(
         connectorAuthorizationReturns?.clear()
         pushForeground?.clearWorkspace(this)
         entrySelection = null
-        initialSwitchTarget = null
+        failedInitialSwitchTarget = null
         workspaceSwitchJob?.cancel()
         workspaceSwitchJob = null
         operation?.cancel()
@@ -576,14 +576,11 @@ class SessionModel(
             return
         }
         switchState.track(request.id)
-        if (
+        val initialEntry =
             state.stage == SessionStage.LoadingWorkspace &&
                 (!snapshot.complete || !session.active || session.workspaceId == null)
-        ) {
-            // With no active workspace, entry is already reading the full membership list.
-            if (state.memberships.none { it.id == request.workspaceId }) return
-            initialSwitchTarget = request.workspaceId
-        }
+        // With no active workspace, entry is already reading the full membership list.
+        if (initialEntry && state.memberships.none { it.id == request.workspaceId }) return
         if (workspaceSwitchJob?.isActive == true || state.workspaceSwitch?.failed == false) {
             workspaceSwitchJob?.cancel()
             workspaceSwitchJob = null
@@ -595,6 +592,7 @@ class SessionModel(
             fun reportFailure() {
                 val current = authentication.state.value
                 if (current.session.sameSignIn(session) && request.consume()) {
+                    if (initialEntry) failedInitialSwitchTarget = request.workspaceId
                     if (
                         !current.failed &&
                             (current.complete || current.session?.choosingWorkspace == true)
@@ -1000,7 +998,8 @@ class SessionModel(
                 returnToPickerAfterRemoval(snapshot, memberships)
                 return
             }
-            if (membershipsComplete) confirmMemberships(session.userId, memberships)
+            if (membershipsComplete && entry == null)
+                confirmMemberships(session.userId, memberships)
             if (identity == null || role == null) {
                 showPicker(entry, memberships)
                 return
@@ -1051,12 +1050,12 @@ class SessionModel(
         }
 
         private fun hasInitialSwitchTo(workspaceId: String): Boolean {
-            // A launch can finish before invitations return or still be queued for dispatch.
+            // A dismissed failure still counts as an attempt. A superseded launch does not.
             fun matches(request: ExternalWorkspaceSwitchRequest?) =
                 request != null &&
                     request.userId == session.userId &&
                     request.workspaceId == workspaceId
-            return initialSwitchTarget == workspaceId ||
+            return failedInitialSwitchTarget == workspaceId ||
                 matches(notificationTaps?.switchRequest()) ||
                 matches(appEntries?.switchRequest())
         }
@@ -1325,7 +1324,8 @@ class SessionModel(
                     val resolvedMemberships = memberships.await()
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
-                    // Chat launches can proceed while automatic selection waits for invitations.
+                    // A retry can remove the target of a switch started by the preceding read.
+                    confirmMemberships(session.userId, resolvedMemberships)
                     setUiState(mutable.value.copy(memberships = resolvedMemberships))
                     val resolvedInvitations = invitations.await()
                     requireCurrent(ticket, snapshot)
