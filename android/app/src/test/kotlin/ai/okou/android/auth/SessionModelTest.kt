@@ -2157,6 +2157,49 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun aNewTapAfterOriginRemovalCannotInheritTheRetainedLookup() {
+        val auth = memberAuth()
+        val memberships = auth.available
+        auth.available = memberships.filter { it.id == "org-a" }
+        val taps = NotificationTapInbox()
+        val retained = notificationTap()
+        val organization = gate()
+        val lookup = SuspendGate()
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id -> selections += id }
+        check(
+            auth,
+            notificationTaps = taps,
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    organization.await()
+                    throw httpError(403)
+                }
+            },
+        ) { model, _ ->
+            runCurrent()
+            auth.membershipsAction = {
+                lookup.hold()
+                memberships
+            }
+            step { taps.submit(retained) }
+            assertTrue(lookup.started.isCompleted)
+            open(organization)
+            assertEquals(Stage.AccessRemoved, model.stage)
+            assertEquals(retained, taps.pending.value)
+            // Resume the old lookup before the collector sees the new ID.
+            step {
+                lookup.release.complete(Unit)
+                taps.submit(notificationTap(notificationId = "later"))
+            }
+            assertTrue(selections.isEmpty())
+            assertNull(taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertEquals(Stage.AccessRemoved, model.stage)
+        }
+    }
+
+    @Test
     fun notificationSwitchSurvivesOriginDenialBeforeTheMembershipList() =
         checkSwitchDuringRemoval(organizationFirst = true)
 

@@ -42,6 +42,12 @@ internal class ExternalWorkspaceSwitches(
 
     private class Source(val current: () -> Request?) {
         var trackedId: String? = null
+
+        // After origin removal only a request retained at retirement can continue.
+        fun accepts(request: Request, session: NativeSession, ui: SessionUiState): Boolean =
+            request.userId == session.userId &&
+                (ui.stage != SessionStage.AccessRemoved || trackedId == request.id) &&
+                (ui.stage != SessionStage.Unavailable || ui.working)
     }
 
     private val notifications = Source {
@@ -75,7 +81,7 @@ internal class ExternalWorkspaceSwitches(
             if (!live.sameSignIn(session)) return null
             return sources.firstNotNullOfOrNull { source ->
                 source.current()?.takeIf {
-                    it.userId == session.userId && it.workspaceId == workspaceId
+                    it.workspaceId == workspaceId && source.accepts(it, session, state.value)
                 }
             }
         }
@@ -156,11 +162,7 @@ internal class ExternalWorkspaceSwitches(
                 if (session?.active != true) request.discard()
                 continue
             }
-            if (
-                request.userId != session.userId ||
-                    (ui.stage == SessionStage.AccessRemoved && source.trackedId != request.id) ||
-                    (ui.stage == SessionStage.Unavailable && !ui.working)
-            ) {
+            if (!source.accepts(request, session, ui)) {
                 request.discard()
                 continue
             }
