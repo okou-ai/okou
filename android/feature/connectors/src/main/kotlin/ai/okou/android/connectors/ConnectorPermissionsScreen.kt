@@ -221,7 +221,7 @@ internal fun ConnectorPermissionsScreen(
                 } else if (
                     rememberContentPresentationSkeleton(read.startedAt, readScope = state.target)
                 ) {
-                    PermissionListSkeleton(footer)
+                    PermissionListSkeleton(readOnly, footer)
                 }
                 PaneReadSnackbarHost(
                     snackbar,
@@ -277,7 +277,7 @@ private fun PermissionScopeRow(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun PermissionListSkeleton(footer: (@Composable () -> Unit)?) {
+private fun PermissionListSkeleton(readOnly: Boolean, footer: (@Composable () -> Unit)?) {
     val label = stringResource(R.string.connector_loading_permissions)
     val type = MaterialTheme.typography
     PermissionListLayout(
@@ -313,7 +313,15 @@ private fun PermissionListSkeleton(footer: (@Composable () -> Unit)?) {
                 supportingContent = {
                     OkouSkeletonLine(type.bodyMedium.lineHeight, Modifier.fillMaxWidth(.8f))
                 },
-                trailingContent = { OkouSkeletonBlock(Modifier.size(OkouIconSize.inline)) },
+                trailingContent =
+                    if (readOnly) null
+                    else
+                        ({
+                            OkouSkeletonBlock(
+                                Modifier.size(OkouIconSize.inline)
+                                    .testTag("connector-permission-menu-placeholder"),
+                            )
+                        }),
             ) {
                 OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.fillMaxWidth(.5f))
             }
