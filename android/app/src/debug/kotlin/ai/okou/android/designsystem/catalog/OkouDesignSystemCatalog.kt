@@ -1,8 +1,8 @@
 package ai.okou.android.designsystem.catalog
 
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTextStyles
-import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
@@ -16,12 +16,8 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.rememberCatalogPages
-import ai.okou.android.state.rememberSavedBoolean
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,7 +55,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -262,27 +257,21 @@ internal fun CatalogPageContent(page: CatalogPage) =
 private const val CatalogIndexKey = "index"
 
 @Composable
-fun OkouDesignSystemCatalog(initialDark: Boolean) {
-    var dark by rememberSavedBoolean(initialDark)
+internal fun OkouDesignSystemCatalog(setDark: (Boolean) -> Unit) {
+    val dark = LocalOkouDarkMode.current
     var pages by rememberCatalogPages<CatalogPage>()
-    val activity = LocalActivity.current as? ComponentActivity
-    LaunchedEffect(activity, dark) { activity?.enableOkouEdgeToEdge(dark) }
-    OkouTheme(dark = dark) {
-        // Material 3 · the app's push and pop with predictive back (`OkouNavDisplay`), as Settings
-        // pushes the catalog's pages on iOS.
-        val backStack = remember(pages) { listOf<Any>(CatalogIndexKey) + pages }
-        val back = { pages = pages.dropLast(1) }
-        val open = { page: CatalogPage -> if (page !in pages) pages = pages + page }
-        CompositionLocalProvider(LocalCatalogOpen provides open) {
-            OkouNavDisplay(
-                backStack = backStack,
-                onBack = back,
-            ) { key ->
-                if (key is CatalogPage) {
-                    CatalogPageChrome(key, dark, { dark = it }, back)
-                } else {
-                    CatalogIndex(dark, { dark = it }, open)
-                }
+    val backStack = remember(pages) { listOf<Any>(CatalogIndexKey) + pages }
+    val back = { pages = pages.dropLast(1) }
+    val open = { page: CatalogPage -> if (page !in pages) pages = pages + page }
+    CompositionLocalProvider(LocalCatalogOpen provides open) {
+        OkouNavDisplay(
+            backStack = backStack,
+            onBack = back,
+        ) { key ->
+            if (key is CatalogPage) {
+                CatalogPageChrome(key, dark, setDark, back)
+            } else {
+                CatalogIndex(dark, setDark, open)
             }
         }
     }
