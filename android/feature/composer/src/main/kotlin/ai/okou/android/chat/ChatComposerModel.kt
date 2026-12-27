@@ -399,6 +399,9 @@ class ChatComposerModel(
     fun selectDestination(target: ComposerTarget, destination: DraftSendDestination) =
         owner.selectDestination(connection, target, destination)
 
+    internal fun revokeDestinationFolder(target: ComposerTarget, folder: ProjectFolder) =
+        owner.revokeDestinationFolder(connection, target, folder)
+
     fun recoverDeletedProjectDraft(
         target: ComposerTarget,
         isDeleted: (String) -> Boolean,

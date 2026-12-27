@@ -607,6 +607,7 @@ class FakeComposerDestinationPicker(
         selected: DraftSendDestination,
         unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     ) {
         if (!visible || !openState) return

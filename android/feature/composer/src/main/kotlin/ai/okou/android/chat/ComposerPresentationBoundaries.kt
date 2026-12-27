@@ -139,6 +139,7 @@ interface ComposerDestinationPicker {
         selected: DraftSendDestination,
         unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     )
 }

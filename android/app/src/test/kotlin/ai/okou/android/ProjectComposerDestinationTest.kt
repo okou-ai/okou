@@ -277,6 +277,44 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun cancellingAfterComputerRemovalKeepsSendBlockedUntilTheFolderIsCleared() {
+        app.fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            """{"devices":[]}""".toJsonResponse()
+        }
+        startComposer()
+        input.performTextInput("Keep my notes")
+        val folder = ProjectFolder("host", "/home/notes", "/home", "Studio")
+        val saved = DraftSendDestination(projectName = "Interviews", folder = folder)
+        onIdle { checkNotNull(editor).selectDestination(Target(), saved) }
+        send.assertIsEnabled()
+        openNewProjectEditor()
+        awaitLabel(str(ChatListR.string.project_folder_access)).assertIsDisplayed()
+        projectNameInput.performTextReplacement("Unconfirmed name")
+        discardProjectEdits()
+        assertDestination("Interviews")
+        input.assertTextContains("Keep my notes")
+        send.assertIsNotEnabled()
+
+        app.fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            mentionDevices("Studio is back")
+        }
+        openNewProjectEditor()
+        awaitLabel("Studio is back").assertIsDisplayed()
+        projectNameInput.assertTextContains("Interviews")
+        text("~/notes").assertDoesNotExist()
+        text("Use this project").assertIsNotEnabled()
+        desc("Clear folder").performClick()
+        useThisName.assertEnabledAndClick()
+        send.assertEnabledAndClick()
+        awaitConversation { app.fixture.inputs.size == 1 }
+        val request = app.fixture.inputs.values.single()
+        assertEquals("Keep my notes", request.str("prompt"))
+        val destination = request["destination"] as JsonObject
+        assertEquals("Interviews", destination.str("name"))
+        assertFalse("connectionId" in destination || "path" in destination)
+    }
+
+    @Test
     fun warmShareDismissesOpenProjectComposerNameEditorWithoutReopeningOnReturn() {
         startComposer { openProjectDraft("Research") }
         openNewProjectEditor()

@@ -6,10 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-// A computer rename or a new home abbreviation only changes the displayed choice.
-internal fun ProjectFolder?.matchesBinding(connectionId: String?, path: String?): Boolean =
-    this?.connectionId == connectionId && this?.path == path
-
 data class ProjectComputer(
     val connectionId: String,
     val name: String,

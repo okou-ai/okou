@@ -2418,6 +2418,8 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertEquals("Interview notes", destination.name)
             assertEquals(folder.connectionId, destination.connectionId)
             assertEquals(folder.path, destination.path)
+            model.revokeDestinationFolder(projectTarget, folder)
+            assertFalse(model.entry(projectTarget).destinationUnavailable)
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
@@ -2604,6 +2606,36 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertTrue(model.canSend(projectTarget))
         }
     }
+
+    @Test
+    fun pickerAccessLossSurvivesRestorationAndOnlyBlocksTheMatchingBinding() =
+        check { service, store, create ->
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            val model = openModel(create, homeTarget)
+            model.edit(homeTarget, "Keep this draft")
+            model.selectDestination(homeTarget, selected)
+            model.revokeDestinationFolder(homeTarget, folder.copy(computerName = "Old name"))
+            runStep { model.send(homeTarget) }
+            assertTrue(service.firstInputs.isEmpty())
+            assertTrue(store.journal().entries.getValue(homeTarget.key).destinationUnavailable)
+
+            val restored = openModel(create, homeTarget, replace = true)
+            assertEquals(selected, restored.entry(homeTarget).sendDestination)
+            assertEquals("Keep this draft", restored.entry(homeTarget).text)
+            assertFalse(restored.canSend(homeTarget))
+            val replacement = folder.copy(path = "/home/new")
+            restored.selectDestination(homeTarget, selected.copy(folder = replacement))
+            restored.revokeDestinationFolder(homeTarget, folder)
+            assertTrue(restored.canSend(homeTarget))
+            runStep { restored.send(homeTarget) }
+            val request = service.firstInputs.single()
+            assertEquals("Keep this draft", request.prompt)
+            val destination = request.destination as NewProjectDest
+            assertEquals("Interview notes", destination.name)
+            assertEquals(replacement.path, destination.path)
+            assertEquals(replacement.connectionId, destination.connectionId)
+        }
 
     @Test
     fun losingFolderAccessKeepsTheDraftUntilTheMemberClearsOrReplacesTheFolder() =

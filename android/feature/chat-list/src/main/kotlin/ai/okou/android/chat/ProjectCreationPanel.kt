@@ -50,14 +50,22 @@ fun ProjectDestinationDialog(
     computers: ProjectComputers?,
     selectedName: String?,
     selectedFolder: ProjectFolder?,
+    onFolderAccessLost: (ProjectFolder) -> Unit,
     select: (String, ProjectFolder?) -> Unit,
     dismiss: () -> Unit,
 ) {
+    // The saved computer can disappear while the member is editing a different folder.
+    if (selectedFolder != null && computers?.removed(selectedFolder.connectionId) == true) {
+        LaunchedEffect(selectedFolder) { onFolderAccessLost(selectedFolder) }
+    }
     CreateProjectDialog(
         editor,
         phase = null,
         computers = computers,
         draftOnly = true,
+        onComputerAccessLost = { id ->
+            if (selectedFolder?.connectionId == id) onFolderAccessLost(selectedFolder)
+        },
         changed =
             !editor.folder.matchesBinding(selectedFolder?.connectionId, selectedFolder?.path) ||
                 editor.field.input.text.toString() != selectedName.orEmpty(),
@@ -74,6 +82,7 @@ internal fun CreateProjectDialog(
     computers: ProjectComputers? = null,
     sourceTitle: String? = null,
     draftOnly: Boolean = false,
+    onComputerAccessLost: (String) -> Unit = {},
     changed: Boolean = editor.folder != null || editor.field.normalizedName.isNotEmpty(),
     create: (String) -> Unit,
     dismiss: () -> Unit,
@@ -118,7 +127,7 @@ internal fun CreateProjectDialog(
                     ::close,
                 )
             page == null -> computerPage(browser, computers)
-            else -> directoryPage(editor, page, computers, ::back)
+            else -> directoryPage(editor, page, computers, onComputerAccessLost, ::back)
         }
     EditorPanel(
         panel,

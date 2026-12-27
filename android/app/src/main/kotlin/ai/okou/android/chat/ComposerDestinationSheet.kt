@@ -89,6 +89,7 @@ private class WorkspaceComposerDestinationPicker(
         selected: DraftSendDestination,
         unavailable: Boolean,
         visible: Boolean,
+        onFolderAccessLost: (ProjectFolder) -> Unit,
         onSelect: (DraftSendDestination) -> Unit,
     ) {
         if (!visible) return
@@ -120,6 +121,7 @@ private class WorkspaceComposerDestinationPicker(
                     computers = if (active.editor.needsComputers) computers() else null,
                     selectedName = selected.projectName,
                     selectedFolder = selected.folder,
+                    onFolderAccessLost = onFolderAccessLost,
                     select = { name, folder ->
                         onSelect(DraftSendDestination(projectName = name, folder = folder))
                         panel.value = null
