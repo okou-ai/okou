@@ -12,6 +12,8 @@ import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -23,6 +25,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 data class ProactiveChoice(val enabled: Boolean, val visit: Long)
@@ -74,9 +77,11 @@ class ProactiveSettingsModel(
                 scope,
                 startRead = { read(setting) },
                 cancelRead = { cancelRead(setting) },
-                writePreference = { enabled ->
+                writePreference = { enabled, onDispatch ->
                     try {
-                        service.update(setting, enabled).also { invalidateFeed(setting) }
+                        service.update(setting, enabled, onDispatch).also {
+                            invalidateFeed(setting)
+                        }
                     } catch (error: ApiFailure) {
                         invalidateFeed(setting, error)
                         throw error
@@ -133,15 +138,18 @@ class ProactiveSettingsModel(
 
     // A late cache restore joins the same request or consumes its settled result.
     private val waitingForFeed = mutableSetOf<ProactiveSetting>()
-    private val savedSinceDispatch = mutableSetOf<ProactiveSetting>()
+    private var savedSinceDispatch = mutableSetOf<ProactiveSetting>()
     private var feedResult: Result<ForYouSources>? = null
     private var feedInvalidated = false
     private val feed =
         reader(
             read = {
                 feedInvalidated = false
-                savedSinceDispatch.clear()
-                service.readFeedSources()
+                // Dispatch runs on the transport dispatcher. A retired read can only clear its
+                // own set, even if a new read has already started.
+                val saves = Collections.synchronizedSet(mutableSetOf<ProactiveSetting>())
+                savedSinceDispatch = saves
+                service.readFeedSources(saves::clear)
             },
             onSuccess = ::receiveFeed,
             onFailure = { error, denied ->
@@ -165,10 +173,7 @@ class ProactiveSettingsModel(
 
     fun refresh() {
         feedResult = null
-        if (feed.running) {
-            savedSinceDispatch.clear()
-            feed.refresh()
-        }
+        if (feed.running) feed.refresh()
         settings.values.forEach { it.refresh() }
     }
 
@@ -313,7 +318,7 @@ internal constructor(
     private val scope: CoroutineScope,
     private val startRead: () -> Unit,
     private val cancelRead: () -> Boolean,
-    private val writePreference: suspend (Boolean) -> ProactivePreference,
+    private val writePreference: suspend (Boolean, () -> Unit) -> ProactivePreference,
     private val identity: WorkspaceIdentity,
     private val cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
@@ -336,6 +341,7 @@ internal constructor(
     private var restored = false
     private var refreshAfterWrite = false
     private var writing: Job? = null
+    private val awaitingDispatch = AtomicReference<Job?>()
     private var restoring: Job? = null
 
     fun show() {
@@ -450,6 +456,21 @@ internal constructor(
         job.start()
     }
 
+    private suspend fun send(enabled: Boolean): ProactivePreference {
+        // Revocation on the owner and dispatch on the transport race for this attempt.
+        val owner = currentCoroutineContext().job
+        awaitingDispatch.set(owner)
+        try {
+            return writePreference(enabled) {
+                if (!awaitingDispatch.compareAndSet(owner, null))
+                    throw CancellationException("Feed access revoked before dispatch")
+            }
+        } finally {
+            // Token lookup can fail before dispatch.
+            awaitingDispatch.compareAndSet(owner, null)
+        }
+    }
+
     private suspend fun write(sent: ProactiveChoice): WriteOutcome {
         val attempt =
             attemptCoalescedWrite(
@@ -461,7 +482,7 @@ internal constructor(
                     it.definitivelyRejectedWrite() || isMorningConflict(it)
                 },
             ) {
-                writePreference(sent.enabled)
+                send(sent.enabled)
             }
         if (attempt == null || !authorized()) {
             clearPendingChoice()
@@ -532,7 +553,8 @@ internal constructor(
         refreshAfterWrite = false
         stopRead()
         // Discard queued choices and retries. A dispatched save can still confirm its own value.
-        if (!keepConfirmation) discardConfirmation()
+        awaitingDispatch.getAndSet(null)?.cancel()
+        if (keepConfirmation) clearPendingChoice() else discardConfirmation()
     }
 
     private fun resolve(

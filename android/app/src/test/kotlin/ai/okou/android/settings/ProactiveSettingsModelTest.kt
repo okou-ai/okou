@@ -3,6 +3,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.httpError
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -81,31 +82,35 @@ private suspend fun ProactiveSettingOwner.awaitConfirmed(enabled: Boolean) = sta
     it.choice == null && it.confirmed?.matches(enabled) == true
 }
 
-private suspend fun TestScope.withControlledReads(
-    beforeRead: suspend () -> String,
+private suspend fun TestScope.withControlledToken(
+    token: suspend () -> String,
     identity: WorkspaceIdentity =
         WorkspaceIdentity("https://example.test", "member", "session", "workspace"),
+    cache: WorkspaceSettingsCache? = null,
+    onSessionFailure: (Exception) -> Unit = { throw it },
     block: suspend (ProactiveSettingsModel) -> Unit,
 ) {
     ApiTransport(
             identity.apiOrigin.toHttpUrl(),
-            tokens = { beforeRead() },
+            tokens = { token() },
             version = "0.1.0",
             dispatcher = StandardTestDispatcher(testScheduler),
         )
         .use { transport ->
-            val model =
-                ProactiveSettingsModel(
-                    this,
-                    ProactivePreferencesService(transport),
-                    identity,
-                    cache = null,
-                    authorized = { true },
-                    onSessionFailure = { throw it },
-                    notice = {},
-                    clock = TimeSource.Monotonic,
-                )
-            block(model)
+            coroutineScope {
+                val model =
+                    ProactiveSettingsModel(
+                        this,
+                        ProactivePreferencesService(transport),
+                        identity,
+                        cache,
+                        authorized = { true },
+                        onSessionFailure = onSessionFailure,
+                        notice = {},
+                        clock = TimeSource.Monotonic,
+                    )
+                block(model)
+            }
         }
 }
 
@@ -169,8 +174,8 @@ class ProactiveSettingsModelTest {
                 val start = testScheduler.currentTime
                 val attempts = mutableListOf<Long>()
                 val held = CompletableDeferred<Unit>()
-                withControlledReads(
-                    beforeRead = {
+                withControlledToken(
+                    token = {
                         attempts += testScheduler.currentTime - start
                         if (attempts.size == 1) throw httpError(503)
                         if (attempts.size == 2) held.await()
@@ -197,7 +202,7 @@ class ProactiveSettingsModelTest {
     @Test
     fun pendingPreferenceRefreshCannotRestartRateLimitBudget() = runTest {
         val attempts = mutableListOf<Long>()
-        withControlledReads({
+        withControlledToken({
             attempts += testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }) { model ->
@@ -655,7 +660,7 @@ class ForYouSourceSettingsTest {
     @Test
     fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
         val attempts = mutableListOf<Long>()
-        withControlledReads({
+        withControlledToken({
             attempts += testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }) { model ->
@@ -678,7 +683,7 @@ class ForYouSourceSettingsTest {
     fun refreshDuringTheSharedRetryDoesNotStartAParallelRequestForALaterRow() = runTest {
         val attempts = mutableListOf<Long>()
         val retry = CompletableDeferred<Unit>()
-        withControlledReads({
+        withControlledToken({
             attempts += testScheduler.currentTime
             if (attempts.size == 2) retry.await()
             throw httpError(429, retryAfter = 9)
@@ -703,7 +708,7 @@ class ForYouSourceSettingsTest {
     fun denialOfTheSharedRequestStopsRowsJoiningAfterRefresh() = runTest {
         var attempts = 0
         val held = CompletableDeferred<Unit>()
-        withControlledReads({
+        withControlledToken({
             attempts++
             held.await()
             throw httpError(403)
@@ -727,7 +732,7 @@ class ForYouSourceSettingsTest {
     fun feedDenialStopsTheSuggestionsScheduleDuringBackoff() = runTest {
         val held = CompletableDeferred<Unit>()
         var attempts = 0
-        withControlledReads({
+        withControlledToken({
             if (++attempts == 1) {
                 held.await()
                 throw httpError(403)
@@ -1192,6 +1197,8 @@ class ForYouSourceSettingsTest {
 }
 
 class ProactiveFeedAccessTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun deniedRefreshRevokesSuggestionsStillWaitingOnThePreviousSchedule() =
         withProactive { api, fixture ->
@@ -1242,6 +1249,212 @@ class ProactiveFeedAccessTest {
     @Test fun failedSaveCannotRestoreARevokedSource() = checkSaveDuringDenial(400)
 
     @Test fun successfulSaveSupersedesAnOlderFeedDenial() = checkSaveDuringDenial(200)
+
+    @Test
+    fun queuedRefreshPreservesASaveNewerThanTheDeniedFeedRead() {
+        for (status in listOf(403, 404)) checkQueuedRefresh(status, keepSave = true)
+    }
+
+    @Test
+    fun sessionLossRevokesTheSaveEvenWithAQueuedRefresh() =
+        checkQueuedRefresh(401, keepSave = false)
+
+    @Test
+    fun denialOfTheDispatchedTrailingReadRevokesTheSave() =
+        checkQueuedRefresh(200, keepSave = false)
+
+    @Test
+    fun feedDispatchedAfterASaveRevokesItEvenIfTheRefreshStartedEarlier() =
+        withProactive { api, fixture ->
+            val file = temporary.newFolder().resolve("settings.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            suspend fun cachedOffers() =
+                cache.load(api.identity, Setting.Offers.cacheKey, ProactivePreference.serializer())
+            val token = SuspendGate()
+            var holdNext = false
+            withControlledToken(
+                token = {
+                    if (holdNext) {
+                        holdNext = false
+                        token.hold()
+                    }
+                    "fixture-token"
+                },
+                identity = api.identity,
+                cache = cache,
+            ) { model ->
+                val offers = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                offers.show()
+                other.show()
+                offers.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+
+                fixture.sourcesReadStatus = 403
+                holdNext = true
+                completeOnExit(token.release) {
+                    model.refresh()
+                    token.started.await()
+                    offers.choose(false)
+                    offers.awaitConfirmed(false)
+                    assertEquals(false, cachedOffers()?.value?.enabled)
+                    assertEquals(1, fixture.reads.size)
+                    model.refresh()
+                }
+
+                val _ = other.state.first { it.readFailed }
+                assertTrue(offers.state.value.readFailed)
+                assertFalse(offers.state.value.canChoose)
+                assertNull(cachedOffers())
+                assertEquals(2, fixture.reads.size)
+                assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            }
+        }
+
+    private fun checkQueuedRefresh(heldStatus: Int, keepSave: Boolean) =
+        withProactive { api, fixture ->
+            val file = temporary.newFolder().resolve("settings.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            suspend fun cached(setting: Setting) =
+                cache.load(api.identity, setting.cacheKey, ProactivePreference.serializer())?.value
+
+            val model = coroutineScope {
+                val model = proactiveModel(api, cache, scope = this)
+                val offers = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                offers.show()
+                other.show()
+                offers.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+
+                fixture.sourcesReadStatus = heldStatus
+                withGate(attach = { fixture.beforeSourcesReadResponse = it::block }) { feed ->
+                    model.refresh()
+                    feed.awaitStarted()
+                    offers.choose(false)
+                    offers.awaitConfirmed(false)
+                    assertEquals(false, cached(Setting.Offers)?.enabled)
+
+                    // The held response is already built. Only a trailing GET can see this denial.
+                    fixture.sourcesReadStatus = 403
+                    model.refresh()
+                }
+                model
+            }
+
+            val offers = model[Setting.Offers].state.value
+            val expected = if (keepSave) false else null
+            assertEquals(expected, offers.enabled)
+            assertEquals(keepSave, offers.canChoose)
+            assertEquals(!keepSave, offers.readFailed)
+            assertEquals(expected, cached(Setting.Offers)?.enabled)
+            val other = model[Setting.WhatsNew].state.value
+            assertTrue(other.readFailed)
+            assertNull(other.confirmed)
+            assertNull(cached(Setting.WhatsNew))
+            assertEquals(
+                if (heldStatus == 200) 3 else 2,
+                fixture.reads.count { it == "feed-sources" },
+            )
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+        }
+
+    @Test
+    fun denialStopsANewerEditWaitingForATokenBeforeItsFirstAttemptOrRetry() {
+        for (retry in listOf(false, true)) {
+            withProactive { api, fixture ->
+                val file = temporary.newFolder().resolve("settings.preferences_pb")
+                val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+                val token = SuspendGate()
+                val expected = buildList {
+                    add(Setting.Offers to false)
+                    if (retry) add(Setting.Offers to true)
+                }
+                withControlledToken(
+                    token = {
+                        if (fixture.writes.size == expected.size) token.hold()
+                        "fixture-token"
+                    },
+                    identity = api.identity,
+                    cache = cache,
+                    onSessionFailure = {
+                        if (!retry || (it as? ApiFailure.Http)?.status != 429) throw it
+                    },
+                ) { model ->
+                    val offers = model[Setting.Offers]
+                    val other = model[Setting.WhatsNew]
+                    offers.show()
+                    other.show()
+                    offers.awaitConfirmed(true)
+                    other.awaitConfirmed(true)
+
+                    val feed = BlockingGate()
+                    fixture.sourcesReadStatus = 403
+                    fixture.beforeSourcesReadResponse = feed::block
+                    releaseLatches(feed.release) {
+                        completeOnExit(token.release) {
+                            model.refresh()
+                            feed.awaitStarted()
+                            offers.choose(false)
+                            offers.awaitConfirmed(false)
+                            if (retry) fixture.sourceWriteStatus = 429
+                            offers.choose(true)
+                            token.started.await()
+                            model.refresh()
+                            feed.release.signalAndAwait { other.state.first { it.readFailed } }
+                            assertEquals(false, offers.state.value.enabled)
+                            fixture.sourceWriteStatus = 200
+                        }
+                    }
+                }
+                assertEquals(expected, fixture.writes)
+                assertEquals(2, fixture.reads.size)
+                val saved =
+                    cache.load(
+                        api.identity,
+                        Setting.Offers.cacheKey,
+                        ProactivePreference.serializer(),
+                    )
+                assertEquals(false, saved?.value?.enabled)
+            }
+        }
+    }
+
+    @Test
+    fun keepingASavedValueDoesNotKeepRetriesForANewerEdit() = withProactive { api, fixture ->
+        val offers = coroutineScope {
+            val model = proactiveModel(api, scope = this)
+            val row = model[Setting.Offers]
+            val other = model[Setting.WhatsNew]
+            row.show()
+            other.show()
+            row.awaitConfirmed(true)
+            other.awaitConfirmed(true)
+
+            val feed = BlockingGate()
+            val edit = BlockingGate()
+            fixture.sourcesReadStatus = 403
+            fixture.beforeSourcesReadResponse = feed::block
+            releaseLatches(feed.release, edit.release) {
+                model.refresh()
+                feed.awaitStarted()
+                row.choose(false)
+                row.awaitConfirmed(false)
+
+                fixture.sourceWriteStatus = 429
+                fixture.beforeSourceWriteResponse = { edit.block() }
+                row.choose(true)
+                edit.awaitStarted()
+                model.refresh()
+                feed.release.signalAndAwait { other.state.first { it.readFailed } }
+                assertNull(row.state.value.choice)
+            }
+            row
+        }
+        assertEquals(false, offers.state.value.enabled)
+        assertEquals(listOf(Setting.Offers to false, Setting.Offers to true), fixture.writes)
+        assertEquals(2, fixture.reads.count { it == "feed-sources" })
+    }
 
     @Test
     fun feedDenialStopsSaveRetriesAndTheRefreshQueuedBehindTheSave() =
