@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1025,7 +1026,7 @@ class SessionModel(
             ensureCurrent()
             val canCreate = entry?.canCreateWorkspace ?: canCreateWorkspace(session)
             if (entry != null && invitations.isEmpty()) {
-                if (memberships.size == 1 && !hasInitialSwitchTo(memberships.single().id)) {
+                if (memberships.size == 1 && shouldAutoSelect(memberships.single().id)) {
                     autoSelectInitialWorkspace(ticket, session, memberships, canCreate)
                     return
                 }
@@ -1049,15 +1050,28 @@ class SessionModel(
             )
         }
 
-        private fun hasInitialSwitchTo(workspaceId: String): Boolean {
-            // A dismissed failure still counts as an attempt. A superseded launch does not.
+        private suspend fun shouldAutoSelect(workspaceId: String): Boolean {
             fun matches(request: ExternalWorkspaceSwitchRequest?) =
                 request != null &&
                     request.userId == session.userId &&
                     request.workspaceId == workspaceId
-            return failedInitialSwitchTarget == workspaceId ||
-                matches(notificationTaps?.switchRequest()) ||
-                matches(appEntries?.switchRequest())
+            fun pending() =
+                matches(notificationTaps?.switchRequest()) || matches(appEntries?.switchRequest())
+
+            // Keep the picker hidden while a chat launch selects the only workspace.
+            // Success retires this opening. A superseding share resumes normal entry.
+            if (pending()) {
+                combine(
+                        notificationTaps?.pending ?: flowOf(null),
+                        appEntries?.pending ?: flowOf(null),
+                    ) { _, _ ->
+                        pending()
+                    }
+                    .first { !it }
+                ensureCurrent()
+            }
+            // Dismissing the failure does not authorize a second selection.
+            return failedInitialSwitchTarget != workspaceId
         }
 
         private fun presentationStore() =

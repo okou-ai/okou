@@ -1838,6 +1838,8 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             open(memberships)
             assertEquals(listOf("org-b"), selections)
             open(invitations)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertTrue(model.state.working)
             assertEquals(1, reads)
             assertEquals(listOf("org-b"), selections)
             open(activation)
@@ -1860,6 +1862,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         val auth = TestAuthentication(inactiveAuthState(choosingWorkspace = true))
         auth.available = auth.available.filter { it.id == "org-b" }
         val delayed = gate()
+        val activation = gate()
         val entries = AppEntryInbox()
         val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
         val selections = mutableListOf<String>()
@@ -1875,6 +1878,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         }
         auth.selectAction = { _, id ->
             selections += id
+            activation.await()
             throw IOException("Selection failed")
         }
         check(auth, appEntries = entries) { model, resources ->
@@ -1885,6 +1889,9 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
                 open(delayed)
             }
             assertEquals(listOf("org-b"), selections)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            assertTrue(model.state.working)
+            open(activation)
             assertEquals(request.id, model.notificationSwitchFailureId.value)
             assertNull(entries.pending.value)
             model.dismissNotificationSwitchFailure(request.id)
@@ -1943,7 +1950,14 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() {
+    fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() =
+        checkSupersedingShare(invitationsFirst = false)
+
+    @Test
+    fun incomingShareResumesAutomaticSelectionAfterInvitationsReturn() =
+        checkSupersedingShare(invitationsFirst = true)
+
+    private fun checkSupersedingShare(invitationsFirst: Boolean) {
         val auth = noWorkspaceAuth()
         auth.available = auth.available.filter { it.id == "org-b" }
         val invitations = gate()
@@ -1966,13 +1980,15 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
             runCurrent()
             step { taps.submit(notificationTap()) }
+            if (invitationsFirst) open(invitations)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            auth.selectAction = select
             step {
                 taps.clear()
                 shares.submit(share)
             }
             assertTrue(cancelled)
-            auth.selectAction = select
-            open(invitations)
+            if (!invitationsFirst) open(invitations)
             assertEquals("org-b", model.readyWorkspaceId)
             assertEquals("org-b", resources.single().identity.workspaceId)
             assertEquals(listOf(share), shares.pending.value)
