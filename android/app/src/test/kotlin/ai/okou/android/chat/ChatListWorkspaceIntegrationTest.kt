@@ -134,6 +134,73 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     }
 
     @Test
+    fun sendToMostRecentChatRollsBackToNewerActivityAndRetriesWithTheSameSortId() =
+        refreshedModelTest(settle = true) { service, list ->
+            val firstPost = deferred<SendRequestVariant1>()
+            val response = gate()
+            val delivery =
+                object : FakeDraftComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        if (firstPost.complete(request)) response.await()
+                        return super.sendInput(request)
+                    }
+                }
+            val journal =
+                ComposerJournalStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    StandardTestDispatcher(testScheduler),
+                )
+            val owner = ViewModelStore()
+            try {
+                val composer = owner.testModel {
+                    ChatComposerModel(
+                        delivery,
+                        journal,
+                        identity,
+                        authorized = { true },
+                        onFailure = { throw it },
+                        accepted = chatModels::refreshAfterSend,
+                        sendActions = list.composerSendActions(),
+                    )
+                }
+                val target = ComposerTarget(threadId = CHAT_PERSONAL)
+                fun message() = composer.uiState.value.messagesFor(CHAT_PERSONAL).single()
+                settleAfter { composer.open(target) }
+                composer.edit(target, "Follow up")
+                composer.send(target)
+                assertTrue(message().sending)
+                assertEquals("", composer.uiState.value.entry(target).text)
+                val sortId = checkNotNull(firstPost.await().chatThreadSortEventId)
+
+                service.listRead = { page(laterChatEvent()) }
+                refreshList(list, settle = true)
+                assertEquals(CHAT_IN_PROJECT, list.state.confirmedThreads.first().id)
+                assertEquals(bothChats, list.state.threadIds())
+                assertTrue(message().sending)
+
+                service.listRead = { EmptyChatEvents }
+                reject(response, httpError(422), settle = true)
+                assertEquals(bothChats.reversed(), list.state.threadIds())
+                val rejected = message()
+                assertEquals(TextDisposition.Rejected, rejected.disposition)
+                assertEquals("Follow up", rejected.text)
+
+                settleAfter { composer.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
+                assertEquals(TextDisposition.Accepted, message().disposition)
+                assertEquals(bothChats, list.state.threadIds())
+                service.listRead = { page(chatEventWire(sortId, 19, kind = "sort_touched")) }
+                refreshList(list, settle = true)
+                assertEquals(bothChats.reversed(), list.state.threadIds())
+                assertEquals(rejected.eventId, message().eventId)
+            } finally {
+                response.cancel()
+                runStep { owner.clear() }
+                journal.close()
+            }
+        }
+
+    @Test
     fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation(): Unit =
         refreshedModelTest(
             settle = true,
