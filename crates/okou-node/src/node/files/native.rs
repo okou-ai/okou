@@ -192,7 +192,7 @@ impl Backend for Native<'_> {
                     if !meta.is_dir() && !meta.is_file() && !meta.is_symlink() {
                         return Err(Error::Unsupported);
                     }
-                    local::rename_exclusive(&from, &to)?;
+                    local::publish(&from, &to, false)?;
                 }
             }
             index.invalidate();
@@ -231,6 +231,10 @@ impl Backend for Native<'_> {
 
     async fn open_write(self, path: String, overwrite: bool) -> Result<Upload> {
         let path = resolve(&self.ctx.directories, &path)?;
+        // A relative rename must not create a path that stat and read cannot use.
+        if path.as_os_str().len() >= libc::PATH_MAX as usize {
+            return Err(Error::BadRequest("File path is too long"));
+        }
         let parent = path
             .parent()
             .ok_or(Error::BadRequest("path must name a file"))?
@@ -314,8 +318,22 @@ impl StagedFile {
     }
 
     fn publish(mut self, target: &Path, overwrite: bool) -> Result<()> {
-        // Publication still requires the original wire path to reach the upload.
-        local::publish(&target.with_file_name(&self.name), target, overwrite)?;
+        // The wire path must still reach this directory. The temporary name
+        // can exceed PATH_MAX when joined to it, even if the target fits.
+        let parent = target
+            .parent()
+            .ok_or(Error::BadRequest("Expected a parent"))?;
+        let current = fs::metadata(parent)?;
+        let pinned = self.directory.metadata()?;
+        if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+            return Err(Error::Conflict("Upload directory changed"));
+        }
+        local::publish_in(
+            Some(&self.directory),
+            Path::new(&self.name),
+            target,
+            overwrite,
+        )?;
         self.published = true;
         Ok(())
     }
@@ -403,21 +421,27 @@ mod tests {
         }
     }
 
+    fn deep_home(tmp: &Path) -> PathBuf {
+        let mut home = tmp.canonicalize().unwrap();
+        // Leave six bytes for a name, the separator and the terminating NUL.
+        let length = libc::PATH_MAX as usize - 8;
+        while length - home.as_os_str().len() > 240 {
+            home.push("d".repeat(199));
+        }
+        home.push("d".repeat(length - home.as_os_str().len() - 1));
+        fs::create_dir_all(&home).unwrap();
+        home
+    }
+
     #[tokio::test]
     async fn entries_omit_names_that_exceed_the_path_limit_after_home_expansion() {
         use rustix::fs::{Mode, OFlags, openat};
 
         let tmp = tempfile::tempdir().unwrap();
-        let mut home = tmp.path().canonicalize().unwrap();
-        let limit = libc::PATH_MAX as usize;
-        while limit - home.as_os_str().len() > 240 {
-            home.push("d".repeat(199));
-        }
-        fs::create_dir_all(&home).unwrap();
+        let home = deep_home(tmp.path());
         // A directory can contain names that fit only when opened relative to it.
         let dir = fs::File::open(&home).unwrap();
-        let fits = "a".repeat(limit - home.as_os_str().len() - 2);
-        for name in [&fits, &format!("{fits}b")] {
+        for name in ["abcdef", "abcdefg"] {
             openat(
                 &dir,
                 name,
@@ -432,8 +456,39 @@ mod tests {
         assert!(listing.incomplete);
         assert_eq!(listing.entries.len(), 1);
         let entry = listing.entries.into_iter().next().unwrap();
-        assert_eq!(entry.path, format!("~/{fits}"));
-        assert_eq!(native(&ctx).stat(entry.path).await.unwrap().name, fits);
+        assert_eq!(entry.path, "~/abcdef");
+        assert_eq!(native(&ctx).stat(entry.path).await.unwrap().name, "abcdef");
+    }
+
+    #[tokio::test]
+    async fn uploads_use_the_destination_length_even_when_the_staging_name_is_longer() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let home = deep_home(tmp.path());
+        let ctx = context(&home);
+        let path = home.join("abcdef");
+        let write = async |name: &str, overwrite, data| {
+            let mut upload = native(&ctx).open_write(name.into(), overwrite).await?;
+            upload.append(Bytes::from_static(data)).await?;
+            upload.commit().await
+        };
+
+        write("~/abcdef", false, b"old").await.unwrap();
+        assert!(matches!(
+            write("~/abcdef", false, b"other").await,
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+        write("~/abcdef", true, b"new").await.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o750);
+        assert!(matches!(
+            write("~/abcdefg", false, b"too long").await,
+            Err(Error::BadRequest(_))
+        ));
+        assert_eq!(fs::read_dir(home).unwrap().count(), 1);
     }
 
     #[tokio::test]

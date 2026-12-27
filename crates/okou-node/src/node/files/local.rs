@@ -1,8 +1,12 @@
 //! Local changes shared by native hosts and Android's pinned local directories.
 use super::{Error, Result};
+use rustix::fs::{CWD, RenameFlags, renameat, renameat_with};
 use std::{
     fs, io,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::fs::{MetadataExt, PermissionsExt},
+    },
     path::Path,
 };
 
@@ -28,10 +32,8 @@ impl From<io::Error> for Error {
     }
 }
 
-/// Both paths must already be resolved under the backend's live grant.
-pub fn rename_exclusive(source: &Path, destination: &Path) -> Result<()> {
-    use rustix::fs::{CWD, RenameFlags, renameat_with};
-    match renameat_with(CWD, source, CWD, destination, RenameFlags::NOREPLACE) {
+fn rename_exclusive(dir: BorrowedFd<'_>, source: &Path, destination: &Path) -> Result<()> {
+    match renameat_with(dir, source, dir, destination, RenameFlags::NOREPLACE) {
         Ok(()) => Ok(()),
         Err(rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => Err(Error::Unsupported),
         Err(err) => Err(io::Error::from(err).into()),
@@ -40,8 +42,8 @@ pub fn rename_exclusive(source: &Path, destination: &Path) -> Result<()> {
 
 /// Preserve ordinary permissions, never setuid/setgid. Changing owners or
 /// silently discarding access rules could make a private file readable.
-fn preserve_access(target: &Path, stage: &Path, old: &fs::Metadata) -> Result<()> {
-    let new = fs::symlink_metadata(stage)?;
+fn preserve_access(target: &Path, stage: &fs::File, old: &fs::Metadata) -> Result<()> {
+    let new = stage.metadata()?;
     if !new.is_file()
         || old.uid() != new.uid()
         || old.gid() != new.gid()
@@ -51,9 +53,12 @@ fn preserve_access(target: &Path, stage: &Path, old: &fs::Metadata) -> Result<()
     }
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    for path in [target, stage] {
+    for acl in [
+        rustix::fs::lgetxattr_query(target, "system.posix_acl_access"),
+        rustix::fs::fgetxattr_query(stage, "system.posix_acl_access"),
+    ] {
         use rustix::io::Errno;
-        match rustix::fs::lgetxattr_query(path, "system.posix_acl_access") {
+        match acl {
             Err(Errno::NODATA | Errno::OPNOTSUPP) => {}
             Ok(_) => return Err(Error::Unsupported),
             Err(err) => return Err(io::Error::from(err).into()),
@@ -62,20 +67,19 @@ fn preserve_access(target: &Path, stage: &Path, old: &fs::Metadata) -> Result<()
 
     #[cfg(target_os = "macos")]
     {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let c_path = |p: &Path| {
-            CString::new(p.as_os_str().as_bytes()).map_err(|_| Error::BadRequest("Invalid path"))
-        };
-        let from = c_path(target)?;
-        let to = c_path(stage)?;
-        // SAFETY: both terminated paths live for this call. No data or special
-        // mode bits are copied. copyfile accepts a null state.
+        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+        let from = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(target)?;
+        // SAFETY: both descriptors live for this call. fcopyfile accepts a null
+        // state and COPYFILE_ACL copies neither data nor special mode bits.
         if unsafe {
-            libc::copyfile(
-                from.as_ptr(),
-                to.as_ptr(),
+            libc::fcopyfile(
+                from.as_raw_fd(),
+                stage.as_raw_fd(),
                 std::ptr::null_mut(),
-                libc::COPYFILE_ACL | libc::COPYFILE_NOFOLLOW,
+                libc::COPYFILE_ACL,
             )
         } != 0
         {
@@ -84,26 +88,52 @@ fn preserve_access(target: &Path, stage: &Path, old: &fs::Metadata) -> Result<()
     }
     let mode = old.mode() & 0o777;
     if new.mode() & 0o7777 != mode {
-        fs::set_permissions(stage, fs::Permissions::from_mode(mode))?;
-        if fs::symlink_metadata(stage)?.mode() & 0o7777 != mode {
+        stage.set_permissions(fs::Permissions::from_mode(mode))?;
+        if stage.metadata()?.mode() & 0o7777 != mode {
             return Err(Error::Unsupported);
         }
     }
     Ok(())
 }
 
-pub fn publish(stage: &Path, target: &Path, overwrite: bool) -> Result<()> {
+/// Both paths must already be resolved under the backend's live grant.
+pub fn publish(source: &Path, target: &Path, overwrite: bool) -> Result<()> {
+    publish_in(None, source, target, overwrite)
+}
+
+/// Native uploads pass a pinned directory and a relative staging name.
+/// The full target path stays available for the existing file's access rules.
+pub(super) fn publish_in(
+    directory: Option<&fs::File>,
+    source: &Path,
+    target: &Path,
+    overwrite: bool,
+) -> Result<()> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let (dir, destination) = match directory {
+        Some(parent) => {
+            let name = target
+                .file_name()
+                .ok_or(Error::BadRequest("Expected a file name"))?;
+            (parent.as_fd(), Path::new(name))
+        }
+        None => (CWD, target),
+    };
     if !overwrite {
-        return rename_exclusive(stage, target);
+        return rename_exclusive(dir, source, destination);
     }
     match fs::symlink_metadata(target) {
         Ok(meta) if !meta.is_file() => Err(Error::BadRequest("Destination is not a regular file")),
         Ok(meta) => {
-            preserve_access(target, stage, &meta)?;
-            fs::rename(stage, target)?;
+            let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+            let stage = openat(dir, source, flags, Mode::empty()).map_err(io::Error::from)?;
+            preserve_access(target, &stage.into(), &meta)?;
+            renameat(dir, source, dir, destination).map_err(io::Error::from)?;
             Ok(())
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => rename_exclusive(stage, target),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            rename_exclusive(dir, source, destination)
+        }
         Err(err) => Err(err.into()),
     }
 }
