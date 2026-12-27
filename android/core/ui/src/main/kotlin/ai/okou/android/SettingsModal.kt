@@ -110,7 +110,11 @@ fun rememberModalOpener(
     }
 }
 
-/** Wait for a disabled detail action, yielding if it disappears or focus moves to either pane. */
+/**
+ * Wait for a disabled detail action, yielding if it disappears or focus moves to either pane. Reuse
+ * the observer on the toolbar and after verticalScroll. The scroll container is a focus group, so
+ * its parent misses moves between controls inside it.
+ */
 @Composable
 fun Modifier.restoreDetailFocusAfterModal(
     pending: Boolean,

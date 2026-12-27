@@ -461,20 +461,19 @@ fun ConnectorDetails(
     if (paneSnackbar != null && entry != null) {
         PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
     }
-    Column(
-        Modifier.fillMaxSize()
-            .pageGround(MaterialTheme.colorScheme.background)
-            .restoreDetailFocusAfterModal(
-                pending = restoreAddFocus,
-                target = addFocus.takeIf { panel == null && showsAddAccount },
-                targetEnabled = canModify,
-            ) {
-                restoreAddFocus = false
-            },
-    ) {
+    val focusObserver =
+        Modifier.restoreDetailFocusAfterModal(
+            pending = restoreAddFocus,
+            target = addFocus.takeIf { panel == null && showsAddAccount },
+            targetEnabled = canModify,
+        ) {
+            restoreAddFocus = false
+        }
+    Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.connector_title),
+                modifier = focusObserver,
                 onBack = onBack,
                 backEnabled = !busy,
                 actions =
@@ -512,6 +511,7 @@ fun ConnectorDetails(
                     Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
                         .fillMaxWidth()
                         .verticalScroll(scroll)
+                        .then(focusObserver)
                         .pageBottomInset()
                         .padding(horizontal = inset)
                         .padding(top = topPadding, bottom = 24.dp)

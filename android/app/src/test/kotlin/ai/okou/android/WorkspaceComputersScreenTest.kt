@@ -8,6 +8,7 @@ import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInf
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -743,6 +744,36 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
             val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
             sharing.signalAndAwait { update.assertIsEnabled().assertIsNotFocused() }
             back.assertIsFocused()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun cancellingUpdateRespectsFocusMovesWithinTheScrollingDetails() {
+        val sharing = CompletableDeferred<Unit>()
+        val model =
+            buildModel(
+                screenDirectoryService(
+                    listOf(ownedDevice()),
+                    setSharingHandler = { _, _ -> sharing.await() },
+                ),
+            )
+        mountHub(computers = model, initialComputerId = "dev-owned")
+        val update = tag("computer-update-button")
+        val access = tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
+        // Open the dialog without moving keyboard focus away from Access.
+        update.performSemanticsAction(SemanticsActions.OnClick)
+        dialogText("Update").assertIsEnabled()
+        completeOnExit(sharing) {
+            onIdle { model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization) }
+            dialogText("Update").assertIsNotEnabled()
+            dialogText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+            dialogText("Cancel").assertDoesNotExist()
+            update.assertIsNotEnabled()
+            access.assertIsFocused()
+            val stop = tag("computer-stop-network").performScrollTo().focus().assertIsFocused()
+            sharing.signalAndAwait { update.assertIsEnabled() }
+            stop.assertIsFocused()
         }
     }
 

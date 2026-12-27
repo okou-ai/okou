@@ -315,20 +315,21 @@ fun ComputerDetailHost(
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
         val ground = LocalOkouColors.current.groupedBackground
-        Column(
-            modifier.fillMaxSize().pageGround(ground).restoreDetailFocusAfterModal(
+        val focusObserver =
+            Modifier.restoreDetailFocusAfterModal(
                 pending = restoreFocus != null && !modalVisible,
                 target = returnTarget,
                 targetEnabled = targetEnabled,
             ) {
                 restoreFocus = null
-            },
-        ) {
+            }
+        Column(modifier.fillMaxSize().pageGround(ground)) {
             WorkspaceDetailTopBar(
                 title =
                     stringResource(
                         if (phone == null) R.string.computers_details else R.string.phone_title,
                     ),
+                modifier = focusObserver,
                 onBack = onBack.takeUnless { wide },
                 noBackTitleStartInset = inset,
                 containerColor = ground,
@@ -425,6 +426,7 @@ fun ComputerDetailHost(
                         Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
                             .fillMaxWidth()
                             .verticalScroll(scroll)
+                            .then(focusObserver)
                             .pageBottomInset()
                             .padding(horizontal = inset)
                             .padding(top = OkouSpace.sm, bottom = OkouSpace.xxl)

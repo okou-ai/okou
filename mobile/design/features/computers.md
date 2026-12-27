@@ -526,7 +526,9 @@ iOS, outdated computers surface the Help card message
   Move to a category tab during the save and verify the tab keeps focus.
 - On Android, cancel an update while the action is temporarily disabled.
   Check that focus returns when `Update` becomes available again. Repeat
-  after moving focus to Back and verify that Back keeps focus.
+  after moving focus to Back and verify that Back keeps focus. With sharing
+  still saving, move from `Computer access` to `Stop network access` within
+  the detail page. Check that focus stays on the latter when the save finishes.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Cancel at the picker and at confirmation. Rename a
   shared folder without losing permission, return and check its name and access level.
