@@ -142,6 +142,34 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
         }
 
     @Test
+    fun preferenceReadsRateLimitedAfterASaveStillWaitForRetryAfter() = toolsTest {
+        val pending = CompletableDeferred<Unit>()
+        val rateLimited: suspend () -> Nothing = {
+            pending.await()
+            throw httpError(429, retryAfter = 8)
+        }
+        fixture.disabledToolsOverride = rateLimited
+        fixture.imageModelOverride = rateLimited
+        refreshAndRun()
+        toggleAndRun(webSearchTool, false)
+        chooseAndRun(otherImage)
+        fixture.disabledToolsOverride = null
+        fixture.imageModelOverride = null
+        release(pending)
+
+        advance(1_000)
+        refreshAndRun()
+        advance(6_999)
+        assertEquals(2, fixture.disabledReads)
+        assertEquals(2, fixture.imageReads)
+        assertEquals(false, ui.enabled(webSearchTool))
+        assertEquals(otherImage, ui.confirmedImage)
+        advance(1)
+        assertEquals(3, fixture.disabledReads)
+        assertEquals(3, fixture.imageReads)
+    }
+
+    @Test
     fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() =
         toolsTest(open = false) {
             assertNull(ui.catalog.value)

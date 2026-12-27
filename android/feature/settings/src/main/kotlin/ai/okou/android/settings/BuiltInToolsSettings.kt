@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.settings.defaultImageToolModel
 import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -347,7 +348,13 @@ class BuiltInToolsSettings(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (before == revision() || error.isWorkspaceSessionFailure()) throw error
+                // Superseded reads still count toward the retry budget and must honor Retry-After.
+                if (
+                    before == revision() ||
+                        error.isTransientApiFailure() ||
+                        error.isWorkspaceSessionFailure()
+                )
+                    throw error
             }
         }
         return null
