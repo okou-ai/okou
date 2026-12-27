@@ -1803,18 +1803,18 @@ private suspend fun ChatCacheStore.seedStartupChat(
         }
 }
 
-class SessionInitialChatLaunchTest : SessionModelTestFixture() {
-    private fun TestAuthentication.recordSelections(activation: Gate? = null): List<String> {
-        val selections = mutableListOf<String>()
-        val select = selectAction
-        selectAction = { session, id ->
-            selections += id
-            activation?.await()
-            select(session, id)
-        }
-        return selections
+private fun TestAuthentication.recordSelections(activation: Gate? = null): List<String> {
+    val selections = mutableListOf<String>()
+    val select = selectAction
+    selectAction = { session, id ->
+        selections += id
+        activation?.await()
+        select(session, id)
     }
+    return selections
+}
 
+class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     private fun TestAuthentication.holdInvitations(): Gate {
         val invitations = gate()
         pendingInvitationsAction = {
@@ -2278,6 +2278,51 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() =
+        checkSupersedingShare(invitationsFirst = false)
+
+    @Test
+    fun incomingShareResumesAutomaticSelectionAfterInvitationsReturn() =
+        checkSupersedingShare(invitationsFirst = true)
+
+    private fun checkSupersedingShare(invitationsFirst: Boolean) {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val invitations = auth.holdInvitations()
+        val taps = NotificationTapInbox()
+        val shares = IncomingShareInbox()
+        val share = IncomingShare(text = "New share")
+        val select = auth.selectAction
+        var cancelled = false
+        auth.selectAction = { _, _ ->
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
+            runCurrent()
+            step { taps.submit(notificationTap()) }
+            if (invitationsFirst) open(invitations)
+            assertEquals(Stage.LoadingWorkspace, model.stage)
+            auth.selectAction = select
+            step {
+                taps.clear()
+                shares.submit(share)
+            }
+            assertTrue(cancelled)
+            if (!invitationsFirst) open(invitations)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("org-b", resources.single().identity.workspaceId)
+            assertEquals(listOf(share), shares.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+}
+
+class SessionChatDuringSelectionTest : SessionModelTestFixture() {
+    @Test
     fun chatForTheWorkspaceBeingJoinedWaitsForThePickerSelection() {
         val auth = noWorkspaceAuth()
         val invitation = WorkspaceInvitation("invite-b", "org-b", "Workspace B", "org:member")
@@ -2395,49 +2440,6 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             assertNull(model.notificationSwitchFailureId.value)
             assertEquals(listOf("org-b"), selections)
             assertTrue(resources.isEmpty())
-        }
-    }
-
-    @Test
-    fun incomingShareSupersedesTheTapWithoutBlockingNormalWorkspaceEntry() =
-        checkSupersedingShare(invitationsFirst = false)
-
-    @Test
-    fun incomingShareResumesAutomaticSelectionAfterInvitationsReturn() =
-        checkSupersedingShare(invitationsFirst = true)
-
-    private fun checkSupersedingShare(invitationsFirst: Boolean) {
-        val auth = noWorkspaceAuth()
-        auth.available = auth.available.filter { it.id == "org-b" }
-        val invitations = auth.holdInvitations()
-        val taps = NotificationTapInbox()
-        val shares = IncomingShareInbox()
-        val share = IncomingShare(text = "New share")
-        val select = auth.selectAction
-        var cancelled = false
-        auth.selectAction = { _, _ ->
-            try {
-                awaitCancellation()
-            } finally {
-                cancelled = true
-            }
-        }
-        check(auth, notificationTaps = taps, incomingShares = shares) { model, resources ->
-            runCurrent()
-            step { taps.submit(notificationTap()) }
-            if (invitationsFirst) open(invitations)
-            assertEquals(Stage.LoadingWorkspace, model.stage)
-            auth.selectAction = select
-            step {
-                taps.clear()
-                shares.submit(share)
-            }
-            assertTrue(cancelled)
-            if (!invitationsFirst) open(invitations)
-            assertEquals("org-b", model.readyWorkspaceId)
-            assertEquals("org-b", resources.single().identity.workspaceId)
-            assertEquals(listOf(share), shares.pending.value)
-            assertNull(model.notificationSwitchFailureId.value)
         }
     }
 }
