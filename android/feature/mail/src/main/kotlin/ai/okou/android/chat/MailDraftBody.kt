@@ -95,7 +95,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okio.Buffer
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
@@ -464,7 +463,7 @@ private fun MailInlineImage(
                                 model.part(part.draftId, part.partId, MaxInlineMailPartBytes)
                             }
                         SourceFetchResult(
-                            source = ImageSource(Buffer().write(contents), options.fileSystem),
+                            source = ImageSource(contents, options.fileSystem),
                             mimeType = null,
                             dataSource = DataSource.NETWORK,
                         )

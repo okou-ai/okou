@@ -273,12 +273,15 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun outlookReviewReusesTheSameInlinePartAndFetchesAReplacementPart() {
+    fun outlookReviewReusesBothInlineImagesAndFetchesOnlyTheReplacedPart() {
+        val diagram = MailDraftImage("diagram", "figure", "Mail diagram")
+        val logo = MailDraftImage("logo", "signature", "Mail logo")
+        val paragraphs = "<p>Project update</p>".repeat(40)
         val draft =
             mailDraft(provider = MailDraftProvider.OUTLOOK)
                 .copy(
-                    bodyHtml = """<p>Diagram:</p><img src="cid:diagram">""",
-                    inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
+                    bodyHtml = """<img src="cid:diagram">$paragraphs<img src="cid:logo">""",
+                    inlineImages = listOf(diagram, logo),
                 )
         withMailFixture(
             standalone = true,
@@ -286,24 +289,28 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             configure = { it.readPart = { mailDiagramPng() } },
         ) { fixture ->
             waitText(draft.subject)
-            openDraft()
-            val image = compose.onNodeWithContentDescription("Mail diagram")
-            waitNode(hasContentDescription("Mail diagram"))
-            image.assertIsDisplayed()
+            fun openAndScrollThroughImages() {
+                openDraft()
+                awaitNode(hasContentDescription(diagram.alt)).performScrollTo().assertIsDisplayed()
+                awaitNode(hasContentDescription(logo.alt)).performScrollTo().assertIsDisplayed()
+            }
+            openAndScrollThroughImages()
             clickBack()
             assertPanelClosed()
 
-            openDraft()
-            waitNode(hasContentDescription("Mail diagram"))
-            image.assertIsDisplayed()
+            openAndScrollThroughImages()
+            val replacement = diagram.copy(partId = "new-figure", alt = "Updated diagram")
             onIdle {
-                assertEquals(listOf("figure"), fixture.partReads)
-                val mailDraftImages =
-                    listOf(MailDraftImage("diagram", "new-figure", "Updated diagram"))
-                fixture.replaceFirstDraft(draft.copy(inlineImages = mailDraftImages))
+                assertEquals(listOf("figure", "signature"), fixture.partReads.sorted())
+                fixture.replaceFirstDraft(draft.copy(inlineImages = listOf(replacement, logo)))
             }
-            waitNode(hasContentDescription("Updated diagram"))
-            onIdle { assertEquals(listOf("figure", "new-figure"), fixture.partReads) }
+            awaitNode(hasContentDescription(replacement.alt)).performScrollTo().assertIsDisplayed()
+            onIdle {
+                assertEquals(
+                    listOf("figure", "new-figure", "signature"),
+                    fixture.partReads.sorted(),
+                )
+            }
         }
     }
 

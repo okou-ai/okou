@@ -226,13 +226,16 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         test: (CapturingToolbarProvider, List<TextContextMenuItem>) -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val service = testMailDraftService()
+        val service = testMailDraftService(part = { _, _, _ -> mailDiagramPng() })
         val model = MailDraftModel(service, WorkspaceFeatureSwitches({ emptySet() }), {}, scope)
         try {
             val provider = renderWithContextMenu {
                 Box(Modifier.fillMaxWidth()) {
                     MailDraftBody(model, id, draft, status, mailSelectionQuoteModifier(onQuote)) {}
                 }
+            }
+            for (image in draft.inlineImages.orEmpty()) {
+                compose.waitUntilAtLeastOneExists(hasContentDescription(image.alt), 5_000)
             }
             test(provider, longClickMenu(provider, draft.body))
         } finally {
@@ -523,12 +526,15 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
     @Test
     fun mailDraftBodyInjectsQuoteWithMailSourceAndOmitsFork() {
+        val message = "Quarterly forecast summary approved."
         val draft =
             mailDraft()
                 .copy(
                     status = MailDraftStatus.SENT,
                     gmailMessageId = "gmail-msg-99",
-                    body = "Quarterly forecast summary approved.",
+                    body = message,
+                    bodyHtml = """$message<img src="cid:forecast">""",
+                    inlineImages = listOf(MailDraftImage("forecast", "figure", "Forecast chart")),
                 )
         var captured: Selection? = null
         withMailBodyMenu(
@@ -551,6 +557,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertFalse(items.hasKey(MenuKeys.Fork))
             invokeMenuItem(provider, quoteItem)
             val selection = checkNotNull(captured)
+            assertTrue(selection.quote.isNotBlank() && message.contains(selection.quote))
             assertAllNull(selection.eventId, selection.range)
             val expected =
                 ComposerFeedbackSource.Mail("mail-1", MailStatus.SENT, sentId = "gmail-msg-99")
