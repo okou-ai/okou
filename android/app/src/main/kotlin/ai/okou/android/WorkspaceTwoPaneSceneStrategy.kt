@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -106,7 +105,7 @@ internal class WorkspaceTwoPaneScene(
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
-                    .onFocusChanged { if (it.hasFocus) listFocus.onFocusGained() }
+                    .then(listFocus.observer)
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
             LiveTransitionLayer(
@@ -115,7 +114,7 @@ internal class WorkspaceTwoPaneScene(
                     if (detailExpanded) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
                 modifier = listModifier,
             ) {
-                CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
+                CompositionLocalProvider(LocalListPaneFocusObserver provides listFocus.observer) {
                     listEntry.Content()
                 }
             }

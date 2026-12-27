@@ -6,7 +6,7 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalListPaneFocus
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -157,7 +157,6 @@ internal fun WorkspaceHubSearchField(
     onInputFocusGained: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val listFocus = LocalListPaneFocus.current
     LaunchedWhenInteractive(focusOnEntry) {
         if (focusOnEntry) {
             inputFocus.requester.requestFocus()
@@ -174,13 +173,10 @@ internal fun WorkspaceHubSearchField(
             modifier =
                 Modifier.fillMaxWidth()
                     .focusRequester(inputFocus.requester)
+                    .then(LocalListPaneFocusObserver.current)
                     .onFocusChanged {
                         inputFocus.onFocusChanged(it.isFocused)
-                        if (it.isFocused) {
-                            // Moving from another list control keeps the pane's focus group active.
-                            listFocus?.onFocusGained()
-                            onInputFocusGained()
-                        }
+                        if (it.isFocused) onInputFocusGained()
                     }
                     .testTag("chat_search_query"),
         )
@@ -371,7 +367,9 @@ internal fun WorkspaceSearchScreen(
             )
         }
         Row(
-            contentWidth.padding(end = if (trailingFilter != null) 16.dp else 0.dp),
+            contentWidth
+                .then(LocalListPaneFocusObserver.current)
+                .padding(end = if (trailingFilter != null) 16.dp else 0.dp),
             horizontalArrangement =
                 Arrangement.spacedBy(if (trailingFilter != null) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -471,6 +469,7 @@ private fun SearchTypes(
     enabled: Boolean = true,
     onSelect: (WorkspaceSearchType) -> Unit,
 ) {
+    val listFocus = LocalListPaneFocusObserver.current
     WorkspaceFilterRow(
         WorkspaceSearchType.entries,
         selectedType,
@@ -479,7 +478,7 @@ private fun SearchTypes(
         modifier = modifier,
         contentPadding = contentPadding,
         optionModifier = {
-            Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
+            listFocus.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
         },
         enabled = enabled,
         onSelect = onSelect,
@@ -1444,6 +1443,7 @@ private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
     val moreLabel = stringResource(R.string.chat_search_view_type, label)
     Row(
         Modifier.fillMaxWidth()
+            .then(LocalListPaneFocusObserver.current)
             .padding(
                 start = 16.dp,
                 end = if (group.more) 4.dp else 16.dp,
@@ -1539,7 +1539,7 @@ private fun SearchResult(
     // iOS `ChatSearchView` rows: plain rows on the page, a hairline between a section's rows.
     OkouSearchResultRow(
         onClick = onOpen,
-        modifier = Modifier.focusRequester(rowFocus),
+        modifier = LocalListPaneFocusObserver.current.focusRequester(rowFocus),
         separator = separator,
         leading = { OkouSearchResultDefaults.Icon(icon) },
         overline =

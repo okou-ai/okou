@@ -193,6 +193,7 @@ fun WorkspaceSearchBackButton(
 ) {
     IconButton(
         onClick = onBack,
+        modifier = LocalListPaneFocusObserver.current,
     ) {
         // The same 20 dp back glyph as the top app bar's.
         Icon(
@@ -234,6 +235,7 @@ private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabl
     IconButton(
         onClick = onClear,
         enabled = enabled,
+        modifier = LocalListPaneFocusObserver.current,
     ) {
         Icon(
             painterResource(R.drawable.okou_ic_close),

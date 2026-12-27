@@ -6,6 +6,7 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouNavDisplay
@@ -555,6 +556,7 @@ private fun ConnectorCatalogHeaderRow(
             onClick = onCreate,
             modifier =
                 Modifier.focusRequester(focusRequester)
+                    .then(LocalListPaneFocusObserver.current)
                     .semantics { contentDescription = newDescription }
                     .testTag("connector-new-custom"),
             enabled = canCreate && !unavailable,
@@ -896,6 +898,7 @@ fun ConnectorCatalogBody(
                         request = returnRequest,
                         rowStillPresent = { rowStillPresent(target) },
                     )
+                    .then(LocalListPaneFocusObserver.current)
                     .testTag(rowKey)
             }
             LazyColumn(

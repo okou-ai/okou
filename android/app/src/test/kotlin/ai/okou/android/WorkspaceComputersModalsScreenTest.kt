@@ -212,7 +212,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @KeyboardInput
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun accessReturnsUnlessFocusMovesToSearchAfterDismissal() {
-        val verification = SuspendGate()
+        var verification = SuspendGate()
         val model = buildModel(DirectoryStub(reverifyHandler = { verification.hold() }))
         compose.setContent { ComputersHub(model, selected = "dev-owned", listWidth = 344) }
         val access = tag("computer-agent-access-row")
@@ -230,6 +230,22 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             search.assertIsNotFocused().focus().assertIsFocused()
             verification.release.signalAndAwait { access.assertIsEnabled() }
             search.assertIsFocused()
+        }
+
+        // Moving within an already focused pane does not change its focus group's state.
+        verification = SuspendGate()
+        completeOnExit(verification.release) {
+            access.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            text("Allow for 1 hour").performSemanticsAction(SemanticsActions.OnClick)
+            tag("computer-access-confirm").performSemanticsAction(SemanticsActions.OnClick)
+            tag("computer-access-sheet").assertDoesNotExist()
+            access.assertIsNotEnabled()
+            assertTrue(verification.started.isCompleted)
+            search.assertIsFocused()
+            val category = tag("search_type_Computers")
+            category.assertIsNotFocused().focus().assertIsFocused()
+            verification.release.signalAndAwait { access.assertIsEnabled() }
+            category.assertIsFocused()
         }
     }
 

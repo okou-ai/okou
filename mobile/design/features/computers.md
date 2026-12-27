@@ -522,7 +522,8 @@ iOS, outdated computers surface the Help card message
 - In a two-pane layout, open access with search still focused behind the
   dialog. Cancel and verify that focus returns to the access row. Then move
   focus to search while access is being saved and verify it stays there when
-  the write finishes.
+  the write finishes. Repeat with search already focused behind the dialog.
+  Move to a category tab during the save and verify the tab keeps focus.
 - On Android, cancel an update while the action is temporarily disabled.
   Check that focus returns when `Update` becomes available again. Repeat
   after moving focus to Back and verify that Back keeps focus.

@@ -9,6 +9,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalActivityDates
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
@@ -464,6 +465,7 @@ fun ComputersCatalogBody(
                         request = returnRequest,
                         rowStillPresent = stillPresent,
                     )
+                    .then(LocalListPaneFocusObserver.current)
                     .testTag(rowKey)
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
@@ -882,6 +884,7 @@ private fun CloudComputersCard(
                             onClick = onManageLimit,
                             modifier =
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .then(LocalListPaneFocusObserver.current)
                                     .testTag("cloud-manage-limit"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
@@ -1265,7 +1268,7 @@ private fun ComputerCard(
         shape = MaterialTheme.shapes.large,
     ) {
         Column(
-            Modifier.padding(OkouSpace.md),
+            Modifier.padding(OkouSpace.md).then(LocalListPaneFocusObserver.current),
             verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
             Row(

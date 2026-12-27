@@ -62,10 +62,16 @@ val LocalDestinationInteractive = compositionLocalOf { true }
 class ListPaneFocus {
     internal val gains = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    fun onFocusGained() {
+    val observer = Modifier.onFocusChanged { if (it.hasFocus) onFocusGained() }
+
+    internal fun onFocusGained() {
         gains.tryEmit(Unit)
     }
 }
+
+// A focus group stays active when its children exchange focus. Observe inside scrollable lists
+// and toolbar groups as well as at the pane boundary. Only the list provides this modifier.
+val LocalListPaneFocusObserver = compositionLocalOf<Modifier> { Modifier }
 
 val LocalListPaneFocus = compositionLocalOf<ListPaneFocus?> { null }
 

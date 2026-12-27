@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -354,9 +353,7 @@ internal class ComputerToolsUiTest {
                     BasicTextField(
                         state = rememberTextFieldState(),
                         modifier =
-                            Modifier.width(344.dp).testTag("search").onFocusChanged {
-                                if (it.hasFocus) listFocus.onFocusGained()
-                            },
+                            Modifier.width(344.dp).testTag("search").then(listFocus.observer),
                     )
                     CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
                         Detail(ThisPhoneId, actionsEnabled = enabled)
