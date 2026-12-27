@@ -703,7 +703,7 @@
     {"properties":{"includeReconnectAction":14},"types":["object"]},
     {"additionalProperties":2,"properties":{"connectionId":0,"target":8},"required":["connectionId","target"],"types":["object"]},
     {"items":21,"maxItems":256,"types":["array"]},
-    {"additionalProperties":2,"properties":{"selections":22},"required":["selections"],"types":["object"]},
+    {"additionalProperties":2,"properties":{"oauthAttemptId":0,"selections":22},"required":["selections"],"types":["object"]},
     {"properties":{"attemptId":0},"required":["attemptId"],"types":["object"]}
   ]
 },
@@ -718,6 +718,24 @@
     {"properties":{"connectorSlug":0},"required":["connectorSlug"],"types":["object"]},
     {"types":["string"]},
     {"properties":{"keyword":2,"category":2},"types":["object"]}
+  ]
+},
+{
+  "operations": [
+    {"method":"POST","path":"/api/connector-oauth/complete","body":10}
+  ],
+  "rules": [
+    {"never":true},
+    {"literals":["return"],"types":["string"]},
+    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
+    {"pattern":"^[A-Za-z0-9_-]{43}$","types":["string"]},
+    {"additionalProperties":0,"properties":{"kind":1,"attemptId":2,"ticket":3,"proof":3},"required":["kind","attemptId","ticket"],"types":["object"]},
+    {"literals":["sdk"],"types":["string"]},
+    {"maxLength":8192,"types":["string"]},
+    {"maxLength":128,"minLength":1,"types":["string"]},
+    {"additionalProperties":6,"propertyNames":7,"types":["object"]},
+    {"additionalProperties":0,"properties":{"kind":5,"attemptId":2,"proof":3,"query":8},"required":["kind","attemptId","proof","query"],"types":["object"]},
+    {"oneOf":[4,9]}
   ]
 },
 {
@@ -776,7 +794,7 @@
     {"oneOf":[6,9]},
     {"literals":["ios-https","android-https"],"types":["string"]},
     {"literals":["web"],"types":["string"]},
-    {"additionalProperties":3,"properties":{"mode":12},"required":["mode"],"types":["object"]},
+    {"additionalProperties":3,"properties":{"mode":12,"confirmationId":8},"required":["mode"],"types":["object"]},
     {"literals":["native"],"types":["string"]},
     {"pattern":"^[0-9a-f]{64}$","types":["string"]},
     {"additionalProperties":3,"properties":{"mode":14,"proofHash":15},"required":["mode","proofHash"],"types":["object"]},
@@ -816,7 +834,7 @@
     {"additionalProperties":2,"properties":{"intent":6,"connectionId":0},"required":["intent","connectionId"],"types":["object"]},
     {"oneOf":[5,7]},
     {"literals":["web"],"types":["string"]},
-    {"additionalProperties":2,"properties":{"mode":9},"required":["mode"],"types":["object"]},
+    {"additionalProperties":2,"properties":{"mode":9,"confirmationId":0},"required":["mode"],"types":["object"]},
     {"literals":["native"],"types":["string"]},
     {"pattern":"^[0-9a-f]{64}$","types":["string"]},
     {"additionalProperties":2,"properties":{"mode":11,"proofHash":12},"required":["mode","proofHash"],"types":["object"]},

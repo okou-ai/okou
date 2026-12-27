@@ -6,6 +6,7 @@ import { captureFirstSkeletonPaint, initPostHog } from "./posthog.ts";
 import { createRoot } from "react-dom/client";
 import { createStore } from "ccstate";
 import { bootstrap$, createPageRoutes } from "../signals/bootstrap.ts";
+import { captureConnectorOAuth$ } from "../signals/connectors-page/connector-oauth-continuation.ts";
 import { captureDiscordApprovalFragment$ } from "../signals/okou-page/discord-oauth-approval.ts";
 import { ASSISTANT_NAME } from "../signals/branding.ts";
 import { detach, Reason } from "../signals/utils.ts";
@@ -56,6 +57,7 @@ export function startPlatformEntrypoint(): void {
   }
   rootSignal.throwIfAborted();
   const store = createStore();
+  store.set(captureConnectorOAuth$);
   store.set(captureDiscordApprovalFragment$, rootSignal);
   window.__appBootstrapModuleReady = performance.now();
   const browserUpgrade = browserUpgradeRequired();

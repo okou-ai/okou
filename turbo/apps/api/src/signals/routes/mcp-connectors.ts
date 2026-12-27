@@ -1,3 +1,4 @@
+import { delegatedConnectorSource$ } from "../services/connector-oauth-confirmation.service";
 import { command, computed } from "ccstate";
 import {
   mcpConnectorsContract,
@@ -214,6 +215,8 @@ const reauthorizeMcpOAuthInner$ = command(
     if (!connectionId) {
       return conflict("MCP OAuth reauthorization is unavailable for this run");
     }
+    const source = await get(delegatedConnectorSource$);
+    signal.throwIfAborted();
     const result = await set(
       startCustomConnectorMcpOAuthReauthorization$,
       {
@@ -222,6 +225,9 @@ const reauthorizeMcpOAuthInner$ = command(
         connectorId: target.customConnectorId,
         connectionId,
         scopes: body.data.scopes,
+        completionBinding: source
+          ? { family: "custom", mode: "confirmation", source }
+          : undefined,
       },
       signal,
     );

@@ -151,6 +151,12 @@ interface ConnectorsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<ConnectorOauthCallback>
 
+    @POST("/api/connector-oauth/complete")
+    suspend fun `completeConnectorOauth`(
+        @Header("Authorization") token: String,
+        @Body body: CompleteConnectorOauthRequest,
+    ): Response<ConnectorOauthCallback>
+
     @POST("/api/connectors/{connectorSlug}/openid/start")
     suspend fun `connectorOpenIdStart`(
         @Header("Authorization") token: String,

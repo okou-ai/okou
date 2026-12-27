@@ -13,6 +13,7 @@ export const connectorOAuthCompletionContract: ClientDescriptor<
     statuses: {
       200: true,
       400: true,
+      409: true,
       500: true,
     },
   },

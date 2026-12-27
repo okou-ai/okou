@@ -1,5 +1,8 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { http, HttpResponse } from "msw";
 import {
   connectorOAuthCompletionContract,
@@ -50,6 +53,9 @@ const completion = setupApp({
 })(connectorOAuthCompletionContract);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
+);
+const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+  featureSwitchesContract,
 );
 const builtin = setupApp({ context, routes: builtinConnectorsRoutes, baseUrl })(
   builtinConnectorOauthStartContract,
@@ -215,6 +221,420 @@ function captureExchanges(challenges: string[] = []) {
   );
   return codes;
 }
+
+async function enableConfirmation(actor: ApiTestUser) {
+  const headers = bdd.authenticate(actor);
+  await accept(
+    switches.update({
+      headers,
+      body: {
+        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
+      },
+    }),
+    [200],
+  );
+  return headers;
+}
+
+test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
+  const actor = owner();
+  const headers = await enableConfirmation(actor);
+  const request = {
+    params: { connectorSlug: "github" as const },
+    headers,
+    body: { account: { intent: "add" as const }, authMethod: "oauth" as const },
+  };
+  const { body } = await accept(
+    builtin.start({ ...request, extraHeaders: { "x-client-type": "CLI" } }),
+    [200],
+  );
+  const id = body.oauthAttemptId;
+  expect(body.authorizationUrl).toBe(
+    `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+  );
+  const preview = await accept(
+    accounts.inspect({ headers, body: { selections: [], oauthAttemptId: id } }),
+    [200],
+  );
+  expect(preview.body.pendingAuthorization?.source).toBe("cli");
+  await withMockNowForTest(now() + 16 * 60 * 1000, async () => {
+    await accept(
+      builtin.start({
+        ...request,
+        extraHeaders: { origin },
+        body: {
+          ...request.body,
+          completion: { mode: "web", confirmationId: id },
+        },
+      }),
+      [400],
+    );
+  });
+});
+
+test("automatic confirmation only identifies an account when reconnecting", async () => {
+  const actor = owner();
+  const headers = await enableConfirmation(actor);
+  const fixture = automaticMcpCatalogFixture("oauth");
+  const provider = mockAutomaticMcpOAuthProvider(context, {
+    registration: "cimd",
+    endpoint: fixture.endpoint,
+  });
+  const params = { connectorSlug: fixture.slug };
+  const confirm = async (account: ConnectorAccountMutationIntent) => {
+    const body = { authMethod: fixture.methodId, account };
+    const { body: pending } = await accept(
+      automatic.start({
+        headers,
+        params,
+        body,
+        extraHeaders: { "x-client-type": "CLI" },
+      }),
+      [200],
+    );
+    if (pending.result !== "authorization") {
+      throw new Error("Expected a confirmation link");
+    }
+    const id = pending.oauthAttemptId;
+    expect(pending.authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    const approved = await accept(
+      automatic.start({
+        headers,
+        params,
+        body: { ...body, completion: { mode: "web", confirmationId: id } },
+        extraHeaders: { origin },
+      }),
+      [200],
+    );
+    if (approved.body.result !== "authorization") {
+      throw new Error("Expected browser authorization");
+    }
+    expect(approved.body.oauthAttemptId).toBe(id);
+    expect(approved.body.connectionId).toBe(pending.connectionId);
+    return {
+      ...approved.body,
+      cookie: approved.headers.get("set-cookie")?.split(";")[0] ?? "",
+    };
+  };
+
+  const added = await confirm({ intent: "add" });
+  expect(added.connectionId).toBeUndefined();
+  const staged = await stage(
+    { kind: "automatic" },
+    {
+      state: stateOf(added.authorizationUrl),
+      code: randomUUID(),
+      iss: provider.issuer,
+    },
+  );
+  const completed = await finish(
+    actor,
+    { kind: "return", ...staged },
+    { origin, cookie: added.cookie },
+  );
+  expect(completed.body).toMatchObject({ status: "success" });
+  const connectionId = await receipt(
+    actor,
+    added.oauthAttemptId,
+    fixture.target,
+  );
+  if (!connectionId) {
+    throw new Error("Missing automatic account receipt");
+  }
+  const reconnect = await confirm({ intent: "reconnect", connectionId });
+  expect(reconnect.connectionId).toBe(connectionId);
+});
+
+test.each(["custom", "custom-automatic"] as const)(
+  "%s keeps the reserved account ID through browser confirmation and completion",
+  async (family) => {
+    const actor = owner();
+    const headers = await enableConfirmation(actor);
+    const { id, issuer } = await customFixture(actor, family);
+    const params = { id };
+    const account = { intent: "add" } as const;
+    const { body: pending } = await accept(
+      custom.start({
+        params,
+        headers,
+        extraHeaders: { "x-client-type": "CLI" },
+        body: { account },
+      }),
+      [200],
+    );
+    if (pending.result !== "authorization") {
+      throw new Error("Expected a confirmation link");
+    }
+    const attemptId = pending.oauthAttemptId;
+    expect(pending.connectionId).toBe(attemptId);
+    const approved = await accept(
+      custom.start({
+        params,
+        headers,
+        extraHeaders: { origin },
+        body: {
+          account,
+          completion: { mode: "web", confirmationId: attemptId },
+        },
+      }),
+      [200],
+    );
+    if (approved.body.result !== "authorization") {
+      throw new Error("Expected browser authorization");
+    }
+    expect(approved.body.connectionId).toBe(pending.connectionId);
+    const { ticket } = await stage(
+      { kind: "custom" },
+      {
+        state: stateOf(approved.body.authorizationUrl),
+        code: randomUUID(),
+        ...(issuer ? { iss: issuer } : {}),
+      },
+    );
+    const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const completed = await finish(
+      actor,
+      { kind: "return", attemptId, ticket },
+      { origin, cookie },
+    );
+    expect(completed.body).toMatchObject({ status: "success" });
+    await expect(
+      receipt(actor, attemptId, { kind: "custom", customConnectorId: id }),
+    ).resolves.toBe(pending.connectionId);
+  },
+);
+
+test("only an unbound pre-upgrade attempt may use the original callback", async () => {
+  const actor = owner();
+  const { body } = await accept(
+    builtin.start({
+      headers: bdd.authenticate(actor),
+      params: { connectorSlug: "github" },
+      body: { authMethod: "oauth", account: { intent: "add" } },
+    }),
+    [200],
+  );
+  const legacy = await accept(
+    completion.submitReturn({
+      body: {
+        target: github,
+        query: { state: stateOf(body.authorizationUrl), code: randomUUID() },
+      },
+    }),
+    [409],
+  );
+  expect(legacy.headers.get("cache-control")).toBe("no-store");
+  await accept(
+    completion.submitReturn({
+      body: {
+        target: github,
+        query: { state: randomUUID(), code: randomUUID() },
+      },
+    }),
+    [400],
+  );
+});
+
+test("pinned iOS uses browser Strava parameters for ten minutes while native clients retain the app flow", async () => {
+  const actor = owner();
+  const headers = await enableConfirmation(actor);
+  mockOptionalEnv("STRAVA_OAUTH_CLIENT_ID", "test-client");
+  mockOptionalEnv("STRAVA_OAUTH_CLIENT_SECRET", "test-secret");
+  const params = { connectorSlug: "strava" } as const;
+  const account = { intent: "add" } as const;
+  const body = {
+    account,
+    authMethod: "oauth",
+    callbackTarget: "app",
+    nativeCallback: "ios-https",
+    nativeAppAuthorization: "ios",
+  } as const;
+  const extraHeaders = {
+    "x-client-type": "iOS",
+    "x-client-version": "0.105.0",
+    "x-client-distribution": "app-store",
+  };
+  const start = async () => {
+    const response = await accept(
+      builtin.start({ headers, extraHeaders, params, body }),
+      [200],
+    );
+    expect(response.body.nativeAppAuthorization).toBeUndefined();
+    const id = response.body.oauthAttemptId;
+    expect(response.body.nativeCallbackUrl).toContain(id);
+    expect(response.body.authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    return id;
+  };
+  const id = await start();
+  const unused = await start();
+  const confirmed = await accept(
+    builtin.start({
+      headers,
+      extraHeaders: { origin },
+      params,
+      body: {
+        account,
+        authMethod: "oauth",
+        completion: { mode: "web", confirmationId: id },
+      },
+    }),
+    [200],
+  );
+  const provider = new URL(confirmed.body.authorizationUrl);
+  expect(provider.pathname).toBe("/oauth/authorize");
+  expect(provider.searchParams.get("redirect_uri")).toBe(
+    `${origin}/connectors/strava/callback`,
+  );
+  expect(confirmed.body.oauthAttemptId).toBe(id);
+  const current = await accept(
+    builtin.start({
+      headers,
+      extraHeaders: { "x-client-type": "iOS" },
+      params,
+      body: { ...body, completion: freshProof().binding },
+    }),
+    [200],
+  );
+  expect(current.body.nativeAppAuthorization?.provider).toBe("strava");
+  expect(new URL(current.body.authorizationUrl).pathname).toBe(
+    "/oauth/mobile/authorize",
+  );
+  await withMockNowForTest(now() + 11 * 60 * 1000, async () => {
+    const preview = await accept(
+      accounts.inspect({
+        headers,
+        body: { selections: [], oauthAttemptId: unused },
+      }),
+      [200],
+    );
+    expect(preview.body.pendingAuthorization).toBeUndefined();
+    await accept(
+      completion.submitReturn({
+        body: {
+          target: { kind: "builtin", connectorSlug: "strava" },
+          query: {
+            state: stateOf(confirmed.body.authorizationUrl),
+            error: "access_denied",
+          },
+        },
+      }),
+      [400],
+    );
+  });
+});
+
+test.each(["success", "error"] as const)(
+  "approves the browser only once and returns %s to the original iOS attempt",
+  async (status) => {
+    const actor = owner();
+    const other = bdd.user();
+    const codes = captureExchanges([]);
+    const headers = await enableConfirmation(actor);
+    const params = { connectorSlug: "github" } as const;
+    const account = { intent: "add" } as const;
+    const started = await accept(
+      builtin.start({
+        headers,
+        extraHeaders: {
+          "x-client-type": "iOS",
+          "x-client-version": "0.105.0",
+          "x-client-distribution": "app-store",
+        },
+        params,
+        body: {
+          account,
+          authMethod: "oauth",
+          nativeCallback: "ios-https",
+          nativeAppAuthorization: "ios",
+        },
+      }),
+      [200],
+    );
+    const { oauthAttemptId: id, authorizationUrl } = started.body;
+    expect(started.body.connectionId).toBe(id);
+    expect(authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    expect(started.body.nativeAppAuthorization).toBeUndefined();
+    expect(started.body.nativeCallbackUrl).toContain(id);
+    const inspect = (user: ApiTestUser) => {
+      return accept(
+        accounts.inspect({
+          headers: bdd.authenticate(user),
+          body: { selections: [], oauthAttemptId: id },
+        }),
+        [200],
+      );
+    };
+    expect((await inspect(other)).body.pendingAuthorization).toBeUndefined();
+    expect((await inspect(actor)).body.pendingAuthorization).toMatchObject({
+      target: github,
+      account,
+      source: "ios",
+      authMethod: "oauth",
+    });
+    const approve = (user: ApiTestUser) => {
+      return accept(
+        builtin.start({
+          headers: bdd.authenticate(user),
+          extraHeaders: { origin },
+          params,
+          body: {
+            account,
+            authMethod: "oauth",
+            completion: { mode: "web", confirmationId: id },
+          },
+        }),
+        [200, 400],
+      );
+    };
+    expect((await approve(other)).status).toBe(400);
+    await expect(receipt(actor, id, github)).resolves.toBeUndefined();
+    const results = await Promise.all([approve(actor), approve(actor)]);
+    expect(
+      results
+        .map((result) => {
+          return result.status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 400]);
+    const approved = results.find((result) => {
+      return result.status === 200;
+    });
+    if (!approved || approved.status !== 200) {
+      throw new Error("Missing browser authorization");
+    }
+    expect(approved.body.oauthAttemptId).toBe(id);
+    expect(approved.body.connectionId).toBe(id);
+    expect(codes).toHaveLength(0);
+    const result = await stage(github, {
+      ...(status === "success"
+        ? { code: randomUUID() }
+        : { error: "access_denied" }),
+      state: stateOf(approved.body.authorizationUrl),
+    });
+    expect(result.nativeAppReturn).toBeUndefined();
+    const cookie = approved.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const completed = await finish(
+      actor,
+      { kind: "return", ...result },
+      { origin, cookie },
+    );
+    expect(completed.body).toMatchObject({
+      status,
+      nativeAppReturn: { platform: "ios", attemptId: id },
+    });
+    const connected = status === "success";
+    await expect(receipt(actor, id, github)).resolves.toBe(
+      connected ? id : undefined,
+    );
+    expect(codes).toHaveLength(connected ? 1 : 0);
+  },
+);
 
 describe("Bound connector OAuth completion", () => {
   it("does not issue a Web proof to another origin or permit mismatched native platforms", async () => {
@@ -746,6 +1166,48 @@ async function legacyJson(
     }
   }
 }
+
+test.each(["android", "ios"] as const)(
+  "keeps the %s ticket in the verified return fragment and waits for the app",
+  async (platform) => {
+    const actor = owner();
+    const { binding } = freshProof();
+    const params = { connectorSlug: "github" as const };
+    const started = await accept(
+      builtin.start({
+        headers: bdd.authenticate(actor),
+        params,
+        body: {
+          authMethod: "oauth",
+          account: { intent: "add" },
+          completion: binding,
+          nativeCallback: platform === "ios" ? "ios-https" : "android-https",
+        },
+      }),
+      [200],
+    );
+    const id = started.body.oauthAttemptId;
+    const redirect = await accept(
+      callbacks.callback({
+        params,
+        query: {
+          state: stateOf(started.body.authorizationUrl),
+          code: randomUUID(),
+        },
+      }),
+      [307],
+    );
+    const location = new URL(redirect.headers.get("location") ?? "");
+    expect(location.origin + location.pathname).toBe(
+      origin + "/native/connector-authorization",
+    );
+    expect(location.searchParams.get("attemptId")).toBe(id);
+    expect(location.searchParams.get("platform") ?? "ios").toBe(platform);
+    expect(location.searchParams.has("ticket")).toBeFalsy();
+    expect(location.hash).toMatch(/^#ticket=[A-Za-z0-9_-]{43}$/u);
+    await expect(receipt(actor, id, github)).resolves.toBeUndefined();
+  },
+);
 
 describe.each(families)("Bound %s HTTPS return", (family) => {
   it("can recover after mismatches and gives only one concurrent completion a receipt", async () => {

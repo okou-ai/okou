@@ -17,15 +17,15 @@ private const val NATIVE_AUTHORIZATION_PATH = "/native/connector-authorization"
 private const val CONNECTOR_RETURN_SCHEME = "ai.okou.android"
 private const val CONNECTOR_RETURN_HOST = "connector-authorization"
 
-data class ConnectorAuthorizationReturn(val id: Long, val attemptId: String)
+class ConnectorAuthorizationReturn(val id: Long, val attemptId: String, val ticket: String? = null)
 
 class ConnectorAuthorizationReturnInbox {
     private val nextId = AtomicLong(0L)
     private val mutable = MutableStateFlow<ConnectorAuthorizationReturn?>(null)
     val pending: StateFlow<ConnectorAuthorizationReturn?> = mutable.asStateFlow()
 
-    fun submit(attemptId: String): ConnectorAuthorizationReturn {
-        val event = ConnectorAuthorizationReturn(nextId.incrementAndGet(), attemptId)
+    fun submit(attemptId: String, ticket: String? = null): ConnectorAuthorizationReturn {
+        val event = ConnectorAuthorizationReturn(nextId.incrementAndGet(), attemptId, ticket)
         mutable.value = event
         return event
     }
@@ -46,23 +46,23 @@ class ConnectorAuthorizationReturnInbox {
 /**
  * Trampoline entry for Android connector OAuth returns
  * (`https://app.okou.ai/native/connector-authorization` and
- * `ai.okou.android://connector-authorization/<attemptId>`). Validates only the opaque attempt UUID
- * and brings [MainActivity] to the front to dismiss Chrome Custom Tabs and trigger immediate
- * authenticated API receipt verification.
+ * `ai.okou.android://connector-authorization/<attemptId>`). Only verified HTTPS returns may carry a
+ * ticket. The foreground session matches the attempt and supplies its own proof. The intent
+ * forwarded to [MainActivity] contains neither the link nor any credentials.
  */
 class ConnectorAuthorizationCallbackActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             if (savedInstanceState == null) {
-                val attemptId =
-                    extractConnectorAuthorizationAttemptId(
+                val value =
+                    extractConnectorAuthorizationReturn(
                         intent,
                         allowedConnectorReturnHosts(BuildConfig.WEB_ORIGIN),
                     )
-                if (attemptId != null) {
+                if (value != null) {
                     val inbox = (application as OkouApplication).connectorAuthorizationReturns
-                    val event = inbox.submit(attemptId)
+                    val event = inbox.submit(value.attemptId, value.ticket)
                     try {
                         startActivity(buildConnectorAuthorizationMainIntent(this))
                     } catch (failure: RuntimeException) {
@@ -87,24 +87,33 @@ internal fun allowedConnectorReturnHosts(webOrigin: String): Set<String> {
     return setOfNotNull(DEFAULT_CONNECTOR_RETURN_HOST, configuredHost)
 }
 
-internal fun extractConnectorAuthorizationAttemptId(
+internal class ConnectorReturnLink(val attemptId: String, val ticket: String?)
+
+internal fun extractConnectorAuthorizationReturn(
     intent: Intent?,
     allowedHttpsHosts: Set<String> = setOf(DEFAULT_CONNECTOR_RETURN_HOST),
-): String? {
+): ConnectorReturnLink? {
     if (intent == null || intent.action != Intent.ACTION_VIEW) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
     val uri = intent.data ?: return null
-    if (uri.userInfo != null || uri.port != -1 || uri.fragment != null) return null
-    return when (uri.scheme) {
-        "https" -> extractHttpsAttemptId(uri, allowedHttpsHosts)
-        CONNECTOR_RETURN_SCHEME -> extractCustomSchemeAttemptId(uri)
-        else -> null
-    }
+    if (uri.userInfo != null || uri.port != -1) return null
+    val ticket =
+        uri.encodedFragment?.let {
+            if (uri.scheme != "https" || !it.matches(Regex("ticket=[A-Za-z0-9_-]{43}"))) return null
+            it.substringAfter('=')
+        }
+    val attemptId =
+        when (uri.scheme) {
+            "https" -> extractHttpsAttemptId(uri, allowedHttpsHosts)
+            CONNECTOR_RETURN_SCHEME -> extractCustomSchemeAttemptId(uri)
+            else -> null
+        } ?: return null
+    return ConnectorReturnLink(attemptId, ticket)
 }
 
 private fun extractHttpsAttemptId(uri: android.net.Uri, allowedHttpsHosts: Set<String>): String? {
     val host = uri.host ?: return null
-    if (host !in allowedHttpsHosts || uri.path != NATIVE_AUTHORIZATION_PATH) return null
+    if (host !in allowedHttpsHosts || uri.encodedPath != NATIVE_AUTHORIZATION_PATH) return null
     val rawQuery = uri.encodedQuery ?: return null
     val params = mutableMapOf<String, String>()
     for (part in rawQuery.split('&')) {

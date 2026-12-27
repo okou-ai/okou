@@ -48,6 +48,8 @@ export const ROUTES = {
   bankingConnectReturnResult: "/banking/connect/return/:bankingConnectStatus",
   feishuOAuthCallback: "/connectors/feishu/callback",
   larkOAuthCallback: "/integrations/lark/callback",
+  connectorOAuthReturn: "/connectors/oauth/return",
+  connectorOAuthConfirm: "/connectors/oauth/confirm",
   connectorCallback: "/connectors/:connectorSlug/callback",
   connectorCallbackResult: "/connectors/:connectorSlug/callback/:status",
   connectorRedirecting: "/connectors/:connectorSlug/redirecting",

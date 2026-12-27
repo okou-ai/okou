@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   coerce,
+  enum as zEnum,
   discriminatedUnion,
   literal,
   number,
@@ -140,6 +141,17 @@ const connectorAccountExactTargetBodySchema = object({
   target: connectorAccountTargetSchema,
 }).strict();
 
+const pendingAuthorization = object({
+  target: connectorAccountTargetSchema,
+  connector: string(),
+  source: zEnum(["ios", "cli", "agent"]),
+  authMethod: connectorAuthMethodIdSchema,
+  family: zEnum(["builtin", "openid", "automatic", "custom"]),
+  account: connectorAccountMutationIntentSchema,
+  scopes: array(string()),
+});
+export type PendingConnectorAuthorization = zInfer<typeof pendingAuthorization>;
+
 export const connectorAccountsContract = c.router({
   oauthCompletion: {
     method: "GET",
@@ -163,6 +175,7 @@ export const connectorAccountsContract = c.router({
     // Older CLI versions strictly validate the original inspection response.
     query: object({ includeReconnectAction: literal("true").optional() }),
     body: object({
+      oauthAttemptId: uuid().optional(),
       selections: array(connectorAccountSelectionSchema).max(
         CONNECTOR_ACCOUNT_INSPECTION_MAX_SELECTIONS,
       ),
@@ -170,6 +183,7 @@ export const connectorAccountsContract = c.router({
     responses: {
       200: object({
         results: array(connectorAccountInspectionResultSchema),
+        pendingAuthorization: pendingAuthorization.optional(),
       }).strict(),
       400: apiErrorSchema,
       401: apiErrorSchema,

@@ -1492,6 +1492,7 @@ const startConnectorBrowserAuthorization$ = command(
     const body = {
       account: options.account,
       authMethod: args.method.id,
+      completion: { mode: "web" as const },
     };
     const request = {
       params: { connectorSlug: args.connectorSlug },
