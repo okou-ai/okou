@@ -10,11 +10,16 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.chat.RemoteDeviceActionModel as ActionModel
 import ai.okou.android.connectors.*
+import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.AppEntryInbox
+import ai.okou.android.entry.AppEntryRequest
 import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.*
+import ai.okou.android.share.IncomingShare
+import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.state.SettingsDestination
 import androidx.lifecycle.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -1803,6 +1808,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     fun missingColdMembershipWithdrawsTheStartupDraftWhileInvitationsArePending() {
         val memberships = gate()
         val invitations = gate()
+        val entries = AppEntryInbox()
         val auth = TestAuthentication()
         auth.available = auth.available.filterNot { it.id == "org-a" }
         auth.membershipsAction = {
@@ -1813,12 +1819,14 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             invitations.await()
             emptyList()
         }
-        check(auth) { model, resources ->
+        check(auth, appEntries = entries) { model, resources ->
             runCurrent()
             val initial = model.state
             assertNotNull((initial.opening as OpeningWorkspace.CheckingAccess).draftComposer)
+            entries.submit(AppEntryRequest(action = AppEntryAction.TakePhoto))
             open(memberships)
             val loading = model.assertRetired(Stage.LoadingWorkspace)
+            assertNull(entries.pending.value)
             assertNull(loading.opening)
             assertNull(loading.cachedPreferences)
             assertFalse(model.isPresentationCurrent(initial.generation))
@@ -1833,6 +1841,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
         val memberships = gate()
         val preferences = gate()
         val invitations = gate()
+        val shares = IncomingShareInbox()
         val invitation = WorkspaceInvitation("inv-1", "org-c", "Workspace C", "org:member")
         val auth = memberAuth()
         val remaining = auth.available.filterNot { it.id == "org-a" }
@@ -1850,6 +1859,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
         }
         check(
             auth,
+            incomingShares = shares,
             configure = { resource ->
                 resource.loadPreferences = {
                     withContext(NonCancellable) { preferences.await() }
@@ -1861,7 +1871,9 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 runCurrent()
                 assertTrue(model.state.opening is OpeningWorkspace.Authorized)
                 val lease = checkNotNull(model.workspaceCache)
+                shares.submit(IncomingShare(text = "For the removed workspace"))
                 open(memberships)
+                assertTrue(shares.pending.value.isEmpty())
                 assertEquals(1, invitationReads)
                 assertTrue(resources.single().closed)
                 assertTrue(lease.retired)
@@ -1870,14 +1882,44 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 open(preferences)
                 assertSame(loading, model.state)
 
+                val next = IncomingShare(text = "While choosing a workspace")
+                shares.submit(next)
                 open(invitations)
                 val picker = model.assertRetired(Stage.ChooseWorkspace)
+                assertEquals(listOf(next), shares.pending.value)
                 assertEquals(remaining, picker.memberships)
                 assertEquals(listOf(invitation), picker.invitations)
                 assertEachCount(1, membershipReads, invitationReads)
             } finally {
                 preferences.complete(Unit)
             }
+        }
+    }
+
+    @Test
+    fun removingTheActiveWorkspacePreservesAnOpenChatForAnotherMembership() {
+        val entries = AppEntryInbox()
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        val auth = TestAuthentication()
+        val activation = gate()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        check(auth, appEntries = entries) { model, _ ->
+            runCurrent()
+            step { entries.submit(request) }
+            assertEquals(listOf("org-b"), selections)
+            auth.available = auth.available.filterNot { it.id == "org-a" }
+            step { model.refreshWorkspaceChooser(model.state.generation) }
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(request, entries.pending.value)
+            assertEquals(listOf("org-b"), selections)
         }
     }
 

@@ -6,11 +6,13 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
+import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.settings.*
+import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.testImageContext
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
@@ -149,6 +151,8 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         extraScopes: () -> Iterable<Job> = { emptyList() },
         workspaceFactory: WorkspaceSessionFactory? = null,
         updatesRequired: Flow<Boolean?> = flowOf(false),
+        incomingShares: IncomingShareInbox? = null,
+        appEntries: AppEntryInbox? = null,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -200,6 +204,8 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
                                     defaultModelStore,
                                     dispatcher,
                                     updatesRequired = updatesRequired,
+                                    incomingShares = incomingShares,
+                                    appEntries = appEntries,
                                     notificationTaps = notificationTaps,
                                     pushRegistrar = registrar,
                                     pushForeground = pushForeground,

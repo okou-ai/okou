@@ -1545,6 +1545,11 @@ class SessionModel(
     ) {
         val session = checkNotNull(snapshot.session)
         session.workspaceIdentity()?.let(::discardFirstInputsAndInstructions)
+        // Untargeted inputs must not follow the user into the next workspace.
+        incomingShares?.clear()
+        appEntries?.pending?.value?.let { entry ->
+            if (entry.action !is AppEntryAction.OpenChat) appEntries.clearIfId(entry.id)
+        }
         val failure =
             entrySelection?.failure
                 ?: mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
