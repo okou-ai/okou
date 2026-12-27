@@ -45,7 +45,7 @@ import {
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
+import { useOpenAttachmentPreview } from "./attachment-link.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   isTextPreviewKind,
@@ -525,9 +525,8 @@ function MailMediaAttachmentPreview({
   readonly kind: "image" | "video";
   readonly url: string;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
-  const openPreview = useSet(openAttachmentLightbox$);
+  const openPreview = useOpenAttachmentPreview();
   const onPreview = () => {
     const media = {
       url,
@@ -539,7 +538,6 @@ function MailMediaAttachmentPreview({
       kind === "image"
         ? { ...media, kind: "image" }
         : { ...media, kind: "video" },
-      viewSignal,
     );
   };
   return (

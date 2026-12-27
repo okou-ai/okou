@@ -30,10 +30,13 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.*
@@ -42,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,
@@ -52,6 +56,67 @@ internal fun ComposeContentTestRule.setOkouContent(
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class ComputerToolsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun stackedSessionActionsKeepTheirBoundsWhenTheComputerArrives() {
+        val clock = TestTimeSource()
+        val state =
+            mutableStateOf(
+                RemoteDeviceDirectoryUiState(
+                    directoryRefreshing = true,
+                    directoryStartedAt = clock.markNow(),
+                ),
+            )
+        clock += ContentReadFeedbackDelayMillis.milliseconds
+        val announcements = PaneReadAnnouncements()
+        compose.setOkouContent {
+            ComputerDetailHost(null, state.value, "mac", "owner", false, announcements, {}, {})
+        }
+        val actions = compose.onNodeWithTag("computer-session-actions", useUnmergedTree = true)
+        val before = actions.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val desktop = compose.onNodeWithText("Desktop")
+        val terminal = compose.onNodeWithText("Terminal")
+        desktop.assertDoesNotExist()
+        terminal.assertDoesNotExist()
+
+        val host =
+            RemoteDeviceConnectionInfo(
+                "host",
+                "Mac",
+                null,
+                supportsTerminal = true,
+                supportsRemoteDesktop = true,
+            )
+        val mac =
+            RemoteDeviceItem(
+                "mac",
+                "Mac",
+                accessAllowed = true,
+                connections = listOf(host),
+                serviceSessions = true,
+                supportsTunnelV3 = true,
+            )
+        compose.runOnIdle {
+            state.value =
+                RemoteDeviceDirectoryUiState(
+                    devices = listOf(mac),
+                    presenceByHostId =
+                        mapOf(
+                            host.id to RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online),
+                        ),
+                )
+        }
+        desktop.assertIsDisplayed()
+        terminal.assertIsDisplayed()
+        val after = actions.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected more than two 48 dp targets and their gap, got $after",
+            after.height > 104.dp,
+        )
+        assertEquals(before, after)
+    }
 
     @Test
     fun phoneControlBelongsOnlyToTheMatchingOwnedAndroidRow() {

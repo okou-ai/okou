@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
@@ -68,9 +70,19 @@ internal class StructureState(val document: DocumentStructure) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StructureTabs(state: StructureState, interactive: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val selected = if (state.showing) 1 else 0
     PrimaryTabRow(
-        selectedTabIndex = if (state.showing) 1 else 0,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        selectedTabIndex = selected,
+        containerColor = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        indicator = {
+            TabRowDefaults.PrimaryIndicator(
+                Modifier.tabIndicatorOffset(selected, matchContentSize = true),
+                width = Dp.Unspecified,
+                color = colors.onSurface,
+            )
+        },
         modifier = if (interactive) Modifier else Modifier.clearAndSetSemantics {},
     ) {
         for (tree in listOf(false, true)) {

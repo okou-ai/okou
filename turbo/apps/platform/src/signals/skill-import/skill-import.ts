@@ -27,12 +27,14 @@ interface ImportSession {
 }
 
 export function createSkillImportSignals(onCopied$?: Command<void, []>) {
-  const credentials$ = state<ImportSession | null | undefined>(undefined);
+  const credentials$ = state<ImportSession | null>(null);
+  const opening$ = state(false);
   const session$ = computed((get) => {
     const session = get(credentials$);
-    return session && session.owner !== get(skillImportOwner$)
-      ? undefined
-      : session;
+    return session?.owner === get(skillImportOwner$) ? session : null;
+  });
+  const preparing$ = computed((get) => {
+    return get(opening$);
   });
   const resultsVersion$ = state(0);
   const imported$ = computed(async (get) => {
@@ -67,7 +69,7 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
     }
     return copied;
   });
-  const start$ = command(
+  const issue$ = command(
     async (
       { get, set },
       provider: SkillImportProvider,
@@ -76,6 +78,41 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
     ) => {
       signal.throwIfAborted();
       const owner = get(skillImportOwner$);
+      set(credentials$, null);
+      const { body } = await accept(
+        get(apiClient$)(skillImportSessionsContract).create({
+          body: { provider, onboardingImportKey },
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (owner !== get(skillImportOwner$)) {
+        return;
+      }
+      set(credentials$, {
+        owner,
+        provider,
+        onboardingImportKey,
+        id: body.sessionId,
+        expiresAt: Date.parse(body.expiresAt),
+        prompt: buildSkillImportPrompt({
+          ...body,
+          provider,
+          onboarding: onboardingImportKey !== undefined,
+        }),
+      });
+    },
+  );
+  const start$ = command(
+    async (
+      { get, set },
+      provider: SkillImportProvider,
+      onboardingImportKey: string | undefined,
+      signal: AbortSignal,
+    ) => {
+      signal.throwIfAborted();
       const session = get(session$);
       if (
         session &&
@@ -85,44 +122,16 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       ) {
         set(reloadImported$);
       } else {
-        set(credentials$, undefined);
-        // The opener and the prompt are separate consumers. Never leave a
-        // failed issuance looking like a credential still being prepared.
-        using _issuance = {
-          [Symbol.dispose]() {
-            if (
-              !signal.aborted &&
-              owner === get(skillImportOwner$) &&
-              get(credentials$) === undefined
-            ) {
-              set(credentials$, null);
-            }
-          },
-        };
-        const { body } = await accept(
-          get(apiClient$)(skillImportSessionsContract).create({
-            body: { provider, onboardingImportKey },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-        );
+        set(opening$, true);
+        await set(issue$, provider, onboardingImportKey, signal).finally(() => {
+          if (!signal.aborted) {
+            set(opening$, false);
+          }
+        });
         signal.throwIfAborted();
-        if (owner !== get(skillImportOwner$)) {
+        if (!get(session$)) {
           return;
         }
-        set(credentials$, {
-          owner,
-          provider,
-          onboardingImportKey,
-          id: body.sessionId,
-          expiresAt: Date.parse(body.expiresAt),
-          prompt: buildSkillImportPrompt({
-            ...body,
-            provider,
-            onboarding: onboardingImportKey !== undefined,
-          }),
-        });
       }
       set(
         setAblyInvalidationLoop$,
@@ -135,7 +144,7 @@ export function createSkillImportSignals(onCopied$?: Command<void, []>) {
       );
     },
   );
-  return { session$, imported$, copyPrompt$, start$ };
+  return { session$, preparing$, imported$, copyPrompt$, start$ };
 }
 
 export type SkillImportSignals = ReturnType<typeof createSkillImportSignals>;

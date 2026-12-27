@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -160,18 +156,6 @@ val ColorScheme.referenceStyle: SpanStyle
     // spacer can push a closing punctuation mark onto a line of its own at 200% scale.
     get() =
         SpanStyle(color = onPrimaryContainer, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
-
-@Composable
-fun WithReferenceSelectionColors(hasReferences: Boolean, content: @Composable () -> Unit) {
-    val native = LocalTextSelectionColors.current
-    // The default selection over PrimaryContainer drops text contrast below 4.5:1.
-    val selection =
-        if (hasReferences) {
-            val alpha = if (LocalOkouDarkMode.current) .20f else .30f
-            TextSelectionColors(native.handleColor, native.backgroundColor.copy(alpha = alpha))
-        } else native
-    CompositionLocalProvider(LocalTextSelectionColors provides selection, content = content)
-}
 
 // Selection paths can fill the rest of a line at a soft break. Use the occupied width of
 // each line in the isolated label, including RTL runs, and leave the line spacing clear.

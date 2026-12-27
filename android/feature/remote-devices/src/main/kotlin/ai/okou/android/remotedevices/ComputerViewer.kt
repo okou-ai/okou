@@ -15,6 +15,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.okouActionSkeleton
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberDestinationResumed
@@ -55,8 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,28 +112,47 @@ internal fun ComputerSessionActions(
     val modes = state.offeredSessions(device)
     if (modes.isEmpty()) return
     val ready = enabled && LocalDestinationInteractive.current && rememberDestinationResumed()
-    val button: @Composable (ComputerMode, Modifier) -> Unit = { mode, m ->
-        ComputerModeButton(
-            mode = mode,
-            filled = mode == ComputerMode.Desktop,
-            enabled = ready && state.sessionHost(device, mode) != null,
-            onClick = { onOpen(mode) },
-            modifier = m,
-        )
+    ComputerSessionLayout(modifier) { button ->
+        modes.forEach { mode ->
+            ComputerModeButton(
+                mode = mode,
+                enabled = ready && state.sessionHost(device, mode) != null,
+                onClick = { onOpen(mode) },
+                modifier = button,
+            )
+        }
     }
+}
+
+@Composable
+internal fun ComputerSessionSkeleton() {
+    ComputerSessionLayout(Modifier.clearAndSetSemantics {}) { button ->
+        val placeholder = button.okouActionSkeleton(OkouRadius.control)
+        for (mode in ComputerMode.entries) {
+            ComputerModeButton(mode, enabled = false, onClick = {}, modifier = placeholder)
+        }
+    }
+}
+
+@Composable
+private fun ComputerSessionLayout(
+    modifier: Modifier,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val layout = Modifier.testTag("computer-session-actions").then(modifier).fillMaxWidth()
     if (LocalDensity.current.fontScale > 1.3f) {
         Column(
-            modifier.fillMaxWidth(),
+            layout,
             verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            modes.forEach { button(it, Modifier.fillMaxWidth()) }
+            content(Modifier.fillMaxWidth())
         }
     } else {
         Row(
-            modifier.fillMaxWidth(),
+            layout,
             horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            modes.forEach { button(it, Modifier.weight(1f)) }
+            content(Modifier.weight(1f))
         }
     }
 }
@@ -379,12 +401,12 @@ internal fun ViewerConnecting(color: Color = MaterialTheme.colorScheme.onSurface
 @Composable
 private fun ComputerModeButton(
     mode: ComputerMode,
-    filled: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val filled = mode == ComputerMode.Desktop
     val container = if (filled) colors.onSurface else LocalOkouColors.current.floatingControl
     val content = if (filled) colors.surface else colors.onSurface
     Button(

@@ -11,6 +11,7 @@ import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -191,6 +193,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
+    @Config(shadows = [NoOpMagnifierShadow::class])
     fun tableDetailRendersStickyHeaderNullBlobAndNumbers() {
         val db =
             createDatabase(
@@ -215,11 +218,23 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
         compose.text("items").assertIsDisplayed()
         compose.text("4 columns · 2 rows").assertIsDisplayed()
-        compose.text("Alpha").assertIsDisplayed()
+        val textCell = compose.text("Alpha").assertIsDisplayed()
         compose.text("9.5").assertIsDisplayed()
         compose.onAllNodesWithText("NULL").assertCountEquals(2)
-        compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
-        compose.text("[BLOB, $blobSize]").assertIsDisplayed()
+        val nullCell = compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
+        val blobCell = compose.text("[BLOB, $blobSize]").assertIsDisplayed()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        fun checkCellColors(secondary: Color) {
+            assertEquals(secondary, nullCell.textLayout().layoutInput.style.color)
+            assertEquals(secondary, blobCell.textLayout().layoutInput.style.color)
+            assertEquals(colors.onSurface, textCell.textLayout().layoutInput.style.color)
+        }
+        checkCellColors(colors.onSurfaceVariant)
+        val point = nullCell.textLayout().getBoundingBox(1).center
+        nullCell.performTouchInput { longClick(point) }
+        checkCellColors(colors.onSurface)
+        nullCell.performTouchInput { click(point) }
+        checkCellColors(colors.onSurfaceVariant)
     }
 
     @Test
@@ -261,6 +276,57 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.tag("artifact_sqlite_object_broken_view").performClick()
         compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
         compose.text("No column details available").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 1.5f)
+    fun gridKeepsItsPositionWhenTheTruncationNoticeWraps() {
+        assertGridPositionAcrossRead(rowCount = 401, truncated = true)
+        val notice = compose.tag("artifact_sqlite_truncation_notice").assertIsDisplayed()
+        assertTrue(notice.textLayout().lineCount > 1)
+    }
+
+    @Test
+    fun schemaOnlyColumnDoesNotReserveANoticeAtTheCellLimit() {
+        assertGridPositionAcrossRead(rowCount = 400, truncated = false)
+        compose.tag("artifact_sqlite_truncation_notice").assertDoesNotExist()
+    }
+
+    private fun assertGridPositionAcrossRead(rowCount: Int, truncated: Boolean) {
+        // Ten stored columns fit 400 rows, even when virtual columns fill the schema.
+        val columns = List(10) { col("c$it") }
+        val schema =
+            SqliteSchemaObject(
+                "items",
+                SqliteObjectKind.Table,
+                columns + List(MAX_SQLITE_COLUMNS - columns.size) { col("computed$it") },
+                rowCount = rowCount,
+                hasMoreColumns = true,
+                storedColumnCount = columns.size,
+            )
+        val result = CompletableDeferred<SqliteTableReadResult>()
+        renderTableDetail(
+            temporary.newFile("pending.sqlite"),
+            schema,
+            readPage = { _, _ -> result.await() },
+        )
+        compose.awaitTag("artifact_sqlite_table_loading")
+        compose.text("Showing first", substring = true).assertDoesNotExist()
+        compose.tag("artifact_sqlite_copy_button").assertIsNotEnabled()
+        val loading =
+            compose
+                .onNodeWithTag("artifact_sqlite_loading_header", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+
+        val rows = List(400) { List(columns.size) { txt("x") } }
+        result.complete(
+            SqliteTableReadResult.Ready(tablePage(columns, rows, truncatedRows = truncated)),
+        )
+        compose.awaitTag("artifact_sqlite_table_header")
+        val loaded = compose.tag("artifact_sqlite_table_header").getUnclippedBoundsInRoot()
+        assertEquals(loading.top, loaded.top)
+        compose.tag("artifact_sqlite_copy_button").assertIsEnabled()
     }
 
     @Test

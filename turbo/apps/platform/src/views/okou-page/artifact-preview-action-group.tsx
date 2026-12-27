@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
-import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
+import { useGet, useLastLoadable } from "ccstate-react";
 import { cn } from "@okouai/ui";
 
-import { artifactPreviewDeletionScope } from "../../signals/artifact-deletion.ts";
 import { unresolvedArtifactPreviewAction$ } from "../../signals/artifact-preview-actions.ts";
 import {
   getArtifactShareScope,
@@ -13,7 +12,6 @@ import { getHostedSiteShareScope } from "../../signals/hosted-site-sharing.ts";
 import { isHostedSiteUrl } from "../../signals/chat-page/parse-body-blocks.ts";
 
 type ArtifactPreviewActionGroupProps = {
-  readonly artifactId?: string;
   readonly children: ReactNode;
   readonly metadataPending?: boolean;
   readonly shareAvailable: boolean;
@@ -36,7 +34,6 @@ function usePreviewActionPending(
 }
 
 export function ArtifactPreviewActionGroup({
-  artifactId,
   children,
   metadataPending,
   shareAvailable,
@@ -45,18 +42,10 @@ export function ArtifactPreviewActionGroup({
   surface,
   url,
 }: ArtifactPreviewActionGroupProps) {
-  const deletion = artifactPreviewDeletionScope(surface);
-  const deletionSession = useGet(deletion.session$);
-  const deletionIdentity = useLastResolved(deletion.identity$);
-  const ownershipPending = usePreviewActionPending(
-    artifactId !== undefined && deletionIdentity?.artifactId === artifactId
-      ? deletionSession?.detail$
-      : undefined,
-  );
   const sharing = getArtifactShareScope(surface);
-  const shareSession = useGet(sharing.session$);
+  const shareView = useGet(sharing.view$);
   const artifactSharePending = usePreviewActionPending(
-    shareSession?.source.url === url ? shareSession.details$ : undefined,
+    shareView?.source.url === url ? sharing.session.details$ : undefined,
   );
   const hostedSite = getHostedSiteShareScope(surface);
   const siteSession = useGet(hostedSite.session$);
@@ -69,10 +58,7 @@ export function ArtifactPreviewActionGroup({
       ? artifactSharePending
       : sharePending ||
         (!!shareUrl && isHostedSiteUrl(shareUrl) && sitePending));
-  const pending =
-    metadataPending ||
-    (artifactId !== undefined && ownershipPending) ||
-    sharingPending;
+  const pending = metadataPending || sharingPending;
 
   // Preview commands own requests; visibility only reflects their readiness.
   return (

@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -116,15 +117,17 @@ fun ColumnScope.BuiltInToolsPage(
         val locale = LocalConfiguration.current.locales[0].toLanguageTag()
         if (families == null) {
             if (startupReadFailed || state.catalog.initialFailure) SettingsReadError()
-            else
-                SettingsPlaceholder(
-                    stringResource(R.string.settings_data_tools),
-                    visible =
-                        rememberContentPresentationSkeleton(
-                            state.catalog.initialReadStartedAt,
-                            preparing = model == null,
-                        ),
+            else if (
+                rememberContentPresentationSkeleton(
+                    state.catalog.initialReadStartedAt,
+                    preparing = model == null,
                 )
+            ) {
+                val label = stringResource(R.string.settings_data_tools)
+                Box(Modifier.semantics { contentDescription = label }) {
+                    SettingsSwitchGroupPlaceholder(leading = true)
+                }
+            }
         } else {
             Box(Modifier.fillMaxWidth()) {
                 if (families.isNotEmpty())

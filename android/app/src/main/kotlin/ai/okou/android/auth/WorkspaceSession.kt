@@ -8,16 +8,10 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
-import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
-import ai.okou.android.api.generated.RunActivitySummaryStatus
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.artifacts.ArtifactWorkspaceResources
@@ -28,6 +22,7 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalChatComposerService
 import ai.okou.android.chat.CanonicalChatListService
+import ai.okou.android.chat.CanonicalConversationService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
 import ai.okou.android.chat.ChatComposerService
@@ -36,14 +31,8 @@ import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChromeProfileDiscovery
 import ai.okou.android.chat.ComposerWorkspaceFile
 import ai.okou.android.chat.ComputerChromeProfile
-import ai.okou.android.chat.ConversationFollowup
-import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.ConversationShareService
-import ai.okou.android.chat.HistoryBatch
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.ResponseFeedbackService
@@ -54,11 +43,7 @@ import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
-import ai.okou.android.chat.downloadChatArchive
 import ai.okou.android.chat.markdownTimeFormat
-import ai.okou.android.chat.readHistoryNdjson
-import ai.okou.android.chat.toHistoryBatch
-import ai.okou.android.chat.toHistoryPage
 import ai.okou.android.chat.workspaceSearchMessageExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -91,17 +76,17 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 interface WorkspaceSession :
     Closeable,
-    ChatHistoryWarmingService,
     PersonalInstructionsService,
     MemberPreferencesService,
     WorkspaceSettingsService,
     RealtimeService,
-    RunControlService,
     WorkspaceSearchService,
     AssistantRecoveryService {
     val chatList: ChatListService
     val artifacts: ArtifactService
     val composer: ChatComposerService
+    val conversation: RunControlService
+    val historyWarming: ChatHistoryWarmingService
     val conversationSharing: ConversationShareService?
         get() = null
 
@@ -235,10 +220,9 @@ class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
     private val hostVisibility: AppHostVisibilityTracker?,
-    override val responseFeedback: ResponseFeedbackService?,
+    responseFeedback: ResponseFeedbackService?,
 ) :
     WorkspaceSession,
-    ConversationShareService,
     WorkspaceSettingsService by core.settingsService,
     MemberPreferencesService by core.preferencesService,
     PersonalInstructionsService by core.instructionsService,
@@ -278,13 +262,6 @@ private constructor(
             api,
             workflowService::enableAutomationIfDisabled,
         )
-    }
-
-    override val conversationSharing: ConversationShareService
-        get() = this
-
-    override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
-        api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
 
     override val proactivePreferences: ProactivePreferencesService
@@ -370,6 +347,12 @@ private constructor(
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val chatList: ChatListService = CanonicalChatListService(api, transfers)
+    private val conversationService =
+        CanonicalConversationService(api, transfers, chatList, responseFeedback)
+    override val conversation: RunControlService = conversationService
+    override val historyWarming: ChatHistoryWarmingService = conversationService
+    override val conversationSharing: ConversationShareService = conversationService
+    override val conversationRunUsage: ConversationRunUsageService = conversationService
     private val browserServices =
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,
@@ -448,19 +431,6 @@ private constructor(
             onUploaded = artifacts::cacheUploadedVisual,
         )
 
-    override suspend fun createConversationShare(
-        threadId: String,
-        request: CreateConversationShareRequest,
-    ) = api.createConversationShare(threadId, request)
-
-    override suspend fun conversationShareVisibility(id: String) =
-        api.conversationShareVisibility(id)
-
-    override suspend fun updateConversationShareVisibility(
-        id: String,
-        request: UpdateConversationShareVisibilityRequest,
-    ) = api.updateConversationShareVisibility(id, request)
-
     override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
         val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
         return SearchArtifactPage(
@@ -508,58 +478,6 @@ private constructor(
             }
         }
     }
-
-    override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
-
-    override suspend fun historySnapshot(threadId: String) = api.historySnapshot(threadId)
-
-    override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch =
-        withContext(Dispatchers.Default) { api.historyCatchUp(cursors).toHistoryBatch() }
-
-    override suspend fun threadDetail(threadId: String) = api.threadDetail(threadId)
-
-    override suspend fun summarizeRunActivity(threadId: String, runId: String): String? {
-        val summary = api.summarizeRunActivity(threadId, runId)
-        if (summary.runId != runId) throw ApiFailure.IncompatibleResponse()
-        return summary.messages
-            .firstOrNull { it.text.isNotBlank() }
-            ?.text
-            .takeIf { summary.status == RunActivitySummaryStatus.AVAILABLE }
-    }
-
-    override suspend fun suggestFollowup(
-        threadId: String,
-        userEventId: String,
-    ): ConversationFollowup? {
-        val suggestion =
-            try {
-                api.suggestFollowup(threadId, userEventId)
-            } catch (refused: ApiFailure.Http) {
-                // An inaccessible thread or key has no follow-up. Authentication still fails.
-                if (refused.status == 403 || refused.status == 404) return null
-                throw refused
-            }
-        if (suggestion.status != FollowupSuggestionStatus.AVAILABLE) return null
-        val followup = suggestion.followup ?: return null
-        return ConversationFollowup(
-            followup.prompt,
-            when (followup.kind) {
-                FollowupSuggestionFollowupKind.TALK -> ConversationFollowupKind.Talk
-                FollowupSuggestionFollowupKind.GENERATE -> ConversationFollowupKind.Generate
-                FollowupSuggestionFollowupKind.WORKFLOW -> ConversationFollowupKind.Workflow
-                FollowupSuggestionFollowupKind.EMAIL -> ConversationFollowupKind.Email
-            },
-        )
-    }
-
-    override suspend fun markRead(threadId: String, throughEventId: String?) =
-        chatList.markRead(threadId, throughEventId)
-
-    override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage =
-        withContext(Dispatchers.Default) { api.historyRows(threadId, cursor).toHistoryPage() }
-
-    override suspend fun historyArchive(url: String): List<HistoryEvent> =
-        transfers.downloadChatArchive(url, ::readHistoryNdjson)
 
     override suspend fun organization(): Organization {
         val organization = api.organization()

@@ -2526,7 +2526,6 @@
       "deselectGroup": "Deseleccionar grupo de mensajes",
       "done": "Listo",
       "everyone": "Todos",
-      "linkCopied": "Enlace copiado",
       "linkCreated_one": "Enlace creado para {{count}} mensaje",
       "linkCreated_many": "Enlace creado para {{count}} mensajes",
       "linkCreated_other": "Enlace creado para {{count}} mensajes",
@@ -4527,6 +4526,26 @@
       "stepTwo": "Elige Añadir a la pantalla de inicio.",
       "title": "Instalar {{assistantName}}"
     }
+  },
+  "localAgent": {
+    "blocked": "Requiere atención",
+    "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
+    "create": "Nueva sesión",
+    "cwd": "Carpeta de trabajo",
+    "done": "Listo",
+    "empty": "Inicia una sesión o reanuda una desde el menú Agente.",
+    "end": "Finalizar sesión",
+    "error": "Error",
+    "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
+    "history": "Sesiones finalizadas",
+    "idle": "Inactivo",
+    "install": "Instala Codex, Claude Code o Antigravity en este equipo e inicia sesión.",
+    "name": "Nombre de la sesión",
+    "resume": "Reanudar {{name}}",
+    "start": "Iniciar sesión",
+    "title": "Agente",
+    "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
+    "working": "En curso"
   },
   "markdown": {
     "tableExport": {

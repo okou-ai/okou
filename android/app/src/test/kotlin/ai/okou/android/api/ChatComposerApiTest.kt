@@ -68,11 +68,11 @@ class ChatComposerApiTest {
         fixture: ComposerApiFixture,
         cursors: Map<String, HistoryCursor>,
     ) {
-        val caughtUp = fixture.workspace.historyCatchUp(cursors)
+        val caughtUp = fixture.workspace.historyWarming.historyCatchUp(cursors)
         assertEquals(cursors.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
         assertTrue(caughtUp.notFoundThreads.isEmpty())
         cursors.forEach { (id, cursor) ->
-            val page = fixture.workspace.historyRows(id, cursor)
+            val page = fixture.workspace.conversation.historyRows(id, cursor)
             assertTrue(page.rows.isEmpty())
             assertEquals(cursor, page.cursor)
             assertFalse(page.hasMore)
@@ -91,13 +91,13 @@ class ChatComposerApiTest {
             val other = input(thread, "Created conversation")
             fixture.service.sendInput(first)
             fixture.service.sendInput(other)
-            val initial = fixture.workspace.historyRows(CHAT_PERSONAL, HistoryCursor())
+            val initial = fixture.workspace.conversation.historyRows(CHAT_PERSONAL, HistoryCursor())
             assertEquals(listOf(first.clientEventId), initial.rows.map { it.id })
             val second = input(CHAT_PERSONAL, "Next message after the cursor")
             fixture.service.sendInput(second)
 
             val cursors = cold + (CHAT_PERSONAL to initial.cursor)
-            val batch = fixture.workspace.historyCatchUp(cursors)
+            val batch = fixture.workspace.historyWarming.historyCatchUp(cursors)
             val expected =
                 mapOf(
                     CHAT_PERSONAL to listOf(second.clientEventId),
@@ -106,12 +106,12 @@ class ChatComposerApiTest {
                 )
             assertEquals(expected, batch.events.mapValues { (_, rows) -> rows.map { it.id } })
             val tails = cursors.mapValues { (id, cursor) ->
-                val page = fixture.workspace.historyRows(id, cursor)
+                val page = fixture.workspace.conversation.historyRows(id, cursor)
                 assertEquals(batch.events.getValue(id), page.rows)
                 assertFalse(page.hasMore)
                 page.cursor
             }
-            val full = fixture.workspace.historyRows(CHAT_PERSONAL, HistoryCursor())
+            val full = fixture.workspace.conversation.historyRows(CHAT_PERSONAL, HistoryCursor())
             assertEquals(listOf(first.clientEventId, second.clientEventId), full.rows.map { it.id })
             for ((request, row) in
                 listOf(
@@ -148,7 +148,7 @@ class ChatComposerApiTest {
             fixture.chats.setHistoryEvents(seeded, automationRows)
 
             val cold = listOf(CHAT_PERSONAL, simulated, seeded).associateWith { HistoryCursor() }
-            val batch = fixture.workspace.historyCatchUp(cold)
+            val batch = fixture.workspace.historyWarming.historyCatchUp(cold)
             assertTrue(batch.notFoundThreads.isEmpty())
             val expected = listOf("input", "output", HISTORY_LAST_EVENT)
             assertEquals(expected, batch.events.getValue(CHAT_PERSONAL).map { it.id })
@@ -156,7 +156,7 @@ class ChatComposerApiTest {
             val expectedList = listOf(HISTORY_RUN, HISTORY_LAST_EVENT)
             assertEquals(expectedList, batch.events.getValue(seeded).map { it.id })
             val tails = cold.mapValues { (id, cursor) ->
-                val page = fixture.workspace.historyRows(id, cursor)
+                val page = fixture.workspace.conversation.historyRows(id, cursor)
                 assertEquals(batch.events.getValue(id), page.rows)
                 assertFalse(page.hasMore)
                 page.cursor
@@ -172,10 +172,13 @@ class ChatComposerApiTest {
             assertTrue(
                 fixture.workspace.conversationRunUsage.read(seeded, listOf(HISTORY_RUN)).isEmpty(),
             )
-            assertNull(fixture.workspace.summarizeRunActivity(seeded, HISTORY_RUN))
-            assertNull(fixture.workspace.suggestFollowup(seeded, HISTORY_RUN))
-            assertNull(fixture.workspace.threadDetail(seeded).lastReadAt)
-            assertEquals(CHAT_DATE, fixture.workspace.markRead(seeded, null).lastReadAt)
+            assertNull(fixture.workspace.conversation.summarizeRunActivity(seeded, HISTORY_RUN))
+            assertNull(fixture.workspace.conversation.suggestFollowup(seeded, HISTORY_RUN))
+            assertNull(fixture.workspace.conversation.threadDetail(seeded).lastReadAt)
+            assertEquals(
+                CHAT_DATE,
+                fixture.workspace.conversation.markRead(seeded, null).lastReadAt,
+            )
             assertEquals(1, fixture.chats.readRequests.get())
             val actualStatus = fixture.workspace.browserSessions.read(seeded).status
             assertEquals(BrowserSessionStatus.Stopped, actualStatus)

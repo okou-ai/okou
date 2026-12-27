@@ -458,10 +458,10 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
         }
         val snapshotStarts = mutableListOf<Long>()
         val service =
-            object : ConversationHistoryService by fixture.service {
+            object : ConversationHistoryService by fixture.service.conversation {
                 override suspend fun historySnapshot(threadId: String): HistorySnapshot {
                     snapshotStarts += testScheduler.currentTime
-                    return fixture.service.historySnapshot(threadId)
+                    return fixture.service.conversation.historySnapshot(threadId)
                 }
             }
         withHistoryModel(service, lease = openLease(scope = fixture.identity)) { model, lease ->
@@ -512,7 +512,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 GzipSink(compressed).buffer().use { it.writeUtf8("$wire\n") }
                 MockResponse().setHeader("Content-Encoding", "gzip").setBody(compressed)
             }
-            val result = ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+            val result =
+                ConversationHistorySync(fixture.service.conversation)
+                    .synchronize(CHAT_PERSONAL, null)
             assertEquals(listOf(HISTORY_LAST_EVENT), result.rows.map { it.id })
             assertEquals(Cursor(HISTORY_LAST_EVENT, 37), result.cursor)
             val requests = List(4) { fixture.server.requireRequest() }
@@ -533,7 +535,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             fixture.historyArchive = { MockResponse().setBody(wire) }
             assertThrows(ApiFailure.IncompatibleResponse::class.java) {
                 runBlocking {
-                    ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+                    ConversationHistorySync(fixture.service.conversation)
+                        .synchronize(CHAT_PERSONAL, null)
                 }
             }
         }
@@ -546,7 +549,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             fixture.stubSnapshot()
             fixture.historyArchive = { MockResponse().setBody("$wire\n") }
             val checkpoint =
-                ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
+                ConversationHistorySync(fixture.service.conversation)
+                    .synchronize(CHAT_PERSONAL, null)
             val root = temporary.newFolder()
             val first = cache(root)
             openLease(first, fixture.identity).saveHistory(checkpoint, 100)

@@ -13,6 +13,7 @@ import {
   supportsTunnelV3,
   supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
+  NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
   NODE_CHROME_CAPABILITY,
@@ -1035,6 +1036,7 @@ function supportsHostChrome(host: ComputerUseHostRow) {
 interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
+  readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
   readonly targetHostId: string;
@@ -1087,6 +1089,8 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
+      (params.localAgent &&
+        !host.supportedCapabilities.includes(NODE_AGENT_CAPABILITY)) ||
       (params.chrome && !supportsHostChrome(host)) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&

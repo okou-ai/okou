@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.12.181](https://github.com/okou-ai/okou/compare/host-worker-v1.12.180...host-worker-v1.12.181) (2026-12-27)
+
+
+### Bug Fixes
+
+* isolate hosted site delivery for each preview environment ([#60328](https://github.com/okou-ai/okou/issues/60328)) ([54dcc83](https://github.com/okou-ai/okou/commit/54dcc836b21e60fbf78228278e47167b4072ddd0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.113.0
+    * @okouai/core bumped to 8.1041.1
+    * @okouai/ui bumped to 1.38.8
+
 ## [1.12.180](https://github.com/okou-ai/okou/compare/host-worker-v1.12.179...host-worker-v1.12.180) (2026-12-27)
 
 

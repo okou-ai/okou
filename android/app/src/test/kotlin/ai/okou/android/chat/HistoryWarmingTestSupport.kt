@@ -119,7 +119,7 @@ internal fun withReadyChatListModel(
                             val (model, history) =
                                 owners.workspaceChats(
                                     api.service.chatList,
-                                    historyService(api.service),
+                                    historyService(api.service.conversation),
                                     lease,
                                     api.identity,
                                     allowed::get,
@@ -131,7 +131,7 @@ internal fun withReadyChatListModel(
                             jobs += history.viewModelScope.coroutineContext.job
                             val warming =
                                 owners.openHistoryWarming(
-                                    warmingService(api.service),
+                                    warmingService(api.service.historyWarming),
                                     lease,
                                     model,
                                     history,

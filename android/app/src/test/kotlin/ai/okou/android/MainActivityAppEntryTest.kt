@@ -52,6 +52,15 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         userId: String = "user-a",
     ) = forwardedEntry(AppEntryAction.OpenChat(userId, workspaceId, threadId))
 
+    private fun threadANotification(workspaceId: String) =
+        Intent(app, MainActivity::class.java).apply {
+            putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
+            putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, workspaceId)
+            putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_A)
+            putExtra(PushNotificationRenderer.EXTRA_RUN_ID, RUN_A)
+            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
+        }
+
     private fun withManualDestroyController(
         block: (ActivityController<MainActivity>, destroy: () -> Unit) -> Unit,
     ) {
@@ -216,6 +225,53 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                     widgetStore.threadIds() == listOf(THREAD_B)
             }
             assertNull(app.appEntries.pending.value)
+        }
+    }
+
+    @Test
+    fun replacingAChatDuringMembershipLookupAndActivationOpensOnlyTheLatestThread() {
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = testAuthenticationState(workspace = null)
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val memberships = SuspendGate()
+        val activation = SuspendGate()
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            memberships.hold()
+            auth.available
+        }
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, workspaceId ->
+            selections += workspaceId
+            activation.hold()
+            select(session, workspaceId)
+        }
+        app.chatServicesByWorkspace =
+            mapOf("org-b" to workspaceChatService(listOf(defaultThreadA(), defaultThreadB())))
+        completeOnExit(memberships.release, activation.release) {
+            withMainController(forwardedOpenChat(THREAD_MISSING, "org-b")) { activity, sendNewIntent
+                ->
+                waitMainIdle { memberships.started.isCompleted }
+                sendNewIntent(threadANotification("org-b"))
+                assertEquals(THREAD_A, app.notificationTaps.pending.value?.threadId)
+                assertTrue(selections.isEmpty())
+                memberships.release.complete(Unit)
+                waitMainIdle { activation.started.isCompleted }
+                sendNewIntent(forwardedOpenChat(THREAD_B, "org-b"))
+                assertEquals(
+                    SessionStage.LoadingWorkspace,
+                    activity.sessionModel().uiState.value.stage,
+                )
+                activation.release.complete(Unit)
+                waitMainText("Answer B", substring = true)
+                assertMissing("Answer A")
+                waitMainIdle { activity.readyWorkspaceId() == "org-b" }
+                assertAllNull(app.notificationTaps.pending.value, app.appEntries.pending.value)
+                assertEquals(1, reads)
+                assertEquals(listOf("org-b"), selections)
+            }
         }
     }
 
@@ -635,15 +691,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 app.incomingShares.submit(IncomingShare(text = "Stale share before notification"))
                 app.incomingShares.submit(IncomingShare(text = "Second stale share before notif"))
                 assertEquals(2, app.incomingShares.pending.value.size)
-                val notificationIntent =
-                    Intent(app, MainActivity::class.java).apply {
-                        putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
-                        putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "org-a")
-                        putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_A)
-                        putExtra(PushNotificationRenderer.EXTRA_RUN_ID, RUN_A)
-                        putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
-                    }
-                sendNewIntent(notificationIntent)
+                sendNewIntent(threadANotification("org-a"))
                 assertTrue(app.incomingShares.pending.value.isEmpty())
                 waitMainText("Answer A", substring = true)
             }

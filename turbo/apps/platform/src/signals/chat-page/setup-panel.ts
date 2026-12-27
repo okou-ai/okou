@@ -1,5 +1,11 @@
-import { nodePanel$ } from "../remote-node.ts";
-import { panelCollapsed$, panelOwnerKeys, isPanel } from "./panel-location.ts";
+import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
+import {
+  panelCollapsed$,
+  panelOwnerKeys,
+  isPanel,
+  panelSession$,
+  setPanelSession$,
+} from "./panel-location.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -8,11 +14,9 @@ import {
 import { libraryArtifactId$ } from "../artifacts-page/artifact-location.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { setupBrowserPanel$ } from "./browser-panel.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
-import { setAblyLoop$ } from "../realtime.ts";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -46,7 +50,10 @@ const setupThreadPanel$ = command(
 );
 
 function panelKind(id: keyof typeof panelOwnerKeys) {
-  return id === "dashboard" || id === "desktop" || id === "terminal"
+  return id === "dashboard" ||
+    id === "desktop" ||
+    id === "terminal" ||
+    id === "agent"
     ? "node"
     : id;
 }
@@ -88,21 +95,8 @@ const currentPanel$ = computed((get) => {
 });
 
 const resetPanelSignal$ = resetSignal();
-const session$ = state<{
-  key: string;
-  signal: AbortSignal;
-  selection: string;
-} | null>(null);
-export const panelSession$ = computed((get) => {
-  return get(session$);
-});
-const refreshLibraryPanel$ = command(async ({ set }, signal: AbortSignal) => {
-  set(artifactCatalogSidebar.reload$);
-  await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
-  return false;
-});
 export const stopPanel$ = command(({ get, set }) => {
-  if (get(session$)) {
+  if (get(panelSession$)) {
     set(resetPanelSignal$);
   }
   set(clearPanelThread$);
@@ -115,6 +109,10 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { kind, threadId, folder } = panel;
   if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
+  }
+  if (kind === "node") {
+    await set(nodePanel.setup$, signal);
+    return;
   }
   if (kind === "image") {
     await set(setupImagePanel$, signal);
@@ -141,18 +139,8 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return;
   }
-  const libraryId = get(libraryArtifactId$);
-  if (libraryId) {
-    set(
-      setAblyLoop$,
-      {
-        scope: "member",
-        topic: artifactChangedTopic,
-        loopCommand$: refreshLibraryPanel$,
-      },
-      signal,
-    );
-    await set(artifactCatalogSidebar.openArtifact$, libraryId, signal);
+  if (get(libraryArtifactId$)) {
+    await set(artifactCatalogSidebar.openArtifact$, signal);
     return;
   }
   if (kind === "chat" && threadId) {
@@ -162,8 +150,8 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 // A history navigation can also hide a desktop with active input.
 const releaseHiddenDesktop$ = command(({ get, set }) => {
-  const desktop = get(nodePanel$)?.desktop;
-  if (desktop && get(desktop.phase$) === "controlling") {
+  const { desktop } = nodePanel;
+  if (get(desktop.phase$) === "controlling") {
     set(desktop.toggle$);
   }
 });
@@ -173,7 +161,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     return;
   }
   const panel = get(currentPanel$);
-  const previous = get(session$);
+  const previous = get(panelSession$);
   if (!panel) {
     if (previous) {
       set(stopPanel$);
@@ -184,10 +172,19 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (get(panelCollapsed$)) {
     set(releaseHiddenDesktop$);
   }
+  const changed = previous?.key !== key;
+  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   const selection = JSON.stringify(
-    id === "image" ? get(imageLocation$)?.imageId : get(threadMailLocation$),
+    id === "agent"
+      ? get(panelSearchParams$).get("pnl_agentSession")
+      : id === "image"
+        ? get(imageLocation$)?.imageId
+        : get(threadMailLocation$),
   );
-  if (previous?.key === key && previous.selection === selection) {
+  if (panel.kind === "node") {
+    set(syncNodePanel$, previous?.selection !== selection, signal);
+  }
+  if (!changed && previous.selection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
     const thread = get(currentRightThread$);
     if (thread && !get(panelCollapsed$)) {
@@ -198,18 +195,16 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     }
     return;
   }
-  const changed = previous?.key !== key;
-  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
-  set(session$, { key, signal, selection });
+  set(setPanelSession$, { key, signal, selection });
   if (changed) {
     const libraryId = get(libraryArtifactId$);
     signal.addEventListener(
       "abort",
       () => {
-        if (get(session$)?.signal !== signal) {
+        if (get(panelSession$)?.signal !== signal) {
           return;
         }
-        set(session$, null);
+        set(setPanelSession$, null);
         if (libraryId) {
           // The panel is already aborting. Its workspace owns the reveal.
           set(artifactCatalogSidebar.close$, parent);

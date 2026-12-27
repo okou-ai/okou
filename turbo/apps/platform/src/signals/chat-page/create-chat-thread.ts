@@ -1467,6 +1467,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
+      set(registries.artifactCardSignals.subscribe$, signal);
       set(registries.threadConnectors.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
@@ -1700,8 +1701,6 @@ function createPagedEventResources({
     };
   });
   return {
-    artifactDetails,
-    artifactCardSignals,
     eventRenderResources$,
     ensureUserMessageDocuments$,
     ensureEventTrees$: trees.ensureEventTrees$,
@@ -2088,7 +2087,6 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
     markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
     imageNavigation: createThreadImageNavigationSignals(
@@ -2210,9 +2208,7 @@ interface RunTrackingDeps {
     | "agentActivity"
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
-    | "cardArtifactDetails"
     | "resourceCatalog"
-    | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
@@ -2601,29 +2597,12 @@ const onWorkflowsChanged$ = command(
   },
 );
 
-function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
-  const onArtifactCatalogChanged$ = command(({ set }) => {
-    set(messages.cardArtifactDetails.reload$);
-    set(messages.resourceCatalog.reload$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
-  });
-  const onArtifactsChanged$ = command(({ set }) => {
-    set(messages.resourceCatalog.reloadSelectedArtifactDetail$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
-  });
-  return { onArtifactCatalogChanged$, onArtifactsChanged$ };
-}
-
 function createRunTracking({
   threadId,
   messages,
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
 }: RunTrackingDeps) {
-  const artifactHandlers = createArtifactRealtimeHandlers(messages);
-
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
     detach(
@@ -2631,7 +2610,6 @@ function createRunTracking({
       Reason.Daemon,
       "Track thread agent activity",
     );
-    set(messages.cardArtifactDetails.reload$);
     await set(messages.setup$, signal);
     signal.throwIfAborted();
 
@@ -2644,9 +2622,9 @@ function createRunTracking({
         threadId,
         invalidations: {
           usage: [messages.reloadUsage$],
+          artifactCatalog: [messages.resourceCatalog.reload$],
         },
         handlers: {
-          ...artifactHandlers,
           onWorkflowsChanged$,
         },
       },

@@ -1,5 +1,8 @@
 import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./this-mac.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   Button,
@@ -35,10 +38,13 @@ import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import { usedPercent } from "../../signals/node-resources.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
-import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
-  nodePanel$,
-  type NodeSidebarSignals,
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "../../signals/remote-device-directory.ts";
+import {
+  nodePanel,
+  remotePanel$,
   type NodeTab,
 } from "../../signals/remote-node.ts";
 import { ResourceDetails } from "./node-resources.tsx";
@@ -46,15 +52,15 @@ import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
 
 function TerminalTab({
-  panel,
   active,
+  iconClass,
 }: {
-  readonly panel: NodeSidebarSignals;
+  readonly iconClass?: string;
   readonly active: boolean;
 }) {
   const { t } = useTranslation();
-  const { ids, id, titles, phase } = useGet(panel.terminal.terminalView$);
-  const send = useSet(panel.terminal.terminalAction$);
+  const { ids, id, titles, phase } = useGet(nodePanel.terminal.terminalView$);
+  const send = useSet(nodePanel.terminal.terminalAction$);
   const title = (key: string, index: number) => {
     return (
       titles?.[key]?.trim() ||
@@ -75,7 +81,7 @@ function TerminalTab({
       });
   const content = (
     <>
-      <SquareTerminal size={15} />
+      <SquareTerminal size={15} className={iconClass} />
       <span className="truncate" dir="auto">
         {label}
       </span>
@@ -147,26 +153,14 @@ function TerminalTab({
   );
 }
 
-function NodeStats({
-  signals,
-  resourceId,
-}: {
-  readonly signals: NodeSidebarSignals;
-  readonly resourceId?: string;
-}) {
+function NodeStats() {
   const { t } = useTranslation();
-  const { latency } = useGet(signals.terminal.terminalView$);
-  const mount = useSet(signals.dashboard.mountResources$);
-  const data = useGet(signals.dashboard.sample$);
+  const { latency } = useGet(nodePanel.terminal.terminalView$);
+  const data = useGet(nodePanel.dashboard.sample$);
   const rtt = data?.network?.rttMs;
   const ms = rtt === undefined ? latency : Math.round(rtt);
   return (
-    <div
-      key={resourceId}
-      ref={resourceId ? mount : undefined}
-      data-connection-id={resourceId}
-      className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground @md:gap-4"
-    >
+    <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground @md:gap-4">
       {ms !== undefined && (
         <span className="inline-flex items-center gap-1.5">
           <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -208,15 +202,13 @@ function NodeStats({
 
 function Dashboard({
   name,
-  signals,
   supported,
 }: {
-  readonly signals: NodeSidebarSignals["dashboard"];
   readonly name: string;
   readonly supported: boolean;
 }) {
   const { t } = useTranslation();
-  const data = useGet(signals.sample$);
+  const data = useGet(nodePanel.dashboard.sample$);
   return (
     <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
       {!supported || data === null ? (
@@ -237,33 +229,37 @@ function Dashboard({
 function useNode(connectionId: string) {
   const { t } = useTranslation();
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const device = devices?.find((item) => {
-    return item.connections.some((c) => {
-      return c.id === connectionId;
-    });
-  });
-  const connection = device?.connections.find((c) => {
-    return c.id === connectionId;
-  });
+  const enabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.LocalCodingAgents];
+  const { device, connection, agent } = terminalDevice(
+    devices,
+    connectionId,
+    enabled,
+  );
+  const mac = useGet(thisMac$);
   const { terminal, desktop } = getNodeCapabilities(
     device,
     connection,
     now(),
-    useGet(thisMac$),
+    mac,
   );
   const title =
     device?.displayName ??
     t(($) => {
       return $.remoteDevices.title;
     });
-  return { title, terminal, desktop, device, kind: connection?.kind };
+  return {
+    title,
+    terminal,
+    desktop,
+    agent,
+    device,
+    kind: connection?.kind,
+    native: mac !== undefined,
+  };
 }
-function usePopout(
-  tab: NodeTab,
-  connectionId: string,
-  panel: NodeSidebarSignals,
-) {
-  const session = useGet(panel.terminal.terminalView$).id;
+function usePopout(tab: NodeTab, connectionId: string) {
+  const session = useGet(nodePanel.terminal.terminalView$).id;
   return tab === "desktop"
     ? desktopHref(connectionId)
     : tab === "terminal"
@@ -278,59 +274,116 @@ interface SidebarProps {
 }
 
 export function RemoteNodeSidebar(props: SidebarProps) {
-  const panel = useGet(nodePanel$);
-  const native = useGet(thisMac$) !== undefined;
-  if (native && panel?.connectionId === props.connectionId) {
-    return <MacNodePanel key={panel.connectionId} {...props} panel={panel} />;
-  }
-  return panel?.connectionId === props.connectionId ? (
-    <NodePanel key={panel.connectionId} {...props} panel={panel} />
+  const target = useGet(remotePanel$);
+  return target?.connectionId === props.connectionId ? (
+    <NodePanel key={target.connectionId} {...props} />
   ) : null;
 }
 
-function NodeHeader({
-  node,
-  panel,
-  href,
-  onClose,
-}: {
-  readonly node: ReturnType<typeof useNode>;
-  readonly panel: NodeSidebarSignals;
-  readonly href?: string;
-  readonly onClose: () => void;
-}) {
-  const { kind, title, device } = node;
+function isNodeTab(value: unknown): value is NodeTab {
   return (
-    <header className={cn(panelHeaderClassName, "border-b-0")}>
-      {kind === "android" ? (
-        <Smartphone size={18} className="shrink-0" />
-      ) : (
-        <Laptop size={18} className="shrink-0" />
-      )}
-      <h2 title={title} className="truncate text-sm font-medium">
-        {title}
-      </h2>
-      <NodeStats
-        resourceId={device?.supportsResources ? device.id : undefined}
-        signals={panel}
-      />
-      <div className="ml-auto flex shrink-0">
-        <RemotePanelActions href={href} onClose={onClose} />
-      </div>
-    </header>
+    value === "dashboard" ||
+    value === "terminal" ||
+    value === "agent" ||
+    value === "desktop"
   );
 }
 
-function MacNodePanel({
-  panel,
+function NodeControls({
+  node,
+  tab,
   connectionId,
-  onClose,
-}: SidebarProps & { readonly panel: NodeSidebarSignals }) {
+}: {
+  readonly node: ReturnType<typeof useNode>;
+  readonly tab: NodeTab;
+  readonly connectionId: string;
+}) {
   const { t } = useTranslation();
-  const node = useNode(connectionId);
   const open = useSet(openMacViewer$);
-  const requested = useGet(panel.tab$);
-  if (requested === "terminal" || requested === "desktop") {
+  const { title, terminal, desktop, agent, native } = node;
+  const iconClass = agent ? "hidden @lg:block" : undefined;
+  return (
+    <div
+      className={cn(
+        "relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4",
+        native && "flex items-center gap-1",
+      )}
+    >
+      <TabsList
+        aria-label={title}
+        variant="plain"
+        className={cn(
+          "max-w-full justify-start overflow-x-auto [scrollbar-width:none]",
+          agent && "w-full justify-between @max-lg:[&>[role=tab]]:px-1.5",
+        )}
+      >
+        <TabsTrigger value="dashboard">
+          <Activity size={15} className={iconClass} />
+          <span className="truncate">
+            {t(($) => {
+              return $.remoteDevices.dashboard;
+            })}
+          </span>
+        </TabsTrigger>
+        {!native && terminal && (
+          <TerminalTab active={tab === "terminal"} iconClass={iconClass} />
+        )}
+        {!native && desktop && (
+          <TabsTrigger value="desktop">
+            <Monitor size={15} className={iconClass} />
+            {t(($) => {
+              return $.remoteDesktop.title;
+            })}
+          </TabsTrigger>
+        )}
+        {agent && <AgentTab active={tab === "agent"} />}
+      </TabsList>
+      {native && terminal && (
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() => {
+            open("terminal", connectionId);
+          }}
+        >
+          <SquareTerminal size={15} />
+          {t(($) => {
+            return $.webTerminal.title;
+          })}
+        </Button>
+      )}
+      {native && desktop && (
+        <Button
+          variant="quiet"
+          size="sm"
+          onClick={() => {
+            open("desktop", connectionId);
+          }}
+        >
+          <Monitor size={15} />
+          {t(($) => {
+            return $.remoteDesktop.title;
+          })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function NodePanel({ connectionId, onClose }: SidebarProps) {
+  const node = useNode(connectionId);
+  const { title, terminal, desktop, agent, device, kind, native } = node;
+  const cwd = useGet(nodePanel.cwd$);
+  const requested = useGet(nodePanel.tab$);
+  const agentOpen = useGet(nodePanel.agentOpen$);
+  const select = useSet(nodePanel.select$);
+  const supported = { dashboard: true, agent, desktop, terminal };
+  const tab = requested && supported[requested] ? requested : "dashboard";
+  const disconnect = useSet(nodePanel.disconnect$);
+  const terminalOpen = useGet(nodePanel.terminalOpen$);
+  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const href = usePopout(tab, connectionId);
+  if (native && (requested === "terminal" || requested === "desktop")) {
     return (
       <MacViewerPrompt
         action={requested}
@@ -341,148 +394,58 @@ function MacNodePanel({
   }
   return (
     <section
-      aria-label={node.title}
-      className={cn(panelSurfaceClassName, "@container")}
-    >
-      <NodeHeader node={node} panel={panel} onClose={onClose} />
-      <div className="flex items-center gap-1 border-b border-divider px-3 py-1">
-        <span className="mr-auto flex items-center gap-1 text-sm font-medium">
-          <Activity size={15} />
-          {t(($) => {
-            return $.remoteDevices.dashboard;
-          })}
-        </span>
-        {node.terminal && (
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              open("terminal", connectionId);
-            }}
-          >
-            <SquareTerminal size={15} />
-            {t(($) => {
-              return $.webTerminal.title;
-            })}
-          </Button>
-        )}
-        {node.desktop && (
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              open("desktop", connectionId);
-            }}
-          >
-            <Monitor size={15} />
-            {t(($) => {
-              return $.remoteDesktop.title;
-            })}
-          </Button>
-        )}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Dashboard
-          name={node.title}
-          signals={panel.dashboard}
-          supported={!!node.device?.supportsResources}
-        />
-      </div>
-    </section>
-  );
-}
-
-function NodePanel({
-  panel,
-  connectionId,
-  onClose,
-}: SidebarProps & { readonly panel: NodeSidebarSignals }) {
-  const { t } = useTranslation();
-  const node = useNode(connectionId);
-  const { title, terminal, desktop, device } = node;
-  const cwd = useGet(panel.cwd$);
-  const requested = useGet(panel.tab$);
-  const select = useSet(panel.select$);
-  const tab =
-    (requested === "desktop" && !desktop) ||
-    (requested === "terminal" && !terminal)
-      ? "dashboard"
-      : (requested ?? "dashboard");
-  const disconnect = useSet(panel.disconnect$);
-  const terminalOpen = useGet(panel.terminalOpen$);
-  const desktopOpen = useGet(panel.desktopOpen$);
-  const href = usePopout(tab, connectionId, panel);
-  return (
-    <section
       aria-label={title}
       className={cn(panelSurfaceClassName, "@container")}
     >
-      <NodeHeader node={node} panel={panel} href={href} onClose={onClose} />
+      <header className={cn(panelHeaderClassName, "border-b-0")}>
+        {kind === "android" ? (
+          <Smartphone size={18} className="shrink-0" />
+        ) : (
+          <Laptop size={18} className="shrink-0" />
+        )}
+        <h2 title={title} className="truncate text-sm font-medium">
+          {title}
+        </h2>
+        <NodeStats />
+        <div className="ml-auto flex shrink-0">
+          <RemotePanelActions href={href} onClose={onClose} />
+        </div>
+      </header>
       <Tabs
         value={tab}
         onValueChange={(next) => {
-          if (
-            next === "dashboard" ||
-            next === "terminal" ||
-            next === "desktop"
-          ) {
+          if (isNodeTab(next)) {
             select(next);
           }
         }}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4">
-          <TabsList
-            aria-label={title}
-            variant="plain"
-            className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
-          >
-            <TabsTrigger value="dashboard">
-              <Activity size={15} />
-              <span className="truncate">
-                {t(($) => {
-                  return $.remoteDevices.dashboard;
-                })}
-              </span>
-            </TabsTrigger>
-            {terminal && (
-              <TerminalTab panel={panel} active={tab === "terminal"} />
-            )}
-            {desktop && (
-              <TabsTrigger value="desktop">
-                <Monitor size={15} />
-                {t(($) => {
-                  return $.remoteDesktop.title;
-                })}
-              </TabsTrigger>
-            )}
-          </TabsList>
-        </div>
+        <NodeControls node={node} tab={tab} connectionId={connectionId} />
         <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
-          <Dashboard
-            name={title}
-            signals={panel.dashboard}
-            supported={!!device?.supportsResources}
-          />
+          <Dashboard name={title} supported={!!device?.supportsResources} />
         </TabsContent>
-        {terminal && terminalOpen && (
+        {agent && agentOpen && (
+          <TabsContent value="agent" className="min-h-0 flex-1">
+            <AgentPanel cwd={cwd} connectionId={connectionId} />
+          </TabsContent>
+        )}
+        {!native && terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
-              cwd={cwd}
               embedded
-              signals={panel.terminal}
+              signals={nodePanel.terminal}
               name={title}
               connectionId={connectionId}
               onClose={onClose}
             />
           </TabsContent>
         )}
-        {desktop && (desktopOpen || tab === "desktop") && (
+        {!native && desktop && (desktopOpen || tab === "desktop") && (
           <TabsContent value="desktop" keepMounted className="min-h-0 flex-1">
             <RemoteDesktop
               embedded
               connectionId={connectionId}
-              signals={panel.desktop}
+              signals={nodePanel.desktop}
               name={title}
               onClose={disconnect}
             />

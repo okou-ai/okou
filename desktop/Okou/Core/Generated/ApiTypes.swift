@@ -490,6 +490,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
 
       public let supportsTerminal: Bool?
+      public let supportsAgent: Bool?
       public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
@@ -498,6 +499,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public init(
         supportsTerminal: Bool? = nil,
+        supportsAgent: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
@@ -505,6 +507,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         lastSeenAt: String?
       ) {
         self.supportsTerminal = supportsTerminal
+        self.supportsAgent = supportsAgent
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
@@ -514,6 +517,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       private enum CodingKeys: String, CodingKey {
         case supportsTerminal = "supportsTerminal"
+        case supportsAgent = "supportsAgent"
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
@@ -524,6 +528,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         supportsTerminal = try container.decodeIfPresent(Bool.self, forKey: .supportsTerminal)
+        supportsAgent = try container.decodeIfPresent(Bool.self, forKey: .supportsAgent)
         supportsRemoteDesktop = try container.decodeIfPresent(
           Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
@@ -542,6 +547,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(supportsTerminal, forKey: .supportsTerminal)
+        try container.encodeIfPresent(supportsAgent, forKey: .supportsAgent)
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)

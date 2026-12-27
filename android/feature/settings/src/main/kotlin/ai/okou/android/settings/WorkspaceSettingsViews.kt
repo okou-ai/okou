@@ -10,8 +10,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -19,14 +17,13 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
+import ai.okou.android.SettingsSwitchRowPlaceholder
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.designsystem.components.listsandrows.OkouListItem
 import ai.okou.android.designsystem.components.listsandrows.OkouRowCheckmark
-import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
-import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUsageMeter
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -68,7 +65,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -682,40 +678,19 @@ fun SettingsPlaceholder(
     }
 }
 
-/**
- * One grouped row still loading, on the row's own parts and metrics: the leading graphic's 28 dp
- * slot when the row [leading]s with one, a title line and a supporting line. The row that arrives
- * takes the same place, so nothing moves.
- */
 @Composable
-internal fun SettingsRowPlaceholder(
-    modifier: Modifier = Modifier,
-    leading: Boolean = false,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    OkouListItem(
-        modifier = modifier.fillMaxWidth(),
-        leadingContent =
-            if (leading) {
-                {
-                    OkouRowLeading {
-                        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
-                    }
-                }
-            } else null,
-        supportingContent = {
-            OkouSkeletonLine(
-                MaterialTheme.typography.bodySmall.lineHeight,
-                Modifier.padding(top = OkouSpace.one),
-                Modifier.width(164.dp),
-            )
-        },
-        trailingContent = trailing,
-    ) {
-        OkouSkeletonLine(
-            MaterialTheme.typography.bodyLarge.lineHeight,
-            barModifier = Modifier.width(112.dp),
-        )
+internal fun SettingsSwitchGroupPlaceholder(leading: Boolean) {
+    SettingsGroup {
+        repeat(3) { index ->
+            if (index > 0) {
+                SettingsDivider(
+                    startInset =
+                        if (leading) OkouListDefaults.DividerInsetWithLeading
+                        else OkouListDefaults.DividerInset,
+                )
+            }
+            SettingsSwitchRowPlaceholder(leading = leading)
+        }
     }
 }
 

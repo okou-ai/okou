@@ -750,7 +750,8 @@ cap) above `16dp`-inset
   suggestion summaries, notes, inline reference titles, earlier replies, alt
   text, filenames) case-insensitively after IME commit; an empty field browses
   sent requests (labeling attachment/reference-only prompts by type).
-- Groups results by local calendar day newest-first (`Today`, `Yesterday`,
+- On Android, reserve the first date heading above the loading rows.
+- Group results by local calendar day newest-first (`Today`, `Yesterday`,
   localized month/day, year when different, trailing `Date unavailable`),
   showing local clock time in `bodySmall` and bolding matches. Empty states:
   `No messages to search` / `No matching messages`.
@@ -838,6 +839,8 @@ rules deliver here.
 
 ## Verification
 
+- On Android, check the first row of Find messages stays below the date
+  heading as history arrives, including with large text.
 - Check both avatar settings during first send, history loading,
   queued and streaming replies, completion, failure, stop and share selection.
   Check that dates and work summaries remain visible and the selection mark

@@ -199,6 +199,10 @@ pub(super) struct StreamGrant {
 }
 
 impl StreamGrant {
+    pub fn is_agent(&self) -> bool {
+        self.operation == "agent"
+    }
+
     pub fn matches(
         &self,
         host: &str,
@@ -212,7 +216,11 @@ impl StreamGrant {
             && self.sub == claims.sub
             && Some(self.eid.as_str()) == claims.endpoint_id.as_deref()
             && self.session_id == session
-            && Service::Control.operation(&self.operation) == Some(scope)
+            && (if self.is_agent() {
+                scope == SCOPE_TERMINAL
+            } else {
+                Service::Control.operation(&self.operation) == Some(scope)
+            })
             && claims.access_version.as_ref().is_some_and(|current| {
                 current.generation == self.access_version.generation
                     && current.member_id == self.access_version.member_id

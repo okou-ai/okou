@@ -117,6 +117,10 @@ shared row never gets local controls. The active workspace is implicit.
 
 #### File access on this phone
 
+- While reading folders, show the grouped folder layout and reserve the
+  bottom action area. Keep the chevron slot at the end of each row and
+  move the access value below the folder source on narrow cards or at
+  large text sizes, just as in the loaded list.
 - Open **File access** from the local phone detail. Use the grouped settings
   page and standard Back action. For an empty list, show the Okou carrying a
   folder illustration, a brief explanation and **Add folder**. With folders,
@@ -287,7 +291,7 @@ search query is empty: a Material filled card at the large (`20dp`) radius in
   a `TonalFill` card at the `16dp` chat radius, a muted `16dp` `clock` glyph,
   and one `bodySmall` muted sentence, never a colored fill:
   `All cloud computers are busy. New messages wait until a slot opens.`
-- **Manage limit** is an ink (`OnSurface`) text action, never amber.
+- **Manage limit** uses the shared [text button](../shared/components.md#tool-directories-and-actions) style.
 - **My active chats:** List the current member’s locally synchronized running
   chats below the Cloud Computers card (staying visible even while cloud
   concurrency is loading or failed) with the count beside the heading. Each
@@ -339,6 +343,11 @@ probes.
 ### Platform differences (Computer detail)
 
 - **Android:**
+  - Show the loading picture, name, status and session action area in the
+    same inset card as the computer identity. Reserve one line for the name
+    and one for the status badge, including its dot. Measure both session
+    buttons at the current text size, including when they stack.
+    Keep their labels and actions hidden until the computer is available.
   - Full screen on phone with
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
     right pane on wide two-pane layouts with `Select a computer` placeholder
@@ -506,6 +515,10 @@ iOS, outdated computers surface the Help card message
 
 ## Verification
 
+- On Android, check the computer picture keeps its position on cold opens in
+  both pane sizes. With large text, check that a one-line name and status
+  keep the stacked Desktop and Terminal actions in place. Check folder
+  loading gives way to the list or empty state.
 - Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
@@ -561,7 +574,7 @@ iOS, outdated computers surface the Help card message
   pause cleanup), `New chat`, rotation while editing name or sharing audience,
   remote/manual software updates, `Sharing` expansion-only reverification,
   `Rename computer`, `Delete computer`, and `320dp` / `200%` / light & dark /
-  RTL layouts (no amber outside a primary commit, green online dot, centered
+  RTL layouts (accented `Manage limit`, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →
   `Computers` entry, offline `Check connection` /

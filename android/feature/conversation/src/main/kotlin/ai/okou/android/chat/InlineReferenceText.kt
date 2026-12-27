@@ -169,67 +169,65 @@ internal fun InlineUserText(
         }
     val modifier =
         Modifier.semantics { text = readable }.referenceDecoration(marks.values, colors) { layout }
-    WithReferenceSelectionColors(marks.isNotEmpty() || hasUrls) {
-        if (navigation == null || targets.all { it.isEmpty() }) {
-            Text(
-                visual,
-                modifier,
-                style = style,
-                color = foreground,
-                onTextLayout = { layout = it },
-            )
-            return@WithReferenceSelectionColors
-        }
-        val focus = remember { FocusRequester() }
-        val input = LocalInputModeManager.current
-        val manager = LocalFocusManager.current
-        val restore = navigation.actions.links.restoreKey
-        if (restore != null) {
-            LaunchedWhenInteractive(restore, targets) {
-                val index = targets.flatten().indexOfFirst { it.key == restore }
-                if (index < 0) return@LaunchedWhenInteractive
-                if (input.inputMode == InputMode.Keyboard && focus.requestFocus()) {
-                    for (step in 0 until index) {
-                        if (!manager.moveFocus(FocusDirection.Next)) break
-                    }
-                }
-                navigation.actions.links.restored()
-            }
-        }
-        // Compose's link children consume down before SelectionContainer can start a
-        // long press. Keep native keyboard targets and TalkBack's readable links.
-        val touch = input.inputMode == InputMode.Touch
-        val selectable =
-            if (touch)
-                remember(visual) {
-                    visual.flatMapAnnotations {
-                        if (it.item is LinkAnnotation) emptyList() else listOf(it)
-                    }
-                }
-            else visual
-        val interaction =
-            if (touch) modifier.userLinkTaps(visual) { layout }
-            else
-                modifier.conversationLinkFocus(focus, interactive, style, colors.onSurface) {
-                    layout
-                }
-        // An expanded link hit box can cover a word on the previous or following line.
-        val config = LocalViewConfiguration.current
-        val inlineConfig =
-            remember(config) {
-                object : ViewConfiguration by config {
-                    override val minimumTouchTargetSize = DpSize.Zero
+    if (navigation == null || targets.all { it.isEmpty() }) {
+        Text(
+            visual,
+            modifier,
+            style = style,
+            color = foreground,
+            onTextLayout = { layout = it },
+        )
+        return
+    }
+    val focus = remember { FocusRequester() }
+    val input = LocalInputModeManager.current
+    val manager = LocalFocusManager.current
+    val restore = navigation.actions.links.restoreKey
+    if (restore != null) {
+        LaunchedWhenInteractive(restore, targets) {
+            val index = targets.flatten().indexOfFirst { it.key == restore }
+            if (index < 0) return@LaunchedWhenInteractive
+            if (input.inputMode == InputMode.Keyboard && focus.requestFocus()) {
+                for (step in 0 until index) {
+                    if (!manager.moveFocus(FocusDirection.Next)) break
                 }
             }
-        CompositionLocalProvider(LocalViewConfiguration provides inlineConfig) {
-            Text(
-                selectable,
-                interaction,
-                style = style,
-                color = if (hasUrls && !navigation.selecting) colors.tertiary else foreground,
-                onTextLayout = { layout = it },
-            )
+            navigation.actions.links.restored()
         }
+    }
+    // Compose's link children consume down before SelectionContainer can start a
+    // long press. Keep native keyboard targets and TalkBack's readable links.
+    val touch = input.inputMode == InputMode.Touch
+    val selectable =
+        if (touch)
+            remember(visual) {
+                visual.flatMapAnnotations {
+                    if (it.item is LinkAnnotation) emptyList() else listOf(it)
+                }
+            }
+        else visual
+    val interaction =
+        if (touch) modifier.userLinkTaps(visual) { layout }
+        else
+            modifier.conversationLinkFocus(focus, interactive, style, colors.onSurface) {
+                layout
+            }
+    // An expanded link hit box can cover a word on the previous or following line.
+    val config = LocalViewConfiguration.current
+    val inlineConfig =
+        remember(config) {
+            object : ViewConfiguration by config {
+                override val minimumTouchTargetSize = DpSize.Zero
+            }
+        }
+    CompositionLocalProvider(LocalViewConfiguration provides inlineConfig) {
+        Text(
+            selectable,
+            interaction,
+            style = style,
+            color = if (hasUrls && !navigation.selecting) colors.tertiary else foreground,
+            onTextLayout = { layout = it },
+        )
     }
 }
 

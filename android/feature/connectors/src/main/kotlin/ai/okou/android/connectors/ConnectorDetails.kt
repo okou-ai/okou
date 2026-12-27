@@ -6,12 +6,14 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedback
@@ -35,6 +37,7 @@ import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
@@ -47,6 +50,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouActionSkeleton
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
@@ -69,6 +73,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
@@ -84,6 +89,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -93,6 +99,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -138,11 +145,21 @@ fun ConnectorDetails(
     val topPadding = workspaceDetailTopPadding(wide)
     val detailSnackbar = remember { SnackbarHostState() }
     WorkspaceFeedbackTimeout(detailSnackbar)
+    val accountContent = state.selectedAccountContent
+    val hasAccountContent = accountContent != null
+    val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
+    val awaitingAction =
+        if (detail == null) detailFailure == null && startupRecovery == null
+        else hasMethod && !hasAccountContent && state.accounts.failure == null
+    // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
-        entry == null &&
-            detailFailure == null &&
-            startupRecovery == null &&
-            rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
+        awaitingAction &&
+            rememberContentPresentationSkeleton(
+                startedAt =
+                    if (detail == null) state.detail.startedAt else state.accounts.startedAt,
+                preparing = model == null,
+                readScope = state.target,
+            )
     if (model == null) {
         Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
             if (!wide && onBack != null) {
@@ -159,18 +176,14 @@ fun ConnectorDetails(
                 inset = inset,
                 topPadding = topPadding,
                 startupRecovery = startupRecovery,
-                showSkeleton = showSkeleton,
+                showSkeleton = entry == null && showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
         }
         return
     }
-    val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
-    val hasAccountContent = accountContent != null
-    val showsAddAccount =
-        hasAccountContent &&
-            (detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true)
+    val showsAddAccount = hasAccountContent && hasMethod
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
     val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
@@ -523,11 +536,7 @@ fun ConnectorDetails(
                         // what the connector does, then Connect (or Add account) and Permissions.
                         OkouSurfaceCard {
                             Box(Modifier.fillMaxWidth()) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(OkouSpace.xl),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-                                ) {
+                                ConnectorHeroContent {
                                     ConnectorVisualIcon(entry.visual)
                                     Column(
                                         Modifier.fillMaxWidth(),
@@ -577,28 +586,20 @@ fun ConnectorDetails(
                                         )
                                     }
                                     val showsAccountAction = accountsLoaded && showsAddAccount
-                                    if (showsAccountAction || showsPermissions) {
+                                    if (showsAccountAction || showsPermissions || awaitingAction) {
                                         ConnectorHeroActions { buttonModifier ->
-                                            if (showsAccountAction) {
-                                                val first = accounts.isEmpty()
-                                                OkouActionButton(
-                                                    stringResource(
-                                                        if (first) R.string.connector_connect_button
-                                                        else R.string.connector_add,
-                                                    ),
+                                            if (awaitingAction) {
+                                                ConnectorActionSkeleton(
+                                                    buttonModifier,
+                                                    visible = showSkeleton,
+                                                )
+                                            } else if (showsAccountAction) {
+                                                ConnectorHeroAccountButton(
+                                                    first = accounts.isEmpty(),
                                                     onClick = addAccount,
                                                     modifier =
                                                         buttonModifier.focusRequester(addFocus),
                                                     enabled = canModify,
-                                                    treatment =
-                                                        if (first) OkouActionTreatment.Primary
-                                                        else OkouActionTreatment.Outline,
-                                                    leadingIcon = {
-                                                        ConnectorButtonIcon(
-                                                            if (first) UiR.drawable.okou_ic_plug
-                                                            else UiR.drawable.okou_ic_add,
-                                                        )
-                                                    },
                                                 )
                                             }
                                             if (showsPermissions) {
@@ -1298,26 +1299,85 @@ private fun CustomConnectorDeleteDialog(
     }
 }
 
-/** The hero card's outline while the connector loads: tile, name and one line of description. */
+@Composable
+private fun ConnectorHeroContent(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(OkouSpace.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ConnectorActionSkeleton(modifier: Modifier, visible: Boolean = true) {
+    Box(modifier.clearAndSetSemantics {}, propagateMinConstraints = true) {
+        ConnectorHeroAccountButton(
+            first = true,
+            onClick = {},
+            enabled = false,
+            modifier =
+                if (visible) Modifier.okouActionSkeleton().testTag("connector-account-skeleton")
+                else Modifier.drawWithContent {},
+        )
+    }
+}
+
+@Composable
+private fun ConnectorHeroAccountButton(
+    first: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        treatment = if (first) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
+    ) {
+        // Reserve both localized labels, keeping each icon centered with its own text.
+        Box(contentAlignment = Alignment.Center) {
+            ConnectorAccountLabel(!first, Modifier.clearAndSetSemantics {}.drawWithContent {})
+            ConnectorAccountLabel(first)
+        }
+    }
+}
+
+@Composable
+private fun ConnectorAccountLabel(first: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OkouButtonDefaults.IconSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConnectorButtonIcon(if (first) UiR.drawable.okou_ic_plug else UiR.drawable.okou_ic_add)
+        Text(
+            stringResource(
+                if (first) R.string.connector_connect_button else R.string.connector_add,
+            ),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 @Composable
 private fun ConnectorDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.connector_loading)
     val tile = OkouControl.logoTileLarge
     OkouSurfaceCard(modifier.semantics { contentDescription = label }) {
-        Column(
-            Modifier.fillMaxWidth().padding(OkouSpace.xl),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-        ) {
+        ConnectorHeroContent {
             OkouSkeletonBlock(Modifier.size(tile), cornerRadius = tile * 0.27f)
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             ) {
-                OkouSkeletonBlock(Modifier.widthIn(max = 160.dp).fillMaxWidth().height(20.dp))
-                OkouSkeletonBlock(Modifier.widthIn(max = 240.dp).fillMaxWidth().height(14.dp))
+                OkouSkeletonLine(okouTitle3(GeistFontFamily).lineHeight, Modifier.width(160.dp))
+                OkouSkeletonLine(connectorFeedbackType().lineHeight, Modifier.width(240.dp))
             }
+            ConnectorHeroActions { ConnectorActionSkeleton(it) }
         }
     }
 }

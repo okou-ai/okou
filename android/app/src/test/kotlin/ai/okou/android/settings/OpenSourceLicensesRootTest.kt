@@ -164,9 +164,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
 
     private fun awaitSearch(): SemanticsNodeInteraction {
         val label = compose.activity.getString(SettingsR.string.settings_licenses_search)
-        waitMainIdle {
-            hasAny(hasContentDescription(label))
-        }
+        waitMainNode(hasContentDescription(label) and isEnabled())
         return desc(label)
     }
 }

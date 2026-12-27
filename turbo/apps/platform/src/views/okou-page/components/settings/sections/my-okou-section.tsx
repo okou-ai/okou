@@ -1,4 +1,4 @@
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
@@ -67,12 +67,12 @@ export function MyOkouSection() {
 }
 
 function InstructionsSection() {
-  const signals = useLoadable(myOkouSignals$);
+  const signals = useGet(myOkouSignals$);
 
   return (
     <section>
-      {signals.state === "hasData" ? (
-        <PersonalInstructions signals={signals.data} />
+      {signals ? (
+        <PersonalInstructions signals={signals} />
       ) : (
         <LoadingInstructions />
       )}

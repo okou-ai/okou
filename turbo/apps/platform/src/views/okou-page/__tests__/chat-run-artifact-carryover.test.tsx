@@ -8,6 +8,7 @@ import {
   queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import {
+  artifactRun,
   mockArtifactConversation,
   NAVIGATION_ARTIFACT_THREAD_ID,
 } from "./chat-navigation-artifact-test-helpers.ts";
@@ -21,6 +22,15 @@ import {
 } from "./run-output-history-fixtures.ts";
 const context = testContext();
 const summary = "The field review is complete.";
+const report = artifactRun({
+  fileId: crypto.randomUUID(),
+  filename: "soundings.pdf",
+  contentType: "application/pdf",
+  url: reportUrl,
+});
+function reportRuns() {
+  return [report];
+}
 async function enterRun(
   options: Parameters<typeof mockArtifactConversation>[1],
 ) {
@@ -34,6 +44,7 @@ async function enterRun(
 test("chat-run-artifact-carryover-001 the final actions carry the historical report while its source stays folded", async () => {
   await enterRun({
     catalog: [],
+    artifactRuns: reportRuns,
     chatEvents: surveyOutputs([
       "Received soundings",
       "[Report](" + reportUrl + ")",
@@ -170,7 +181,11 @@ test("chat-run-history-preview-003 completed history renders its formatted findi
     "[Download soundings](" + reportUrl + ")",
     "The survey is complete",
   ]);
-  mockArtifactConversation(context, { catalog: [], chatEvents });
+  mockArtifactConversation(context, {
+    catalog: [],
+    chatEvents,
+    artifactRuns: reportRuns,
+  });
   await setupPage({
     context,
     host: "app.okou.ai",

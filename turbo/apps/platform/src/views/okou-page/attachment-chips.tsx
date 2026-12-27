@@ -1,11 +1,14 @@
-import { useAttachmentLink } from "./attachment-link.ts";
+import {
+  useAttachmentLink,
+  useOpenAttachmentPreview,
+} from "./attachment-link.ts";
 import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import { attachmentOpenLabel } from "./attachment-preview.tsx";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
-import { ArtifactDeleteButton } from "./artifact-deletion.tsx";
+import { ArtifactLightboxFavoriteMenu } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import {
   ArtifactPreviewCloseButton,
@@ -48,7 +51,6 @@ import {
   attachmentLightboxImageCanvasSignals,
   lightboxUrl$,
   lightboxDialogFullscreen$,
-  openAttachmentLightbox$,
   openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
   type AttachmentLightboxState,
@@ -339,7 +341,6 @@ function ArtifactPreviewDialogActions({
     <div className="flex shrink-0 items-center gap-1">
       <ArtifactPreviewActionGroup
         key={preview.url}
-        artifactId={artifact?.artifactId}
         metadataPending={actionsPending}
         shareAvailable={showShare}
         sharePending={share.state === "loading"}
@@ -379,13 +380,7 @@ function ArtifactPreviewDialogActions({
           }
           url={preview.url}
         />
-        <ArtifactDeleteButton
-          artifactId={artifact?.artifactId}
-          favoriteUrl={preview.url}
-          origin={{ kind: "preview-dialog" }}
-          iconSize={18}
-          menu
-        />
+        <ArtifactLightboxFavoriteMenu url={preview.url} />
         <ArtifactActionSeparator />
         {showSplitView && (
           <ArtifactDialogSplitViewButton onClick={openInSplitView} />
@@ -579,7 +574,7 @@ export function FileAttachmentChip({
 }) {
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
-  const open = useSet(openAttachmentLightbox$);
+  const open = useOpenAttachmentPreview();
   const viewSignal = useViewSignal();
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
@@ -624,7 +619,6 @@ export function FileAttachmentChip({
     };
     open(
       isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
-      viewSignal,
     );
   }
   const link = useAttachmentLink(
@@ -856,14 +850,13 @@ function AttachmentChip({
   attachment: ChatAttachment;
   onRemove: () => void;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
   const uploadPercent = useGet(attachment.uploadPercent$);
   const preview = useLastResolved(attachment.preview$) ?? null;
   const uploading = infoLoadable.state === "loading";
   const url = preview?.url;
-  const openAttachmentPreview = useSet(openAttachmentLightbox$);
+  const openAttachmentPreview = useOpenAttachmentPreview();
   const isImage = attachment.contentType.startsWith("image/");
   const isVideo = attachment.contentType.startsWith("video/");
   if (
@@ -895,7 +888,6 @@ function AttachmentChip({
               isVideo
                 ? { ...input, kind: "video" }
                 : { ...input, kind: "image" },
-              viewSignal,
             );
           }}
           url={url}

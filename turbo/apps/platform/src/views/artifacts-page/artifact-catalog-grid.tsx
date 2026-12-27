@@ -38,7 +38,7 @@ function ArtifactCatalogCard({
       }}
       className="group flex w-full min-w-0 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-surface"
     >
-      <ArtifactCatalogCover artifact={artifact} />
+      <ArtifactCatalogCover artifact={artifact} covers$={artifact.covers$} />
       <span className="flex min-w-0 shrink-0 w-full flex-col gap-1 px-1 pt-3">
         <span className="min-w-0 truncate text-sm leading-5 text-foreground font-medium">
           {artifact.title}

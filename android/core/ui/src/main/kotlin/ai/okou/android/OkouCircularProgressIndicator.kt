@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Material's indeterminate circular indicator, themed as iOS's muted system spinner:
- * `muted-foreground` (`onSurfaceVariant`) by default, since `primary` is ink. With reduced motion
- * or an inactive lifecycle it holds still as a three-quarter arc.
+ * `muted-foreground` (`onSurfaceVariant`) by default. With reduced motion or an inactive lifecycle
+ * it holds still as a three-quarter arc.
  */
 @Composable
 fun OkouCircularProgressIndicator(

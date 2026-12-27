@@ -1,3 +1,4 @@
+import type { CatalogArtifactDetail } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ArtifactPreviewKind } from "../../signals/chat-page/thread-panel.ts";
 import {
@@ -14,6 +15,7 @@ import {
   artifactTitleSubtitle,
   artifactFallbackSubtitle,
   hostedSiteLink,
+  hostedSiteSubtitle,
   type ArtifactTitleLink,
 } from "./artifact-display.ts";
 
@@ -21,9 +23,20 @@ export function useArtifactTitle(
   kind: ArtifactPreviewKind,
   filename: string,
   file?: ChatThreadArtifactFile,
+  site?: CatalogArtifactDetail,
 ) {
   const bytes = useGet(byteFormats$);
   const generatedTime = useGet(monthDayTimeFormat$);
+  if (site?.kind === "hosted-site") {
+    return {
+      title: site.title,
+      subtitle: hostedSiteSubtitle(
+        { aliasUrl: site.aliasUrl, createdAt: site.updatedAt },
+        generatedTime,
+      ),
+      titleLink: hostedSiteLink(site.aliasUrl),
+    };
+  }
   return {
     title: file?.title ?? filename,
     subtitle: file

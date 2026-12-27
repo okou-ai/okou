@@ -235,7 +235,11 @@ test("chat-hosted-site-url-004 follows both saved addresses through the preview 
   const resources = await openResources();
   const row = (await within(resources).findByText(title)).closest("li")!;
   const clipboard = context.mocks.browser.clipboardWriteText();
-  click(getNamedButton("Copy link", row));
+  const copy = getNamedButton("Copy link", row);
+  await waitFor(() => {
+    expect(copy).toBeEnabled();
+  });
+  click(copy);
   await waitFor(() => {
     expect(clipboard.writes).toStrictEqual([address("final-site")]);
   });

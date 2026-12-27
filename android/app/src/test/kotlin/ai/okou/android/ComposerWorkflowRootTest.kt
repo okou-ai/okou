@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.composer.R as ComposerR
 import android.view.KeyEvent
 import android.view.View
@@ -360,7 +361,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionPopup).assertDoesNotExist()
         input.replaceTextAndExpect("@pers") { waitExists(mentionPersonal, 8_000) }
         tag(POPUP_TAG).assertDoesNotExist()
-        text("No messages yet").performTouchInput { click() }
+        awaitLabel("No messages yet").performTouchInput { click() }
         node(mentionPopup).assertDoesNotExist()
         input.assertTextContains("@pers")
     }
@@ -546,15 +547,17 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         assertTrue(text.text.contains("Project"))
         assertTrue(text.text.contains("Chat"))
         val span = text.spanStyles.single { it.start == 0 && it.end == text.length - 1 }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
+        val colors = okouColors(dark)
         assertEquals(Color.Unspecified, span.item.background)
-        assertEquals(colors.onPrimaryContainer, span.item.color)
+        assertEquals(colors.scheme.onPrimaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)
-        val fill = colors.primaryContainer
-        assertTrue(input.pixels().containsColor(fill, tolerance = .01f))
+        val fill = colors.scheme.primaryContainer
+        val selected = colors.textSelection.backgroundColor.compositeOver(fill)
+        val before = input.pixels()
+        assertTrue(before.containsColor(fill, tolerance = .01f))
         input.performTextInputSelection(TextRange(0, "@Project chat ".length))
-        val selected = colors.primary.copy(alpha = if (dark) .20f else .30f).compositeOver(fill)
-        assertTrue(input.pixels().containsColor(selected, tolerance = .01f))
+        val after = input.pixels()
+        assertTrue(after.countColor(selected, .01f) > before.countColor(selected, .01f))
         val ink = span.item.color.luminance()
         val background = selected.luminance()
         val contrast = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)

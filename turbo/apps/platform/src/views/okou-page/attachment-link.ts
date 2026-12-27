@@ -1,3 +1,4 @@
+import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { classifyMessageArtifact } from "@okouai/api-contracts/validators/message-artifact";
 import { isArtifactPreviewSupported } from "../../signals/chat-page/artifact-card-signals.ts";
@@ -12,6 +13,14 @@ import { artifactPaywallLocked$ } from "../../signals/okou-page/artifact-paywall
 import { activateAttachmentLink$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+
+export function useOpenAttachmentPreview() {
+  const open = useSet(openAttachmentLightbox$);
+  const signal = useViewSignal();
+  return (input: Parameters<typeof open>[0]) => {
+    detach(open(input, signal), Reason.DomCallback);
+  };
+}
 
 interface Attachment {
   readonly url: string;

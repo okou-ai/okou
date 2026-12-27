@@ -1,9 +1,9 @@
 package ai.okou.android.web
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.OkouActivityTheme
 import ai.okou.android.OkouApplication
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.enableOkouEdgeToEdge
@@ -15,7 +15,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,9 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -119,16 +116,8 @@ class AuthenticatedWebActivity : AppCompatActivity() {
             LaunchedEffect(sessionValid) {
                 if (!sessionValid) finish()
             }
-            val systemDark = isSystemInDarkTheme()
-            val dark = request.themeMode.resolveDark(systemDark)
-            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
-            OkouTheme(dark, request.colorPalette) {
-                val colors = MaterialTheme.colorScheme
-                val windowBackground = colors.background.toArgb()
-                LaunchedEffect(windowBackground) {
-                    window.setBackgroundDrawable(windowBackground.toDrawable())
-                }
-                Surface(Modifier.fillMaxSize(), color = colors.background) {
+            OkouActivityTheme(request.themeMode, request.colorPalette) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (sessionValid) {
                         AuthenticatedWebScreen(
                             destinationUrl = request.url,

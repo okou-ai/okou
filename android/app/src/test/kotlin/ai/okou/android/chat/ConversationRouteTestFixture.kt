@@ -29,7 +29,7 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
         owners
             .workspaceChats(
                 fixture.service.chatList,
-                fixture.service,
+                fixture.service.conversation,
                 owners.openChatCache(storage, fixture.identity),
                 fixture.identity,
                 { true },
@@ -45,7 +45,7 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
 
     protected fun createRunControlsModel(
         history: ConversationHistoryModel,
-        service: RunControlService = fixture.service,
+        service: RunControlService = fixture.service.conversation,
     ): RunControlsModel = compose.runOnUiThread {
         owners
             .testModel {

@@ -2491,7 +2491,6 @@
       "deselectGroup": "Nachrichtengruppe abwählen",
       "done": "Fertig",
       "everyone": "Alle",
-      "linkCopied": "Link kopiert",
       "linkCreated_one": "Link für {{count}} Nachricht erstellt",
       "linkCreated_other": "Link für {{count}} Nachrichten erstellt",
       "messageShareFailed": "Der geteilte Link konnte nicht erstellt werden.",
@@ -4480,6 +4479,26 @@
       "stepTwo": "Wählen Sie „Zum Startbildschirm hinzufügen“.",
       "title": "Installieren Sie {{assistantName}}"
     }
+  },
+  "localAgent": {
+    "blocked": "Eingabe nötig",
+    "confirm": "{{name}} auf diesem Computer beenden? Laufende Aufgaben werden unterbrochen.",
+    "create": "Neue Sitzung",
+    "cwd": "Arbeitsordner",
+    "done": "Bereit",
+    "empty": "Starte eine Sitzung oder setze eine im Agent-Menü fort.",
+    "end": "Sitzung beenden",
+    "error": "Fehler",
+    "format": "Mit einem Kleinbuchstaben beginnen. Erlaubt sind a–z, Ziffern, - und _. Namen wie t1 sind reserviert.",
+    "history": "Beendete Sitzungen",
+    "idle": "Inaktiv",
+    "install": "Installiere Codex, Claude Code oder Antigravity auf diesem Computer und melde dich an.",
+    "name": "Sitzungsname",
+    "resume": "{{name}} fortsetzen",
+    "start": "Sitzung starten",
+    "title": "Agent",
+    "unavailable": "Sitzung konnte nicht geöffnet werden. Prüfe das Agent-Menü vor einem erneuten Versuch.",
+    "working": "In Arbeit"
   },
   "markdown": {
     "tableExport": {

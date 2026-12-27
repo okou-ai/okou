@@ -1,5 +1,6 @@
 package ai.okou.android.preferences
 
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.SettingsChoicePanel
@@ -21,7 +22,6 @@ import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.settings.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,8 +65,6 @@ fun MemberPreferencesSettings(
     val state = model?.uiState?.collectAsStateWithLifecycle()?.value
     val theme = state?.theme ?: cachedPreferences?.theme ?: MemberTheme.SYSTEM
     val colorTheme = state?.colorTheme ?: cachedPreferences?.colorTheme ?: MemberColorTheme.DEFAULT
-    val systemDark = isSystemInDarkTheme()
-    val dark = theme.toUiThemeMode().resolveDark(systemDark)
     SettingsSection(stringResource(R.string.settings_preferences)) {
         SettingsGroup {
             val appearanceTitle = stringResource(R.string.appearance)
@@ -118,7 +116,6 @@ fun MemberPreferencesSettings(
                     colorTitle,
                     dismiss,
                     state.colorTheme,
-                    dark,
                     model::selectColorTheme,
                 )
             }
@@ -233,7 +230,6 @@ fun PaletteSelectionSheet(
     title: String,
     dismiss: () -> Unit,
     selected: MemberColorTheme,
-    dark: Boolean,
     onSelect: (MemberColorTheme) -> Unit,
 ) {
     val palettes = MemberColorTheme.entries
@@ -282,7 +278,7 @@ fun PaletteSelectionSheet(
                                 onSelect(palette)
                             },
                             modifier = position(palette.name),
-                            leading = { PaletteSwatch(palette, dark) },
+                            leading = { PaletteSwatch(palette) },
                         )
                     }
                 }
@@ -292,8 +288,8 @@ fun PaletteSelectionSheet(
 }
 
 @Composable
-private fun PaletteSwatch(palette: MemberColorTheme, dark: Boolean) {
-    val accent = okouColors(dark, palette.toUiColorPalette()).primaryAction
+private fun PaletteSwatch(palette: MemberColorTheme) {
+    val accent = okouColors(LocalOkouDarkMode.current, palette.toUiColorPalette()).primaryAction
     // Keep pale fills such as Citrus Spark visible on the white picker.
     Box(
         Modifier.size(24.dp)

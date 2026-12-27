@@ -12,7 +12,6 @@ import {
 import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
 import { command, computed, state, type State, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   chatThreadByIdContract,
   chatThreadDraftContract,
@@ -58,17 +57,10 @@ import type { ModelProviderSelection } from "../../views/okou-page/components/mo
 
 interface ChatThreadRealtimeInvalidations {
   readonly usage: RealtimeInvalidationCommands;
+  readonly artifactCatalog: RealtimeInvalidationCommands;
 }
 
 interface ChatThreadRealtimeHandlers {
-  readonly onArtifactCatalogChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
-  readonly onArtifactsChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
   readonly onWorkflowsChanged$: Command<
     Promise<boolean> | boolean,
     [AbortSignal]
@@ -187,14 +179,10 @@ export const subscribeChatThreadRealtime$ = command(
   ): void => {
     const subscriptions: ChatRealtimeSubscription[] = [
       {
-        kind: "command",
+        kind: "invalidate",
+        scope: "member",
         topic: chatArtifactCatalogChangedEvent(threadId),
-        loopCommand$: handlers.onArtifactCatalogChanged$,
-      },
-      {
-        kind: "command",
-        topic: artifactChangedTopic,
-        loopCommand$: handlers.onArtifactsChanged$,
+        invalidations: invalidations.artifactCatalog,
       },
       {
         kind: "invalidate",

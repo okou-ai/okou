@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -196,6 +197,7 @@ function computerWindow() {
               kind: "desktop" as const,
               displayName: name,
               supportsTerminal: true,
+              supportsAgent: true,
               supportsRemoteDesktop: true,
               lastSeenAt: null,
             },
@@ -278,4 +280,36 @@ test("a shared viewer URL requires a click and never mounts a browser terminal o
   click(button);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
   await screen.findByRole("region", { name: "This Mac" });
+});
+
+test("Mac dashboard keeps Agent available and opens both viewers outside the panel", async () => {
+  const { open } = computerWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${deviceId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const panel = await screen.findByRole("region", { name: "Build Mac" });
+  await findFastControl("tab", "Agent", panel);
+  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("button", "Desktop", panel));
+  expect(open.mock.calls).toStrictEqual([
+    ["terminal", deviceId],
+    ["desktop", deviceId],
+  ]);
+  await expect(
+    findFastControl("tab", "Dashboard", panel),
+  ).resolves.toHaveAttribute("aria-selected", "true");
+});
+
+test("Mac sidebar links wait for confirmation before opening a native terminal", async () => {
+  const { open } = computerWindow();
+  await setupPage({
+    context,
+    path: `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${deviceId}`,
+  });
+  const button = await findFastControl("button", "Open Terminal");
+  expect(open).not.toHaveBeenCalled();
+  click(button);
+  expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
 });

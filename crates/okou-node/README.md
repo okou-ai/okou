@@ -304,6 +304,21 @@ cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
 
+## Local agent tools
+
+Desktop and standalone releases build a pinned commit of
+[kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
+Core archive for each target in `desktop/scripts/agent_tools.py`. Both
+sources are public. A failed fetch, build or checksum check stops packaging.
+
+For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
+`kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and
+`kantutani-LICENSE`. Both macOS apps sign the helpers inside the app.
+Linux embeds the files in okou-node and installs them under the service
+user's `~/.local/share/okou/agent-tools`. Install and authenticate the
+desired coding CLI separately. The Agent tab uses its native terminal
+and leaves its approval prompts in place.
+
 ## Updates
 
 Standalone Node 1.33.0 and earlier require a manual upgrade. Run the

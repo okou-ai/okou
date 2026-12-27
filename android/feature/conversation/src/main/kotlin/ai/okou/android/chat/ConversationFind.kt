@@ -9,7 +9,7 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouSegmentedItem
-import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -852,24 +853,24 @@ fun ConversationFind(
                         .testTag("conversation_find_query"),
             )
         }
-        if (results == null) {
-            when {
-                history?.initialReadFailed == true ->
-                    ContentReadFeedback(
-                        R.string.history_failed,
-                        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp),
-                    )
-                rememberContentPresentationSkeleton(history?.readRound, preparing = true) ->
-                    FindLoadingRows()
-            }
-            return@Column
-        }
         val bottomInset = rememberPageBottomInset()
         BoxWithConstraints(
             Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f).then(bottomInset.modifier),
         ) {
             val viewport = (maxHeight - 24.dp - bottomInset.height).coerceAtLeast(0.dp)
             val inlineTime = maxWidth - 64.dp >= with(LocalDensity.current) { 288.sp.toDp() }
+            if (results == null) {
+                when {
+                    history?.initialReadFailed == true ->
+                        ContentReadFeedback(
+                            R.string.history_failed,
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        )
+                    rememberContentPresentationSkeleton(history?.readRound, preparing = true) ->
+                        FindLoadingRows(browsing = keyword.isEmpty(), inlineTime = inlineTime)
+                }
+                return@BoxWithConstraints
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = visit.position,
@@ -936,15 +937,33 @@ private fun Map<LocalCalendarDay?, List<FindResult>>.findRowPosition(
 }
 
 @Composable
-private fun FindLoadingRows() {
+private fun FindLoadingRows(browsing: Boolean, inlineTime: Boolean) {
     val label = stringResource(R.string.history_loading)
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().semantics { contentDescription = label }) {
+    val type = MaterialTheme.typography
+    val time: @Composable () -> Unit = {
+        OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.width(44.dp))
+    }
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        WorkspaceSearchGroupHeading(null, Modifier.padding(horizontal = 16.dp), topPadding = 8.dp)
         repeat(4) { index ->
             OkouSegmentedItem(
                 position = SegmentedRowPosition(index, 4),
-                topOffset = 8.dp,
+                trailingContent = time.takeIf { inlineTime },
+                supportingContent =
+                    if (browsing && inlineTime) null
+                    else
+                        ({
+                            Column {
+                                if (!browsing)
+                                    OkouSkeletonLine(
+                                        type.bodyMedium.lineHeight,
+                                        Modifier.fillMaxWidth(.85f),
+                                    )
+                                if (!inlineTime) time()
+                            }
+                        }),
             ) {
-                OkouSkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp))
+                OkouSkeletonLine(type.bodyLarge.lineHeight, Modifier.fillMaxWidth(.65f))
             }
         }
     }

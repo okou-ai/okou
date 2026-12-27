@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import type { ArtifactCatalogKind } from "@okouai/api-contracts/contracts/artifact-catalog";
+import type {
+  ArtifactCatalogKind,
+  ArtifactSummary,
+} from "@okouai/api-contracts/contracts/artifact-catalog";
 import { useLastLoadable } from "ccstate-react";
 import {
   File,
@@ -18,7 +21,6 @@ import { useTranslation } from "react-i18next";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
 import { artifactKindTitle } from "../okou-page/artifact-display.ts";
-import { ArtifactThumbnailImage } from "../okou-page/artifact-thumbnail.tsx";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { officeFilePreviewKind } from "../okou-page/office-file-preview.ts";
 import {
@@ -37,7 +39,7 @@ type ArtifactDisplayKind =
   | "spreadsheet";
 
 export function artifactGalleryKind(
-  artifact: CatalogArtifact,
+  artifact: ArtifactSummary,
 ): ArtifactDisplayKind {
   if (artifact.kind !== "file") {
     return artifact.kind;
@@ -110,7 +112,7 @@ function useArtifactKindIconLabel(kind: ArtifactCatalogKind): string {
 function ArtifactCatalogFallbackPreview({
   artifact,
 }: {
-  readonly artifact: CatalogArtifact;
+  readonly artifact: ArtifactSummary;
 }) {
   const kindIconLabel = useArtifactKindIconLabel(artifact.kind);
   const showsFileFormat = artifact.kind === "file";
@@ -141,29 +143,16 @@ function ArtifactCatalogFallbackPreview({
   );
 }
 
-/** Reuse the catalog's producer-owned thumbnail and broken-image state. */
 export function ArtifactCatalogCover({
   artifact,
+  covers$,
 }: {
-  readonly artifact: CatalogArtifact;
+  readonly artifact: ArtifactSummary;
+  readonly covers$: CatalogArtifact["covers$"];
 }) {
-  const thumbnailLoadable = useLastLoadable(artifact.thumbnailUrl$);
+  const covers = useLastLoadable(covers$);
   const thumbnailUrl =
-    thumbnailLoadable.state === "hasData" ? thumbnailLoadable.data : null;
-  const fallbackPreview = (
-    <ArtifactCatalogFallbackPreview artifact={artifact} />
-  );
-  const content = thumbnailUrl ? (
-    <ArtifactThumbnailImage
-      src={thumbnailUrl}
-      load={artifact.thumbnailLoad}
-      className="h-full w-full object-contain"
-      fallback={fallbackPreview}
-      testId="artifact-catalog-thumbnail"
-    />
-  ) : (
-    fallbackPreview
-  );
+    covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   return (
     <span
       data-testid="artifact-catalog-card-preview"
@@ -175,7 +164,25 @@ export function ArtifactCatalogCover({
         TEMPLATE_TILE_MEDIA,
       )}
     >
-      <span className={TEMPLATE_TILE_COVER}>{content}</span>
+      <span className={TEMPLATE_TILE_COVER}>
+        {thumbnailUrl && (
+          <img
+            key={thumbnailUrl}
+            src={thumbnailUrl}
+            alt=""
+            aria-hidden="true"
+            data-testid="artifact-catalog-thumbnail"
+            loading="lazy"
+            className="peer size-full object-contain"
+            onError={(event) => {
+              event.currentTarget.hidden = true;
+            }}
+          />
+        )}
+        <span className="block size-full peer-[:not([hidden])]:hidden">
+          <ArtifactCatalogFallbackPreview artifact={artifact} />
+        </span>
+      </span>
     </span>
   );
 }

@@ -348,7 +348,7 @@ struct ProjectDirectoryPicker: View {
         }
         .accessibilityLabel(computerText("Folder path"))
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle(.capsule)
       .disabled(browser.request != nil)
     }
   }

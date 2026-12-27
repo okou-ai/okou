@@ -1,14 +1,12 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { DropdownMenuItem } from "@okouai/ui";
-import type { Computed } from "ccstate";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
+import { readOwnedFavorite$ } from "../../signals/artifact-deletion.ts";
+import { useLoadableSet } from "ccstate-react/experimental";
+import { useLastResolved, useSet } from "ccstate-react";
 import { ArrowUpRight, MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { emptyArtifactDeletionDetail$ } from "../../signals/artifact-deletion.ts";
-import {
-  addCatalogArtifactToChat$,
-  artifactCatalogRowDeletionScope,
-} from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
+import { addCatalogArtifactToChat$ } from "../../signals/artifacts-page/artifact-catalog-row-actions.ts";
 import { rememberArtifactCatalogScrollTarget$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -17,106 +15,57 @@ import {
   ArtifactFavoriteButton,
   ArtifactFavoriteMenuItem,
 } from "../okou-page/artifact-favorite-menu-item.tsx";
-import {
-  ArtifactDeleteDialog,
-  ArtifactDeleteMoreMenu,
-} from "../okou-page/artifact-deletion.tsx";
+import { ArtifactMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { Link } from "../router/link.tsx";
-
-type FavoriteStatus = Computed<Promise<boolean | undefined>>;
-
-/** The only subscriber to the artifact's status, so a change renders it alone. */
-function CatalogFavoriteButton({
-  artifactId,
-  favorited$,
-}: {
-  readonly artifactId: string;
-  readonly favorited$: FavoriteStatus;
-}) {
-  const favorited = useLastResolved(favorited$);
-  return favorited === undefined ? null : (
-    <ArtifactFavoriteButton artifactId={artifactId} favorited={favorited} />
-  );
-}
-
-function CatalogFavoriteMenuItem({
-  artifactId,
-  favorited$,
-}: {
-  readonly artifactId: string;
-  readonly favorited$: FavoriteStatus;
-}) {
-  const favorited = useLastResolved(favorited$);
-  return favorited === undefined ? null : (
-    <ArtifactFavoriteMenuItem
-      artifactId={artifactId}
-      favorited={favorited}
-      dismiss$={artifactCatalogRowDeletionScope.dismiss$}
-    />
-  );
-}
 
 /** Favorites verify ownership before exposing the owner-scoped catalog actions. */
 export function ArtifactCatalogRowActions({
   artifact,
-  favorited$,
-  verifyOwnership = false,
+  entry,
 }: {
   readonly artifact: ArtifactSummary;
-  readonly favorited$: FavoriteStatus;
-  readonly verifyOwnership?: boolean;
+  readonly entry: CatalogRow;
 }) {
   const { t } = useTranslation();
-  const scope = artifactCatalogRowDeletionScope;
+  const statuses = useLastResolved(entry.batch.statuses$);
+  const fromFavorites = entry.favoritedAt !== undefined;
+  const favorited = fromFavorites || statuses?.[artifact.id];
   const viewSignal = useViewSignal();
-  const triggerRef = useSet(scope.menuTriggerRef$);
-  const menuOpenChanged = useSet(scope.menuOpenChanged$);
-  const requestDeletion = useSet(scope.requestFromMenu$);
+  const [detail, readOwner] = useLoadableSet(readOwnedFavorite$);
   const addToChat = useSet(addCatalogArtifactToChat$);
   const rememberScrollTarget = useSet(rememberArtifactCatalogScrollTarget$);
-  const dismiss = useSet(scope.dismiss$);
-  const session = useGet(scope.session$);
-  const detail = useLoadable(session?.detail$ ?? emptyArtifactDeletionDetail$);
   const ownedDetail =
     detail.state === "hasData" && detail.data?.id === artifact.id
       ? detail.data
       : null;
   const canDelete =
-    artifact.accessRole !== "editor" &&
-    (!verifyOwnership || ownedDetail !== null);
-  const sourceId = verifyOwnership
+    artifact.accessRole !== "editor" && (!fromFavorites || ownedDetail);
+  const sourceId = fromFavorites
     ? ownedDetail?.sourceChatThreadId
     : artifact.sourceChatThread?.id;
 
   return (
     <div className="inline-flex items-center gap-1">
-      <CatalogFavoriteButton artifactId={artifact.id} favorited$={favorited$} />
-      <ArtifactDeleteMoreMenu
-        triggerRef={triggerRef}
-        onOpenChange={(open, details) => {
-          menuOpenChanged(
-            artifact.id,
-            {
-              open,
-              trigger: details.trigger,
-              selectingDelete: details.reason === "item-press",
-              verifyOwnership,
-            },
-            viewSignal,
-          );
-        }}
-        onDelete={
-          canDelete
-            ? () => {
-                requestDeletion(artifact, viewSignal);
-              }
-            : undefined
-        }
-      >
-        <CatalogFavoriteMenuItem
+      {favorited !== undefined && (
+        <ArtifactFavoriteButton
           artifactId={artifact.id}
-          favorited$={favorited$}
+          favorited={favorited}
         />
+      )}
+      <ArtifactMoreMenu
+        target={canDelete ? artifact : undefined}
+        onOpenChange={(open) => {
+          if (open && fromFavorites) {
+            detach(readOwner(artifact.id, viewSignal), Reason.DomCallback);
+          }
+        }}
+      >
+        {favorited !== undefined && (
+          <ArtifactFavoriteMenuItem
+            artifactId={artifact.id}
+            favorited={favorited}
+          />
+        )}
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {
@@ -141,9 +90,6 @@ export function ArtifactCatalogRowActions({
                 }}
               />
             }
-            onClick={() => {
-              dismiss();
-            }}
           >
             <ArrowUpRight aria-hidden="true" />
             {t(($) => {
@@ -151,15 +97,7 @@ export function ArtifactCatalogRowActions({
             })}
           </DropdownMenuItem>
         )}
-      </ArtifactDeleteMoreMenu>
+      </ArtifactMoreMenu>
     </div>
   );
-}
-
-/** A confirmation stays mounted while the catalog refreshes or changes pages. */
-export function ArtifactCatalogRowDeleteDialog() {
-  const session = useGet(artifactCatalogRowDeletionScope.session$);
-  return session ? (
-    <ArtifactDeleteDialog session={session} origin={{ kind: "catalog-row" }} />
-  ) : null;
 }

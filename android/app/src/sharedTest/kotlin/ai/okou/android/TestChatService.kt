@@ -9,13 +9,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
-interface TestHistoryBackend : ConversationHistoryService, ChatHistoryWarmingService
-
 /** A single external backend for fixtures that simulate a whole workspace. */
-interface TestChatBackend : ChatListService, TestHistoryBackend
+interface TestChatBackend : ChatListService, RunControlService, ChatHistoryWarmingService
 
 /** Empty external workspace data for shell/preferences tests. */
 open class TestChatService : TestChatBackend {
+    override suspend fun sendControl(request: SendRequest): AcceptedInput =
+        error("No control backend in this fixture")
+
     override suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>) =
         HistoryBatch(cursors.mapValues { emptyList() }, emptyList())
 

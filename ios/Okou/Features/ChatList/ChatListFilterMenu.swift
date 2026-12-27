@@ -22,7 +22,7 @@ extension ChatListFilter {
   }
 }
 
-/// UIKit owns the button and menu presentation.
+/// UIKit owns menu activation and presentation. The header supplies the glass and pointer outline.
 struct ChatListFilterMenu: UIViewRepresentable {
   let store: WorkspaceStore
   @Binding var selection: ChatListFilter
@@ -40,7 +40,6 @@ struct ChatListFilterMenu: UIViewRepresentable {
 
   func makeUIView(context: Context) -> UIButton {
     let button = UIButton(type: .system)
-    button.enableOkouPointerInteraction()
     button.showsMenuAsPrimaryAction = true
     button.accessibilityIdentifier = "chat-list-filter"
     button.accessibilityLabel = String(localized: "Chat list")

@@ -54,7 +54,7 @@ export function artifactFile(
   overrides: Partial<ChatThreadArtifactFile> = {},
 ): ChatThreadArtifactFile {
   return {
-    id: `artifact-${filename}`,
+    id: crypto.randomUUID(),
     filename,
     contentType: "application/octet-stream",
     size: 1024,

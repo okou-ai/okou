@@ -1,4 +1,5 @@
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
@@ -308,7 +309,7 @@ test.each([
   { active: 10, status: "All Okou Computers are busy" },
   { active: 1, status: "Waiting for an Okou Computer" },
 ])(
-  "A queued prompt shows '$status' beside a separate usage action",
+  "A queued prompt shows '$status' and links to the combined Computer page when workspace computers is off",
   async ({ active, status }) => {
     context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
       return respond(200, {
@@ -330,6 +331,7 @@ test.each([
     await setupPage({
       context,
       path: RUN_PATH,
+      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
     });
     const label = await screen.findByText(status);
     click(await findFastControl("button", "View usage"));

@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.19.48](https://github.com/okou-ai/okou/compare/app-worker-v1.19.47...app-worker-v1.19.48) (2026-12-27)
+
+
+### Bug Fixes
+
+* **connectors:** finish oauth in the originating browser or app ([#60311](https://github.com/okou-ai/okou/issues/60311)) ([0ad2f66](https://github.com/okou-ai/okou/commit/0ad2f6680222a2503a8936e14724eb17749ba383))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.113.0
+    * @okouai/core bumped to 8.1041.1
+
 ## [1.19.47](https://github.com/okou-ai/okou/compare/app-worker-v1.19.46...app-worker-v1.19.47) (2026-12-27)
 
 

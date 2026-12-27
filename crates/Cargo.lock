@@ -3713,7 +3713,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.49.3"
+version = "1.49.4"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3769,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "futures-util",
  "hyper",
@@ -4429,7 +4429,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.286.19"
+version = "0.286.20"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -5684,8 +5684,7 @@ dependencies = [
 [[package]]
 name = "simple-dns"
 version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8aea2b78df6bbe38fb98d2c8140ada65fb63a314246a0c38626140dd21c69ff7"
+source = "git+https://github.com/balliegojr/simple-dns?rev=ac57c6b6d4fec37ac0a79f0eacb9c81d91414330#ac57c6b6d4fec37ac0a79f0eacb9c81d91414330"
 dependencies = [
  "bitflags",
 ]

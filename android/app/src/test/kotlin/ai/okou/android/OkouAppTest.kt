@@ -167,10 +167,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         }
                         initializer {
                             RunControlsModel(
-                                app.createWorkspaceSession(
-                                    shellIdentity,
-                                    WorkspaceTokenProvider { "test-token" },
-                                ),
+                                chatService,
                                 app.runControlOwners,
                                 shellIdentity,
                                 history,

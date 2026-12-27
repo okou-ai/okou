@@ -571,6 +571,12 @@ jobs:
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
 
+      - name: Prepare pinned local agent tools
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+        run: python3 desktop/scripts/agent_tools.py aarch64-apple-darwin
+
       - name: Test and build canonical Desktop app
         if: steps.existing.outputs.exists != 'true'
         env:

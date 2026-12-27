@@ -1,4 +1,4 @@
-import { watchMyInstructions$ } from "../../my-okou.ts";
+import { setupMyInstructions$ } from "../../my-okou.ts";
 import {
   clearAuditParams,
   refreshAuditHistory$,
@@ -148,7 +148,7 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   if (section === "access-history") {
     set(refreshAuditHistory$);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
-    return set(watchMyInstructions$, sectionSignal);
+    return set(setupMyInstructions$, sectionSignal);
   }
   return Promise.resolve();
 });

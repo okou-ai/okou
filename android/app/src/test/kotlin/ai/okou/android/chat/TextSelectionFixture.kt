@@ -6,7 +6,11 @@ import android.content.*
 import android.content.pm.*
 import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.contextmenu.provider.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -47,6 +51,54 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
         override fun close() {
             closed = true
         }
+    }
+
+    protected fun renderWithSelectionToolbar(
+        inputMode: InputModeManager? = null,
+        content: @Composable () -> Unit,
+    ): CapturingToolbarProvider {
+        val provider = CapturingToolbarProvider()
+        compose.setOkouContent {
+            val providers = buildList {
+                add(LocalTextContextMenuToolbarProvider provides provider)
+                if (inputMode != null) add(LocalInputModeManager provides inputMode)
+            }
+            CompositionLocalProvider(*providers.toTypedArray(), content = content)
+        }
+        compose.waitForIdle()
+        return provider
+    }
+
+    protected fun List<TextContextMenuItem>.hasKey(key: Any) = any { it.key == key }
+
+    protected fun List<TextContextMenuItem>.item(key: Any) = single { it.key == key }
+
+    protected fun assertNativeOnlyMenu(
+        items: List<TextContextMenuItem>,
+        processTextLabel: String? = null,
+    ) {
+        assertTrue(items.hasKey(TextContextMenuKeys.CopyKey))
+        assertTrue(items.hasKey(TextContextMenuKeys.SelectAllKey))
+        if (processTextLabel != null) {
+            assertTrue(items.any { it.key is ProcessTextKey && it.label == processTextLabel })
+        }
+        assertFalse(items.hasKey(MenuKeys.Quote))
+        assertFalse(items.hasKey(MenuKeys.Fork))
+        assertFalse(items.hasKey(MenuKeys.SelectAll))
+        assertFalse(items.any { it.key is MenuKeys.ProcessText })
+    }
+
+    protected fun assertMenuOrder(
+        items: List<TextContextMenuItem>,
+        vararg keys: Any,
+        trailing: ((TextContextMenuItem) -> Boolean)? = null,
+    ): List<TextContextMenuItem> {
+        val indices =
+            keys.map { key -> items.indexOfFirst { it.key == key } } +
+                listOfNotNull(trailing?.let { items.indexOfFirst(it) })
+        assertTrue(indices.first() >= 0)
+        indices.zipWithNext().forEach { (prev, next) -> assertTrue(next > prev) }
+        return indices.map(items::get)
     }
 
     protected fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =

@@ -2526,7 +2526,6 @@
       "deselectGroup": "Désélectionner le groupe de messages",
       "done": "Terminé",
       "everyone": "Tout le monde",
-      "linkCopied": "Lien copié",
       "linkCreated_one": "Lien créé pour {{count}} message",
       "linkCreated_many": "Lien créé pour {{count}} messages",
       "linkCreated_other": "Lien créé pour {{count}} messages",
@@ -4527,6 +4526,26 @@
       "stepTwo": "Choisissez Ajouter à l’écran d’accueil.",
       "title": "Installer {{assistantName}}"
     }
+  },
+  "localAgent": {
+    "blocked": "Action requise",
+    "confirm": "Terminer {{name}} sur cet ordinateur ? Les tâches en cours seront interrompues.",
+    "create": "Nouvelle session",
+    "cwd": "Dossier de travail",
+    "done": "Prêt",
+    "empty": "Démarrez une session ou reprenez-en une dans le menu Agent.",
+    "end": "Terminer la session",
+    "error": "Erreur",
+    "format": "Commencez par une minuscule. Utilisez a-z, des chiffres, - ou _. Les noms comme t1 sont réservés.",
+    "history": "Sessions terminées",
+    "idle": "Inactif",
+    "install": "Installez Codex, Claude Code ou Antigravity sur cet ordinateur et connectez-vous.",
+    "name": "Nom de la session",
+    "resume": "Reprendre {{name}}",
+    "start": "Démarrer la session",
+    "title": "Agent",
+    "unavailable": "Impossible d’ouvrir la session. Consultez le menu Agent avant de réessayer.",
+    "working": "En cours"
   },
   "markdown": {
     "tableExport": {

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -30,9 +31,16 @@ private fun ComponentActivity.isSystemNightMode(): Boolean =
         Configuration.UI_MODE_NIGHT_YES
 
 @Composable
-internal fun SyncOkouDialogSystemBars(dark: Boolean, edgeToEdge: Boolean) {
-    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+internal fun SyncOkouDialogAppearance(edgeToEdge: Boolean) {
+    val window = (LocalView.current.parent as DialogWindowProvider).window
+    val dark = LocalOkouDarkMode.current
     DisposableEffect(window, dark, edgeToEdge) {
+        // A sheet has its own platform dialog theme. Update the selection toolbar's input
+        // in place so switching appearance keeps the open editor and its selection.
+        window.context.theme.applyStyle(
+            if (dark) R.style.OkouDialogDark else R.style.OkouDialogLight,
+            true,
+        )
         window.applyOkouSystemBars(dark, edgeToEdge)
         onDispose {}
     }

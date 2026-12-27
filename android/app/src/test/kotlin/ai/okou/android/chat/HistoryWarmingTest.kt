@@ -245,7 +245,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                 .useCache { reopened ->
                     val freshHistory =
                         ConversationHistoryModel(
-                            api.service,
+                            api.service.conversation,
                             reopened.open(api.identity) { true },
                             scope.backgroundScope,
                             { true },

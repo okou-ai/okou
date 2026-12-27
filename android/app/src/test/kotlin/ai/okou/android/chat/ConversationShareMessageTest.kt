@@ -141,7 +141,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 val visit = remember {
                     ConversationShareVisit(
                         CHAT_PERSONAL,
-                        api.service,
+                        api.service.conversationSharing,
                         scope,
                         { history },
                         { true },

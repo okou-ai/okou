@@ -2491,7 +2491,6 @@
       "deselectGroup": "Deselect message group",
       "done": "Done",
       "everyone": "Everyone",
-      "linkCopied": "Link copied",
       "linkCreated_one": "Link created for {{count}} message",
       "linkCreated_other": "Link created for {{count}} messages",
       "messageShareFailed": "The shared link could not be created.",
@@ -4480,6 +4479,26 @@
       "stepTwo": "Choose Add to Home Screen.",
       "title": "Install {{assistantName}}"
     }
+  },
+  "localAgent": {
+    "blocked": "Needs input",
+    "confirm": "Stop {{name}} on this computer? This will interrupt any work in progress.",
+    "create": "New session",
+    "cwd": "Working folder",
+    "done": "Ready",
+    "empty": "Start a session or resume one from the Agent menu.",
+    "end": "End session",
+    "error": "Error",
+    "format": "Use lowercase letters, digits, - or _. Start with a letter. Names like t1 are reserved.",
+    "history": "Ended sessions",
+    "idle": "Idle",
+    "install": "Install and sign in to Codex, Claude Code or Antigravity on this computer.",
+    "name": "Session name",
+    "resume": "Resume {{name}}",
+    "start": "Start session",
+    "title": "Agent",
+    "unavailable": "Couldn’t open this session. Check the Agent menu before trying again.",
+    "working": "Working"
   },
   "markdown": {
     "tableExport": {

@@ -85,6 +85,7 @@ export const nodeTunnelV3ConnectResponseSchema = object({
 });
 
 export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
+export const NODE_AGENT_CAPABILITY = "node.agent.v1";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
@@ -118,7 +119,7 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
 const interactiveStream = object({
   connectionId: uuid(),
   sessionId: uuid(),
-  operation: zEnum(["terminal", "desktop"]),
+  operation: zEnum(["terminal", "desktop", "agent"]),
 }).strict();
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -198,7 +199,7 @@ export const nodeTunnelContract = initContract().router({
       503: apiErrorSchema,
     },
     summary:
-      "Authorize one terminal or desktop on an authenticated QUIC session",
+      "Authorize one terminal, agent or desktop on an authenticated QUIC session",
   },
   pairStream: {
     method: "POST",

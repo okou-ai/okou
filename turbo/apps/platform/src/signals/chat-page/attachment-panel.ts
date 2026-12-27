@@ -1,72 +1,41 @@
-import { resolveDiagram$ } from "./diagram-attachment.ts";
-import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row-projection";
-import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
+import { createDiagramPanel } from "./diagram-attachment.ts";
+import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
-import { command } from "ccstate";
-import { EXIT, visit } from "unist-util-visit";
+import { command, computed } from "ccstate";
+import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
+import { createSidebarPreview } from "../artifacts-page/artifact-catalog-preview.ts";
+import { apiClient$ } from "../api-client.ts";
+import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
+import {
+  resolveSidebarPreview,
+  shouldRefreshArtifactPreview,
+} from "../attachment-resource-url.ts";
+import {
+  createMessageArtifactReads,
+  createArtifactSubscription,
+} from "./chat-artifact-preview.ts";
+import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
+import { isTextPreviewKind } from "../text-preview.ts";
 import { uuid } from "zod";
-import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
-import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
-import { galleryImageId } from "./image-gallery.ts";
-import { markdownArtifact } from "./markdown-artifacts.ts";
 import {
   classifyChatAttachment,
+  isPlatformFileUrl,
   previewAttachmentFromUrl,
 } from "./parse-body-blocks.ts";
-import type {
-  ArtifactMetadataRef,
-  ThreadPanelSignals,
-} from "./thread-panel.ts";
-import {
-  canonicalUserMessageFileUrl,
-  userMessageFileParts,
-} from "./user-message-files.ts";
-
-// Resolve legacy identifiers from the original message. Never
-// accept a URL, signed download parameters or a local object URL from a query.
-function fromMessage(
-  row: ChatEventRow,
-  id: string,
-): ArtifactMetadataRef | undefined {
-  const event = chatEventFromRow(row);
-  if (
-    event.eventType === "input.prompt" ||
-    event.eventType === "input.rejected"
-  ) {
-    for (const file of userMessageFileParts(event.userMessage)) {
-      if ("file:" + encodeURIComponent(file.fileId) === id) {
-        return {
-          url: canonicalUserMessageFileUrl(file.fileId),
-          filename: file.filenameSnapshot,
-          contentType: file.contentType,
-          shareAvailable: false,
-        };
-      }
-    }
-  }
-  if (event.eventType !== "output.message" || !event.content) {
-    return;
-  }
-  let result: ArtifactMetadataRef | undefined;
-  visit(
-    parseMarkdownTree(event.content, { math: true, mermaid: true }),
-    "element",
-    (node) => {
-      const item = markdownArtifact(node);
-      if (item && galleryImageId(item.url) === id) {
-        result = { ...item, shareAvailable: true };
-        return EXIT;
-      }
-      return undefined;
-    },
-  );
-  return result;
-}
+import type { ArtifactRef } from "./thread-panel.ts";
+import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
 
 export function attachmentPanelId(url: string) {
   const ref = parseArtifactReference(url, window.location.origin);
-  return ref ? "ref:" + ref.hash + ref.extension : galleryImageId(url);
+  if (ref) {
+    return "ref:" + ref.hash + ref.extension;
+  }
+  const file = authenticatedWebFile(url);
+  return file && uuid().safeParse(file.id).success
+    ? "file:" + file.id
+    : undefined;
 }
+
 function attachmentReference(id: string) {
   if (id.startsWith("ref:")) {
     const path = "/artifacts/" + id.slice(4);
@@ -83,78 +52,101 @@ function attachmentReference(id: string) {
   return undefined;
 }
 
-const resolveAttachment$ = command(
-  async (
-    { get, set },
-    threadId: string,
-    id: string,
-    panel: ThreadPanelSignals,
-    signal: AbortSignal,
-  ): Promise<ArtifactMetadataRef | undefined> => {
-    if (id.startsWith("diagram:")) {
-      return set(resolveDiagram$, threadId, id, signal);
+export function createAttachmentPanel(
+  threadId: string,
+  id: string,
+  openDiagram$: MermaidDiagramPreviewCommand,
+) {
+  const diagram = /^diagram:(\d+):(.+)$/u.exec(id);
+  if (diagram) {
+    return createDiagramPanel(threadId, diagram[2]!, Number(diagram[1]));
+  }
+  const directUrl = attachmentReference(id);
+  const reads = createMessageArtifactReads(threadId, directUrl);
+  const source$ = computed(async (get) => {
+    if (!directUrl) {
+      return null;
     }
-    const url = attachmentReference(id);
-    if (url) {
-      // A recognizable extension is enough to start the viewer. Its toolbar
-      // waits for the independent ownership and sharing reads.
-      const isReference = id.startsWith("ref:");
-      const preview = isReference ? previewAttachmentFromUrl(url) : undefined;
-      if (preview && classifyChatAttachment(preview) !== "file") {
-        return preview;
-      }
-      const reads = set(panel.artifactDetails.register$, url);
-      const detail = await get(reads.detail$);
-      signal.throwIfAborted();
-      return detail
-        ? {
-            url,
-            filename: detail.filename,
-            contentType: detail.contentType,
-            shareAvailable: isReference && !!detail.owner,
-          }
-        : preview;
+    // Recognizable references can render while the toolbar checks ownership.
+    const reference = id.startsWith("ref:");
+    const preview = reference ? previewAttachmentFromUrl(directUrl) : undefined;
+    if (preview && classifyChatAttachment(preview) !== "file") {
+      return preview;
     }
-    // Only legacy file IDs and URL hashes need the original message.
-    if (!id.startsWith("file:") && !id.startsWith("link:")) {
+    const detail = await get(reads.detail$);
+    return detail
+      ? {
+          url:
+            !reference && isPlatformFileUrl(detail.url)
+              ? detail.url
+              : directUrl,
+          filename: detail.filename,
+          contentType: detail.contentType,
+          // A published file can use the same stable file ID as a private
+          // upload. Only the publication exposes sharing and Drive actions.
+          shareAvailable: reference
+            ? !!detail.owner
+            : !!detail.owner?.artifactId,
+        }
+      : (preview ?? null);
+  });
+  const preview$ = computed(async (get) => {
+    get(reads.revision$);
+    const source = await get(source$);
+    return source
+      ? resolveSidebarPreview(
+          get(apiClient$),
+          publicAttachmentUrl(source.url),
+          source.contentType,
+        )
+      : null;
+  });
+  const baseUrl$ = computed(async (get) => {
+    return (await get(source$))?.url ?? location.href;
+  });
+  const preview = createSidebarPreview(
+    preview$,
+    baseUrl$,
+    openDiagram$,
+    threadId,
+  );
+  const ref$ = computed(async (get): Promise<ArtifactRef | null> => {
+    const source = await get(source$);
+    if (!source) {
+      return source;
+    }
+    const kind = classifyChatAttachment(source);
+    return {
+      ...source,
+      kind,
+      artifactReads: reads,
+      resourceUrl$: preview.resourceUrl$,
+      imageUrl$: preview.imageUrl$,
+      shareUrl$: preview.shareUrl$,
+      text$: isTextPreviewKind(kind) ? preview.text$ : undefined,
+      markdownTree$: kind === "markdown" ? preview.markdownTree$ : undefined,
+    };
+  });
+  const subscribe$ = createArtifactSubscription(reads);
+  const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const ref = await get(ref$);
+    signal.throwIfAborted();
+    if (!ref) {
       return;
     }
-    for (const consistency of ["cache-only", "catch-up"] as const) {
-      const rows = await set(
-        queryChatEventDatabase$,
-        {
-          dataKey: { kind: "chat-event", threadId },
-          consistency,
-          afterSeqId: null,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      for (const row of [...rows].reverse()) {
-        const match = fromMessage(row, id);
-        if (match) {
-          return match;
-        }
-      }
+    if (shouldRefreshArtifactPreview(ref.kind)) {
+      set(subscribe$, signal);
     }
-    return undefined;
-  },
-);
-
-export const setupAttachmentPanel$ = command(
-  async (
-    { set },
-    threadId: string,
-    id: string,
-    panel: ThreadPanelSignals,
-    signal: AbortSignal,
-  ) => {
-    set(panel.artifactDetails.reload$);
-    const ref = await set(resolveAttachment$, threadId, id, panel, signal);
-    signal.throwIfAborted();
-    if (ref) {
-      set(panel.openAttachment$, ref, signal);
-    }
-    return Boolean(ref);
-  },
-);
+    set(
+      selectArtifactPreviewSessions$,
+      "sidebar",
+      {
+        url: ref.url,
+        shareAvailable: ref.shareAvailable,
+        artifactShareIdentity$: preview.artifactShareIdentity$,
+      },
+      signal,
+    );
+  });
+  return { ref$, setup$, reads };
+}

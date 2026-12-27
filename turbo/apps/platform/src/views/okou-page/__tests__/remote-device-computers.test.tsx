@@ -419,14 +419,14 @@ test.each(["desktop", "android"])(
   },
 );
 
-test("Add node provides a direct Mac download and copies the Linux installer verbatim", async () => {
+test("Connect device provides a direct Mac download and copies the Linux installer verbatim", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
   });
   click(await findFastControl("button", "Connect device"));
-  const dialog = await screen.findByRole("dialog", { name: "Add node" });
+  const dialog = await screen.findByRole("dialog", { name: "Connect device" });
   await expect(
     findFastControl("link", "Download for macOS", dialog),
   ).resolves.toHaveAttribute(
@@ -590,7 +590,6 @@ test("An empty Devices page has one connection action that opens the install dia
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   await screen.findByRole("heading", { name: "Connect your first device" });
   expect(screen.getAllByText("Connect device")).toHaveLength(1);
@@ -630,7 +629,6 @@ test("Devices keeps the device route and opens a matching device without showing
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   await screen.findByRole("heading", { name: "Remote devices" });
   await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
@@ -661,7 +659,6 @@ test("Mobile Devices keeps the current tab and a single connection action above 
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const tabs = await screen.findByRole("navigation", {
     name: "Main navigation",
@@ -683,7 +680,6 @@ test("Workspace Computers shows personal chats separately from the workspace cou
   await setupPage({
     context,
     path: "/computers?settings=general",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   click(await findFastControl("button", "Computers", settings));
@@ -713,7 +709,6 @@ test("A member can open a personal active chat from usage without seeing billing
   await setupPage({
     context,
     path: "/?pnl_type=queue",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const drawer = await screen.findByRole("complementary", {
     name: "Okou Computers",
@@ -737,6 +732,7 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   await setupPage({
     context,
     path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
   });
   const usageSummary = (await screen.findByText("Working for you")).closest(
     '[role="status"]',
@@ -779,14 +775,14 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(screen.getByText("My active chats")).toBeInTheDocument();
 });
 
-test("The Computer link opens the device directory", async () => {
+test("The Devices link opens the device directory", async () => {
   await setupPage({
     context,
     path: "/connectors",
   });
   await findFastControl("radio", "Discover");
 
-  await expect(findFastControl("link", "Computer")).resolves.toHaveAttribute(
+  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
     "href",
     "/computers",
   );

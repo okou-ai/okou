@@ -37,12 +37,13 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
             .TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by realtime,
-        TestHistoryBackend by chats,
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService {
         var closed = false
         private val canonical =
             CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
         override val chatList: ChatListService = chats
+        override val conversation: RunControlService = chats
+        override val historyWarming: ChatHistoryWarmingService = chats
         override val artifacts = canonical.artifacts
         override var remoteDevices: RemoteDeviceActionService? = null
         override var remoteDeviceDirectory: RemoteDeviceDirectoryService? = null
@@ -105,9 +106,6 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
 
         override suspend fun updateEmailSubscription(subscribed: Boolean) =
             canonical.updateEmailSubscription(subscribed)
-
-        override suspend fun sendControl(request: SendRequest): AcceptedInput =
-            error("No control backend in this fixture")
 
         var verifyOrganization = suspend { testOrganization(identity.workspaceId) }
         var loadPreferences = suspend { testPreferences() }
