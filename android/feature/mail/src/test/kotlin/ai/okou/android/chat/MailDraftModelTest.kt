@@ -542,6 +542,45 @@ class MailDraftBounceModelTest {
 
 class MailDraftApprovalTest {
     @Test
+    fun losingAuthorizationOnAQueuedDetailStopsTheBatchButAMissingDraftDoesNot() {
+        for (code in listOf(403, 404)) {
+            mailTest {
+                val ready =
+                    mailDraft("A")
+                        .copy(gmailMessageId = "first", gmailReview = GmailReviewState.READY)
+                fixture[firstMailId] = ready
+                fixture[secondMailId] = ready.copy(gmailMessageId = "second")
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture.onReviewed = { id, _, answer ->
+                    if (answer == null) gmailPrompt(id)
+                    else {
+                        fixture[id] = ready.copy(status = Status.SENT)
+                        GmailSendResult.Updated(fixture[id])
+                    }
+                }
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                idle { selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId, secondMailId) }
+                val prompt = model.gmailReviews.value.getValue(firstMailId)
+                fixture.readFailure = httpError(code)
+                activateReviewing(secondMailId)
+                assertEquals(code == 404, firstMailId in model.gmailReviews.value)
+                idle { model.chooseGmail(prompt, prompt.approval.allow) }
+                if (code == 403) {
+                    assertEquals(listOf(GmailAction.Send), fixture.reviewActions)
+                    batchResult().assertFields(sent = 0, notStarted = 2)
+                    assertEquals(
+                        setOf(firstMailId),
+                        model.batchReviews.value.getValue(mailBatchId).selectedIds,
+                    )
+                } else {
+                    assertEquals(listOf(GmailAction.Send, GmailAction.Send), fixture.reviewActions)
+                    batchResult().assertFields(sent = 1, skipped = 1)
+                }
+            }
+        }
+    }
+
+    @Test
     fun anEditedBodyRetiresAnOpenDiscardEvenIfTheEditIsReverted() = mailTest {
         val original = outlookDraft()
         fixture[firstMailId] = original
@@ -1001,6 +1040,103 @@ class MailDraftApprovalTest {
 }
 
 class MailDraftReadbackTest {
+    @Test
+    fun aDeniedDetailRetiresAnOlderOutlookDeleteVerification() = mailTest {
+        val original = outlookDraft()
+        fixture[firstMailId] = original
+        fixture.onDelete = { it }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val verification = SuspendGate()
+        fixture.onGet = {
+            if (fixture.reads.size > 1) throw httpError(403)
+            verification.hold()
+            original
+        }
+        completeOnExit(verification.release) {
+            step { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId, secondMailId) }
+            verification.started.await()
+            activateReviewing(firstMailId)
+            assertTrue(entryOf(firstMailId).unavailable)
+            idle { verification.release.complete(Unit) }
+        }
+
+        assertNull(entryOf(firstMailId).draft)
+        assertLocked(firstMailId, error = MailError.DeleteUnconfirmed)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        assertNull(rows.getValue(firstMailId).summary)
+        assertTrue(rows.getValue(secondMailId).canDelete)
+        assertEquals(listOf(firstMailId), fixture.deletes)
+        batchResult().assertFields(awaitingConfirmation = 1, notStarted = 1)
+        assertEquals(
+            setOf(secondMailId),
+            model.batchReviews.value.getValue(mailBatchId).selectedIds,
+        )
+
+        fixture.onGet = null
+        idle { model.checkStatus(firstMailId) }
+        assertEquals(original, entryOf(firstMailId).draft)
+        assertEquals(MailError.WriteRejected, errorOf(firstMailId))
+        assertTrue(entryOf(firstMailId).canDelete)
+        assertEquals(
+            setOf(secondMailId),
+            model.batchReviews.value.getValue(mailBatchId).selectedIds,
+        )
+    }
+
+    @Test
+    fun aLateSendReceiptCountsWithoutRestoringDeniedContent() = mailTest {
+        val draft = outlookDraft()
+        fixture[firstMailId] = draft
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val sent = draft.copy(status = Status.SENT)
+        val response = holdSendBatch(sendResult(firstMailId, Outcome.SENT, sent))
+        completeOnExit(response) {
+            step { selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId) }
+            fixture.readFailure = httpError(403)
+            activateReviewing(firstMailId)
+            assertTrue(entryOf(firstMailId).unavailable)
+            idle { response.complete(Unit) }
+        }
+
+        batchResult().assertFields(sent = 1, awaitingConfirmation = 0)
+        assertNull(entryOf(firstMailId).draft)
+        val row = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+        assertTrue(row.unavailable)
+        assertNull(row.summary)
+        assertEquals(listOf(firstMailId), fixture.reads)
+        fixture[firstMailId] = sent
+        fixture.readFailure = null
+        refreshIdle(firstMailId)
+        assertStatusClean(firstMailId, Status.SENT)
+        assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
+    }
+
+    @Test
+    fun aLateIndividualGmailReceiptCannotRestoreAMissingDraft() = mailTest {
+        val ready =
+            mailDraft("Ready")
+                .copy(gmailMessageId = "revision", gmailReview = GmailReviewState.READY)
+        fixture[firstMailId] = ready
+        val response = SuspendGate()
+        fixture.onReviewed = { _, _, _ ->
+            response.hold()
+            GmailSendResult.Updated(ready.copy(status = Status.SENT))
+        }
+        activateReviewing(firstMailId)
+        completeOnExit(response.release) {
+            step { model.send(firstMailId, ready) }
+            response.started.await()
+            fixture.unavailableBatchMembers = setOf(firstMailId)
+            idle { model.activateBatch(mailBatchId) }
+            assertTrue(entryOf(firstMailId).unavailable)
+            idle { response.release.complete(Unit) }
+        }
+        assertNull(entryOf(firstMailId).draft)
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertFalse(entryOf(firstMailId).busy)
+        assertEquals(listOf(GmailAction.Send), fixture.reviewActions)
+    }
+
     @Test
     fun lateDetailCannotUndoASentDraftWhileTheNextSendIsPending() = mailTest {
         val first = mailDraft("First").copy(gmailMessageId = "rev-a")
