@@ -3,6 +3,9 @@ package ai.okou.android.entry
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
+import ai.okou.android.widget.MAX_WIDGET_CHATS
+import ai.okou.android.widget.StatusChatsWidgetSnapshot
+import ai.okou.android.widget.projectStatusChatsWidgetSnapshot
 import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -87,6 +90,52 @@ class OkouDynamicShortcutPublisherTest {
         assertEquals(setOf("working-old", "working-new"), capped.workingThreadIds)
         assertEquals(expected.take(2), capped.chats.map { it.thread.id })
         assertEquals(List(2) { PriorityChatState.Unread }, capped.chats.map { it.state })
+
+        val countsOnly = projectPriorityChats(threads, projects, indicators, unread, limit = 0)
+        assertEquals(capped.copy(chats = emptyList()), countsOnly)
+    }
+
+    @Test
+    fun oneIndicatorChangeRefillsTiedShortcutsAndWidgetAndKeepsOffscreenCounts() = runTest {
+        val ids = ('a'..'n').map { it.toString() }
+        val threads = ids.reversed().map { homeSurfaceChat(it, "10:00:00", projectId = "active") }
+        val projects = listOf(homeSurfaceProject("active"))
+        val unread = ids.toSet()
+        val store = RecordingDynamicShortcutStore()
+        val shortcuts = publisher(store, StandardTestDispatcher(testScheduler))
+
+        suspend fun publish(
+            indicators: Map<String, IndicatorsThreadsValue>,
+        ): StatusChatsWidgetSnapshot {
+            val projection =
+                projectPriorityChats(
+                    threads,
+                    projects,
+                    indicators,
+                    unread,
+                    limit = MAX_WIDGET_CHATS,
+                )
+            shortcuts.publish(identity, projection)
+            return projectStatusChatsWidgetSnapshot(
+                identity,
+                projection,
+                emptySet(),
+                { "New chat" },
+                1_000L,
+            )
+        }
+
+        val before = publish(emptyMap())
+        assertEquals(listOf("a", "b"), store.persisted.map { it.threadId })
+        assertEquals(ids.take(12), before.chats.map { it.threadId })
+        assertEquals(14, before.unreadCount)
+        assertEquals(0, before.workingCount)
+
+        val after = publish(mapOf("a" to IndicatorsThreadsValue.ACTIVE))
+        assertEquals(listOf("b", "c"), store.persisted.map { it.threadId })
+        assertEquals(ids.drop(1).take(12), after.chats.map { it.threadId })
+        assertEquals(unread - "a", after.unreadThreadIds)
+        assertEquals(setOf("a"), after.workingThreadIds)
     }
 
     @Test
