@@ -1425,24 +1425,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         val chat = testConfirmedChat()
         check(
             auth,
-            prepareCache = {
-                val identity =
-                    WorkspaceIdentity(
-                        "https://api.okou.ai/",
-                        "user-a",
-                        "previous-session",
-                        "org-a",
-                        scopeHash(listOf("org:member", "org:member", "known")),
-                    )
-                open(identity) { true }
-                    .use { lease ->
-                        val archive = ChatArchive(listOf(chat))
-                        val checkpoint =
-                            ChatCheckpoint(archive, ChatCursor(), emptyList(), ChatCursor())
-                        assertTrue(lease.save(checkpoint, 1234))
-                        assertTrue(lease.saveUnread(unread))
-                    }
-            },
+            prepareCache = { seedStartupChat(chat, unread) },
         ) { model, _ ->
             runCurrent()
             val cached = model.state.opening as OpeningWorkspace.Cached
@@ -1794,7 +1777,58 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     }
 }
 
+private suspend fun ChatCacheStore.seedStartupChat(
+    chat: ConfirmedChat,
+    unread: CachedUnread? = null,
+) {
+    val identity =
+        WorkspaceIdentity(
+            "https://api.okou.ai/",
+            "user-a",
+            "previous-session",
+            "org-a",
+            scopeHash(listOf("org:member", "org:member", "known")),
+        )
+    open(identity) { true }
+        .use { lease ->
+            val archive = ChatArchive(listOf(chat))
+            val checkpoint = ChatCheckpoint(archive, ChatCursor(), emptyList(), ChatCursor())
+            assertTrue(lease.save(checkpoint, 1234))
+            if (unread != null) assertTrue(lease.saveUnread(unread))
+        }
+}
+
 class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
+    @Test
+    fun metadataRetryKeepsThePendingCacheReadForTheSameList() {
+        val chat = testConfirmedChat()
+        var reads = 0
+        check(
+            memberAuth(),
+            immediateMain = true,
+            prepareCache = { seedStartupChat(chat) },
+            configure = { resource ->
+                resource.loadPreferences = {
+                    if (++reads == 1) throw httpError(400)
+                    testPreferences()
+                }
+            },
+        ) { model, _ ->
+            // Main can finish the retry before the disk dispatcher runs the scoped read.
+            assertEquals(Stage.Unavailable, model.stage)
+            val opened = model.state.opening as OpeningWorkspace.Authorized
+            assertTrue(opened.chats.uiState.value.threads.isEmpty())
+            model.retry()
+            val ready = model.readyWorkspace()
+            assertSame(opened.chats, ready.chats)
+            runCurrent()
+            val list = ready.chats.uiState.value
+            assertEquals(ChatListSource.Cache, list.source)
+            assertEquals(chat.id, list.threads.single().id)
+            assertEquals(2, reads)
+        }
+    }
+
     @Test
     fun replacingCachedAccessCancelsWaitingCredentialsBeforeLateVerificationReturns() {
         val delayed = gate()

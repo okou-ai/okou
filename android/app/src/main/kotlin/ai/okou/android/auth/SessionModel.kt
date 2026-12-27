@@ -323,6 +323,8 @@ class SessionModel(
     private val pendingPreferences = mutableMapOf<Pair<String, String>, PreferenceChange>()
     private var observed: AuthenticationState? = null
     private var operation: Job? = null
+    // Retrying metadata must keep the opening's pending list read cancellable until retirement.
+    private var metadataRetry: Job? = null
     private var organizationObserver: Job? = null
     private var organizationRefreshRequests: Channel<Unit>? = null
     private var membershipLoad: Job? = null
@@ -424,6 +426,8 @@ class SessionModel(
         workspaceSwitchJob = null
         operation?.cancel()
         operation = null
+        metadataRetry?.cancel()
+        metadataRetry = null
         organizationObserver?.cancel()
         organizationObserver = null
         organizationRefreshRequests?.close()
@@ -1855,7 +1859,12 @@ class SessionModel(
         if (opened != null) {
             if (state.working) return
             setUiState(state.copy(stage = SessionStage.LoadingWorkspace, working = true))
-            launchOperation { finishPreparation(expectedGeneration, snapshot, opened) }
+            val request =
+                viewModelScope.launch(start = CoroutineStart.LAZY) {
+                    finishPreparation(expectedGeneration, snapshot, opened)
+                }
+            metadataRetry = request
+            request.start()
             return
         }
         authentication.initialize()
