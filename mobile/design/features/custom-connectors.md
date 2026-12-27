@@ -99,10 +99,13 @@ discard on Back and hub navigation; saving locks exit.
   Material 3 `Card` with `CardFill`, `16dp` corners, `12dp` padding, and `12dp`
   between fields. The pinned `Cancel` / `Save` bar has no rule above it.
   Breaking edits to existing OAuth connectors confirm disconnecting existing
-  workspace OAuth accounts before submitting. A changed server definition
-  invalidates an open confirmation. Keep the draft and require a new review
-  if saving would still disconnect accounts. After saving, refresh the
-  account overview and detail status. Failed creation shows
+  workspace OAuth accounts before submitting. If a refresh changes the
+  definition or revokes access, dismiss any open confirmation and cancel
+  any update still waiting for credentials, including a rename. Keep the
+  draft and ask again if saving would still disconnect accounts. An identical
+  refresh leaves the save in progress. Once the update has been sent, wait
+  for its response even if a refresh already shows the new values.
+  After saving, refresh the account overview and detail status. Failed creation shows
   `Couldn’t create this custom connector. Your draft is kept.`; failed edits show
   `Couldn’t save. Your changes are kept.`. Successful creation inserts the
   connector into the catalog and opens its detail screen (switching from
@@ -154,7 +157,10 @@ that the signed-in member can edit (creators and workspace editors), expose a
   Client secret, optional secret retention vs. re-entry prompt, and breaking
   OAuth disconnect confirmation).
 - On Android, refresh an OAuth definition during confirmation. Check identical
-  data, a changed definition and a match with the draft. Cancel Discard with
+  data, a changed definition and a match with the draft. Change the route
+  while a rename or confirmed OAuth edit waits for credentials. Verify that
+  neither sends a PUT. Repeat after dispatch and verify that the editor waits
+  for the response. Cancel Discard with
   `Keep editing` and verify the previous field, selection and keyboard.
 - On Android: verify catalog `+ New` reachability across empty/populated
   states, icon normalization and recovery after a rejected image,

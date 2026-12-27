@@ -200,6 +200,7 @@ class ConnectorApiFixture(
     @Volatile var rejectCustomConnectorsStatus: Int? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
+    @Volatile var onCustomUpdateReply: (() -> Unit)? = null
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
@@ -539,6 +540,13 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (
+                        parts.size == 3 &&
+                            parts[1] == "custom-connectors" &&
+                            request.method == "PUT"
+                    ) {
+                        onCustomUpdateReply?.invoke()
+                    }
                     if (path == "/api/connector-accounts/connections") onAccountListReply?.invoke()
                     if (path == "/api/connector-account-access") {
                         overviewRequests.incrementAndGet()

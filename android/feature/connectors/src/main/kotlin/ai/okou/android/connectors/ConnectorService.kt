@@ -1619,11 +1619,15 @@ class ConnectorService(
     internal suspend fun updateCustomConnector(
         id: String,
         input: CustomConnectorWriteInput,
+        beforeWrite: () -> Unit,
     ): CustomConnectorDefinition {
         val body = input.toUpdateRequest()
         val definition =
             transport
-                .write(service, success = 200) { customConnectorUpdate(it, id, body) }
+                .write(service, success = 200) {
+                    beforeWrite()
+                    customConnectorUpdate(it, id, body)
+                }
                 .toDefinition()
         if (!definition.id.equals(id, ignoreCase = true) || definition.integrationManaged) {
             throw ApiFailure.IncompatibleResponse()

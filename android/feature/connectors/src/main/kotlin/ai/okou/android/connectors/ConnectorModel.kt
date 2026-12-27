@@ -16,9 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 
@@ -73,6 +76,8 @@ class ConnectorModel(
     private var matchesDebouncePending = false
     private var customEditorIconJob: Job? = null
     private var customEditorSaveJob: Job? = null
+    // Readback on Main and dispatch on IO can each claim an update only before its PUT.
+    private val unsentCustomUpdate = AtomicReference<Job?>()
     private var open = false
     private var loadBrowse = true
     private var loadCustom = true
@@ -222,24 +227,17 @@ class ConnectorModel(
             onSuccess = { list ->
                 if (customConnectorsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
-                val editorSession = mutableState.value.customEditor?.session
-                val confirmedEditorUpdate =
-                    if (editorSession != null && editorSession.isEditing) {
-                        list
-                            .firstOrNull {
-                                !it.integrationManaged &&
-                                    it.id.equals(editorSession.editingId, ignoreCase = true)
-                            }
-                            ?.let(::receiveConfirmedCustomEditor)
-                    } else null
+                val editingId = mutableState.value.customEditor?.session?.editingId
+                val definition = editingId?.let { id ->
+                    list.firstOrNull {
+                        !it.integrationManaged && it.id.equals(id, ignoreCase = true)
+                    }
+                }
+                val editor = reconcileCustomEditorAfterRead(definition)
                 mutableState.update { state ->
                     state.copy(
                         customConnectors = ConnectorRead(list, confirmedAt = confirmedAt),
-                        customEditor =
-                            reconcileCustomEditorAfterRead(
-                                editor = state.customEditor,
-                                confirmed = confirmedEditorUpdate,
-                            ),
+                        customEditor = editor,
                     )
                 }
             },
@@ -447,17 +445,12 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val confirmedEditorUpdate =
-                    data.customDefinition?.let(::receiveConfirmedCustomEditor)
+                val editor = reconcileCustomEditorAfterRead(data.customDefinition)
                 mutableState.update { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
-                        customEditor =
-                            reconcileCustomEditorAfterRead(
-                                editor = state.customEditor,
-                                confirmed = confirmedEditorUpdate,
-                            ),
+                        customEditor = editor,
                     )
                 }
             },
@@ -480,16 +473,13 @@ class ConnectorModel(
                     }
                 }
                 val unavailableCustom = (target as? ConnectorTarget.Custom)?.takeIf { denied }
+                val editor = reconcileCustomEditorAfterRead(unavailableTarget = unavailableCustom)
                 mutableState.update { state ->
                     state.copy(
                         detail = read.retaining(state.detail),
                         selectedPreview = state.selectedPreview.takeUnless { denied },
                         permissions = deniedPermissions ?: state.permissions,
-                        customEditor =
-                            reconcileCustomEditorAfterRead(
-                                editor = state.customEditor,
-                                unavailableTarget = unavailableCustom,
-                            ),
+                        customEditor = editor,
                     )
                 }
             },
@@ -1333,80 +1323,92 @@ class ConnectorModel(
                 customEditor = current.copy(saving = true, problem = null, iconLoading = false),
             )
         }
-        var launched: Job? = null
-        launched = viewModelScope.launch {
-            val callerJob = currentCoroutineContext()[Job]
-            try {
-                val saved =
-                    if (session.isCreate) {
-                        service.createCustomConnector(input)
-                    } else {
-                        service.updateCustomConnector(checkNotNull(session.editingId), input)
-                    }
-                if (!authorized()) return@launch
-                session.clearSensitiveInput()
-                invalidateConnectionReads()
+        val launched =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                performCustomEditorWrite(session, input)
+            }
+        customEditorSaveJob = launched
+        if (session.isEditing) unsentCustomUpdate.set(launched)
+        return launched.start()
+    }
+
+    private suspend fun performCustomEditorWrite(
+        session: CustomConnectorEditorSession,
+        input: CustomConnectorWriteInput,
+    ) {
+        val callerJob = currentCoroutineContext().job
+        try {
+            val saved =
                 if (session.isCreate) {
-                    applyCreatedCustomConnector(saved)
-                    if (canLoad()) {
-                        refreshDirectory(browse = false, accounts = false, custom = true)
-                    }
+                    service.createCustomConnector(input)
                 } else {
-                    applyUpdatedCustomConnector(saved)
-                    if (canLoad()) {
-                        refreshDirectory(browse = false, accounts = true, custom = true)
-                        refreshDetail()
+                    service.updateCustomConnector(checkNotNull(session.editingId), input) {
+                        if (!unsentCustomUpdate.compareAndSet(callerJob, null)) {
+                            throw CancellationException(
+                                "Connector changed before submission",
+                            )
+                        }
                     }
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                reportSessionFailure(error, callerJob)
-                if (!authorized()) return@launch
-                val problem = mapCustomEditorSaveProblem(error)
-                if (session.isEditing) {
-                    val target = ConnectorTarget.Custom(checkNotNull(session.editingId))
-                    val uncertain =
-                        error is ApiFailure &&
-                            error.hasUncertainResponse() &&
-                            !error.connectionFailed()
-                    when {
-                        error is ApiFailure.Http && error.status == 404 ->
-                            evictMissingCustomConnector(target)
-                        (error is ApiFailure.Http && error.status == 403) || uncertain ->
-                            refreshCustomDefinitionAfterFailure(
-                                target,
-                                refreshAccounts = uncertain,
-                            )
-                    }
-                } else if (
-                    error is ApiFailure &&
-                        error.hasUncertainResponse() &&
-                        !error.connectionFailed() &&
-                        canLoad()
-                ) {
+            if (!authorized()) return
+            session.clearSensitiveInput()
+            invalidateConnectionReads()
+            if (session.isCreate) {
+                applyCreatedCustomConnector(saved)
+                if (canLoad()) {
                     refreshDirectory(browse = false, accounts = false, custom = true)
                 }
-                mutableState.update { state ->
-                    val current =
-                        state.customEditor?.takeIf { it.session === session } ?: return@update state
-                    state.copy(
-                        customEditor =
-                            current.copy(
-                                saving = false,
-                                pendingOAuthWrite = null,
-                                problem = problem,
-                            ),
-                    )
-                }
-            } finally {
-                if (customEditorSaveJob === launched) {
-                    customEditorSaveJob = null
+            } else {
+                applyUpdatedCustomConnector(saved)
+                if (canLoad()) {
+                    refreshDirectory(browse = false, accounts = true, custom = true)
+                    refreshDetail()
                 }
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            reportSessionFailure(error, callerJob)
+            if (!authorized()) return
+            val problem = mapCustomEditorSaveProblem(error)
+            if (session.isEditing) {
+                val target = ConnectorTarget.Custom(checkNotNull(session.editingId))
+                val uncertain =
+                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
+                when {
+                    error is ApiFailure.Http && error.status == 404 ->
+                        evictMissingCustomConnector(target)
+                    (error is ApiFailure.Http && error.status == 403) || uncertain ->
+                        refreshCustomDefinitionAfterFailure(
+                            target,
+                            refreshAccounts = uncertain,
+                        )
+                }
+            } else if (
+                error is ApiFailure &&
+                    error.hasUncertainResponse() &&
+                    !error.connectionFailed() &&
+                    canLoad()
+            ) {
+                refreshDirectory(browse = false, accounts = false, custom = true)
+            }
+            mutableState.update { state ->
+                val current =
+                    state.customEditor?.takeIf { it.session === session } ?: return@update state
+                state.copy(
+                    customEditor =
+                        current.copy(
+                            saving = false,
+                            pendingOAuthWrite = null,
+                            problem = problem,
+                        ),
+                )
+            }
+        } finally {
+            unsentCustomUpdate.compareAndSet(callerJob, null)
+            if (customEditorSaveJob === callerJob) customEditorSaveJob = null
         }
-        customEditorSaveJob = launched
-        return true
     }
 
     private fun applyCreatedCustomConnector(saved: CustomConnectorDefinition) {
@@ -1482,51 +1484,35 @@ class ConnectorModel(
         }
     }
 
-    private data class ConfirmedCustomEditorUpdate(
-        val session: CustomConnectorEditorSession,
-        val restoredEditAccess: Boolean,
-        val definition: CustomConnectorDefinition,
-    )
-
-    private fun receiveConfirmedCustomEditor(
-        definition: CustomConnectorDefinition,
-    ): ConfirmedCustomEditorUpdate? {
-        val session = mutableState.value.customEditor?.session ?: return null
-        val wasRevoked = session.baseline?.canEdit == false
-        if (!session.receiveConfirmed(definition)) return null
-        return ConfirmedCustomEditorUpdate(
-            session = session,
-            restoredEditAccess = wasRevoked && definition.canEdit,
-            definition = definition,
-        )
-    }
-
     private fun reconcileCustomEditorAfterRead(
-        editor: CustomConnectorEditorState?,
-        confirmed: ConfirmedCustomEditorUpdate? = null,
+        definition: CustomConnectorDefinition? = null,
         unavailableTarget: ConnectorTarget.Custom? = null,
     ): CustomConnectorEditorState? {
-        if (editor == null || editor.saving) return editor
-        if (
-            unavailableTarget != null &&
-                editor.session.editingId?.equals(unavailableTarget.id, ignoreCase = true) == true
-        ) {
-            return editor.copy(
-                pendingOAuthWrite = null,
-                problem = CustomConnectorSaveProblem.Unavailable,
-            )
-        }
-        if (confirmed == null || editor.session !== confirmed.session) return editor
+        val editor = mutableState.value.customEditor ?: return null
+        val previous = editor.session.baseline ?: return editor
+        val id = definition?.id ?: unavailableTarget?.id ?: return editor
+        if (!previous.id.equals(id, ignoreCase = true)) return editor
+
+        val unsent =
+            if (editor.saving && definition != previous) unsentCustomUpdate.getAndSet(null)
+            else null
+        unsent?.cancel()
+        if (definition != null) editor.session.receiveConfirmed(definition)
+        // A dispatched PUT owns the outcome even if a refresh already sees the submitted draft.
+        if (editor.saving && unsent == null) return editor
+
         val problem =
-            when (editor.problem) {
-                CustomConnectorSaveProblem.Forbidden ->
-                    editor.problem.takeUnless { confirmed.restoredEditAccess }
-                CustomConnectorSaveProblem.Unavailable -> null
+            when {
+                definition == null -> CustomConnectorSaveProblem.Unavailable
+                editor.problem == CustomConnectorSaveProblem.Unavailable -> null
+                editor.problem == CustomConnectorSaveProblem.Forbidden &&
+                    !previous.canEdit &&
+                    definition.canEdit -> null
                 else -> editor.problem
             }
         return editor.copy(
-            pendingOAuthWrite =
-                editor.pendingOAuthWrite?.takeIf { it.baseline == confirmed.definition },
+            saving = false,
+            pendingOAuthWrite = editor.pendingOAuthWrite?.takeIf { it.baseline == definition },
             problem = problem,
         )
     }
