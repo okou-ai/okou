@@ -105,6 +105,17 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("keeps reply avatars visible until a user opts in to hiding them", () => {
+    const key = FeatureSwitchKey.HideChatReplyAvatar;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(isFeatureEnabled(key, { orgId })).toBe(false);
+      expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
+        true,
+      );
+    }
+  });
+
   it("should return true for globally enabled switch", () => {
     expect(isFeatureEnabled(FeatureSwitchKey.Dummy, {})).toBe(true);
   });
