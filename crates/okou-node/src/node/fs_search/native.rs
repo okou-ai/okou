@@ -205,7 +205,8 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         (!matched.is_none()).then(|| matched.is_whitelist())
     };
     let mut before_dir = Vec::new();
-    let mut walker = WalkDir::new(&target).into_iter();
+    // Keep the walkdir 2 descriptor budget even in deeply nested workspaces.
+    let mut walker = WalkDir::new(&target).max_open(10).into_iter();
     while let Some(result) = walker.next() {
         let Ok(entry) = result else {
             truncated = true;

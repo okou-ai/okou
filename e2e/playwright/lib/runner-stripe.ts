@@ -162,9 +162,10 @@ async function stripeRequest<T>(
     return await request;
   } catch (error) {
     if (!(error instanceof Stripe.errors.StripeError)) throw error;
-    const requestId = /^req_[a-zA-Z0-9]+$/.test(error.requestId)
-      ? error.requestId
-      : "unavailable";
+    const requestId =
+      error.requestId && /^req_[a-zA-Z0-9]+$/.test(error.requestId)
+        ? error.requestId
+        : "unavailable";
     const detail = isObject(error.raw) ? error.raw.detail : undefined;
     const cause =
       isObject(detail) && isObject(detail.cause) ? detail.cause : detail;
@@ -194,18 +195,16 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
   const stripe = new Stripe(preview.stripeSecretKey, {
     timeout: 15_000,
     maxNetworkRetries: 1,
-    httpClient: Stripe.createFetchHttpClient(
-      (url: string, init: RequestInit) => {
-        // Node 22 fetch computes the encoded body length. The undici dispatcher
-        // loaded by Clerk rejects duplicate lengths on Stripe POSTs.
-        const headers = new Headers(init.headers);
-        headers.delete("content-length");
-        return fetch(url, { ...init, headers, redirect: "error" });
-      },
-    ),
+    httpClient: Stripe.createFetchHttpClient((input, init) => {
+      // Node 22 fetch computes the encoded body length. The undici dispatcher
+      // loaded by Clerk rejects duplicate lengths on Stripe POSTs.
+      const request = new Request(input, { ...init, redirect: "error" });
+      request.headers.delete("content-length");
+      return fetch(request);
+    }),
   });
   // This event precedes SDK decoding, even when the response is not JSON.
-  stripe.on("response", ({ status }) => {
+  stripe.on("response", ({ status }: Stripe.ResponseEvent) => {
     if (status >= 400) console.error(`Stripe API returned HTTP ${status}`);
   });
 
