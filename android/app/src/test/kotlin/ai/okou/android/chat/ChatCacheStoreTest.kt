@@ -355,7 +355,7 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
                     eventsJson(secondEvent(), currentHost).toJsonResponse()
                 }
                 val confirmed =
-                    ChatListSync(fixture.service).synchronize(saved.checkpoint).checkpoint
+                    ChatListSync(fixture.service.chatList).synchronize(saved.checkpoint).checkpoint
                 val row = replayChats(confirmed).single()
                 assertEquals(CHAT_PERSONAL, row.id)
                 assertEquals(CHAT_PROJECT, row.projectId)

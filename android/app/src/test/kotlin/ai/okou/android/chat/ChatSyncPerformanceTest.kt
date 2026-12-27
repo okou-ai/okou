@@ -131,7 +131,7 @@ class ChatSyncPerformanceTest {
         // event fields even on an already-validated cache.
         ChatListApiFixture().use { fixture ->
             fixture.events = { eventsJson().toJsonResponse() }
-            val unchanged = ChatListSync(fixture.service).synchronize(validChat)
+            val unchanged = ChatListSync(fixture.service.chatList).synchronize(validChat)
             assertFalse(unchanged.changed)
             assertSame(validChat, unchanged.checkpoint)
             for (bad in
@@ -142,7 +142,7 @@ class ChatSyncPerformanceTest {
                 )) {
                 fixture.events = { eventsJson(bad).toJsonResponse() }
                 assertSuspendIncompatible(bad) {
-                    ChatListSync(fixture.service).synchronize(validChat)
+                    ChatListSync(fixture.service.chatList).synchronize(validChat)
                 }
             }
 
@@ -158,7 +158,7 @@ class ChatSyncPerformanceTest {
             validProject.validate()
             assertIncompatible { validProject.copy(archive = projectArchive("   ")).validate() }
             fixture.projectEvents = { eventsJson().toJsonResponse() }
-            val sameProject = ProjectSync(fixture.service).synchronize(validProject)
+            val sameProject = ProjectSync(fixture.service.chatList).synchronize(validProject)
             assertFalse(sameProject.changed)
             assertSame(validProject, sameProject.checkpoint)
             fixture.projectEvents = {
@@ -167,7 +167,9 @@ class ChatSyncPerformanceTest {
                     )
                     .toJsonResponse()
             }
-            assertSuspendIncompatible { ProjectSync(fixture.service).synchronize(validProject) }
+            assertSuspendIncompatible {
+                ProjectSync(fixture.service.chatList).synchronize(validProject)
+            }
         }
 
         // HistoryCheckpoint rejects invalid copy mutations and preserves validation on
@@ -205,7 +207,7 @@ class ChatSyncPerformanceTest {
             fixture.events = {
                 eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)).toJsonResponse()
             }
-            val result = ChatListSync(fixture.service).synchronize(cached)
+            val result = ChatListSync(fixture.service.chatList).synchronize(cached)
             assertTrue(result.changed)
             val incremental = replayChatList(result.checkpoint, cached, baseRows)
             assertEquals(replayChatList(result.checkpoint), incremental)

@@ -118,7 +118,7 @@ internal fun withReadyChatListModel(
                             val lease = owners.openChatCache(cache, api.identity, allowed::get)
                             val (model, history) =
                                 owners.workspaceChats(
-                                    api.service,
+                                    api.service.chatList,
                                     historyService(api.service),
                                     lease,
                                     api.identity,

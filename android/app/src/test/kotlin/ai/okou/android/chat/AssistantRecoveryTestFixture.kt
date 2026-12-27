@@ -109,7 +109,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                 if (withList)
                     owners
                         .workspaceChats(
-                            api.service,
+                            api.service.chatList,
                             api.service,
                             lease,
                             api.identity,

@@ -75,7 +75,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
             val models = compose.runOnUiThread {
                 val (chats, history) =
                     owners.workspaceChats(
-                        api.service,
+                        api.service.chatList,
                         api.service,
                         owners.openChatCache(app.chatCache, api.identity),
                         api.identity,

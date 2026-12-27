@@ -114,6 +114,38 @@ class CanonicalWorkspaceSessionTest {
     }
 
     @Test
+    fun listAndHistoryShareOneSessionWhilePreservingTheDisplayedReadBoundary() = sessionTest {
+        val receipt = """{"lastReadAt":"$CHAT_DATE"}"""
+        server.enqueueJson(receipt, receipt)
+        assertEquals(CHAT_DATE, it.chatList.markRead(CHAT_PERSONAL).lastReadAt)
+        assertEquals(CHAT_DATE, it.markRead(CHAT_PERSONAL, CHAT_EVENT).lastReadAt)
+
+        val path = "/api/chat-threads/$CHAT_PERSONAL/mark-read"
+        val explicit = server.requireRequest("POST", path)
+        val displayed = server.requireRequest("POST", "$path?throughEventId=$CHAT_EVENT")
+        val session = checkNotNull(explicit.getHeader("X-Client-Session-Id"))
+        assertEquals(session, displayed.getHeader("X-Client-Session-Id"))
+        assertNotEquals(
+            explicit.getHeader("X-Client-Request-Id"),
+            displayed.getHeader("X-Client-Request-Id"),
+        )
+    }
+
+    @Test
+    fun replacingTheWorkspaceRetiresBothListTransports() = runTest {
+        val retired = owner().use { it.chatList }
+        val archive = server.url("/archive").toString()
+        owner().use { replacement ->
+            server.enqueueJson("""{"events":[],"hasMore":false}""", """{"chatThreads":[]}""")
+            expectFailure<IllegalStateException> { retired.chatEvents(null) }
+            expectFailure<IllegalStateException> { retired.chatArchive(archive) }
+            assertTrue(replacement.chatList.chatEvents(null).events.isEmpty())
+            assertTrue(replacement.chatList.chatArchive(archive).chatThreads.isEmpty())
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun incompleteInitializationNeverGrantsReadyPreferences() = sessionTest {
         enqueuePreferences(memoryInitialized = false)
         enqueuePreferences(memoryInitialized = false)

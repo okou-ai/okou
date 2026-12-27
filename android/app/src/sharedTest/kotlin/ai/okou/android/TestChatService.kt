@@ -9,8 +9,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
+interface TestHistoryBackend : ConversationHistoryService, ChatHistoryWarmingService
+
 /** A single external backend for fixtures that simulate a whole workspace. */
-interface TestChatBackend : ChatListService, ConversationHistoryService, ChatHistoryWarmingService
+interface TestChatBackend : ChatListService, TestHistoryBackend
 
 /** Empty external workspace data for shell/preferences tests. */
 open class TestChatService : TestChatBackend {

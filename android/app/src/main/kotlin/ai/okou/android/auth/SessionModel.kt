@@ -1245,7 +1245,7 @@ class SessionModel(
         verification: CompletableDeferred<Unit>? = null,
     ) =
         workspaceChats(
-            service = owner,
+            service = owner.chatList,
             historyService = owner,
             cache = cache,
             identity = identity,
