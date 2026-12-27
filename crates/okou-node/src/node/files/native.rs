@@ -4,10 +4,14 @@ use bytes::Bytes;
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
+    ffi::OsStr,
     fs, io,
     os::{
-        fd::AsFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
+        fd::{AsFd, BorrowedFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+        },
     },
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -178,42 +182,86 @@ async fn run_change<T: Send + 'static>(
     .map_err(io::Error::from)?
 }
 
+struct RemovalDirectory {
+    entries: rustix::fs::Dir,
+    opened: rustix::fs::Stat,
+}
+
+impl RemovalDirectory {
+    fn check_at(&self, fd: BorrowedFd<'_>, name: &OsStr) -> Result<()> {
+        use rustix::{
+            fs::{AtFlags, statat},
+            io::Errno,
+        };
+        match statat(fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(now) if (now.st_dev, now.st_ino) == (self.opened.st_dev, self.opened.st_ino) => {
+                Ok(())
+            }
+            Ok(_) | Err(Errno::NOENT | Errno::NOTDIR) => {
+                Err(Error::Conflict(Conflict::DirectoryChanged))
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    // A descriptor follows a moved directory. The requested path must still
+    // name it before we unlink anything through that descriptor.
+    fn check_location<'a>(&'a self, mut path: &Path, mut parents: &'a [Self]) -> Result<()> {
+        let mut current = self;
+        // Usually one lookup covers every ancestor. Beyond PATH_MAX, verify
+        // the extra components relative to their already open parents.
+        while path.as_os_str().len() >= libc::PATH_MAX as usize {
+            let (parent, rest) = parents.split_last().ok_or(Error::PermissionDenied)?;
+            current.check_at(
+                parent.entries.fd()?,
+                path.file_name().ok_or(Error::PermissionDenied)?,
+            )?;
+            current = parent;
+            parents = rest;
+            path = path.parent().ok_or(Error::PermissionDenied)?;
+        }
+        current.check_at(rustix::fs::CWD, path.as_os_str())
+    }
+}
+
 // Walk relative to open directories. Check cancellation between deletions and
 // never descend into another volume, a link, or the node's home directory.
 fn remove_tree(
     path: &Path,
     home: Option<PathBuf>,
     cancelled: &CancellationToken,
-    changed: &mut bool,
+    mut record_removal: impl FnMut(),
 ) -> Result<()> {
-    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat};
-    use std::ffi::OsStr;
-    use std::os::{fd::BorrowedFd, unix::ffi::OsStrExt};
+    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, stat, statat, unlinkat};
     let parent = pin_parent(path.parent().ok_or(Error::PermissionDenied)?)?;
-    let device = parent.metadata()?.dev();
-    let protected = match home.map(fs::metadata).transpose() {
-        Ok(meta) => meta.map(|m| (m.dev(), m.ino())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+    let device = fstat(&parent)?.st_dev;
+    let protected = match home.map(stat).transpose() {
+        Ok(meta) => meta.map(|m| (m.st_dev, m.st_ino)),
+        Err(rustix::io::Errno::NOENT) => None,
         Err(e) => return Err(e.into()),
     };
-    let open = |fd: BorrowedFd<'_>, name: &OsStr| -> Result<Dir> {
-        let child = fs::File::from(openat(
+    let open = |fd: BorrowedFd<'_>, name: &OsStr| -> Result<RemovalDirectory> {
+        let child = openat(
             fd,
             name,
             OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY,
             Mode::empty(),
-        )?);
-        let meta = child.metadata()?;
-        if meta.dev() != device || Some((meta.dev(), meta.ino())) == protected {
+        )?;
+        let meta = fstat(&child)?;
+        if meta.st_dev != device || Some((meta.st_dev, meta.st_ino)) == protected {
             return Err(Error::PermissionDenied);
         }
-        Ok(Dir::new(child)?)
+        Ok(RemovalDirectory {
+            entries: Dir::new(child)?,
+            opened: meta,
+        })
     };
     let name = path.file_name().ok_or(Error::PermissionDenied)?;
-    let mut stack = vec![(open(parent.as_fd(), name)?, name.to_owned())];
-    while let Some((dir, _)) = stack.last_mut() {
+    let mut stack = vec![open(parent.as_fd(), name)?];
+    let mut location = path.to_owned();
+    while let Some((dir, parents)) = stack.split_last_mut() {
         check_active(cancelled)?;
-        if let Some(item) = dir.next() {
+        if let Some(item) = dir.entries.next() {
             let item = item?;
             let name = OsStr::from_bytes(item.file_name().to_bytes());
             if name == "." || name == ".." {
@@ -226,31 +274,33 @@ fn remove_tree(
                     Conflict::StagingConflict
                 }));
             }
-            let fd = dir.fd()?;
+            let fd = dir.entries.fd()?;
             let meta = statat(fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
             match FileType::from_raw_mode(meta.st_mode) {
                 FileType::Directory => {
                     let next = open(fd, name)?;
-                    stack.push((next, name.to_owned()));
+                    location.push(name);
+                    stack.push(next);
                 }
                 FileType::RegularFile | FileType::Symlink => {
+                    dir.check_location(&location, parents)?;
                     unlinkat(fd, name, AtFlags::empty())?;
-                    *changed = true;
+                    record_removal();
                 }
                 _ => return Err(Error::Unsupported),
             }
-        } else if let Some((finished, name)) = stack.pop() {
-            let fd = match stack.last() {
-                Some((above, _)) => above.fd()?,
+        } else {
+            let name = location.file_name().ok_or(Error::PermissionDenied)?;
+            let fd = match parents.last() {
+                Some(above) => above.entries.fd()?,
                 None => parent.as_fd(),
             };
-            let pinned = fstat(finished.fd()?)?;
-            let current = statat(fd, &name, AtFlags::SYMLINK_NOFOLLOW)?;
-            if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino) {
-                return Err(Error::Conflict(Conflict::DirectoryChanged));
-            }
-            unlinkat(fd, &name, AtFlags::REMOVEDIR)?;
-            *changed = true;
+            dir.check_at(fd, name)?;
+            dir.check_location(&location, parents)?;
+            unlinkat(fd, name, AtFlags::REMOVEDIR)?;
+            stack.pop();
+            location.pop();
+            record_removal();
         }
     }
     Ok(())
@@ -320,7 +370,9 @@ fn apply_change(
             let meta = fs::symlink_metadata(&path)?;
             check_active(cancelled)?;
             if recursive && meta.is_dir() {
-                remove_tree(&path, directories.resolve_path("~"), cancelled, changed)?;
+                remove_tree(&path, directories.resolve_path("~"), cancelled, || {
+                    *changed = true;
+                })?;
             } else if meta.is_dir() {
                 fs::remove_dir(path)?;
             } else if meta.is_file() || meta.is_symlink() {
@@ -640,6 +692,69 @@ mod tests {
         home.push("d".repeat(length - home.as_os_str().len() - 1));
         fs::create_dir_all(&home).unwrap();
         home
+    }
+
+    #[test]
+    fn recursive_removal_stops_when_an_open_directory_moves() {
+        for relative in ["parent", "parent/tree", "parent/tree/child"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let tree = root.join("parent/tree");
+            let child = tree.join("child");
+            fs::create_dir_all(&child).unwrap();
+            for name in ["a", "b"] {
+                fs::write(child.join(name), "original").unwrap();
+            }
+            let moving = root.join(relative);
+            let saved = root.join("saved");
+            let mut removed = 0;
+            let result = remove_tree(&tree, None, &CancellationToken::new(), || {
+                removed += 1;
+                if removed == 1 {
+                    fs::rename(&moving, &saved).unwrap();
+                    fs::create_dir_all(&child).unwrap();
+                    fs::write(child.join("new"), "replacement").unwrap();
+                }
+            });
+            assert_eq!(removed, 1, "moved {relative}");
+            assert!(matches!(
+                result,
+                Err(Error::Conflict(Conflict::DirectoryChanged))
+            ));
+            let retained = saved.join(child.strip_prefix(&moving).unwrap());
+            let file = fs::read_dir(retained).unwrap().next().unwrap().unwrap();
+            assert_eq!(fs::read(file.path()).unwrap(), b"original");
+            assert_eq!(fs::read(child.join("new")).unwrap(), b"replacement");
+        }
+    }
+
+    #[tokio::test]
+    async fn recursive_removal_checks_descendants_beyond_the_path_limit() {
+        use rustix::fs::{Mode, OFlags, mkdirat, openat};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let home = deep_home(tmp.path());
+        let tree = home.join("tree");
+        fs::create_dir(&tree).unwrap();
+        let dir = fs::File::open(&tree).unwrap();
+        mkdirat(&dir, "child", Mode::RWXU).unwrap();
+        openat(
+            &dir,
+            "child/note",
+            OFlags::CREATE | OFlags::WRONLY,
+            Mode::RWXU,
+        )
+        .unwrap();
+
+        let ctx = context(&home);
+        native(&ctx)
+            .mutate(Mutation::Remove {
+                path: "~/tree".into(),
+                recursive: true,
+            })
+            .await
+            .unwrap();
+        assert!(!tree.exists());
     }
 
     #[tokio::test]

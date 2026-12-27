@@ -777,7 +777,11 @@ ownership.
   directory. Only `recursive=true` with `removeRecursive` requests removal
   of an entire directory tree. Never escalate a conflict to recursive
   deletion. Native hosts unlink a final symlink itself and do not descend
-  through links. Android checks provider permissions for each child.
+  through links. During recursive removal they check that the requested
+  path still names the open directory before each deletion. A detected
+  move or replacement stops the operation with `409 directory_changed`.
+  The last check and deletion are separate system calls. Android checks
+  provider permissions for each child.
 - `POST /v1/fs/rename?source=%2Fwork%2Fnote&destination=%2Fwork%2Fout%2Fnote`
   → `204`. Atomically move one entry on the same filesystem. Both paths
   need write access, including moves between two selected Android folders.
