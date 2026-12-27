@@ -34,18 +34,13 @@ fun ConversationStopNotice(
         remember(controls, read, output, threadId) {
             derivedStateOf {
                 val state = controls.value
-                val intent =
-                    state.pending.lastOrNull {
-                        val phase = state.phases[it.id]
-                        it.threadId == threadId &&
-                            it.kind == RunControlKind.Interrupt &&
-                            (phase == RunControlPhase.Retryable ||
-                                phase == RunControlPhase.RecheckingStop)
-                    }
-                intent?.id?.takeIf {
-                    read.value.thread?.id == threadId &&
-                        read.value.controlRunIds(output.value).lastOrNull() == intent.targetId &&
-                        intent.targetId !in state.settledRuns[threadId].orEmpty()
+                if (state.pending.isEmpty() || read.value.thread?.id != threadId)
+                    return@derivedStateOf null
+                val runId = read.value.controlRunIds(output.value).lastOrNull()
+                if (runId in state.settledRuns[threadId].orEmpty()) return@derivedStateOf null
+                state.stopFor(threadId, runId)?.id?.takeIf { id ->
+                    val phase = state.phases[id]
+                    phase == RunControlPhase.Retryable || phase == RunControlPhase.RecheckingStop
                 }
             }
         }

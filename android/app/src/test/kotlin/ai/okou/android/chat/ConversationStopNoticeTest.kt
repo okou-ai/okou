@@ -22,7 +22,6 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     fun checkStatusReadsOnceAndKeepsRecoveryUntilTheDisplayedRunSettles() {
         // Keep the timeline live so only the control read can discover the terminal event.
         ChatListApiFixture().use { control ->
-            control.setChatHistory(prompt)
             val (_, controls) = showNotice(control)
             val check = text(ConversationR.string.conversation_stop_check)
             val again = text(ConversationR.string.conversation_stop_again)
@@ -67,6 +66,37 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     }
 
     @Test
+    fun aLaterStopForAnOlderRunDoesNotHideOrRetargetCheckStatus() {
+        val olderRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val older = promptEventWire(scrollEventId(1), 1, "Earlier", run = olderRun)
+        val displayed = promptPayloadWire(HISTORY_LAST_EVENT, 2, PROMPT)
+        ChatListApiFixture().use { control ->
+            val (_, controls) = showNotice(control, older, displayed)
+            val stop = controls.uiState.value.pending.single()
+            // Another window can still be showing the earlier run.
+            onIdle { controls.stop(CHAT_PERSONAL, listOf(olderRun)) }
+            waitIdle {
+                controls.uiState.value.phases.values.count { it == RunControlPhase.Retryable } == 2
+            }
+
+            val ready = controls.uiState.value.phases
+            val gate = LatchGate()
+            control.beforeHistoryResponse = { gate.hold() }
+            gate.holdWhile {
+                text(ConversationR.string.conversation_stop_check).performClick()
+                waitIdle { gate.isStarted }
+                assertEquals(
+                    ready + (stop.id to RunControlPhase.RecheckingStop),
+                    controls.uiState.value.phases,
+                )
+            }
+            waitIdle { controls.uiState.value.phases == ready }
+            text(ConversationR.string.conversation_stop_check).assertIsEnabled()
+            assertEquals(6, stops.get())
+        }
+    }
+
+    @Test
     fun anUnconfirmedStopStaysOnScreenUntilTheRunSettles() {
         val (history, _) = showNotice(fixture)
         val sent = stops.get()
@@ -81,8 +111,10 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
 
     private fun showNotice(
         control: ChatListApiFixture,
+        vararg events: String = arrayOf(prompt),
     ): Pair<ConversationHistoryModel, RunControlsModel> {
-        fixture.setChatHistory(prompt)
+        fixture.setChatHistory(*events)
+        if (control !== fixture) control.setChatHistory(*events)
         control.interceptCommandPath("/api/chat/events", "POST") {
             stops.incrementAndGet()
             errorResponse("UNAVAILABLE", "Unknown after write", 503).setHeader("Retry-After", "0")

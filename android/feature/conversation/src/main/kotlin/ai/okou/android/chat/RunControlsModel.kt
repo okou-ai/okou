@@ -25,6 +25,11 @@ data class RunControlsState(
     val actionFailures: List<FeedbackReceipt<RunControlIntent>> = emptyList(),
 )
 
+internal fun RunControlsState.stopFor(threadId: String, runId: String?): RunControlIntent? =
+    pending.lastOrNull {
+        it.threadId == threadId && it.kind == RunControlKind.Interrupt && it.targetId == runId
+    }
+
 fun ConversationUiState.controlRunIds(output: RunOutputState): List<String> =
     transcript?.liveRunsIncluding(output.runIdsFor(thread?.id)).orEmpty()
 
