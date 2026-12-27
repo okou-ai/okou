@@ -149,7 +149,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
   recordConnectorOAuthEvent({
     phase: "completion",
     family:
-      callback.kind === "custom" && callback.grant.kind === "automatic"
+      "grant" in callback && callback.grant.kind === "automatic"
         ? "custom-automatic"
         : binding.family,
     mode: binding.mode,

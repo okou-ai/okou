@@ -810,7 +810,7 @@ export function parseBoundCustomReturn(
     }
   }
   if (query.error) {
-    return { kind: "cancelled" } as const;
+    return { kind: "cancelled", grant } as const;
   }
   return query.code
     ? ({ kind: "custom", stored, grant, code: query.code } as const)

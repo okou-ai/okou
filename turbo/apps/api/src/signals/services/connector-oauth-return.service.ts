@@ -9,7 +9,10 @@ import {
 } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgIntegerDecoder,
+} from "../../lib/db-structured-result";
 import {
   connectorOAuthRedirectResponse,
   recordConnectorOAuthEvent,
@@ -122,6 +125,14 @@ export const stageConnectorReturn$ = command(
         ),
       )
       .returning({
+        // Both custom flows use the same binding. Only their server-written
+        // context distinguishes Automatic. Return just that bit for metrics.
+        ...(family === "custom" && {
+          customAutomatic:
+            sql`(${connectorOauthStates.oauthContext}::json ->> 'authMode' = 'automatic') IS TRUE`.mapWith(
+              pgBooleanDecoder,
+            ),
+        }),
         pendingBytes:
           sql`pg_column_size(${connectorOauthStates.pendingReturns})`.mapWith(
             pgIntegerDecoder,
@@ -133,7 +144,7 @@ export const stageConnectorReturn$ = command(
     }
     recordConnectorOAuthEvent({
       phase: "staged",
-      family,
+      family: written.customAutomatic ? "custom-automatic" : family,
       mode,
       pendingBytes: written.pendingBytes,
       elapsedMs: monotonicNow() - startedAt,

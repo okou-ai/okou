@@ -14,7 +14,7 @@ export function recordConnectorOAuthEvent(
     | { phase: "exchange"; family: OAuthFamily }
     | {
         phase: "staged";
-        family: ConnectorOAuthBinding["family"];
+        family: OAuthFamily;
         mode: ConnectorOAuthBinding["mode"];
         pendingBytes: number;
         elapsedMs: number;
