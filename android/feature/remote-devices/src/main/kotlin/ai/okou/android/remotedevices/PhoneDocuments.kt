@@ -405,6 +405,11 @@ internal class DocumentTree(
             val source = File(from.path, parts.last())
             val (entry, key) = checkedSource(parent, source)
             if (entry.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
+            fun commitDelete(delete: () -> Unit) = commit {
+                // Paths relative to the open mount still match when the whole mount moves.
+                from.verifyLocation()
+                delete()
+            }
             if (recursive && entry.directory) {
                 val mount = localDirectory(directory()) ?: throw SecurityException()
                 mount.use {
@@ -413,13 +418,12 @@ internal class DocumentTree(
                         entry,
                         key,
                         File(mount.path, parts.joinToString("/")),
-                        commit,
+                        ::commitDelete,
                     )
                 }
             }
             verify()
-            commit {
-                from.verifyLocation()
+            commitDelete {
                 source.verifySource(key)
                 Files.delete(source.toPath())
             }

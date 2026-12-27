@@ -6,6 +6,7 @@ import android.system.Os
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -342,26 +343,63 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals("keep", dir.readText())
         }
 
+    private fun pinnedTree(root: File, handles: Path): DocumentTree {
+        installProvider(localRoot = root)
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        return DocumentTree(context.contentResolver, uri, CancellationSignal()) { _, document, _ ->
+            val id = DocumentsContract.getDocumentId(document)
+            val handle = handles.resolve(id.substringAfter('/', ""))
+            PhoneDirectory(
+                handle.toFile(),
+                1L to handle.hashCode().toLong(),
+                AutoCloseable {},
+                { handle.toRealPath().toString() },
+            ) { from, to, _ ->
+                Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                null
+            }
+        }
+    }
+
+    private fun movePinnedFolder(folder: File, handle: Path, moved: File) {
+        Files.move(folder.toPath(), moved.toPath())
+        // Like an open descriptor, the handle follows the original directory.
+        val link = Files.createSymbolicLink(handle.resolveSibling("next"), moved.toPath())
+        Files.move(link, handle, StandardCopyOption.REPLACE_EXISTING)
+        assertTrue(folder.mkdir())
+    }
+
+    @Test
+    fun recursiveRemoveStopsBeforeDeletingChildrenWhenTheMountMoves() {
+        val parent = Files.createTempDirectory(context.cacheDir.toPath(), "move").toFile()
+        val root = parent.resolve("root").apply { mkdir() }
+        val folder = root.resolve("folder").apply { mkdir() }
+        folder.resolve("note").writeText("original")
+        val handle = Files.createSymbolicLink(parent.resolve("pin").toPath(), root.toPath())
+        val tree = pinnedTree(root, handle)
+        val moved = parent.resolve("moved")
+        val failure =
+            assertThrows(FileOperationFailure::class.java) {
+                tree.remove(listOf("folder"), true) { commit ->
+                    if (!moved.exists()) {
+                        movePinnedFolder(root, handle, moved)
+                        assertTrue(folder.mkdir())
+                        folder.resolve("note").writeText("replacement")
+                    }
+                    commit()
+                }
+            }
+        assertEquals(409, failure.status)
+        assertEquals("directory_changed", failure.reason)
+        assertEquals("original", moved.resolve("folder/note").readText())
+        assertEquals("replacement", folder.resolve("note").readText())
+    }
+
     @Test
     fun renameStopsIfEitherParentMovesWhileWaitingToCommit() {
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "parents").toFile()
-        installProvider(localRoot = root)
-        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
         val handles = Files.createTempDirectory(context.cacheDir.toPath(), "pins")
-        val tree =
-            DocumentTree(context.contentResolver, uri, CancellationSignal()) { _, document, _ ->
-                val id = DocumentsContract.getDocumentId(document)
-                val handle = handles.resolve(id.substringAfter('/'))
-                PhoneDirectory(
-                    handle.toFile(),
-                    1L to handle.hashCode().toLong(),
-                    AutoCloseable {},
-                    { Files.readSymbolicLink(handle).toString() },
-                ) { from, to, _ ->
-                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    null
-                }
-            }
+        val tree = pinnedTree(root, handles)
         fun folder(name: String, contents: String): File {
             val dir = root.resolve(name).apply { mkdir() }
             dir.resolve("note").writeText(contents)
@@ -381,15 +419,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                         listOf(target.name, "note"),
                         true,
                     ) { commit ->
-                        Files.move(parent.toPath(), moved.toPath())
-                        // Like an open descriptor, the handle follows the original directory.
-                        val link = Files.createSymbolicLink(handles.resolve("next"), moved.toPath())
-                        Files.move(
-                            link,
-                            handles.resolve(parent.name),
-                            StandardCopyOption.REPLACE_EXISTING,
-                        )
-                        assertTrue(parent.mkdir())
+                        movePinnedFolder(parent, handles.resolve(parent.name), moved)
                         parent.resolve("note").writeText("replacement")
                         commit()
                     }
