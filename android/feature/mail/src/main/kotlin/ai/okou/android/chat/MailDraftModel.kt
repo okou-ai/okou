@@ -1506,30 +1506,34 @@ class MailDraftModel(
         id: String,
         status: MailDraftStatus,
         canVerifyOutlookDelete: Boolean = true,
+        gmailReview: GmailReviewState? = null,
     ): Boolean {
         val pending = unconfirmedWrites[id]
         val write = pending ?: activeWrites[id] ?: return false
         // Another device can answer a pending Gmail prompt. Record its result before closing
-        // the prompt resumes the batch. During a local POST, SENDING is only a temporary claim
-        // that Gmail can roll back on a prompt, decline or rejection.
+        // the prompt resumes the batch. During a local POST, SENDING and TRASHING are only
+        // temporary claims that Gmail can roll back on a prompt, decline or rejection.
         val awaitingAnswer =
             pending == null &&
                 write.batchId != null &&
                 gmailReviews.value[id]?.batchId == write.batchId
         val started = pending != null || awaitingAnswer
+        val trashing = gmailReview == GmailReviewState.TRASHING && status == MailDraftStatus.DRAFT
         val accepted =
-            when (status) {
-                MailDraftStatus.SENT,
-                MailDraftStatus.DELETED -> started || write.observedStatus == MailDraftStatus.QUEUED
-                MailDraftStatus.QUEUED -> started && write.action == Write.Send
-                MailDraftStatus.DRAFT ->
+            when {
+                trashing -> awaitingAnswer && write.action == Write.Delete
+                status == MailDraftStatus.SENT || status == MailDraftStatus.DELETED ->
+                    started || write.observedStatus == MailDraftStatus.QUEUED
+                status == MailDraftStatus.QUEUED -> started && write.action == Write.Send
+                status == MailDraftStatus.DRAFT ->
                     pending?.outlookDeleteAcknowledged == true && canVerifyOutlookDelete
-                MailDraftStatus.SENDING -> awaitingAnswer && write.action == Write.Send
+                status == MailDraftStatus.SENDING -> awaitingAnswer && write.action == Write.Send
+                else -> false
             }
         if (!accepted) return false
         if (awaitingAnswer) trackPendingWrite(id)
-        if (status != MailDraftStatus.SENDING) unconfirmedWrites.remove(id)
-        write.observedStatus = status
+        if (status != MailDraftStatus.SENDING && !trashing) unconfirmedWrites.remove(id)
+        if (!trashing) write.observedStatus = status
         return true
     }
 
@@ -1542,7 +1546,13 @@ class MailDraftModel(
         summary: MailReviewDraft? = null,
         canVerifyOutlookDelete: Boolean = false,
     ): Boolean {
-        val resolved = recordWriteStatus(id, status, canVerifyOutlookDelete)
+        val resolved =
+            recordWriteStatus(
+                id,
+                status,
+                canVerifyOutlookDelete,
+                gmailReview = summary?.gmailReview,
+            )
         val retired = retireApproval(id, summary)
         if (!resolved && (!retired || hasDispatchedWrite(id))) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
@@ -1917,7 +1927,7 @@ class MailDraftModel(
 
     private fun applyDraft(id: String, draft: MailDraft) {
         if (isProvisionalDelete(id, draft.provider, draft.status)) return
-        val resolved = recordWriteStatus(id, draft.status)
+        val resolved = recordWriteStatus(id, draft.status, gmailReview = draft.gmailReview)
         val summary = draft.toReviewDraft()
         retireApproval(id, summary)
         publishReview(id, summary, resolved, draft = draft)
@@ -1930,7 +1940,8 @@ class MailDraftModel(
         draft: MailDraft? = null,
         sourceBatchId: String? = null,
     ) {
-        val survivingDraft = resolvedWrite && summary.status == MailDraftStatus.DRAFT
+        val survivingDraft =
+            resolvedWrite && summary.status == MailDraftStatus.DRAFT && id !in unconfirmedWrites
         if (summary.status.isInFlight || survivingDraft) markWriteForActiveStreams(id)
         val existing = mutable.value[id]
         val error =
@@ -2519,23 +2530,33 @@ class MailDraftModel(
                 when {
                     error.isMailRateLimited() -> {
                         for (id in activeIds) {
+                            val write = writes.attempts.getValue(id)
+                            if (write.observedStatus != null) continue
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.RateLimited)
                             suppressPendingRefresh += id
-                            writes.attempts.getValue(id).receipt = BatchOutcome.NotStarted
+                            write.receipt = BatchOutcome.NotStarted
                         }
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
                         authFailed = error.isAuthorizationLostFailure()
                         for (id in activeIds) {
+                            val write = writes.attempts.getValue(id)
+                            if (write.observedStatus != null) continue
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
                             suppressPendingRefresh += id
-                            writes.attempts.getValue(id).receipt = BatchOutcome.Failed
+                            write.receipt = BatchOutcome.Failed
                         }
                         report(error)
-                        if (!authFailed) refreshIds += activeIds
+                        if (!authFailed) {
+                            for (id in activeIds) {
+                                if (writes.attempts.getValue(id).observedStatus == null) {
+                                    refreshIds += id
+                                }
+                            }
+                        }
                     }
                     else -> report(error)
                 }
@@ -2758,10 +2779,19 @@ class MailDraftModel(
                             } else {
                                 val result =
                                     reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
+                                if (
+                                    result?.gmailReview == GmailReviewState.TRASHING &&
+                                        !hasDispatchedWrite(id)
+                                ) {
+                                    trackPendingWrite(id)
+                                }
                                 if (result != null) acceptWriteDraft(id, result)
                                 if (result?.gmailReview == GmailReviewState.TRASHED) {
                                     write.receipt = BatchOutcome.Discarded
-                                } else if (write.observedStatus == null) {
+                                } else if (
+                                    result?.gmailReview != GmailReviewState.TRASHING &&
+                                        !hasDispatchedWrite(id)
+                                ) {
                                     write.receipt = BatchOutcome.Skipped
                                 }
                                 stopLoop = batchReviewGeneration(batchId) != generation
@@ -3067,11 +3097,7 @@ class MailDraftModel(
                     deleteDirect(id, fresh.provider)
                 }
             } catch (error: ApiFailure) {
-                if (
-                    write.observedStatus != null &&
-                        !error.isMailRateLimited() &&
-                        !error.isDefinitivelyRejectedMailWrite()
-                ) {
+                if (write.observedStatus != null && !error.isAuthorizationLostFailure()) {
                     currentCoroutineContext().ensureActive()
                     report(error)
                     return@launch
