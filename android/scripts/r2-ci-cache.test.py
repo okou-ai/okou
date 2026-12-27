@@ -1237,8 +1237,13 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(response.getheader("Content-Length"), "7")
                 self.assertEqual(response.read(), b"")
                 self.assert_request(conn, 200, "GET", path, expected=b"android")
-                digest = hashlib.sha1(b"android").hexdigest().encode("ascii")
-                self.assert_request(conn, 200, "GET", path + ".sha1", expected=digest)
+                self.assert_request(
+                    conn,
+                    200,
+                    "GET",
+                    path + ".sha1",
+                    expected=b"e4bbe5b7a4c1eb55652965aee885dd59bd2ee7f4",
+                )
 
                 direct = module / "33.7.2-android/1234" / jar
                 direct.parent.mkdir(parents=True)
