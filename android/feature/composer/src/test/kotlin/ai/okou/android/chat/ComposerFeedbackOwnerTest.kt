@@ -310,28 +310,102 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun addFeedbackBeforeJournalRestoresQueuesAndReplaysCleanly() = check { service, _, create ->
-        val model = create(false, identity)
-        assertTrue(model.addFeedback(existing, sel("Cold start quote")))
-        val requestedId = checkNotNull(model.blockFocusRequest?.blockId)
-        advanceUntilIdle()
+    fun typingDuringLoadReplacesPlainTextAndPreservesSavedQuoteEditors() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, _, create ->
+            val plain = ComposerTarget(CHAT_IN_PROJECT)
+            val file = attachmentRef()
+            service.drafts[serverTarget] = plainDraftDocument("Earlier", listOf(file))
+            val initial = openIdle(create)
+            initial.edit(plain, "Earlier")
+            val noteId = initial.addFeedbackId(quoteSel)
+            initial.edit(existing, InlineContent("Saved note"), noteId)
+            settleAfter {
+                initial.edit(existing, InlineContent("Tail"), initial.draft().textGaps.last().id)
+            }
+            val saved = initial.draft()
 
-        val restored = model.draft()
-        assertEquals(requestedId, restored.feedbackBlocks.single().id)
-        assertEquals("Cold start quote", restored.feedbackBlocks.single().quote)
-        val synced = checkNotNull(service.drafts[serverTarget]?.editableContent())
-        assertEquals("Cold start quote", synced.feedbackBlocks.single().quote)
+            val model = create(true, identity)
+            val mention = ComposerInlineMention(0, chat.displayToken().length, chat)
+            val typed = InlineContent(chat.displayToken(), listOf(mention))
+            gate.holdingNextRead(start = { runCurrent() }) {
+                model.edit(plain, "Typed immediately")
+                model.edit(existing, typed)
+                assertNull(model.uiState.value.journal)
+                assertEquals("Typed immediately", model.entry(plain).text)
+                assertEquals(typed, model.uiState.value.inlineContent(existing))
+            }
+            advanceUntilIdle()
+
+            assertEquals("Typed immediately", model.entry(plain).text)
+            val restored = model.draft()
+            assertEquals(saved.feedbackBlocks, restored.feedbackBlocks)
+            assertEquals(listOf(file), restored.attachments.map { it.reference })
+            val prefix = "Tail\n\n"
+            assertEquals(
+                listOf("Earlier", "Saved note", prefix + typed.text),
+                restored.editorBlocks().map { it.content.text },
+            )
+            assertEquals(
+                listOf(mention.shiftedBy(prefix.length)),
+                restored.textGaps.last().mentions,
+            )
+            assertEquals(restored.draftDocument(), service.drafts[serverTarget])
+
+            val reopened = create(true, identity)
+            advanceUntilIdle()
+            assertEquals("Typed immediately", reopened.entry(plain).text)
+            assertEquals(restored.editorBlocks(), reopened.draft().editorBlocks())
+            assertEquals(restored.attachments, reopened.attachments())
+        }
+    }
+
+    @Test
+    fun typingBeforeAndAfterQueuedQuotesRestoresOnlyTheLatestInput() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, _, create ->
+            val model = create(false, identity)
+            val textFirst = ComposerTarget(CHAT_IN_PROJECT)
+            val continued = ComposerTarget("continued")
+            val targets = listOf(existing, textFirst, continued)
+            val typed = "Typed immediately"
+            gate.holdingNextRead(start = { runCurrent() }) {
+                model.edit(textFirst, typed)
+                model.edit(continued, "Typed")
+                targets.forEach { assertTrue(model.addFeedback(it, quoteSel)) }
+                model.edit(existing, typed)
+                model.edit(continued, typed)
+                assertNull(model.uiState.value.journal)
+                targets.forEach { assertEquals(typed, model.entry(it).text) }
+            }
+            val requestedId = checkNotNull(model.blockFocusRequest?.blockId)
+            advanceUntilIdle()
+
+            assertEquals(requestedId, model.draft(continued).feedbackBlocks.single().id)
+            val blocks = targets.associateWith { target ->
+                val draft = model.draft(target)
+                val editors = draft.editorBlocks()
+                assertEquals(quoteSel.quote, draft.feedbackBlocks.single().quote)
+                assertEquals(listOf(typed, "", ""), editors.map { it.content.text })
+                val remote = ServerDraftTarget(target.threadId)
+                assertEquals(draft.draftDocument(), service.drafts[remote])
+                editors
+            }
+            val reopened = create(true, identity)
+            advanceUntilIdle()
+            for ((target, expected) in blocks) {
+                assertEquals(expected, reopened.draft(target).editorBlocks())
+            }
+        }
     }
 
     @Test
     fun plainEditOnQuotedDraftIsIgnoredAndCloseForkClearsPendingFocus() = check { _, _, create ->
         val model = openIdle(create)
         assertTrue(model.addFeedback(existing, sel("Protected quote")))
+        val quoted = model.draft()
         model.edit(existing, "Stale plain edit")
-        val draft = model.draft()
-        assertEquals("", draft.text)
-        assertTrue(draft.mentions.isEmpty())
-        assertEquals("Protected quote", draft.feedbackBlocks.single().quote)
+        assertEquals(quoted, model.draft())
 
         assertTrue(model.startFork(forkOrigin, sel("Fork quote")))
         val fork = checkNotNull(model.replyFork)

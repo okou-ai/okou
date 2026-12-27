@@ -340,6 +340,21 @@ internal fun EditableComposerDraft.withAppendedFeedback(
     return updated to block.id
 }
 
+internal fun EditableComposerDraft.withOpeningEdit(
+    saved: EditableComposerDraft?,
+    content: ComposerInlineContent,
+): EditableComposerDraft {
+    if (!hasFeedback) return editedText(content)
+    // The plain editor stays active throughout loading. Its full snapshots belong after
+    // saved quotes and before queued ones, always extending the same saved text.
+    val savedGap = saved?.normalizedTextGaps()?.lastOrNull()
+    return withEditedGap(
+        normalizedTextGaps(),
+        gapIndex = saved?.feedbackBlocks?.size ?: 0,
+        edited = savedGap?.inlineContent?.append(content, "\n\n") ?: content,
+    )
+}
+
 fun EditableComposerDraft.withEditedBlock(
     blockId: String,
     edited: ComposerInlineContent,
@@ -361,11 +376,17 @@ fun EditableComposerDraft.withEditedBlock(
     }
     val gaps = normalizedTextGaps()
     val gapIndex = gaps.indexOfFirst { it.id == blockId }
-    if (gapIndex < 0) return null
-    val current = gaps[gapIndex]
-    if (current.inlineContent == edited) return null
+    if (gapIndex < 0 || gaps[gapIndex].inlineContent == edited) return null
+    return withEditedGap(gaps, gapIndex, edited)
+}
+
+private fun EditableComposerDraft.withEditedGap(
+    gaps: List<ComposerTextGap>,
+    gapIndex: Int,
+    edited: ComposerInlineContent,
+): EditableComposerDraft {
     val updatedGaps = gaps.toMutableList()
-    updatedGaps[gapIndex] = current.copy(text = edited.text, mentions = edited.mentions)
+    updatedGaps[gapIndex] = gaps[gapIndex].copy(text = edited.text, mentions = edited.mentions)
     return copy(
         textGaps = updatedGaps,
         dirty = true,
