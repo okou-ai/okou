@@ -287,17 +287,11 @@ function DomainChoiceStatus({
   readonly domain: zInfer<typeof hostedDomainSettingsSchema>["domains"][number];
 }) {
   const { t } = useTranslation();
-  const mountDeadline = useSet(session.domains.mountDeadline$);
   const expiredThrough = useGet(session.domains.expiredThrough$);
   const deadline = domainVerificationDeadline(domain);
   const timedOut = domainVerificationTimedOut(domain, expiredThrough);
   return (
-    <span
-      key={deadline}
-      ref={mountDeadline}
-      data-verification-expires-at={deadline}
-      className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"
-    >
+    <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
       {domain.ready ? (
         t(($) => {
           return $.artifacts.customDomain.httpsReady;

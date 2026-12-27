@@ -1,3 +1,7 @@
+import {
+  artifactCatalogReload$,
+  reloadCatalog$,
+} from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
@@ -27,10 +31,6 @@ export const emptyArtifactDeletionDetail$ = computed(() => {
   return Promise.resolve<ArtifactDetail | null>(null);
 });
 
-const internalArtifactCatalogRevision$ = state(0);
-export const artifactCatalogRevision$ = computed((get) => {
-  return get(internalArtifactCatalogRevision$);
-});
 const internalViewport$ = state<HTMLElement | null>(null);
 export const artifactCatalogViewport$ = computed((get) => {
   return get(internalViewport$);
@@ -67,9 +67,7 @@ const deleteOwnedArtifact$ = command(
         return $.artifacts.deletion.success;
       }),
     );
-    set(internalArtifactCatalogRevision$, (revision) => {
-      return revision + 1;
-    });
+    set(reloadCatalog$);
   },
 );
 
@@ -92,7 +90,7 @@ function createArtifactDeletionDetails(
     if (!get(verifyOwnership$)) {
       return null;
     }
-    get(artifactCatalogRevision$);
+    get(artifactCatalogReload$);
     // A token refresh must not reload the action and unmount its focus target.
     if (surface === "page" && !get(authenticatedSessionKey$)) {
       return null;

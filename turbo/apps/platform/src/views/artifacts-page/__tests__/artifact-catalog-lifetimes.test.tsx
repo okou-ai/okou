@@ -150,8 +150,10 @@ test.each([
   },
 );
 
-test("Closing Favorites cancels the pending prefetch and reopening shows the latest file", async () => {
-  const loading = delayedRead();
+test("Switching pages cancels the prefetch and the pending Favorites read before reopening", async () => {
+  const preloading = delayedRead();
+  const reading = delayedRead();
+  let pending = preloading;
   const plan = artifact({ title: "Work plan.txt" });
   const saved = artifact({
     id: crypto.randomUUID(),
@@ -168,7 +170,7 @@ test("Closing Favorites cancels the pending prefetch and reopening shows the lat
     async ({ request, respond }) => {
       const item = current;
       if (item === old) {
-        await loading.hold(request);
+        await pending.hold(request);
       }
       return respond(200, {
         favorites: [
@@ -181,22 +183,28 @@ test("Closing Favorites cancels the pending prefetch and reopening shows the lat
 
   await setupArtifactCatalogPage(context);
   await findArtifactAction(plan.title);
-  const prefetch = await loading.started;
-  const favorites = getButtonByName("Favorites", getCatalogMain());
-  click(favorites);
+  const prefetch = await preloading.started;
+  pending = reading;
+  const toggle = () => {
+    click(getButtonByName("Favorites", getCatalogMain()));
+  };
+  toggle();
   await screen.findByRole("status", { name: "Loading artifacts" });
-  expect(prefetch.aborted).toBeFalsy();
-  current = saved;
-  click(favorites);
-  await findArtifactAction(plan.title);
+  const foreground = await reading.started;
   expect(prefetch.aborted).toBeTruthy();
-
-  click(favorites);
-  await findArtifactAction(saved.title);
-  await loading.finish();
-  click(favorites);
+  expect(foreground.aborted).toBeFalsy();
+  current = saved;
+  toggle();
   await findArtifactAction(plan.title);
-  click(favorites);
+  expect(foreground.aborted).toBeTruthy();
+
+  toggle();
+  await findArtifactAction(saved.title);
+  await reading.finish();
+  await preloading.finish();
+  toggle();
+  await findArtifactAction(plan.title);
+  toggle();
   await expect(findArtifactAction(saved.title)).resolves.toBeEnabled();
   expect(screen.queryByText(old.title)).not.toBeInTheDocument();
   expect(new URLSearchParams(location.search).get("collection")).toBe(

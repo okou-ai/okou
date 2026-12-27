@@ -143,14 +143,14 @@ function createPeopleSearch(
 function createPeopleList(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
-  const revision$ = state(0);
+  const sharesReload$ = state(0);
   const reload$ = command(({ set }) => {
-    set(revision$, (version) => {
+    set(sharesReload$, (version) => {
       return version + 1;
     });
   });
   const shares$ = computed(async (get) => {
-    get(revision$);
+    get(sharesReload$);
     const resource = await get(resource$);
     if (!resource) {
       return null;

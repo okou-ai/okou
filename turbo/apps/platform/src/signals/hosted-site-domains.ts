@@ -8,8 +8,9 @@ import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-dialog.ts";
-import { onRef, resetSignal } from "./utils.ts";
-import { delay } from "signal-timers";
+import { detach, Reason, resetSignal } from "./utils.ts";
+import { domainVerificationDeadline } from "../lib/hosted-site-domains.ts";
+import { timeout } from "signal-timers";
 import { now } from "../lib/time.ts";
 import { setAblyLoop$ } from "./realtime.ts";
 
@@ -110,17 +111,16 @@ export function createHostedSiteDomainSignals(site$: SiteSignal) {
     setup$,
     effectiveUrl$,
     ...createDomainNavigation(scope, updates),
-    ...createDomainMutations(scope),
+    ...createDomainMutations(scope, updates),
     expiredThrough$: updates.expiredThrough$,
-    mountDeadline$: updates.mountDeadline$,
-    ...createDomainSelection(scope, site$),
+    ...createDomainSelection(scope, site$, updates),
   };
 }
 
 function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
   const { saved$ } = scope;
   const expiredThrough$ = state(0);
-  const reconciledThrough$ = state(0);
+  const resetDeadlines$ = resetSignal();
   const latestRead$ = state(0);
   const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     const read = get(latestRead$) + 1;
@@ -142,54 +142,85 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
       signal.throwIfAborted();
       // An older read must not overwrite a later read or mutation.
       if (get(latestRead$) === read && previous === get(saved$)) {
-        set(saved$, fresh);
+        set(save$, fresh);
       }
     }
     return false;
   });
-  const mountDeadline$ = onRef(
-    command(async ({ get, set }, el: HTMLElement, signal: AbortSignal) => {
-      const expiresAt = el.dataset.verificationExpiresAt;
-      if (!expiresAt) {
-        return;
-      }
-      const deadline = Date.parse(expiresAt);
-      await delay(Math.max(0, deadline - now()), { signal });
-      signal.throwIfAborted();
-      set(expiredThrough$, Math.max(deadline, get(expiredThrough$)));
-      if (deadline > get(reconciledThrough$)) {
-        // A missed final push may have left a ready domain showing as pending.
-        // If navigation cancels this read, the new view can finish it.
-        await set(refresh$, signal);
-        signal.throwIfAborted();
-        set(reconciledThrough$, Math.max(deadline, get(reconciledThrough$)));
-      }
-    }),
-  );
-  const resetTab$ = resetSignal();
-  const watchTab$ = command(async ({ get, set }, parent: AbortSignal) => {
-    const signal = set(resetTab$, parent);
-    const site = await get(site$);
-    signal.throwIfAborted();
-    if (!site?.isActive) {
+  // Deadlines apply to the site's verification attempts, even when the
+  // user switches between the domain list and its detail view.
+  const schedule$ = command(({ get, set }, settings: Settings | null) => {
+    const signal = set(resetDeadlines$);
+    if (!settings?.allowed || get(scope.addressMode$) !== "custom") {
       return;
     }
-    // The subscription and offline entry read must be able to recover independently.
-    set(
-      setAblyLoop$,
-      {
-        scope: "member",
-        topic: `hostedSiteDomainsChanged:${site.siteId}`,
-        loopCommand$: refresh$,
-      },
-      signal,
-    );
-    await set(refresh$, signal);
+    const deadlines = new Set<number>();
+    for (const domain of settings.domains) {
+      const expiresAt = domainVerificationDeadline(domain);
+      if (expiresAt) {
+        deadlines.add(Date.parse(expiresAt));
+      }
+    }
+    for (const deadline of deadlines) {
+      if (deadline <= get(expiredThrough$)) {
+        continue;
+      }
+      timeout(
+        () => {
+          if (signal.aborted || deadline <= get(expiredThrough$)) {
+            return;
+          }
+          set(expiredThrough$, deadline);
+          // Recover a missed final push once per verification deadline.
+          detach(
+            set(refresh$, signal),
+            Reason.Deferred,
+            "reconcile domain verification",
+          );
+        },
+        Math.max(0, deadline - now()),
+        { signal },
+      );
+    }
   });
+  const save$ = command(({ set }, settings: Settings | null) => {
+    set(saved$, settings);
+    set(schedule$, settings);
+  });
+  const resetTab$ = resetSignal();
+  const watchTab$ = command(
+    async ({ get, set }, settings: Settings | null, parent: AbortSignal) => {
+      const signal = set(resetTab$, parent);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(resetDeadlines$);
+        },
+        { once: true },
+      );
+      const site = await get(site$);
+      signal.throwIfAborted();
+      if (!site?.isActive) {
+        return;
+      }
+      set(schedule$, settings);
+      // The subscription and offline entry read must be able to recover independently.
+      set(
+        setAblyLoop$,
+        {
+          scope: "member",
+          topic: `hostedSiteDomainsChanged:${site.siteId}`,
+          loopCommand$: refresh$,
+        },
+        signal,
+      );
+      await set(refresh$, signal);
+    },
+  );
   return {
     watchTab$,
     resetTab$,
-    mountDeadline$,
+    save$,
     expiredThrough$: readDomainField(expiredThrough$),
   };
 }
@@ -238,7 +269,7 @@ function createDomainNavigation(
     set(selectedDomainId$, selected);
     set(addressMode$, selected ? "custom" : "platform");
     if (selected) {
-      await set(updates.watchTab$, signal);
+      await set(updates.watchTab$, settings, signal);
     } else {
       set(updates.resetTab$);
     }
@@ -296,7 +327,7 @@ function createDomainNavigation(
         set(hostname$, "");
         set(open$, true);
       }
-      await set(updates.watchTab$, signal);
+      await set(updates.watchTab$, settings, signal);
     },
   );
   const manage$ = command(({ set }, id: string | null) => {
@@ -343,15 +374,8 @@ const applyDomainSettings$ = command(
     },
   ) => {
     const { scope, settings, action, domainId } = args;
-    const {
-      saved$,
-      selectedDomainId$,
-      notice$,
-      managedDomainId$,
-      hostname$,
-      open$,
-    } = scope;
-    set(saved$, settings);
+    const { selectedDomainId$, notice$, managedDomainId$, hostname$, open$ } =
+      scope;
     if (
       get(selectedDomainId$) &&
       !settings.domains.some((domain) => {
@@ -383,13 +407,15 @@ const applyDomainSettings$ = command(
     }
   },
 );
-function createDomainMutations(scope: DomainState) {
+function createDomainMutations(
+  scope: DomainState,
+  updates: ReturnType<typeof createDomainUpdates>,
+) {
   const {
     settings$,
     managedDomainId$,
     hostname$,
     removalConfirmation$,
-    saved$,
     selectedDomainId$,
     notice$,
   } = scope;
@@ -443,7 +469,7 @@ function createDomainMutations(scope: DomainState) {
             signal,
           );
           signal.throwIfAborted();
-          set(saved$, current.body);
+          set(updates.save$, current.body);
           if (get(selectedDomainId$) === domain?.id) {
             set(selectedDomainId$, null);
           }
@@ -460,6 +486,7 @@ function createDomainMutations(scope: DomainState) {
         }
         return;
       }
+      set(updates.save$, response.body);
       set(applyDomainSettings$, {
         scope,
         settings: response.body,
@@ -486,8 +513,12 @@ function createDomainMutations(scope: DomainState) {
   });
   return { create$, verify$, remove$ };
 }
-function createDomainSelection(scope: DomainState, site$: SiteSignal) {
-  const { settings$, selectedDomainId$, notice$, saved$ } = scope;
+function createDomainSelection(
+  scope: DomainState,
+  site$: SiteSignal,
+  updates: ReturnType<typeof createDomainUpdates>,
+) {
+  const { settings$, selectedDomainId$, notice$ } = scope;
   const persist$ = command(
     async ({ get, set }, publicSlug: string, signal: AbortSignal) => {
       const settings = await get(settings$);
@@ -525,7 +556,7 @@ function createDomainSelection(scope: DomainState, site$: SiteSignal) {
         }
         return null;
       }
-      set(saved$, response.body);
+      set(updates.save$, response.body);
       set(notice$, null);
       return response.body;
     },

@@ -898,7 +898,7 @@ test("Switching collections shows the loading skeleton until the new collection 
   const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
   const favoritesRequested = context.mocks.deferred<void>();
   const favoritesAnswered = context.mocks.deferred<void>();
-  let favoriteReads = 0;
+  let title = "Obsolete prefetch.txt";
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, { artifacts: [document], nextCursor: "next-page" });
   });
@@ -906,13 +906,13 @@ test("Switching collections shows the loading skeleton until the new collection 
     return respond(200, { favorites: { [OWN_ID]: false } });
   });
   context.mocks.api(artifactFavoritesContract.list, async ({ respond }) => {
-    favoriteReads += 1;
-    favoritesRequested.resolve();
+    const requestedTitle = title;
+    if (!favoritesRequested.settled()) {
+      favoritesRequested.resolve();
+    }
     await favoritesAnswered.promise;
     return respond(200, {
-      favorites: [
-        favorite(SHARED_ID, "Starred brief.txt", "2026-11-27T10:00:00Z"),
-      ],
+      favorites: [favorite(SHARED_ID, requestedTitle, "2026-11-27T10:00:00Z")],
       nextCursor: null,
     });
   });
@@ -924,13 +924,17 @@ test("Switching collections shows the loading skeleton until the new collection 
   expect(getButtonByName("Load more", getCatalogMain())).toBeInTheDocument();
 
   await favoritesRequested.promise;
+  title = "Starred brief.txt";
   click(favoritesToggle());
 
   // Neither the previous collection nor a premature empty state stands in
   // for Favorites while they load.
-  await expect(
-    screen.findByRole("status", { name: "Loading artifacts" }),
-  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("status", { name: "Loading artifacts" }),
+    ).toBeVisible();
+  });
   expect(
     queryButtonByName(`Preview ${document.title}`, getCatalogViewport()),
   ).toBeUndefined();
@@ -948,7 +952,7 @@ test("Switching collections shows the loading skeleton until the new collection 
     screen.queryByRole("status", { name: "Loading artifacts" }),
   ).not.toBeInTheDocument();
   expect(favoritesToggle()).toHaveAttribute("aria-pressed", "true");
-  expect(favoriteReads).toBe(1);
+  expect(screen.queryByText("Obsolete prefetch.txt")).not.toBeInTheDocument();
 
   click(favoritesToggle());
   await expect(findArtifactAction(document.title)).resolves.toBeInTheDocument();

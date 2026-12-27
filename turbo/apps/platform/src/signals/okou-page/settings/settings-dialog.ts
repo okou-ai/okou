@@ -139,17 +139,21 @@ export const myOkouTab$ = computed((get) => {
 });
 
 const resetSection$ = resetSignal();
-const stopSection$ = command(({ set }) => {
-  set(resetSection$);
-  set(closeAuditSection$);
-});
 const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
-  set(stopSection$);
+  signal.throwIfAborted();
+  const sectionSignal = set(resetSection$, signal);
   const section = get(internalActiveSection$);
   if (section === "access-history") {
+    sectionSignal.addEventListener(
+      "abort",
+      () => {
+        set(closeAuditSection$);
+      },
+      { once: true },
+    );
     set(refreshAuditHistory$);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
-    return set(watchMyInstructions$, set(resetSection$, signal));
+    return set(watchMyInstructions$, sectionSignal);
   }
   return Promise.resolve();
 });
@@ -210,7 +214,7 @@ export const setSettingsActiveSection$ = command(
 export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
     set(setInviteDialogOpen$, false);
-    set(stopSection$);
+    set(resetSection$);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -268,7 +272,7 @@ export const openSettingsUsagePackUpgrade$ = command(
 );
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
-  set(stopSection$);
+  set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
   set(markSettingsDialogSessionReleased$);
@@ -284,7 +288,7 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
   set(clearBillingEntry$);
-  set(stopSection$);
+  set(resetSection$);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 

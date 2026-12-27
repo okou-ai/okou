@@ -34,8 +34,9 @@ export const setupArtifactsPage$ = command(
     signal.addEventListener(
       "abort",
       () => {
-        set(cancelArtifactCatalogQuery$);
-        if (get(authenticatedSessionKey$) !== sessionKey) {
+        const changedSession = get(authenticatedSessionKey$) !== sessionKey;
+        set(cancelArtifactCatalogQuery$, changedSession);
+        if (changedSession) {
           set(artifactCatalogRowDeletionScope.dismiss$);
           set(closeLightboxImmediately$);
           // Retire the previous rows even while the next route awaits its guards.

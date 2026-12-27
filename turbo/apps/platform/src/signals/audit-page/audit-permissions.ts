@@ -100,9 +100,9 @@ async function readDetails(
   return { accounts: policies.body, rules };
 }
 
-const revision$ = state(0);
+const reload$ = state(0);
 const invalidateConnectors$ = command(({ set }) => {
-  set(revision$, (value) => {
+  set(reload$, (value) => {
     return value + 1;
   });
 });
@@ -115,7 +115,7 @@ export const retryAuditPermissions$ = command(({ set }) => {
 // The member overview is independent of chat overrides and the paginated audit log.
 // Only an expanded row needs account expiry times and the full permission catalog.
 export const auditPermissionConnectors$ = computed(async (get) => {
-  get(revision$);
+  get(reload$);
   if (!get(authenticatedSessionKey$)) {
     return null;
   }

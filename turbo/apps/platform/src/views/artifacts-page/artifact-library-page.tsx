@@ -53,7 +53,6 @@ import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-ca
 import {
   artifactCatalog$,
   artifactCatalogContent$,
-  artifactCatalogContentCollection$,
   artifactCatalogContentIdentity$,
   artifactCatalogFirstPage$,
   artifactCatalogIsSearchQuery$,
@@ -553,11 +552,7 @@ function ArtifactLibrarySearch() {
   const signal = useGet(pageSignal$);
   const SearchIcon = searching ? Loader2 : Search;
   const updateSearch = (value: string) => {
-    detach(
-      setSearch(value, signal),
-      Reason.DomCallback,
-      "search artifact library",
-    );
+    setSearch(value, signal);
   };
   return (
     <div
@@ -1071,11 +1066,7 @@ function ArtifactLibraryEmpty() {
           size="sm"
           className="mt-4"
           onClick={() => {
-            detach(
-              clearFilters(signal),
-              Reason.DomCallback,
-              "clear artifact library filters",
-            );
+            clearFilters(signal);
           }}
         >
           {t(($) => {
@@ -1297,14 +1288,6 @@ function ArtifactLibraryArtifacts({
   );
 }
 
-/** A collection switch whose results have not arrived yet. */
-function useCollectionSwitching(): boolean {
-  const loading = useLoadableState(artifactCatalogContent$) === "loading";
-  const loaded = useLastResolved(artifactCatalogContentCollection$);
-  const collection = useGet(artifactLibraryCollection$);
-  return loading && loaded !== undefined && loaded !== collection;
-}
-
 /**
  * The results on screen answer an older query that is still refetching. A
  * favorite change refreshes card statuses under the same query, so starring a
@@ -1315,43 +1298,6 @@ function useQueryReloading(): boolean {
   const shown = useLastResolved(artifactCatalogContentIdentity$);
   const current = useGet(artifactCatalogQueryIdentity$);
   return loading && shown !== undefined && shown !== current;
-}
-
-/**
- * Keeping the last content through a refetch only holds within one collection:
- * the other collection's items, or its empty state, would be wrong content.
- * The content arrives as children, so a request state change renders this
- * gate alone.
- */
-function ArtifactLibraryCollectionGate({
-  view,
-  children,
-}: {
-  readonly view: LibraryView;
-  readonly children: ReactNode;
-}) {
-  return useCollectionSwitching() ? (
-    <ArtifactLibraryLoading view={view} />
-  ) : (
-    children
-  );
-}
-
-function ArtifactLibraryResults({
-  scrollTargetId,
-  view,
-}: {
-  readonly scrollTargetId?: string | null;
-  readonly view: LibraryView;
-}) {
-  return (
-    <ArtifactLibraryCollectionGate view={view}>
-      <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
-      {/* Inside the gate: the previous collection's "Load more" must not
-          linger under the switch skeleton. */}
-      <ArtifactLibraryPaging />
-    </ArtifactLibraryCollectionGate>
-  );
 }
 
 function ArtifactLibraryContent({
@@ -1468,10 +1414,7 @@ function ArtifactLibraryScrollArea({
   const busy = useLoadableState(artifactCatalog$) === "loading";
   const loaded = useLastLoadable(artifactCatalogContent$).state === "hasData";
   const reloading = useQueryReloading();
-  const switching = useCollectionSwitching();
-  // A refetch keeps the last results on screen; dim them if it is slow, so a
-  // new tab or search reads as pending instead of silently stale.
-  const refreshing = reloading && loaded && !switching;
+  const refreshing = reloading && loaded;
   const loadMoreNearEnd = useSet(loadMoreArtifactCatalogNearEnd$);
   const signal = useGet(pageSignal$);
   return (
@@ -1500,11 +1443,6 @@ function ArtifactLibraryScrollArea({
   );
 }
 
-/**
- * The category tabs own the selected category. The results arrive as elements
- * created by the page, so a tab change updates the tabs and their panel
- * without re-rendering every loaded card before the new results arrive.
- */
 function ArtifactLibraryTabs({
   view,
   children,
@@ -1512,6 +1450,7 @@ function ArtifactLibraryTabs({
   readonly view: LibraryView;
   readonly children: ReactNode;
 }) {
+  const collection = useGet(artifactLibraryCollection$);
   const category = useGet(selectedArtifactCatalogCategory$) ?? "all";
   const setCategory = useSet(setArtifactCatalogCategory$);
   const signal = useGet(pageSignal$);
@@ -1531,7 +1470,10 @@ function ArtifactLibraryTabs({
     >
       <ArtifactLibraryToolbar view={view} />
       <ArtifactLibraryScrollArea>
-        <TabsContent value={category}>{children}</TabsContent>
+        {/* The viewport keeps focus. A new route starts with fresh results. */}
+        <TabsContent key={`${collection}:${category}`} value={category}>
+          {children}
+        </TabsContent>
       </ArtifactLibraryScrollArea>
     </Tabs>
   );
@@ -1567,7 +1509,8 @@ export function ArtifactLibraryPage({
       }}
     >
       <ArtifactLibraryTabs view={view}>
-        <ArtifactLibraryResults scrollTargetId={scrollTargetId} view={view} />
+        <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
+        <ArtifactLibraryPaging />
       </ArtifactLibraryTabs>
       <ArtifactCatalogRowDeleteDialog />
     </main>

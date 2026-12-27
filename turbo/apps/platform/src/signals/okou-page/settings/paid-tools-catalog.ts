@@ -61,14 +61,14 @@ async function readDataRouterFamilies(): Promise<DataRouterFamily[]> {
 
 /** Each surface invalidates its own catalog on entry. Read only on demand. */
 export function createPaidToolsCatalogSignals() {
-  const revision$ = state(0);
+  const catalogReload$ = state(0);
   const catalog$ = computed((get) => {
-    get(revision$);
+    get(catalogReload$);
     return readDataRouterFamilies();
   });
   const reload$ = command(({ set }) => {
-    set(revision$, (revision) => {
-      return revision + 1;
+    set(catalogReload$, (value) => {
+      return value + 1;
     });
   });
   return { catalog$, reload$ };

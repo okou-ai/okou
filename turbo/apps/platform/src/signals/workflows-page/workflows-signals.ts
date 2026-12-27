@@ -1,5 +1,5 @@
 import {
-  newGmailTrigger,
+  createGmailTriggerForm,
   enableGmailTrigger,
   gmailEnableTarget$,
   selectGmailEnable$,
@@ -507,6 +507,12 @@ export const setEditingWorkflowAutomation$ = command(
 export const workflowAutomationCreateDialog$ = computed((get) => {
   return get(internalWorkflowAutomationCreateDialog$)?.kind ?? null;
 });
+export const newGmailTrigger = createGmailTriggerForm(
+  computed((get) => {
+    const kind = get(workflowAutomationCreateDialog$);
+    return kind === "gmail-new-message" || kind === "gmail-label-applied";
+  }),
+);
 
 export const createdWorkflowWebhookAutomation$ = computed((get) => {
   return get(internalCreatedWorkflowWebhookAutomation$);

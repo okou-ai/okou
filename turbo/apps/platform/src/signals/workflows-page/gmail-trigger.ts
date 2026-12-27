@@ -1,4 +1,6 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import type {
   GmailTriggerMailbox,
   GmailTriggerQuery,
@@ -54,13 +56,16 @@ export interface GmailOptions {
   readonly oauth: GmailSelection["oauth"];
 }
 
-export const hiddenMailbox$ = computed(() => {
-  return Promise.resolve<GmailOptions | null>(null);
-});
-function mailboxForm() {
-  const revision$ = state(0);
-  const options$ = computed(async (get): Promise<GmailOptions> => {
-    get(revision$);
+export function createGmailTriggerForm(active$: Computed<boolean>) {
+  const reload$ = state(0);
+  const options$ = computed(async (get): Promise<GmailOptions | null> => {
+    if (
+      !get(active$) ||
+      !(await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation]
+    ) {
+      return null;
+    }
+    get(reload$);
     const client = get(apiClient$)(workflowAutomationsContract);
     const result = await accept(
       client.gmailMailboxes({ fetchOptions: { cache: "no-store" } }),
@@ -85,7 +90,7 @@ function mailboxForm() {
     reset$: command(({ set }) => {
       set(resetAuthorization$);
       set(selectedId$, null);
-      set(revision$, (n) => {
+      set(reload$, (n) => {
         return n + 1;
       });
     }),
@@ -99,8 +104,11 @@ function mailboxForm() {
   };
 }
 
-export const newGmailTrigger = mailboxForm();
-export const enableGmailTrigger = mailboxForm();
+export const enableGmailTrigger = createGmailTriggerForm(
+  computed((get) => {
+    return get(gmailEnableTarget$) !== null;
+  }),
+);
 
 export function gmailAuthorization(reset$ = resetSignal()) {
   return command(

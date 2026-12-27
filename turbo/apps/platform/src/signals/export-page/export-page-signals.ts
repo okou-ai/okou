@@ -10,7 +10,7 @@ import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { resetSignal } from "../utils.ts";
 
 const L = logger("UserExport");
-const statusRevision$ = state(0);
+const statusReload$ = state(0);
 const exportStartError$ = state<string | null>(null);
 const resetRecovery$ = resetSignal();
 
@@ -22,7 +22,7 @@ export const userExportStartError$ = computed((get) => {
 // one-shot recovery. A rejected or still-pending read cannot establish that
 // the job has finished, and remains observable by the page's Loadable.
 const currentRead$ = computed((get) => {
-  get(statusRevision$);
+  get(statusReload$);
   const client = get(apiClient$)(userExportContract);
   let terminal = false;
   const read = async () => {
@@ -43,7 +43,7 @@ export const userExportStatus$ = computed((get) => {
 });
 
 const refreshUserExportStatus$ = command(({ get, set }) => {
-  set(statusRevision$, get(statusRevision$) + 1);
+  set(statusReload$, get(statusReload$) + 1);
 });
 
 const readUserExport$ = command(({ get, set }, signal: AbortSignal) => {

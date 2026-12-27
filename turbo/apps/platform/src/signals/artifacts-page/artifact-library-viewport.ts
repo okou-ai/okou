@@ -61,9 +61,6 @@ export function createArtifactLibraryViewport() {
     mountedDetails$: computed((get) => {
       return get(mounted$);
     }),
-    reset$: command(({ set }) => {
-      set(mounted$, EMPTY_ITEMS);
-    }),
     contentCommitted$: command(({ set }, content: HTMLDivElement | null) => {
       const viewport = content?.closest<HTMLElement>(
         '[data-slot="scroll-area-viewport"]',

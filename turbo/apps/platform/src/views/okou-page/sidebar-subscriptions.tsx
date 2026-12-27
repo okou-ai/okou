@@ -1,5 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useGet, useLastResolved, useLoadableState } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadableState,
+} from "ccstate-react";
 import {
   Button,
   DropdownMenuItem,
@@ -41,12 +46,10 @@ type SubscriptionUsageWindow = AccountMenuSubscriptionUsageWindow;
 const LOW_REMAINING_PERCENT = 20;
 
 export function useSubscriptionUsageRows() {
-  const status = useLoadableState(sidebarSubscriptionUsage$);
-  const resolved = useLastResolved(sidebarSubscriptionUsage$);
+  const usage = useLastLoadable(sidebarSubscriptionUsage$);
   return {
-    loading: status === "loading" && !resolved,
-    rows: resolved?.rows ?? [],
-    ready: status === "hasData",
+    loading: usage.state === "loading",
+    rows: usage.state === "hasData" ? usage.data.rows : [],
   };
 }
 
@@ -427,6 +430,9 @@ function AccountMenuCodexResetControl({
   readonly onReset: () => void;
 }) {
   const { t } = useTranslation();
+  // The rows keep the last usage during a refresh. Only the reset action
+  // needs to know whether the displayed credits are current.
+  const status = useLoadableState(sidebarSubscriptionUsage$);
   const resetAction = (
     <>
       <RotateCcw strokeWidth={1.5} />
@@ -446,7 +452,7 @@ function AccountMenuCodexResetControl({
               className="w-full justify-center font-normal"
             />
           }
-          disabled={resetPending}
+          disabled={resetPending || status !== "hasData"}
           onClick={onReset}
         >
           {resetAction}
@@ -455,7 +461,7 @@ function AccountMenuCodexResetControl({
         <Button
           variant="outline"
           className="w-full font-normal"
-          disabled={resetPending}
+          disabled={resetPending || status !== "hasData"}
           onClick={onReset}
         >
           {resetAction}

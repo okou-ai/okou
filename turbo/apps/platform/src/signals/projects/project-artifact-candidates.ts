@@ -76,7 +76,7 @@ function createProjectArtifactEntry(
   initialThreadId: string,
 ) {
   const keyword$ = state("");
-  const revision$ = state(0);
+  const reload$ = state(0);
   const membership$ = computed((get) => {
     return get(canonicalProjectChatThreads$)
       .filter((thread) => {
@@ -112,7 +112,7 @@ function createProjectArtifactEntry(
         data: { projectId, artifacts: [], nextCursor: null },
       };
     }
-    get(revision$);
+    get(reload$);
     return await readCandidates(get(apiClient$), projectId, anchor);
   });
   const search$ = computed(async (get) => {
@@ -122,7 +122,7 @@ function createProjectArtifactEntry(
     if (!anchor || !keyword) {
       return { keyword, result: await get(candidates$) };
     }
-    get(revision$);
+    get(reload$);
     return {
       keyword,
       result: await readCandidates(get(apiClient$), projectId, anchor, keyword),
@@ -139,7 +139,7 @@ function createProjectArtifactEntry(
       set(keyword$, keyword);
     }),
     invalidate$: command(({ set }) => {
-      set(revision$, (n) => {
+      set(reload$, (n) => {
         return n + 1;
       });
     }),

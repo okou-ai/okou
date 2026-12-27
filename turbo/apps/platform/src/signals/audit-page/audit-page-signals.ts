@@ -42,7 +42,7 @@ const internalAnchorMs$ = state(0);
 const internalObservedSession$ = state<string | null>(null);
 const internalObservedResources$ = state<ObservedResources>(new Map());
 const internalLaterPages$ = state<AuditPageData | null>(null);
-const revision$ = state(0);
+const reload$ = state(0);
 const resetAuditPagination$ = resetSignal();
 
 export const auditFilters$ = computed((get) => {
@@ -58,7 +58,7 @@ export const auditObservedResources$ = computed((get) => {
 });
 
 export const auditPage$ = computed(async (get): Promise<AuditPageData> => {
-  get(revision$);
+  get(reload$);
   const observed = get(auditObservedResources$);
   const query = buildListQuery(
     get(internalFilters$),
@@ -131,7 +131,7 @@ export const refreshAuditHistory$ = command(({ get, set }) => {
   set(resetAuditPagination$);
   set(internalLaterPages$, null);
   set(internalAnchorMs$, now());
-  set(revision$, (n) => {
+  set(reload$, (n) => {
     return n + 1;
   });
 });

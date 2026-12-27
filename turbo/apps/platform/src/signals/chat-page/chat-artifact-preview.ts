@@ -6,7 +6,7 @@ import { accept } from "../../lib/accept.ts";
 import { messageArtifactKey } from "../../views/okou-page/attachment-url.ts";
 import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
-import { artifactCatalogRevision$ } from "../artifact-deletion.ts";
+import { artifactCatalogReload$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 
@@ -29,7 +29,7 @@ export function createMessageArtifactDetails(
   threadId: string,
   mode: "live" | "snapshot" = "live",
 ) {
-  const revision$ = state(0);
+  const detailReload$ = state(0);
   const beginOpen$ = resetSignal();
   const registry = createCardSignalsRegistry(
     messageArtifactKey,
@@ -39,9 +39,9 @@ export function createMessageArtifactDetails(
           return null;
         }
         if (mode === "live") {
-          get(artifactCatalogRevision$);
+          get(artifactCatalogReload$);
         }
-        get(revision$);
+        get(detailReload$);
         const result = await accept(
           get(apiClient$)(artifactReferencesContract).byUrl({ query: { url } }),
           [200, 404],
@@ -75,7 +75,7 @@ export function createMessageArtifactDetails(
   return {
     register$: registry.register$,
     reload$: command(({ set }) => {
-      set(revision$, (n) => {
+      set(detailReload$, (n) => {
         return n + 1;
       });
     }),

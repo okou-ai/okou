@@ -102,20 +102,20 @@ export function createConnectorPermissionsSignals(
   });
   const resetOwner$ = resetSignal();
   const resetSave$ = resetSignal();
-  const revision$ = state(0);
+  const reload$ = state(0);
   const snapshot$ = computed(
     async (get): Promise<PermissionDrawerSnapshot | null> => {
       const owner = get(owner$);
       if (!owner) {
         return null;
       }
-      get(revision$);
+      get(reload$);
       return await readPermissionSnapshot(get(apiClient$), entry, owner);
     },
   );
   const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
-    set(revision$, (revision) => {
-      return revision + 1;
+    set(reload$, (value) => {
+      return value + 1;
     });
     const pending = get(snapshot$);
     const after = await pending;

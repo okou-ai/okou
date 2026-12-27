@@ -145,7 +145,7 @@ function MeMenu({
 }
 
 function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
-  const { loading, rows, ready } = useSubscriptionUsageRows();
+  const { loading, rows } = useSubscriptionUsageRows();
   if (!loading && rows.length === 0) {
     return null;
   }
@@ -155,7 +155,7 @@ function MeSubscriptions({ reset }: { readonly reset: AccountReset }) {
       <AccountMenuSubscriptionsPanel
         loading={loading}
         rows={rows}
-        resetPending={reset.actionPending || !ready}
+        resetPending={reset.actionPending}
         onResetCodexUsage={reset.handleOpenCodexReset}
         resetControl="button"
       />

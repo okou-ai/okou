@@ -14,7 +14,7 @@ type WorkspacePreferences = ReturnType<typeof workspacePreferences>;
 
 interface ConfirmedPreferences {
   readonly scope: symbol;
-  readonly revision: number;
+  readonly reload: number;
   readonly fields: Partial<WorkspacePreferences>;
 }
 
@@ -31,7 +31,7 @@ const preferenceScope$ = computed((get) => {
 });
 const confirmedPreferences$ = state<ConfirmedPreferences | null>(null);
 const pendingPreferenceSaves$ = state<PendingPreferenceSaves | null>(null);
-const preferenceReadRevision$ = state(0);
+const preferenceReload$ = state(0);
 
 function initialTimezone(): string {
   // eslint-disable-next-line no-restricted-syntax -- 20261202: locale-formatters imports this module, so its browser zone would be an import cycle.
@@ -70,7 +70,7 @@ function workspacePreferences(preferences: UserPreferences) {
 }
 
 const initialUserPreferences$ = computed(async (get) => {
-  get(preferenceReadRevision$);
+  get(preferenceReload$);
   const createClient = get(apiClient$);
   const client = createClient(userPreferencesContract);
   const result = await accept(client.get(), [200, 409]);
@@ -89,9 +89,9 @@ const initialUserPreferences$ = computed(async (get) => {
 export const userPreferences$ = computed(async (get) => {
   const confirmed = get(confirmedPreferences$);
   const scope = get(preferenceScope$);
-  const revision = get(preferenceReadRevision$);
+  const reload = get(preferenceReload$);
   const initial = await get(initialUserPreferences$);
-  return confirmed?.scope === scope && confirmed.revision === revision
+  return confirmed?.scope === scope && confirmed.reload === reload
     ? { ...initial, ...confirmed.fields }
     : initial;
 });
@@ -147,7 +147,7 @@ export const updateUserPreferenceWithOptions$ = command(
     const createClient = get(apiClient$);
     const initialRead = get(initialUserPreferences$);
     const scope = get(preferenceScope$);
-    const revision = get(preferenceReadRevision$);
+    const reload = get(preferenceReload$);
     const assertCurrent = options.assertCurrent;
     const client = createClient(userPreferencesContract, {
       getTokenGuard:
@@ -196,9 +196,9 @@ export const updateUserPreferenceWithOptions$ = command(
         const previous = get(confirmedPreferences$);
         set(confirmedPreferences$, {
           scope,
-          revision,
+          reload,
           fields: {
-            ...(previous?.scope === scope && previous.revision === revision
+            ...(previous?.scope === scope && previous.reload === reload
               ? previous.fields
               : {}),
             ...confirmed,
@@ -226,7 +226,7 @@ export const updateUserPreferenceWithOptions$ = command(
           // read after all pending writes have finished.
           if (reconcile && get(apiClient$) === createClient) {
             set(confirmedPreferences$, null);
-            set(preferenceReadRevision$, (version) => {
+            set(preferenceReload$, (version) => {
               return version + 1;
             });
           }

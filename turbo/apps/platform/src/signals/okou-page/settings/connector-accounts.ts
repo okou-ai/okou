@@ -3,7 +3,6 @@ import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 
-import { onRef } from "../../utils.ts";
 import { reloadUserConnectedConnectors$ } from "../connector-overview.ts";
 import {
   builtinConnectorAccountProjectionVersion$,
@@ -317,19 +316,3 @@ export const deleteConnectorAccount$ = command(
 );
 
 export const connectorAccountSetup = createConnectorAccountListSignals();
-export const connectorAccountSetupRef$ = onRef(
-  command(({ set }, element: HTMLDivElement, signal: AbortSignal) => {
-    const customConnectorId = element.dataset.accountSetupCustomId;
-    if (!customConnectorId) {
-      return;
-    }
-    set(
-      connectorAccountSetup.setTarget$,
-      { kind: "custom", customConnectorId },
-      signal,
-    );
-    signal.addEventListener("abort", () => {
-      set(connectorAccountSetup.clearTarget$);
-    });
-  }),
-);

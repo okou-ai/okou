@@ -1,9 +1,5 @@
 import { useGmailMailbox, GmailEnableCard } from "./gmail-trigger.tsx";
-import { useGoogleRemediation } from "../okou-page/google-approval.tsx";
-import {
-  newGmailTrigger,
-  type GmailSelection,
-} from "../../signals/workflows-page/gmail-trigger.ts";
+import type { GmailSelection } from "../../signals/workflows-page/gmail-trigger.ts";
 import {
   useWorkflowAccessDescription,
   useWorkflowCanEdit,
@@ -155,6 +151,7 @@ import {
   workflowWebhookUpgradeDialogSource$,
   workflowDetailActiveTab$,
   workflowAutomationCreateDialog$,
+  newGmailTrigger,
   workflowAutomationPickerCategory$,
   workflowAutomationPickerOpen$,
   workflowFileDraft$,
@@ -4307,11 +4304,7 @@ function GmailMessageAutomationForm(
   const editing = "automation" in props;
   const update = useUpdateAutomation(editing ? props.automation.id : "");
   const busy = editing ? update.saving : props.create.creating;
-  const mailbox = useGmailMailbox(
-    newGmailTrigger,
-    busy,
-    useGoogleRemediation() && !editing,
-  );
+  const mailbox = useGmailMailbox(newGmailTrigger, busy);
   return (
     <AutomationDialogForm
       title={i18n.t(($) => {
@@ -4398,11 +4391,7 @@ function GmailLabelAutomationForm(
   const editing = "automation" in props;
   const update = useUpdateAutomation(editing ? props.automation.id : "");
   const busy = editing ? update.saving : props.create.creating;
-  const mailbox = useGmailMailbox(
-    newGmailTrigger,
-    busy,
-    useGoogleRemediation() && !editing,
-  );
+  const mailbox = useGmailMailbox(newGmailTrigger, busy);
   return (
     <AutomationDialogForm
       title={i18n.t(($) => {

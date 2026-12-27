@@ -1,3 +1,4 @@
+import { reloadFavorites$ } from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
@@ -12,11 +13,6 @@ import { onDomEventFn, resetSignal } from "./utils.ts";
 
 export const artifactFavoritesEnabled$ = computed((get) => {
   return Boolean(get(authenticatedSessionKey$));
-});
-
-const revision$ = state(0);
-export const artifactFavoritesRevision$ = computed((get) => {
-  return get(revision$);
 });
 
 export const changeArtifactFavorite$ = command(
@@ -50,9 +46,7 @@ export const changeArtifactFavorite$ = command(
     if (owner !== get(authenticatedSessionKey$)) {
       return false;
     }
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
+    set(reloadFavorites$);
     toast.success(
       i18n.t(($) => {
         return favorited

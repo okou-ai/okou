@@ -308,11 +308,7 @@ function AccountUsageGroupWithSubscriptions({
 }) {
   const { creditLabel, loading: creditLoading } =
     useCreditBalance(combinedCredit);
-  const {
-    loading: subscriptionsLoading,
-    rows,
-    ready,
-  } = useSubscriptionUsageRows();
+  const { loading: subscriptionsLoading, rows } = useSubscriptionUsageRows();
   const showCredit = creditLoading || creditLabel !== null;
   const showSubscriptions = subscriptionsLoading || rows.length > 0;
 
@@ -336,7 +332,7 @@ function AccountUsageGroupWithSubscriptions({
           loading={subscriptionsLoading}
           onOpenUsage={onOpenModel}
           onResetCodexUsage={onResetCodexUsage}
-          resetPending={resetPending || !ready}
+          resetPending={resetPending}
           rows={rows}
         />
       ) : null}
