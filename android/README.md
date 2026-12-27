@@ -1858,15 +1858,18 @@ At commit the server checks the submitted version again. A match saves the
 draft and a receipt with the ID, local edit revision and signed snapshot in
 one operation. A conflict leaves the winning draft untouched. Ordinary edits
 and erasures preserve the receipt. Each thread draft keeps at most one
-receipt. Another conditional replacement overwrites it. Delivery resets and
-legacy draft writes discard it.
+receipt. Another conditional replacement overwrites it. Delivery removes
+the signed snapshot and keeps only the ID and local edit revision. A legacy
+draft write discards the receipt.
 
 After a conflict or lost response, Android includes the pending ID in the
 next draft GET. Only a matching request returns the receipt alongside the
 current draft. If the acknowledged edit is still the last local edit, Android
 adopts the current draft, including a later deletion. Newer typing or an
 explicit erase merges from the signed snapshot in the receipt, even after
-a restart.
+a restart. If another device already sent the draft, the ID and revision
+still confirm the save. Android adopts the current draft and treats any
+newer local input as independent of the delivered draft.
 
 If the user sends the replacement before the save response arrives, the
 pending send keeps the replacement ID. On acceptance Android records it

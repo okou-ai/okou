@@ -777,7 +777,10 @@ syncs.
     subsequent typing or erasure across restarts without appending a second
     copy. If another device edited or deleted the saved input in the meantime,
     show its latest draft and merge only the changes made locally after that
-    save. Sending the input successfully must leave the other device's later
+    save. If another device already sent that input, reopening keeps the
+    editor empty or shows the next draft without restoring the sent input.
+    Keep any newer local input after the next draft, separated by a blank
+    line. Sending the input successfully must leave the other device's later
     edits intact. A different device's independently saved identical text
     remains a separate draft.
     If Android exits before confirming the send, reopen the saved draft with

@@ -669,7 +669,7 @@ data class DraftReplacementReceiptSync(
 data class DraftReplacementReceipt(
     val `id`: String,
     val `revision`: Long,
-    val `sync`: DraftReplacementReceiptSync,
+    val `sync`: DraftReplacementReceiptSync? = null,
 )
 
 @Serializable

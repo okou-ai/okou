@@ -1591,6 +1591,21 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
     }
 
     @Test
+    fun reopeningDoesNotRestoreInputAlreadySentByAnotherDevice() = check { f ->
+        f.recoverAfterEdit(remote = "", delivered = true)
+    }
+
+    @Test
+    fun reopeningKeepsTheNextDraftAfterAnotherDeviceSentTheInput() = check { f ->
+        f.recoverAfterEdit(remote = "B", delivered = true)
+    }
+
+    @Test
+    fun localTypingAfterDeliveryUsesTheNewDraftAsItsBase() = check { f ->
+        f.recoverAfterEdit(remote = "B", local = "D", expected = "B\n\nD", delivered = true)
+    }
+
+    @Test
     fun laterTypingMergesAgainstTheAcknowledgedVersion() = check { f ->
         f.recoverAfterEdit(remote = "CX", local = "CD", expected = "CXD")
     }
@@ -1610,14 +1625,20 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
         local: String = "C",
         expected: String = remote,
         send: Boolean = false,
+        delivered: Boolean = false,
     ) {
         val (model, _) = rejectOriginal(this, "ABC")
         val saved = syncSnapshot(5)
-        val newer = syncSnapshot(6)
+        val epoch = if (delivered) 2 else 1
+        val revision = if (delivered && remote.isNotEmpty()) 7 else 6
+        val newer = syncSnapshot(revision, epoch)
         val saving = RequestBarrier(timeoutSeconds = 15)
         api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
-            val receipt = request.jsonBody().savedReplacement(saved).getValue("replacement")
+            val body = request.jsonBody()
+            val receipt =
+                if (delivered) body.getValue("replacement")
+                else body.savedReplacement(saved).getValue("replacement")
             api.drafts[path] =
                 JsonObject(
                     plainDraftDocument(remote) + ("sync" to newer) + ("replacement" to receipt),
@@ -1640,7 +1661,7 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
         val attempt = api.requests.single { it.method == "PUT" }.jsonBody()
         val id = attempt.getValue("replacement").jsonObject.getValue("id").jsonPrimitive.content
         reopen()
-        val merged = syncSnapshot(7)
+        val merged = syncSnapshot(revision + 1, epoch)
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
             api.drafts[path] = JsonObject(plainDraftDocument(expected) + ("sync" to merged))
@@ -1658,9 +1679,9 @@ internal class ComposerReplacementRecoveryTest : ComposerDraftRetryFixture() {
             assertEquals(newer, restored.draft(target)?.sync)
         } else {
             val edit = edits.single().jsonBody()
-            assertEquals(saved, edit["sync"])
+            assertEquals(if (delivered) newer else saved, edit["sync"])
             assertEquals(JsonPrimitive(false), edit["sent"])
-            assertEquals(local, edit.plainText())
+            assertEquals(if (delivered) expected else local, edit.plainText())
             assertEquals(merged, restored.draft(target)?.sync)
         }
         assertEquals(expected, restored.entry(target).text)

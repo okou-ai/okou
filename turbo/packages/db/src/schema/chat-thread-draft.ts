@@ -44,7 +44,7 @@ export const chatThreadDrafts = pgTable(
     draftYdoc: text("draft_ydoc"),
     draftEpoch: integer("draft_epoch").notNull().default(0),
     draftRevision: integer("draft_revision").notNull().default(0),
-    // Last conditional replacement in this epoch, independent of later edits.
+    // Last conditional replacement. Only its ID and edit revision survive delivery.
     draftReplacement:
       jsonb("draft_replacement").$type<ChatThreadDraftReplacement>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),

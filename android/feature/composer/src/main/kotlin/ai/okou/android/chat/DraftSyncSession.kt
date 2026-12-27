@@ -83,10 +83,11 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         if (id == null || base == null) return null
         val marker = this["replacement"] ?: return null
         val saved = Json.decodeFromJsonElement<DraftReplacementReceipt>(marker)
+        if (saved.id != id) return null
+        val sync = saved.sync ?: return saved
         return saved.takeIf {
-            it.id == id &&
-                it.sync.epoch == base.getValue("epoch").jsonPrimitive.long &&
-                it.sync.revision == base.getValue("revision").jsonPrimitive.long + 1
+            sync.epoch == base.getValue("epoch").jsonPrimitive.long &&
+                sync.revision == base.getValue("revision").jsonPrimitive.long + 1
         }
     }
 
@@ -107,7 +108,9 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         // Confirm the original save first. Later edits use its signed branch, even if
         // the latest draft has since changed or been erased on another device.
         val saved = document.replacementReceipt(pendingReplacementId(current), base)
-        val confirmedBase = saved?.let { Json.encodeToJsonElement(it.sync).jsonObject } ?: base
+        // Delivery confirms the edit without leaving a merge base or a version to clear.
+        val confirmedBase =
+            if (saved == null) base else saved.sync?.let { Json.encodeToJsonElement(it).jsonObject }
         val local =
             when {
                 confirmed != null -> current.acknowledged(confirmed)

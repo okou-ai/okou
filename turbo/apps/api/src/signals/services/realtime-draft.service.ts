@@ -253,20 +253,6 @@ type DraftEdit =
     }
   | { kind: "ios"; readSignature: string; body: ThreadComposerDraftRequest };
 
-// An ordinary edit (including an iOS PATCH or erasure) omits the column
-// from the update. A delivery ends the epoch and retires its receipt.
-function replacementUpdate(edit: DraftEdit, sync: DraftSnapshot) {
-  if (edit.kind === "sync") {
-    if (edit.sent) {
-      return { draftReplacement: null };
-    }
-    if (edit.replacement) {
-      return { draftReplacement: { ...edit.replacement, sync } };
-    }
-  }
-  return {};
-}
-
 const publishDraftChanged$ = command(
   ({ set }, target: Target, { epoch, revision, signature }: DraftSnapshot) => {
     return set(
@@ -284,7 +270,8 @@ const publishDraftChanged$ = command(
 
 const writeDraft$ = command(
   async ({ set }, target: Target, edit: DraftEdit, signal: AbortSignal) => {
-    const sent = edit.kind === "sync" && edit.sent;
+    const { sent, replacement } =
+      edit.kind === "sync" ? edit : { sent: false, replacement: null };
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
     // Only a competing commit requires another merge.
@@ -350,7 +337,13 @@ const writeDraft$ = command(
             draftUserMessage: draftUserMessage ?? { version: 1, parts: [] },
             draftAttachments: draftAttachments ?? null,
             suggestionPreset,
-            snapshot: { ...fields, ...replacementUpdate(edit, committed) },
+            snapshot: {
+              ...fields,
+              sent,
+              draftReplacement: replacement
+                ? { ...replacement, sync: committed }
+                : undefined,
+            },
           },
           signal,
         );

@@ -23,8 +23,8 @@ interface ChatThreadDraftWrite {
     draftYdoc: string;
     draftEpoch: number;
     draftRevision: number;
-    // Omit on ordinary updates, replace on a new win and clear on delivery.
-    draftReplacement?: ChatThreadDraftReplacement | null;
+    sent: boolean;
+    draftReplacement?: ChatThreadDraftReplacement;
   };
   readonly legacyMemberDraft?: boolean;
   readonly orgId: string;
@@ -127,10 +127,11 @@ export const persistChatThreadDraft$ = command(
           ],
         }
       : document;
-    const snapshot = draft.snapshot ?? {
+    const { sent, draftReplacement, ...snapshot } = draft.snapshot ?? {
       draftYdoc: null,
       draftEpoch: 0,
       draftRevision: 0,
+      sent: false,
       draftReplacement: null,
     };
     const saved = db
@@ -160,7 +161,7 @@ export const persistChatThreadDraft$ = command(
               .mapWith(chatThreadDrafts.draftRevision)
               .as("draft_revision"),
             draftReplacement:
-              sql`${sql.param(snapshot.draftReplacement ?? null, chatThreadDrafts.draftReplacement)}::jsonb`
+              sql`${sql.param(draftReplacement ?? null, chatThreadDrafts.draftReplacement)}::jsonb`
                 .mapWith(chatThreadDrafts.draftReplacement)
                 .as("draft_replacement"),
             createdAt: sql`now()`
@@ -180,6 +181,11 @@ export const persistChatThreadDraft$ = command(
           : undefined,
         set: {
           ...snapshot,
+          // Ordinary edits omit this column. On delivery keep the edit identity
+          // for lost responses, but drop the previous epoch's signed content.
+          draftReplacement: sent
+            ? sql`${chatThreadDrafts.draftReplacement} - 'sync'`
+            : draftReplacement,
           draftUserMessage,
           draftAttachments: draft.draftAttachments,
           updatedAt: sql`now()`,

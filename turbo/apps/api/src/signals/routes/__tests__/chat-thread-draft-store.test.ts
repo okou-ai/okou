@@ -568,7 +568,7 @@ test("an uncontested replacement is saved once and remains editable in the same 
   await expect(draftTransitions(member, id)).resolves.toStrictEqual([true]);
 });
 
-test("a lost replacement receipt survives ordinary erasure until delivery resets the draft", async () => {
+test("erasure preserves the merge base and delivery retains only the saved edit identity", async () => {
   const member = newMember();
   const id = await createThread(member);
   await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
@@ -624,7 +624,18 @@ test("a lost replacement receipt survives ordinary erasure until delivery resets
   );
   const reset = await recoverDraft(member, id, replacement.id);
   expect(reset.draftUserMessage).toBeNull();
-  expect(reset.replacement).toBeUndefined();
+  expect(reset.replacement).toStrictEqual(replacement);
+  await accept(
+    syncDraft(member, id, {
+      sync: reset.sync,
+      draftUserMessage: textDocument("B"),
+    }),
+    [200],
+  );
+  const next = await recoverDraft(member, id, replacement.id);
+  expect(next.draftUserMessage).toStrictEqual(textDocument("B"));
+  expect(next.replacement).toStrictEqual(replacement);
+  expect((await recoverDraft(member, id)).replacement).toBeUndefined();
 });
 
 test("equal replacements keep the winning writer, including on an explicit erase", async () => {

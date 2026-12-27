@@ -778,9 +778,9 @@ export const draftReplacementSchema = object({
 });
 export type DraftReplacement = zInfer<typeof draftReplacementSchema>;
 
-// The acknowledged branch remains the editor's merge base after later saves.
+// Delivery retires the signed merge base but still confirms the saved edit.
 export const draftReplacementReceiptSchema = draftReplacementSchema.extend({
-  sync: draftSnapshotSchema,
+  sync: draftSnapshotSchema.optional(),
 });
 export type DraftReplacementReceipt = zInfer<
   typeof draftReplacementReceiptSchema
