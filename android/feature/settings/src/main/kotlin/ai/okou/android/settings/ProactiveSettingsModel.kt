@@ -58,12 +58,12 @@ private val ProactiveSetting.failureNotice: SettingsNotice
 class ProactiveSettingsModel(
     private val scope: CoroutineScope,
     service: ProactivePreferencesService,
-    identity: WorkspaceIdentity,
-    cache: WorkspaceSettingsCache?,
+    private val identity: WorkspaceIdentity,
+    private val cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
     notice: (SettingsNotice) -> Unit,
-    nowMillis: () -> Long = System::currentTimeMillis,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
     onFeedSourcesChanged: () -> Unit = {},
     clock: TimeSource = MemorySnapshotClock,
 ) {
@@ -118,7 +118,7 @@ class ProactiveSettingsModel(
         )
 
     private val morningRead =
-        reader(service::readMorningBrief, morningBrief::publish) { _, denied ->
+        reader(service::readMorningBrief, morningBrief::publishAndSave) { _, denied ->
             morningBrief.failRead(denied)
         }
 
@@ -199,7 +199,7 @@ class ProactiveSettingsModel(
             scheduleRead.refresh()
         }
         when {
-            result != null -> deliver(setting, result)
+            result != null -> deliver(listOf(setting), result)
             needsRefresh -> feed.refresh()
             else -> feed.join()
         }
@@ -208,15 +208,15 @@ class ProactiveSettingsModel(
     private fun receiveSchedule(value: ProactiveSuggestionsPreference) {
         if (scheduleRead.pending) return
         schedule = value
-        publishSuggestions()
+        takeSuggestions()?.let(suggestions::publishAndSave)
     }
 
-    private fun publishSuggestions() {
-        val current = schedule ?: return
-        val cards = cardsEnabled ?: return
-        suggestions.publish(current.toPreference(cards))
+    private fun takeSuggestions(): ProactivePreference? {
+        val current = schedule ?: return null
+        val cards = cardsEnabled ?: return null
         schedule = null
         cardsEnabled = null
+        return current.toPreference(cards)
     }
 
     private fun receiveFeed(sources: ForYouSources) {
@@ -225,30 +225,42 @@ class ProactiveSettingsModel(
 
     private fun finishFeed(result: Result<ForYouSources>) {
         if (!feedInvalidated) feedResult = result
-        for (setting in waitingForFeed) deliver(setting, result)
+        deliver(waitingForFeed, result)
         waitingForFeed.clear()
     }
 
-    private fun deliver(setting: ProactiveSetting, result: Result<ForYouSources>) {
+    private fun deliver(recipients: Collection<ProactiveSetting>, result: Result<ForYouSources>) {
         val sources = result.getOrNull()
         if (sources == null) {
             // The schedule may still report that this account is no longer eligible.
-            this[setting].failRead(denied = false)
+            for (setting in recipients) this[setting].failRead(denied = false)
             return
         }
+        val confirmed = buildMap {
+            for (setting in recipients) {
+                val preference = feedPreference(setting, sources) ?: continue
+                put(setting, preference)
+            }
+        }
+        if (confirmed.isEmpty()) return
+        cache?.saveProactive(identity, confirmed, nowMillis())
+        for ((setting, value) in confirmed) this[setting].publish(value)
+    }
+
+    private fun feedPreference(
+        setting: ProactiveSetting,
+        sources: ForYouSources,
+    ): ProactivePreference? =
         when (setting) {
             ProactiveSetting.Suggestions -> {
                 cardsEnabled = sources.suggestions
-                publishSuggestions()
+                takeSuggestions()
             }
-            ProactiveSetting.WhatsNew ->
-                this[setting].publish(sources.whatsNew.toSourcePreference())
-            ProactiveSetting.Offers -> this[setting].publish(sources.offers.toSourcePreference())
-            ProactiveSetting.SystemUpdates ->
-                this[setting].publish(sources.systemUpdates.toSourcePreference())
+            ProactiveSetting.WhatsNew -> sources.whatsNew.toSourcePreference()
+            ProactiveSetting.Offers -> sources.offers.toSourcePreference()
+            ProactiveSetting.SystemUpdates -> sources.systemUpdates.toSourcePreference()
             ProactiveSetting.MorningBrief -> error("Morning Brief does not use the feed")
         }
-    }
 
     private fun revokeFeed(error: Exception) {
         feedResult = Result.failure(error)
@@ -457,7 +469,7 @@ internal constructor(
         }
         return when (attempt) {
             is CoalescedWriteAttempt.Confirmed -> {
-                publish(attempt.value)
+                publishAndSave(attempt.value)
                 resolve(sent, attempt.value)
                 if (setting.usesFeedSources) onConfirmedWrite()
                 WriteOutcome.Observed
@@ -488,6 +500,11 @@ internal constructor(
             error.status == 409 &&
             error.code == "MORNING_BRIEF_STATE_CONFLICT"
 
+    internal fun publishAndSave(value: ProactivePreference) {
+        cache?.saveProactive(identity, mapOf(setting to value), nowMillis())
+        publish(value)
+    }
+
     internal fun publish(value: ProactivePreference) {
         mutable.value =
             mutable.value.copy(
@@ -496,12 +513,6 @@ internal constructor(
                 hidden = false,
                 initialReadStartedAt = null,
             )
-        cache?.save(
-            identity,
-            setting.cacheKey,
-            ProactivePreference.serializer(),
-            ConfirmedSetting(value, nowMillis()),
-        )
     }
 
     private fun discardConfirmation() {
