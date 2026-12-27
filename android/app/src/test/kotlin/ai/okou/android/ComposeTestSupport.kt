@@ -690,6 +690,22 @@ internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bo
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
+/** Both fixtures end with a stopped turn. Earlier action bars are above the card. */
+internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
+    val stopped = hasTestTag("conversation_stopped")
+    val actions = hasTestTag("conversation_reply_actions")
+    val nodes = compose.onAllNodes(stopped or actions).fetchSemanticsNodes()
+    // Reading absolute bounds in separate test queries can span a reverse-list reposition.
+    val rowId = onIdle {
+        val card = nodes.single(stopped::matches)
+        val bottom = card.positionInRoot.y + card.size.height
+        val row = nodes.single { actions.matches(it) && it.positionInRoot.y >= bottom }
+        assertEquals(8.dp, with(compose.density) { (row.positionInRoot.y - bottom).toDp() })
+        row.id
+    }
+    return Matcher("stopped turn reply actions") { it.id == rowId }
+}
+
 internal fun SemanticsNodeInteraction.focus(
     assertSuccess: Boolean = true,
 ): SemanticsNodeInteraction =

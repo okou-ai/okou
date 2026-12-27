@@ -4,6 +4,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 SCRIPTS = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location(
@@ -204,6 +206,23 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ended with failure"):
                 waiter.wait("products")
 
+    def test_missing_product_exhausts_retries_but_missing_job_metadata_fails_immediately(self):
+        for discovery, attempts in [(True, 1), (False, 3)]:
+            with (
+                self.subTest(discovery=discovery),
+                patch.dict(os.environ, self.env | {"GH_TOKEN": "test-placeholder"}),
+                patch.object(waiter, "build_opener") as factory,
+                patch.object(waiter.time, "sleep"),
+            ):
+                fetch = factory.return_value.open
+                fetch.side_effect = HTTPError("", 404, "Not Found", {}, None)
+                with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+                    if discovery:
+                        waiter.wait("products")
+                    else:
+                        waiter.receive_products(self.artifact, self.output)
+                self.assertEqual(fetch.call_count, attempts)
+
     def test_checks_archive_identity_and_sha_before_unpacking(self):
         names = [
             "products.tar.zst",
@@ -224,29 +243,37 @@ class ArtifactTests(unittest.TestCase):
                     data if damage != "digest" else b"other"
                 ).hexdigest()
                 artifact = {
-                    "id": 36,
+                    **self.artifact,
                     "digest": "sha256:" + digest,
                     "size_in_bytes": len(data) + int(damage == "size"),
                 }
-
-                def download(path, *, output, timeout, contents=data):
-                    self.assertEqual(path, "repos/owner/repo/actions/artifacts/36/zip")
-                    output.write(contents)
-
                 destination = self.output.parent / ("products-" + damage)
                 with (
-                    patch.dict(os.environ, self.env),
-                    patch.object(waiter, "github_api", download),
+                    patch.dict(os.environ, self.env | {"GH_TOKEN": "test-placeholder"}),
+                    patch.object(waiter, "build_opener") as factory,
+                    patch.object(waiter.time, "sleep"),
                 ):
+                    fetch = factory.return_value.open
+                    fetch.side_effect = [
+                        io.BytesIO(json.dumps(self.jobs).encode()),
+                        io.BytesIO(json.dumps({"artifacts": [artifact]}).encode()),
+                        HTTPError("", 404, "Not Found", {}, None),
+                        io.BytesIO(data),
+                    ]
+                    selected = waiter.wait("products")
                     if damage:
                         with self.assertRaises(ValueError):
-                            waiter.receive_products(artifact, destination)
+                            waiter.receive_products(selected, destination)
                         self.assertEqual(list(destination.iterdir()), [])
                     else:
-                        waiter.receive_products(artifact, destination)
+                        waiter.receive_products(selected, destination)
                         self.assertEqual(
                             (destination / names[0]).read_bytes(), b"known content"
                         )
+                    self.assertEqual(
+                        [call.args[0].selector for call in fetch.call_args_list[2:]],
+                        ["/repos/owner/repo/actions/artifacts/36/zip"] * 2,
+                    )
 
 
 class PreparationTests(unittest.TestCase):

@@ -7,7 +7,6 @@ import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
@@ -140,22 +139,14 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
                     terminalEvent(4, "run.cancelled", stoppedRunId, id = HISTORY_LAST_EVENT),
                 ),
         )
-        val debugButtons = compose.onAllNodes(moreButtonMatcher)
-        debugButtons.assertCountEquals(2)
+        compose.onAllNodes(moreButtonMatcher).assertCountEquals(2)
         // The workspace switches reach Compose after the settings model. Measure both
         // edges in the layout with the two reply headers in place.
         compose.waitUntilNodeCount(hasTestTag("conversation_reply_header"), 2, 10_000)
-        // The reversed list places the stopped turn's actions first.
-        val card = hasTestTag("conversation_stopped")
-        val actions = hasTestTag("conversation_reply_actions")
-        val nodes = compose.onAllNodes(card or actions).fetchSemanticsNodes()
-        val stopped = nodes.single(card::matches)
-        val stoppedActions = nodes.first(actions::matches)
-        val gap = stoppedActions.positionInRoot.y - stopped.positionInRoot.y - stopped.size.height
-        assertEquals(8.dp, with(compose.density) { gap.toDp() })
-        openRunLogs(debugButtons[0])
+        val inStoppedRow = hasAnyAncestor(assertStoppedTurnClearance())
+        openRunLogs(node(moreButtonMatcher and inStoppedRow))
         assertDebugIntent(stoppedRunId)
-        openRunLogs(debugButtons[1])
+        openRunLogs(node(moreButtonMatcher and !inStoppedRow))
         assertDebugIntent(failedRunId)
     }
 
