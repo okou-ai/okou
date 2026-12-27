@@ -10,6 +10,13 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
+import androidx.datastore.core.FileStorage
+import androidx.datastore.core.Serializer
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesFileSerializer
+import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
@@ -55,6 +62,7 @@ private fun TestScope.proactiveModel(
     scope: CoroutineScope = backgroundScope,
     authorized: () -> Boolean = { true },
     onSessionFailure: (Exception) -> Unit = {},
+    nowMillis: () -> Long = System::currentTimeMillis,
     notice: (Notice) -> Unit = {},
 ) =
     ProactiveSettingsModel(
@@ -65,6 +73,7 @@ private fun TestScope.proactiveModel(
         authorized,
         onSessionFailure,
         notice,
+        nowMillis = nowMillis,
         clock = TimeSource.Monotonic,
     )
 
@@ -515,6 +524,116 @@ class ProactiveSettingsModelTest {
         } finally {
             cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
         }
+    }
+}
+
+class ProactiveSettingsPersistenceTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    private var writes = 0
+    private var failNextWrite = false
+    private val serializer =
+        object : Serializer<Preferences> by PreferencesFileSerializer {
+            override suspend fun writeTo(t: Preferences, output: OutputStream) {
+                if (failNextWrite) {
+                    failNextWrite = false
+                    throw IOException("Cache unavailable")
+                }
+                PreferencesFileSerializer.writeTo(t, output)
+                writes++
+            }
+        }
+
+    private fun TestScope.countingCache(): WorkspaceSettingsCache {
+        val file = temporary.newFolder().resolve("proactive.preferences_pb")
+        val store =
+            PreferenceDataStoreFactory.create(
+                storage = FileStorage(serializer) { file },
+                scope = backgroundScope,
+            )
+        return WorkspaceSettingsCache(store, backgroundScope)
+    }
+
+    private suspend fun WorkspaceSettingsCache.saved(api: ChatListApiFixture, setting: Setting) =
+        load(api.identity, setting.cacheKey, ProactivePreference.serializer())?.value
+
+    @Test
+    fun foregroundReadsAllSettingsWithoutRewritingUnchangedValues() =
+        withProactive { api, fixture ->
+            val cache = countingCache()
+            var now = 1_000L
+            val initialWrites = coroutineScope {
+                val model = proactiveModel(api, cache, scope = this, nowMillis = { now })
+                model.show()
+                for (setting in Setting.entries) {
+                    val confirmed = model[setting].state.first { it.confirmed != null }.confirmed
+                    assertEquals(confirmed, cache.saved(api, setting))
+                }
+                model.hidePage()
+                val before = writes
+                now += 100_000
+                model.show()
+                before
+            }
+
+            // The model scope has finished all reads. An ordered load drains the cache writes.
+            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
+            assertEquals(initialWrites, writes)
+            assertEquals(
+                mapOf("morning-brief" to 2, "suggestions" to 2, "feed-sources" to 2),
+                fixture.reads.groupingBy { it }.eachCount(),
+            )
+        }
+
+    @Test
+    fun changedSourcesPersistTogetherBeforeTheSuggestionsScheduleArrives() =
+        withProactive { api, fixture ->
+            val cache = countingCache()
+            val model = proactiveModel(api, cache)
+            val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
+            model.show()
+            for (source in sources) model[source].awaitConfirmed(true)
+            model.morningBrief.awaitConfirmed(false)
+            model.suggestions.awaitConfirmed(false)
+            val original = cache.saved(api, Setting.Suggestions)
+            val before = writes
+
+            fixture.whatsNew = false
+            fixture.offers = false
+            fixture.systemUpdates = false
+            fixture.cardsEnabled = true
+            withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
+                model.refresh()
+                schedule.awaitStarted()
+                for (source in sources) {
+                    model[source].awaitConfirmed(false)
+                    assertEquals(false, cache.saved(api, source)?.enabled)
+                }
+                assertEquals(original, cache.saved(api, Setting.Suggestions))
+                assertEquals(before + 1, writes)
+            }
+            val updated = model.suggestions.state.first { it.confirmed?.cardsEnabled == true }
+            assertEquals(updated.confirmed, cache.saved(api, Setting.Suggestions))
+            assertEquals(before + 2, writes)
+        }
+
+    @Test
+    fun identicalReadRepairsAFailedCacheSaveAfterASuccessfulToggle() = withProactive { api, _ ->
+        val cache = countingCache()
+        coroutineScope {
+            val offers = proactiveModel(api, cache, scope = this)[Setting.Offers]
+            offers.show()
+            offers.awaitConfirmed(true)
+            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
+            failNextWrite = true
+            offers.choose(false)
+            offers.awaitConfirmed(false)
+            assertEquals(true, cache.saved(api, Setting.Offers)?.enabled)
+            assertEquals(1, writes)
+            offers.refresh()
+        }
+        assertEquals(false, cache.saved(api, Setting.Offers)?.enabled)
+        assertEquals(2, writes)
     }
 }
 
@@ -985,7 +1104,9 @@ class ForYouSourceSettingsTest {
 
     @Test
     fun aHeldPreWriteReadCannotReplaceTheConfirmation() = withProactive { api, fixture ->
-        val model = proactiveModel(api)
+        val file = temporary.newFolder().resolve("settings.preferences_pb")
+        val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+        val model = proactiveModel(api, cache)
         val offers = model[Setting.Offers]
         model.show()
         for (source in sources) model[source].awaitConfirmed(true)
@@ -999,6 +1120,9 @@ class ForYouSourceSettingsTest {
             gate.release.countDown()
             model[Setting.SystemUpdates].awaitConfirmed(false)
             assertEquals(false, offers.state.value.enabled)
+            val saved =
+                cache.load(api.identity, Setting.Offers.cacheKey, ProactivePreference.serializer())
+            assertEquals(offers.state.value.confirmed, saved?.value)
             assertEquals(2, fixture.reads.count { it == "feed-sources" })
         }
     }
@@ -1050,6 +1174,13 @@ class ForYouSourceSettingsTest {
                 assertTrue(offers.state.value.canChoose)
                 assertNull(otherWorkspace[Setting.Offers].state.value.enabled)
                 assertNull(otherMember[Setting.Offers].state.value.enabled)
+                assertNull(
+                    cache.load(
+                        api.identity.copy(authorizationScope = "other"),
+                        Setting.Offers.cacheKey,
+                        ProactivePreference.serializer(),
+                    ),
+                )
 
                 gate.release.signalAndAwait { offers.awaitConfirmed(true) }
                 otherWorkspace[Setting.Offers].awaitConfirmed(true)
