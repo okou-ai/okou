@@ -839,7 +839,6 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(testFixtures(project(":core:chat")))
     androidTestImplementation(testFixtures(project(":core:network")))
-    androidTestImplementation(testFixtures(project(":feature:connectors")))
     androidTestImplementation(libs.androidx.pdf.document.service)
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)
