@@ -751,21 +751,37 @@ internal fun computeInlineCodeChipRects(
     if (ranges.isEmpty()) return emptyList()
     val length = measured.layoutInput.text.length
     val code = fontSizePx * 0.85f
-    // The web pads 0.4em; the chip is drawn over the neighbouring space, so it stays tighter.
-    val outerPadding = code * 0.3f
+    val padding = code * 0.3f
     val topOffset = code * 0.95f
     val height = code * 1.3f
+    val spacesByLine = mutableMapOf<Int, List<Rect>>()
     return buildList {
         for (range in ranges) {
             val end = minOf(range.end, length)
             if (range.start >= end) continue
-            measured.forEachVisualFragment(range.start, end, outerPadding) { line, bounds ->
+            measured.forEachVisualFragment(range.start, end) { line, bounds ->
+                // Padding shares the surrounding whitespace. The visual neighbour can be far
+                // from the code in the source, especially next to a change of direction.
+                val spaces = spacesByLine.getOrPut(line) { measured.lineSpaces(line) }
+                val before =
+                    if (bounds.left <= measured.getLineLeft(line)) padding
+                    else spaces.firstOrNull { it.right == bounds.left }?.width ?: 0f
+                val after =
+                    if (bounds.right >= measured.getLineRight(line)) padding
+                    else spaces.firstOrNull { it.left == bounds.right }?.width ?: 0f
+                val left = bounds.left - minOf(padding, before)
+                val right = bounds.right + minOf(padding, after)
                 val top = measured.getLineBaseline(line) - topOffset
-                add(Rect(bounds.left, top, bounds.right, top + height))
+                add(Rect(left, top, right, top + height))
             }
         }
     }
 }
+
+private fun TextLayoutResult.lineSpaces(line: Int): List<Rect> =
+    (getLineStart(line) until getLineEnd(line, visibleEnd = true)).mapNotNull { offset ->
+        if (layoutInput.text[offset].isWhitespace()) getBoundingBox(offset) else null
+    }
 
 /**
  * The web's inline code chip (`.wmde-markdown code`): `gray-200` behind each line of the span with
@@ -801,7 +817,6 @@ private fun Rect.limitHeight(height: Float): Rect {
 private inline fun TextLayoutResult.forEachVisualFragment(
     start: Int,
     end: Int,
-    outerPadding: Float = 0f,
     draw: (line: Int, bounds: Rect) -> Unit,
 ) {
     val first = getLineForOffset(start)
@@ -815,18 +830,16 @@ private inline fun TextLayoutResult.forEachVisualFragment(
             (from until to)
                 .mapNotNull { getBoundingBox(it).takeIf { box -> box.width > 0 } }
                 .sortedBy { it.left }
-        // Padding on both sides of a gap could cover a narrow letter outside the range.
-        val firstBox = boxes.firstOrNull() ?: continue
-        var left = firstBox.left - outerPadding
-        var right = firstBox.right
+        var fragment = boxes.firstOrNull() ?: continue
+        var right = fragment.right
         for (index in 1 until boxes.size) {
             val box = boxes[index]
             if (box.left > right) {
-                draw(line, firstBox.copy(left = left, right = right))
-                left = box.left
+                draw(line, fragment.copy(right = right))
+                fragment = box
             }
             right = maxOf(right, box.right)
         }
-        draw(line, firstBox.copy(left = left, right = right + outerPadding))
+        draw(line, fragment.copy(right = right))
     }
 }

@@ -202,42 +202,54 @@ class ConversationInlineCodeChipsTest {
             }
             Column {
                 Sample("ltr", "See `abc אבגדה` שלום")
+                Sample("period", "See `abc مرحبا`.")
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     // A single narrow letter fits inside the combined padding of two fragments.
                     Sample("rtl", "ראו `אבג abcde`i")
+                    Sample("rtl-period", "ראו `אבג abcde`.")
                 }
                 Sample("wrapped", "See `abc مرحبا abc مرحبا abc مرحبا`", Modifier.width(120.dp))
             }
         }
 
-        for (tag in listOf("ltr", "rtl", "wrapped")) {
+        for (tag in listOf("ltr", "period", "rtl", "rtl-period", "wrapped")) {
             val node = compose.onNodeWithTag(tag)
             val layout = node.textLayoutResult()
             val pixels = node.captureToImage().toPixelMap()
             val text = layout.layoutInput.text
             val code =
                 text.getStringAnnotations(ConversationInlineCodeAnnotation, 0, text.length).single()
+            fun backgroundAt(offset: Int): Color {
+                val center = layout.getBoundingBox(offset).center
+                return pixels[center.x.toInt(), center.y.toInt()]
+            }
             for (offset in text.indices) {
                 if (text[offset].isWhitespace()) continue
-                val center = layout.getBoundingBox(offset).center
                 val expected = if (offset in code.start until code.end) chipFill else Color.White
-                val actual = pixels[center.x.toInt(), center.y.toInt()]
-                assertEquals("$tag at offset $offset", expected, actual)
+                assertEquals("$tag at offset $offset", expected, backgroundAt(offset))
             }
-            if (tag == "wrapped") {
-                assertTrue(
-                    layout.getLineForOffset(code.end - 1) > layout.getLineForOffset(code.start),
-                )
-            } else {
-                if (tag == "rtl") {
-                    assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+            if (tag == "rtl" || tag == "rtl-period") {
+                assertEquals(ResolvedTextDirection.Rtl, layout.getParagraphDirection(0))
+            }
+            when (tag) {
+                "wrapped" ->
+                    assertTrue(
+                        layout.getLineForOffset(code.end - 1) > layout.getLineForOffset(code.start),
+                    )
+                "period",
+                "rtl-period" -> {
+                    // Keep padding over the leading space, but leave the trailing period clear.
+                    assertEquals("$tag padding", chipFill, backgroundAt(code.start - 1))
                 }
-                // Both suffixes must actually appear between the two pieces of code.
-                val first = layout.getBoundingBox(code.start)
-                val last = layout.getBoundingBox(code.end - 1)
-                val suffixX = layout.getBoundingBox(text.lastIndex).center.x
-                assertTrue(suffixX > minOf(first.right, last.right))
-                assertTrue(suffixX < maxOf(first.left, last.left))
+                "ltr",
+                "rtl" -> {
+                    // Both suffixes must actually appear between the two pieces of code.
+                    val first = layout.getBoundingBox(code.start)
+                    val last = layout.getBoundingBox(code.end - 1)
+                    val suffixX = layout.getBoundingBox(text.lastIndex).center.x
+                    assertTrue(suffixX > minOf(first.right, last.right))
+                    assertTrue(suffixX < maxOf(first.left, last.left))
+                }
             }
         }
     }

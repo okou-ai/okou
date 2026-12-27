@@ -46,7 +46,9 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
     flanking repair matching Web (in addition to emphasized-autolink repair).
   - **Full-length inline code:** Renders every inline code span as a `gray-200`
     chip with `4dp` corners regardless of length. On each line, the background
-    follows the visible pieces of code and leaves any prose between them clear.
+    follows the visible pieces of code. Padding extends into available space
+    while keeping surrounding prose and punctuation clear, including between
+    pieces of the same span.
   - **Safe inline HTML (Android-only beyond `<time>`):** Renders
     attribute-free `<br>` as a line break in prose and table cells (including
     standalone leading `<br>`), paired `<b>`/`<strong>`, `<i>`/`<em>`,
