@@ -19,7 +19,6 @@ import androidx.test.core.app.ActivityScenario
 import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
@@ -491,7 +490,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 closeModelPicker()
                 releaseUncertainSave.signalAndAwait { waitSingleNotice(unconfirmed, inFeedback) }
                 text("Try again").gone()
-                waitGone(saveNotice)
+                advanceAndExpect(5_500) { node(saveNotice).gone() }
                 openModelPicker()
                 assertSpeed("Standard")
                 assertModel("GPT 5.6 Sol")
@@ -667,39 +666,34 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @Config(application = HeldComposerJournalApplication::class)
     fun unversionedJournalFallsBackSilentlyAndKeepsComposerEditableAndSendable() {
-        val app = rootApp
-        cleanupApplication = app
+        val app = rootApp as HeldComposerJournalApplication
         app.contextGate.countDown()
         app.sendGate.countDown()
-        text("New Message").performClick()
-        input().performTextInput("Retained draft before retirement")
-        captureOwners()
-        waitIdle { editor?.uiState?.value?.persistence == Persistence.Durable }
-        closeActivityAndJournal(app)
-        val file = checkNotNull(app.journalDirectory.listFiles()).single { it.extension == "json" }
-        file.writeText("{}")
-        val disk = Dispatchers.IO.limitedParallelism(1)
-        val read = CountDownLatch(1)
-        disk.dispatch(EmptyCoroutineContext) { read.await() }
-        var activity: MainActivity? = null
+        val directory = app.journalDirectory
         val early = "Typed before local storage responded"
-        releaseLatches(read) {
-            app.journalStore = ComposerJournalStore(app, app.journalDirectory, disk)
-            val fresh = launchReplacement(app)
-            text("New Message").performClick()
-            activity = fresh.activity()
-            captureOwners(checkNotNull(activity))
-            input().assertIsEnabled().performTextInput(early)
-            input().assertTextContains(early)
-            assertEquals(null, editor?.uiState?.value?.journal)
-            assertEquals("{}", file.readText())
-        }
+        val file =
+            releaseLatchesResult(app.readDrafts) {
+                waitIdle { compose.activity.sessionModel().uiState.value.ready != null }
+                val journal =
+                    directory.resolve("${readySession().identity.workspaceStorageKey()}.json")
+                directory.mkdirs()
+                journal.writeText("{}")
+                text("New Message").performClick()
+                captureOwners()
+                input().assertIsEnabled().performTextInput(early)
+                input().assertTextContains(early)
+                assertNull(editor?.uiState?.value?.journal)
+                assertEquals("{}", journal.readText())
+                journal
+            }
         awaitDurable { it.canSend(Target()) }
+        assertNotEquals("{}", file.readText())
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
         text(app.getString(UiR.string.okou_retry)).gone()
-        val warming = readySession(checkNotNull(activity)).entries.warming
+        val warming = readySession().entries.warming
         clickBack()
         // Returning to the list restores the reads used by history warming.
         waitIdle { warming.state.value.phase == ChatReadPhase.Ready }
@@ -716,8 +710,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val send = sendButton()
         send.shown().assertIsNotEnabled()
         val micBounds = mic.bounds()
-        // Block AtomicFile from creating either a journal or its temporary file.
-        val directory = app.journalDirectory
+        // Block the store from creating either a journal or its temporary file.
         val saved = directory.resolveSibling(directory.name + "-saved")
         assertTrue(directory.renameTo(saved))
         directory.writeText("storage unavailable")

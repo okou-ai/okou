@@ -3,7 +3,6 @@ package ai.okou.android
 import ai.okou.android.ArtifactApiFixture as ArtifactApi
 import android.content.*
 import android.net.Uri
-import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -24,7 +23,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private val writes = CopyOnWriteArrayList<String>()
 
     @Test
-    @Config(sdk = [32, 35])
+    @Config(sdk = [32])
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
         prepareTestApplicationPermissions(app)
@@ -42,32 +41,24 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 policy(id)
             } else previous(request)
         }
-        openArtifact(fixture, fixture.checklist.title)
-        fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         releaseLatches(releaseChecklist) {
+            openArtifact(fixture, fixture.checklist.title)
+            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
             desc("More actions").clickAndExpect { awaitText("Checking access…") }
             assertEquals(listOf(fixture.checklist.id), reads)
             closeArtifactActions()
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
-            waitDesc("Image actions")
-            assertMissing(text("Preview only"), desc("Share image"))
-            desc("Image actions").clickAndExpect { awaitText("Copy link") }
-            assertMissing("Open with", "Save image", "Share link")
-            text("Copy link").performClick()
-            val clipboard = testClipboard()
-            compose.waitUntil(5_000) { clipboard.primaryClip != null }
-            assertEquals(ownerLink, clipboardText(clipboard))
-            val confirmation = "Link copied. Only you and invited people can open it."
-            if (Build.VERSION.SDK_INT == 32) {
-                waitExists(hasText(confirmation), 5_000)
-                val feedback = tag("artifact_action_feedback").bounds()
-                val count = tag("artifact_preview_count").bounds()
-                text("Preview only").assertDoesNotExist()
-                val diagnostic = "Snackbar $feedback must stay above count $count"
-                assertTrue(diagnostic, feedback.bottom < count.top)
-            } else text(confirmation).assertDoesNotExist()
+            copyPreviewOnlyImageLink()
+            waitExists(hasText(privateLinkConfirmation), 5_000)
+            val feedback = tag("artifact_action_feedback").bounds()
+            val count = tag("artifact_preview_count").bounds()
+            text("Preview only").assertDoesNotExist()
+            assertTrue(
+                "Snackbar $feedback must stay above count $count",
+                feedback.bottom < count.top,
+            )
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
         desc("Image actions").performClick()
@@ -75,6 +66,27 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Access")
         awaitText("Preview only")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    fun previewOnlyImageCopyLeavesConfirmationToTheSystem() {
+        val fixture = installFixture(imageDownloadAllowed = false)
+        interceptVisibility(fixture.image.id) { policy(fixture.image.id) }
+        openArtifact(fixture, fixture.image.title)
+        copyPreviewOnlyImageLink()
+        assertMissing(text(privateLinkConfirmation), tag("artifact_action_feedback"))
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    private fun copyPreviewOnlyImageLink() {
+        waitDesc("Image actions")
+        assertMissing(text("Preview only"), desc("Share image"))
+        desc("Image actions").clickAndExpect { awaitText("Copy link") }
+        assertMissing("Open with", "Save image", "Share link")
+        text("Copy link").performClick()
+        val clipboard = testClipboard()
+        compose.waitUntil(5_000) { clipboard.primaryClip != null }
+        assertEquals(ownerLink, clipboardText(clipboard))
     }
 
     @Test
@@ -569,6 +581,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private fun parse(body: String) = Json.parseToJsonElement(body)
 
     private companion object {
+        const val privateLinkConfirmation = "Link copied. Only you and invited people can open it."
         const val ownerLink = "https://app.okou.ai/artifacts/ownerlink1"
         const val sharedLink = "https://app.okou.ai/artifacts/sharedlnk1"
         const val INVITED = "Invited people"
