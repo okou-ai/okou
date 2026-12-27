@@ -7,6 +7,7 @@ import ai.okou.android.completeOnExit
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
@@ -127,6 +128,63 @@ class GmailReviewedSendTest {
         idle { model.chooseGmail(prompt, prompt.approval.allow) }
         assertEquals(listOf(GmailAction.Read), fixture.reviewActions)
         assertEquals(listOf(firstMailId), fixture.reads)
+    }
+
+    @Test
+    fun lateReadApprovalCannotReopenABatchDraftDuringRefresh() {
+        for (status in listOf(MailDraftStatus.DRAFT, MailDraftStatus.QUEUED)) {
+            mailTest {
+                val header = SuspendGate()
+                val answer = SuspendGate()
+                val ready = reviewed.copy(gmailReview = GmailReviewState.READY)
+                val old = ready.copy(gmailMessageId = "older", subject = "Older")
+                fixture.reviewStreamHandler = {
+                    flow {
+                        header.hold()
+                        emit(MailReviewItem(firstMailId, old.toReviewDraft()))
+                    }
+                }
+                fixture.onReviewed = { _, _, choice ->
+                    if (choice == null) gmailPrompt()
+                    else {
+                        withContext(NonCancellable) { answer.hold() }
+                        GmailSendResult.Updated(ready)
+                    }
+                }
+                completeOnExit(header.release, answer.release) {
+                    step { model.activateBatch(mailBatchId, reviewing = true) }
+                    header.started.await()
+                    model.selectBatchDraft(mailBatchId, firstMailId)
+                    val pending = activatePendingRead()
+                    step { model.requestRead(firstMailId, pending) }
+                    val prompt = model.gmailReviews.value.getValue(firstMailId)
+                    step { model.chooseGmail(prompt, prompt.approval.allow) }
+                    answer.started.await()
+
+                    // An old header starts a detail check. A membership refresh can also
+                    // discover a send before the approval response reaches the device.
+                    fixture[firstMailId] =
+                        if (status == MailDraftStatus.DRAFT) mailDraft().asReconnect()
+                        else ready.copy(status = status)
+                    withHeldRead({
+                        if (status == MailDraftStatus.DRAFT) header.release.complete(Unit)
+                        else fixture.emitDraftChange(secondMailId)
+                    }) {
+                        step { answer.release.complete(Unit) }
+                        model.selectBatchDraft(mailBatchId, null)
+                        deactivate(firstMailId)
+                    }
+                    model.toggleBatchSelection(mailBatchId, firstMailId, true)
+                    assertTrue(model.batchReviews.value.getValue(mailBatchId).selectedIds.isEmpty())
+                    if (status == MailDraftStatus.DRAFT) {
+                        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                        assertTrue(rows.getValue(firstMailId).summary?.needsReconnect == true)
+                    }
+                    assertEquals(status, batchDrafts().first().status)
+                    assertEquals(listOf(GmailAction.Read, GmailAction.Read), fixture.reviewActions)
+                }
+            }
+        }
     }
 
     @Test

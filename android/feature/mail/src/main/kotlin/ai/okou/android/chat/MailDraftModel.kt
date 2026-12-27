@@ -1592,19 +1592,24 @@ class MailDraftModel(
         id in unconfirmedWrites || activeWrites[id]?.observedStatus != null
 
     // A later refresh can restore the original content, but must never revive an old dialog.
-    // A single discard reviews the whole draft. A batch only reviews its summaries.
+    // Detail actions review the whole draft. A batch only reviews its summaries.
     private fun retireApproval(
         id: String,
         summary: MailReviewDraft? = null,
         detail: MailDraft? = null,
     ): Boolean {
-        val shown = mutableDraftReviews.value[id]?.deleteConfirmation?.draft
-        var retired =
+        fun changed(shown: MailDraft?) =
             when {
                 shown == null -> false
                 detail != null -> detail != shown
                 else -> summary != shown.toReviewDraft()
             }
+
+        // A late Gmail read grant can publish an editable draft before the next detail GET.
+        // Retire it on the conflicting header or status, even while keeping the old body visible.
+        if (changed(gmailReads[id]?.draft)) cancelGmailRead(id)
+
+        var retired = changed(mutableDraftReviews.value[id]?.deleteConfirmation?.draft)
         if (retired) dismissDeleteConfirmation(id)
         for ((batchId, review) in mutableBatchReviews.value) {
             val dialog = review.dialog as? MailBatchDialog.Confirmation ?: continue
@@ -2405,7 +2410,6 @@ class MailDraftModel(
         // A missing member has the same ownership check as a detail 404. Both detail reads
         // can still be in flight when the batch learns about it.
         draftReads[id]?.request?.cancel()
-        cancelGmailRead(id)
         invalidateDraftReads(
             id,
             unavailable = true,
@@ -2462,8 +2466,8 @@ class MailDraftModel(
         if (!unavailable && !error.isWorkspaceSessionFailure()) return false
         val reservation = activeWrites[id]?.batch
         reservation?.recordFailure(error)
-        // A detail load and a preflight or approval read can overlap. Retire the other reader.
-        if (fromDetailRead) cancelGmailRead(id) else draftReads[id]?.request?.cancel()
+        // A preflight or approval read can lose access while a detail load is running.
+        if (!fromDetailRead) draftReads[id]?.request?.cancel()
         invalidateDraftReads(id, unavailable)
         if (reservation?.authorizationLost == true) reviewedSend.close(batchId = reservation.id)
         return true
@@ -3451,8 +3455,6 @@ class MailDraftModel(
 
     private fun put(id: String, entry: Entry) {
         mutable.update { it + (id to entry) }
-        val pendingRead = gmailReads[id]
-        if (pendingRead != null && entry.draft != pendingRead.draft) cancelGmailRead(id)
         pruneBatchReviewSelectionsForDraft(id)
         reconcileDraftReview(id)
     }

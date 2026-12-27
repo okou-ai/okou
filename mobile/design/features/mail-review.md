@@ -240,7 +240,9 @@ that stops being ready.
     rechecking, show queued or sending progress if reported, otherwise show
     `Loading email draft…`. Clear the row's selection and any affected
     confirmation. Keep an open detail visible and disable Send, Discard,
-    Move to Trash and Review access until the check finishes. If another
+    Move to Trash and Review access until the check finishes. A conflicting
+    summary or send status closes a pending Gmail read approval. Its late
+    response cannot make the draft selectable again. If another
     update arrives for that draft or account, wait for the latest details
     before enabling the row. Other rows remain usable. A new confirmation
     uses the refreshed recipients and subject. If the check fails, keep the
