@@ -276,10 +276,11 @@ Android also uses the workspace accent for interactive states and text buttons.
     or its stronger `brand-text-hover` shade when the pressed label needs
     more contrast on a dialog. Keep body text, tonal buttons, navigation and
     standalone keyboard outlines neutral. Keep loading spinners muted.
-  - Use `Primary` for text selection handles. Highlight selected text with
-    the same color at `40%` opacity in light mode and `16%` in dark mode.
-    Keep at least `4.5:1` contrast in body text, inline references and fields,
-    including the rename field on a dialog.
+  - Use `Primary` for text selection handles and highlights. Use `40%` highlight
+    opacity in light mode and `22%` in dark mode. If selected text in the dark
+    rename dialog field falls below `4.5:1` contrast, reduce the opacity to `16%`
+    for that palette. Keep the same highlight across body text, inline references and
+    fields, with at least `4.5:1` contrast for selected text.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple

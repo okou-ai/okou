@@ -129,16 +129,22 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
 
-    /** Material's 40% highlight obscures selected text on dark fields, especially in dialogs. */
     val textSelection =
-        TextSelectionColors(
-            handleColor = scheme.primary,
-            backgroundColor = scheme.primary.copy(alpha = if (dark) 0.16f else 0.40f),
-        )
+        TextSelectionColors(handleColor = scheme.primary, backgroundColor = selectionHighlight())
 
     /** Text buttons tint their own ripple. Menu actions share the whole row's neutral ripple. */
     val textAction: Color = actionTextColor(scheme.primary)
     val menuAction: Color = actionTextColor(scheme.onSurface)
+
+    /** The rename field on a dialog is the lightest input background in dark mode. */
+    private fun selectionHighlight(): Color {
+        if (!dark) return scheme.primary.copy(alpha = 0.40f)
+        val field = fieldFill.compositeOver(scheme.surfaceContainer)
+        val highlight = scheme.primary.copy(alpha = 0.22f)
+        return if (scheme.onSurface.contrastAgainst(highlight.compositeOver(field)) >= 4.5f)
+            highlight
+        else scheme.primary.copy(alpha = 0.16f)
+    }
 
     private fun actionTextColor(rippleColor: Color): Color {
         val layer = rippleColor.copy(alpha = 0.10f)

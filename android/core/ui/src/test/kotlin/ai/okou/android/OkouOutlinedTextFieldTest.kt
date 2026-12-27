@@ -46,19 +46,20 @@ class OkouOutlinedTextFieldTest {
             "the shared outlined text field."
 
     @Test
-    fun bodyAndFieldSelectionUseTheWorkspaceAccentAcrossAppearanceChanges() {
+    fun bodyAndFieldSelectionFollowAppearanceAndPaletteChanges() {
         val dark = mutableStateOf(false)
+        val palette = mutableStateOf(OkouColorPalette.CITRUS_SPARK)
         lateinit var body: TextSelectionColors
         lateinit var field: TextSelectionColors
         compose.setContent {
-            OkouTheme(dark = dark.value, palette = OkouColorPalette.CITRUS_SPARK) {
+            OkouTheme(dark = dark.value, palette = palette.value) {
                 body = LocalTextSelectionColors.current
                 field = OkouTextFieldDefaults.colors().textSelectionColors
             }
         }
 
         fun assertSelection(alpha: Float) = compose.runOnIdle {
-            val accent = resolvePalette(OkouColorPalette.CITRUS_SPARK, dark.value).primary
+            val accent = resolvePalette(palette.value, dark.value).primary
             assertEquals(accent, body.handleColor)
             assertEquals(accent.copy(alpha = alpha), body.backgroundColor)
             assertEquals(body, field)
@@ -67,6 +68,8 @@ class OkouOutlinedTextFieldTest {
         assertSelection(0.40f)
         compose.runOnIdle { dark.value = true }
         assertSelection(0.16f)
+        compose.runOnIdle { palette.value = OkouColorPalette.DEFAULT }
+        assertSelection(0.22f)
     }
 
     @Test
