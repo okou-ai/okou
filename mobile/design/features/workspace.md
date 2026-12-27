@@ -215,7 +215,9 @@ menu, the post-sign-in picker, and Settings (personal space is a workspace):
     after it, check on the current workspace) that refreshes memberships,
     pending invitations, and creation eligibility on open. Order: workspaces,
     separator, pending invitations (`Join`), separator, `Create workspace`
-    (`plus` on the logos' axis, when permitted). A spinner takes the trailing
+    (`plus` on the logos' axis, when permitted). Keep workspace names neutral.
+    Use a workspace accent for the enabled `Join` label that maintains at least
+    `4.5:1` contrast under the whole row's ripple. A spinner takes the trailing
     slot of the row being opened, and the menu stays open until it settles.
   - **Outcomes:** Confirming a switch, join, or creation updates avatar, list,
     search, and appearance together and moves focus to the header switcher.

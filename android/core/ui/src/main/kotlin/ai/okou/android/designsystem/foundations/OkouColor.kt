@@ -128,11 +128,15 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
 
-    /** Keep the label steady through the ripple, including on dark Daydream dialogs. */
-    val textAction: Color = run {
-        val accent = scheme.primary
-        val pressed = accent.copy(alpha = 0.10f).compositeOver(scheme.surfaceContainer)
-        if (accent.contrastAgainst(pressed) >= 4.5f) accent else tokens.brandTextHover
+    /** Text buttons tint their own ripple. Menu actions share the whole row's neutral ripple. */
+    val textAction: Color = actionTextColor(scheme.primary)
+    val menuAction: Color = actionTextColor(scheme.onSurface)
+
+    private fun actionTextColor(rippleColor: Color): Color {
+        val layer = rippleColor.copy(alpha = 0.10f)
+        val label = layer.compositeOver(scheme.primary)
+        val ground = layer.compositeOver(scheme.surfaceContainer)
+        return if (label.contrastAgainst(ground) >= 4.5f) scheme.primary else tokens.brandTextHover
     }
 }
 

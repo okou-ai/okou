@@ -132,6 +132,14 @@ class PaletteColorsTest {
                             )
                         }
                     }
+                    for (layer in listOf(Color.Transparent, ripple)) {
+                        check(
+                            "menu action under $layer",
+                            layer.compositeOver(okou.menuAction),
+                            layer.compositeOver(colors.surfaceContainer),
+                            4.5f,
+                        )
+                    }
                     val textRipple = okou.textAction.copy(alpha = 0.10f)
                     for (ground in listOf(colors.surface, colors.surfaceContainer, okou.cardFill)) {
                         check("text action on $ground", okou.textAction, ground, 4.5f)
