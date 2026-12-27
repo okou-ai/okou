@@ -735,6 +735,9 @@ const completeBootstrap$ = command(
       await set(loadFeatureSwitches$, signal);
       signal.throwIfAborted();
       set(setupAuthenticatedRealtime$, signal);
+      // The first render can handle a checkout return that reads the member's locale.
+      await set(initializeUserPreferences$, signal);
+      signal.throwIfAborted();
       view = "app";
     };
     await prepareApp().finally(() => {
@@ -745,11 +748,7 @@ const completeBootstrap$ = command(
     signal.throwIfAborted();
 
     set(handleSlackRedirect$);
-    // Render the shell before waiting on the signed-in member's preferences.
-    await Promise.all([
-      set(registerFriendReferral$, signal),
-      set(initializeUserPreferences$, signal),
-    ]);
+    await set(registerFriendReferral$, signal);
     signal.throwIfAborted();
 
     await Promise.all([
