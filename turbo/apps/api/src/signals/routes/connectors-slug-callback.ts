@@ -77,7 +77,10 @@ import { safeJsonParse, safeSync, tapError } from "../utils";
 import { SLACK_CONNECTOR_OAUTH_STATE_PREFIX } from "../services/slack-connector-oauth-state";
 import type { RouteEntry } from "../route-entry";
 import {
+  builtinOAuthFamilyByGrant,
+  type BuiltinGrantKind,
   clearConnectorOAuthCookies,
+  connectorOAuthAccountIds,
   connectorOAuthRedirectResponse,
 } from "../../lib/connector-oauth-state";
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
@@ -219,7 +222,7 @@ async function exchangeTokenForConnector(args: {
 function resolveConnectorWithGrant(args: {
   readonly snapshot: ConnectorRuntimeSelection;
   readonly connectorSlug: ConnectorSlug;
-  readonly grantKind: "auth-code" | "openid-auth";
+  readonly grantKind: BuiltinGrantKind;
   readonly origin: string;
 }): Response | null {
   const connector = getConnectorRuntimeConnector(
@@ -281,7 +284,7 @@ function resolveStoredCallbackState(args: {
   readonly connectorSlug: ConnectorSlug;
   readonly storedState: StoredBuiltinOAuthState;
   readonly resolver: ConnectorActionResolver;
-  readonly expectedGrantKind: "auth-code" | "openid-auth";
+  readonly expectedGrantKind: BuiltinGrantKind;
 }):
   | ({ readonly ok: true } & CallbackBaseState)
   | { readonly ok: false; readonly response: Response } {
@@ -318,10 +321,11 @@ function resolveStoredCallbackState(args: {
       connectorGrantScopes(resolvedMethod.method.grant),
     ),
     account: args.storedState.accountMutation,
-    insertConnectionId:
-      args.storedState.accountMutation.intent === "add"
-        ? args.storedState.id
-        : undefined,
+    insertConnectionId: connectorOAuthAccountIds(
+      builtinOAuthFamilyByGrant[args.expectedGrantKind],
+      args.storedState.accountMutation,
+      args.storedState.id,
+    ).reservedId,
   };
 }
 
@@ -537,8 +541,6 @@ function hasOpenIdCallbackFields(query: ConnectorProviderQuery): boolean {
     return name.startsWith("openid.");
   });
 }
-
-type BuiltinGrantKind = "auth-code" | "openid-auth";
 
 function parseBuiltinGrant(
   stored: StoredBuiltinOAuthState,

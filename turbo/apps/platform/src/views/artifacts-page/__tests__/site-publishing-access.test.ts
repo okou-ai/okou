@@ -23,7 +23,7 @@ const context = testContext();
 
 const siteId = "947bde62-1f8c-4879-a5db-ab15dbe67f8d";
 const link = (slug: string) => {
-  return `https://${slug}.sites.vm7.io`;
+  return `https://${slug}--pr-60216.sites.vm7.io`;
 };
 async function openSite(
   options: {
@@ -60,19 +60,27 @@ async function openSite(
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, data);
   });
-  context.mocks.api(hostContract.siteUrl, async ({ respond }) => {
-    await options.gate;
-    if (options.failRead) {
-      throw new Error("Unavailable site origin");
-    }
-    return respond(200, {
-      siteId,
-      artifactId: published.id,
-      publicSlug: current,
-      url: link(current),
-      isActive: true,
-    });
-  });
+  context.mocks.api(
+    hostContract.siteUrl,
+    async ({ params, query, respond }) => {
+      if (query.hostname !== new URL(link(params.publicSlug)).hostname) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Unknown website" },
+        });
+      }
+      await options.gate;
+      if (options.failRead) {
+        throw new Error("Unavailable site origin");
+      }
+      return respond(200, {
+        siteId,
+        artifactId: published.id,
+        publicSlug: current,
+        url: link(current),
+        isActive: true,
+      });
+    },
+  );
   context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
     return respond(200, {
       artifactId: siteId,
@@ -138,7 +146,7 @@ const button = (name: string) => {
 function currentAddressRow() {
   return waitFor(() => {
     const row = getButtonByName("Customize URL", shareDialog());
-    expect(row).toHaveTextContent("planning-board.sites.vm7.io");
+    expect(row).toHaveTextContent("planning-board--pr-60216.sites.vm7.io");
     return row;
   });
 }
@@ -248,7 +256,7 @@ test("hosted-site-sharing-002 Saving the validated address updates the preview w
   await screen.findByText("Website URL updated");
   await waitFor(() => {
     return expect(document.querySelector("iframe")?.src).toContain(
-      "launch-report.sites.vm7.io",
+      "launch-report--pr-60216.sites.vm7.io",
     );
   });
   expect(clip.writes).toStrictEqual([]);
@@ -267,7 +275,7 @@ test("hosted-site-sharing-009 A failed save keeps the validated name editable an
   expect(input).toHaveValue("summer-report");
   expect(button("Save")).toBeEnabled();
   expect(document.querySelector("iframe")?.src).toContain(
-    "planning-board.sites.vm7.io",
+    "planning-board--pr-60216.sites.vm7.io",
   );
 });
 test("hosted-site-sharing-015 The dialog allows copying while banner preferences are still loading", async () => {

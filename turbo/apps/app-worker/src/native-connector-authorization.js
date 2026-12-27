@@ -7,7 +7,7 @@ const NATIVE_HTTPS_RETURN_HOSTS = new Set([
   "app.okou.ai",
   "staging-app.omby.ai",
 ]);
-const ANDROID_HTTPS_STATE_PREFIX = "android-https-v1:";
+const NATIVE_BROWSER_STATE = /^(?:android|ios)-https-v1:(?!app-).+/u;
 const CONNECTOR_CALLBACK_PATH =
   /^\/connectors\/([a-z0-9][a-z0-9-]{0,63})\/callback$/iu;
 const NON_CONNECTOR_CALLBACK_SLUGS = new Set(["automatic", "feishu", "link"]);
@@ -47,7 +47,7 @@ const ATTEMPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const NATIVE_PLATFORMS = new Set(["ios", "android"]);
 
-export function androidConnectorCallbackApiPath(url) {
+export function nativeConnectorCallbackApiPath(url) {
   if (
     url.protocol !== "https:" ||
     url.port !== "" ||
@@ -68,11 +68,7 @@ export function androidConnectorCallbackApiPath(url) {
     return null;
   }
   const states = url.searchParams.getAll("state");
-  if (
-    states.length !== 1 ||
-    !states[0].startsWith(ANDROID_HTTPS_STATE_PREFIX) ||
-    states[0].length <= ANDROID_HTTPS_STATE_PREFIX.length
-  ) {
+  if (states.length !== 1 || !NATIVE_BROWSER_STATE.test(states[0])) {
     return null;
   }
   return slug === "custom"
@@ -80,7 +76,7 @@ export function androidConnectorCallbackApiPath(url) {
     : `/api/connectors/${slug}/callback`;
 }
 
-function androidConnectorCallbackRedirectResponse(
+function nativeConnectorCallbackRedirectResponse(
   request,
   url,
   resolveApiOrigin,
@@ -88,13 +84,12 @@ function androidConnectorCallbackRedirectResponse(
   if (request.method !== "GET") {
     return null;
   }
-  const apiPath = androidConnectorCallbackApiPath(url);
+  const apiPath = nativeConnectorCallbackApiPath(url);
   if (apiPath === null) {
     return null;
   }
-  // Forward Android Web-origin connector OAuth callbacks straight to the
-  // API so the browser completes the grant in a single HTTP redirect chain
-  // and lands on the verified App Link without booting the SPA.
+  // Keep the redirect chain intact for App Links and Universal Links.
+  // The API stages the return. Only the initiating app can finish it.
   const target = new globalThis.URL(apiPath, resolveApiOrigin(url));
   target.search = url.search;
   return new globalThis.Response(null, {
@@ -115,13 +110,13 @@ export function nativeConnectorAuthorizationResponse(
   url,
   resolveApiOrigin,
 ) {
-  const androidCallbackRedirect = androidConnectorCallbackRedirectResponse(
+  const nativeCallbackRedirect = nativeConnectorCallbackRedirectResponse(
     request,
     url,
     resolveApiOrigin,
   );
-  if (androidCallbackRedirect) {
-    return androidCallbackRedirect;
+  if (nativeCallbackRedirect) {
+    return nativeCallbackRedirect;
   }
   const association =
     url.pathname === "/.well-known/apple-app-site-association";

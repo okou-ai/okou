@@ -377,8 +377,7 @@ fun ConversationShareActions(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.labelMedium,
             color =
-                if (state.problem != null && !state.outcomeUnconfirmed)
-                    MaterialTheme.colorScheme.error
+                if (state.statusIsError()) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
@@ -567,8 +566,7 @@ fun ConversationShareSheet(
             panel == ConversationSharePanel.Review &&
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating
-            panel == ConversationSharePanel.Access &&
-                state.progress == ConversationShareProgress.Saving -> UiR.string.settings_saving
+            panel == ConversationSharePanel.Access && busy -> UiR.string.settings_saving
             else -> actionLabels.first()
         }
     SettingsSheet(
@@ -603,10 +601,7 @@ fun ConversationShareSheet(
                 actionLabels = actionLabels,
                 status = state.problem?.label() ?: linkNotice?.message,
                 statusLabels = statusLabels,
-                statusIsError =
-                    if (state.problem != null)
-                        !state.outcomeUnconfirmed && state.link?.accessConfirmed != false
-                    else linkNotice?.isError == true,
+                statusIsError = state.statusIsError(actionFailed = linkNotice?.isError == true),
                 pending = busy,
                 onClick =
                     when (panel) {
@@ -867,5 +862,7 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.Unconfirmed -> R.string.conversation_share_unconfirmed
         ConversationShareProblem.Unavailable -> UiR.string.okou_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
-        ConversationShareProblem.AccessFailed -> UiR.string.okou_link_save_failed
+        ConversationShareProblem.AccessCheckFailed,
+        ConversationShareProblem.AccessRejected,
+        ConversationShareProblem.AccessUnconfirmed -> UiR.string.okou_link_save_failed
     }

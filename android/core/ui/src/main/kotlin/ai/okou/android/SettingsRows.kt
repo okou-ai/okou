@@ -60,6 +60,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -442,7 +443,7 @@ fun rememberSettingsMenuFocus(
     // Capture ownership before detachment. Opening the menu has already cleared row focus.
     val restore =
         remember(visible) { !visible && (state.focused.value || state.pendingReturn.value) }
-    LaunchedWhenInteractive(visible, enabled = restore) {
+    LaunchedWhenInteractive(visible, enabled = restore && LocalWindowInfo.current.isWindowFocused) {
         state.focused.value = false
         state.pendingReturn.value = false
         if (!target.restoreFocusIfKeyboard(input)) fallback.restoreFocusIfKeyboard(input)
@@ -523,6 +524,10 @@ fun SettingsMenuTrigger(
         }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
+    val canReturnFocus = !holdFocusReturn && LocalWindowInfo.current.isWindowFocused
+    if (restoreFocus && !open && canReturnFocus && !enabled) {
+        YieldToFocusMove { restoreFocus = false }
+    }
     LaunchedWhenInteractive(
         open,
         enabled,
@@ -532,12 +537,14 @@ fun SettingsMenuTrigger(
         awaitFallbackFocus,
         inputMode,
         restoreFocus,
-        holdFocusReturn,
+        canReturnFocus,
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
+        // Close an unavailable picker immediately. Both return paths need the host window.
+        if (open && !showContent) open = false
+        if (!canReturnFocus) return@LaunchedWhenInteractive
         if (triggerUnavailable && !showContent) {
-            open = false
             restoreFocus = false
             val waitingMode =
                 pendingFallback.inputMode
@@ -552,16 +559,9 @@ fun SettingsMenuTrigger(
                 pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
             }
         } else if (visible) {
-            if (open && !enabled) {
-                open = false
-            }
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
-            if (holdFocusReturn) {
-                if (resumeOrigin) {
-                    restoreFocus = true
-                }
-            } else if (!open && enabled && (restoreFocus || resumeOrigin)) {
+            if (!open && enabled && (restoreFocus || resumeOrigin)) {
                 restoreFocus = false
                 focus.restoreOrClearFocus(inputModeManager, focusManager, focused)
             } else if (resumeOrigin) {

@@ -18,7 +18,7 @@ import { apiErrorSchema } from "./errors";
 // only the lowercase hex SHA-256 digest of that string at start.
 const nativeProof = string().regex(/^[A-Za-z0-9_-]{43}$/u);
 export const connectorOAuthBindingRequestSchema = discriminatedUnion("mode", [
-  object({ mode: literal("web") }).strict(),
+  object({ mode: literal("web"), confirmationId: uuid().optional() }).strict(),
   object({
     mode: literal("native"),
     proofHash: string().regex(/^[0-9a-f]{64}$/u),
@@ -60,6 +60,7 @@ export const connectorOAuthCompletionContract = c.router({
         nativeAppReturn: connectorNativeAppReturnSchema.optional(),
       }),
       400: apiErrorSchema,
+      409: apiErrorSchema,
       500: apiErrorSchema,
     },
     summary: "Stage a connector OAuth return for authenticated completion",

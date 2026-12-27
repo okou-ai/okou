@@ -353,6 +353,16 @@ internal fun ArtifactCatalogRootTestFixture.openFilteredItem(
     if (clickTitle != null) clickAfter(clickTitle)
 }
 
+internal fun ArtifactCatalogRootTestFixture.openCatalogVideo(
+    fixture: ArtifactApiFixture =
+        ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
+    awaitPlay: Boolean = true,
+) {
+    fixture.showOnlyFiles()
+    openFilteredItem(fixture, null, fixture.video.title)
+    if (awaitPlay) waitDesc("Play")
+}
+
 internal fun samplePngBytes(): ByteArray =
     Base64.getDecoder()
         .decode(
@@ -396,7 +406,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 
     override fun onCreate() {
         super.onCreate()
-        composerService = fixture.service
+        composerService = fixture.service.composer
         directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
         store = ComposerJournalStore(this, directory)
         journalStore = store

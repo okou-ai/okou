@@ -1,3 +1,7 @@
+import {
+  confirmConnectorAuthorization$,
+  delegatedConnectorSource$,
+} from "../services/connector-oauth-confirmation.service";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   boundBrowserAuthorization,
@@ -68,9 +72,15 @@ import {
   getBuiltinConnectorOAuthCallbackUrlForMethod,
   getBuiltinConnectorOpenIdCallbackOriginForMethod,
 } from "./connector-oauth-origin";
-import { connectorOAuthStateExpiresAt } from "../../lib/connector-oauth-state";
+import {
+  builtinOAuthFamilyByGrant,
+  type BuiltinGrantKind,
+  connectorOAuthAccountIds,
+  connectorOAuthStateExpiresAt,
+} from "../../lib/connector-oauth-state";
 import { connectorNativeAppAuthorization } from "./connector-native-app-authorization";
 import {
+  connectorStartUrl,
   connectorHttpsCallbackUrl,
   connectorHttpsReturnState,
 } from "../services/connector-native-return";
@@ -376,10 +386,22 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 
 const accountMutationLog = logger("api:connector-account-mutation");
 
-type StartGrant = "auth-code" | "openid-auth";
 const gmailFilterScopeEnabled$ = gmailFilterScopeEnabled(
   organizationAuthContext$,
 );
+
+// The pinned iOS release launches supported native apps whenever their
+// metadata is present. Select browser parameters before building the URL.
+function confirmationRequest(
+  body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
+) {
+  return {
+    ...body,
+    nativeAppAuthorization: undefined,
+    nativeAppClientId: undefined,
+    completion: { mode: "web" as const },
+  };
+}
 
 async function prepareAuthorization(
   request: Request,
@@ -388,7 +410,7 @@ async function prepareAuthorization(
     "connectorSlug" | "authMethodId" | "method"
   >,
   body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
-  expectedGrantKind: StartGrant,
+  expectedGrantKind: BuiltinGrantKind,
   signal: AbortSignal,
 ) {
   const { method } = resolved;
@@ -422,6 +444,7 @@ async function prepareAuthorization(
       stored: {
         state: prepared.state,
         redirectUri: prepared.returnTo,
+        authorizationUrl: authResult.url,
         codeVerifier: authResult.codeVerifier,
         oauthContext: JSON.stringify({ realm: prepared.realm }),
       },
@@ -483,7 +506,55 @@ async function prepareAuthorization(
   };
 }
 
-function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
+const checkStartAccount$ = command(
+  async (
+    { get },
+    connectorSlug: ResolvedConnectorActionMethod["connectorSlug"],
+    account: zInfer<
+      typeof builtinConnectorOauthStartContract.start.body
+    >["account"],
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
+    // Reconnect selects the exact account. Add only reports sibling cardinality.
+    const selected = await get(db$)
+      .select({ id: connectors.id })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.orgId, auth.orgId),
+          eq(connectors.userId, auth.userId),
+          eq(connectors.connectorSlug, connectorSlug),
+          account.intent === "reconnect"
+            ? eq(connectors.id, account.connectionId)
+            : undefined,
+        ),
+      )
+      .limit(2);
+    signal.throwIfAborted();
+    const missing = account.intent === "reconnect" && selected.length === 0;
+    accountMutationLog.debug("Resolved connector account mutation", {
+      targetKind: "builtin",
+      intent: account.intent,
+      selectionCardinality:
+        selected.length === 0
+          ? "zero"
+          : selected.length === 1
+            ? "one"
+            : "multiple",
+      outcome: missing
+        ? "missing"
+        : account.intent === "add"
+          ? "insert"
+          : "update",
+    });
+    return !missing;
+  },
+);
+
+function startBuiltinConnectorAuthorization(
+  expectedGrantKind: BuiltinGrantKind,
+) {
   const route =
     expectedGrantKind === "auth-code"
       ? builtinConnectorOauthStartContract.start
@@ -523,10 +594,29 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
       isGmailConnector(connectorSlug) && (await get(gmailFilterScopeEnabled$)),
     );
     signal.throwIfAborted();
+    const { completion } = bodyResult.data;
+    const family = builtinOAuthFamilyByGrant[expectedGrantKind];
+    if (completion?.mode === "web" && completion.confirmationId) {
+      return set(
+        confirmConnectorAuthorization$,
+        {
+          id: completion.confirmationId,
+          family,
+          authMethod: resolved.authMethodId,
+          target: { slug: connectorSlug },
+          account,
+        },
+        signal,
+      );
+    }
+    const source = completion
+      ? undefined
+      : await get(delegatedConnectorSource$);
+    signal.throwIfAborted();
     const attempt = await prepareAuthorization(
       get(request$).raw,
       { connectorSlug, authMethodId: resolved.authMethodId, method },
-      bodyResult.data,
+      source ? confirmationRequest(bodyResult.data) : bodyResult.data,
       expectedGrantKind,
       signal,
     );
@@ -535,8 +625,8 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
       return attempt;
     }
     const binding = set(prepareConnectorBinding$, {
-      completion: bodyResult.data.completion,
-      family: expectedGrantKind === "openid-auth" ? "openid" : "builtin",
+      completion,
+      family,
       nativeCallback: bodyResult.data.nativeCallback,
       provider: attempt.nativeAppAuthorization?.provider,
       platform: attempt.platform,
@@ -544,53 +634,32 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     if (!binding.ok) {
       return binding.response;
     }
-    // Reconnect selects the exact account. Add only reports sibling cardinality.
-    const selected = await get(db$)
-      .select({ id: connectors.id })
-      .from(connectors)
-      .where(
-        and(
-          eq(connectors.orgId, auth.orgId),
-          eq(connectors.userId, auth.userId),
-          eq(connectors.connectorSlug, connectorSlug),
-          account.intent === "reconnect"
-            ? eq(connectors.id, account.connectionId)
-            : undefined,
-        ),
-      )
-      .limit(2);
+    const available = await set(
+      checkStartAccount$,
+      connectorSlug,
+      account,
+      signal,
+    );
     signal.throwIfAborted();
-    const missing = account.intent === "reconnect" && selected.length === 0;
-    accountMutationLog.debug("Resolved connector account mutation", {
-      targetKind: "builtin",
-      intent: account.intent,
-      selectionCardinality:
-        selected.length === 0
-          ? "zero"
-          : selected.length === 1
-            ? "one"
-            : "multiple",
-      outcome: missing
-        ? "missing"
-        : account.intent === "add"
-          ? "insert"
-          : "update",
-    });
-    if (missing) {
+    if (!available) {
       return connectorAccountMutationFailureResponse("missing");
     }
+    const completionBinding = source
+      ? ({ family, mode: "confirmation" as const, source } as const)
+      : binding.binding;
+    const { url, stored } = attempt;
     const attemptId = await set(
       insertConnectorOAuthState$,
       {
-        ...attempt.stored,
-        completionBinding: binding.binding,
+        ...stored,
+        completionBinding,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         userId: auth.userId,
         orgId: auth.orgId,
         oauthRequestedScopes: requestedScopeSnapshot(method.grant),
         accountMutation: account,
-        expiresAt: connectorOAuthStateExpiresAt(),
+        expiresAt: connectorOAuthStateExpiresAt(completionBinding),
       },
       signal,
     );
@@ -598,13 +667,11 @@ function startBuiltinConnectorAuthorization(expectedGrantKind: StartGrant) {
     return {
       status: 200 as const,
       body: {
-        authorizationUrl: attempt.url,
-        nativeCallbackUrl: connectorHttpsCallbackUrl(
-          attempt.stored.state,
-          attemptId,
-        ),
+        authorizationUrl: connectorStartUrl(attemptId, url, completionBinding),
+        nativeCallbackUrl: connectorHttpsCallbackUrl(stored.state, attemptId),
         nativeAppAuthorization: attempt.nativeAppAuthorization,
-        connectionId: account.intent === "add" ? attemptId : undefined,
+        connectionId: connectorOAuthAccountIds(family, account, attemptId)
+          .reservedId,
         oauthAttemptId: attemptId,
       },
     };

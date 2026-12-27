@@ -298,17 +298,20 @@ fun WorkflowDetailHost(
                     (handleRootBack && (!wide || workflowId != null))),
         onBack = ::back,
     )
-    LaunchedWhenInteractive(pendingDiscardAction != null, editing != null, detail != null) {
-        if (pendingDiscardAction != null && (editing == null || detail == null)) {
+    val discardRequested = discard || pendingDiscardAction != null
+    val showDiscardDialog =
+        discardRequested && editing != null && detail != null && state.hasUnsavedEdits
+    LaunchedWhenInteractive(discardRequested, showDiscardDialog) {
+        if (discardRequested && !showDiscardDialog) {
+            discard = false
             onClearPendingDiscard()
         }
     }
-    val showDiscardDialog =
-        (discard || pendingDiscardAction != null) && editing != null && detail != null
     if (interactive && showDiscardDialog) {
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
+            destructive = true,
             dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
                 discard = false
@@ -318,8 +321,11 @@ fun WorkflowDetailHost(
                 val followUp = pendingDiscardAction
                 discard = false
                 onClearPendingDiscard()
-                if (model?.state?.value?.editing === editing) model.edit(null)
-                followUp?.invoke()
+                val current = model?.state?.value ?: return@OkouConfirmationDialog
+                if (current.editing === editing && current.hasUnsavedEdits && !current.writing) {
+                    model.edit(null)
+                    followUp?.invoke()
+                }
             },
         ) {
             Text(

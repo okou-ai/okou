@@ -715,7 +715,8 @@ class CustomConnectorConversationModelTest {
                 withConnectorModelEnv(
                     service,
                     composer,
-                    monotonicClock = testTimeSource,
+                    // MockWebServer uses real time. Keep the default monotonic deadline so
+                    // runTest cannot expire the proof while a receipt request is in flight.
                     invalidations = invalidations,
                     history = history,
                     onError = onError,

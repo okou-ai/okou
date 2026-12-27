@@ -359,7 +359,10 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val initialUrl = server.url("/artifact-bytes/video?grant=1").toString()
         val refreshedUrl = server.url("/artifact-bytes/video?grant=2").toString()
         val grant = AtomicReference(initialUrl)
-        val video = openVideoPreview(installVideoGrantFixture(grant::get))
+        val fixture = installVideoGrantFixture(grant::get)
+        val video = fixture.video
+        openFilteredItem(fixture, "Files", video.title)
+        waitDesc("Play")
         val frame = surfaceBounds()
         assertTrue(frame.height > 200.dp)
         assertNull(players.current)
@@ -403,7 +406,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 install()
                 failPath("/api/artifacts/catalog/${video.id}", 503, "0", failRefresh)
             }
-        openVideoPreview(fixture)
+        openCatalogVideo(fixture)
         desc("Play").performClick()
         players.withCurrent { emitGenericError() }
         val failure = "Couldn’t load preview"
@@ -417,7 +420,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun mediaDoesNotStartWhenThePlayFrameArrivesAfterPause() {
         val players = registerPlayers()
-        openVideoPreview()
+        openCatalogVideo()
         val scenario = compose.activityRule.scenario
         manualClock {
             desc("Play").clickAndExpect { assertNull(players.current) }
@@ -442,7 +445,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             url
         }
         releaseLatches(releaseGrant) {
-            openVideoPreview(fixture)
+            openCatalogVideo(fixture)
             val frame = surfaceBounds()
             desc("Play").performClick()
             players.withCurrent {
@@ -497,15 +500,6 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         return fixture
-    }
-
-    private fun openVideoPreview(
-        fixture: ArtifactApiFixture =
-            ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() },
-    ): ArtifactApiFixture.Item {
-        openFilteredItem(fixture, "Files", fixture.video.title)
-        waitDesc("Play")
-        return fixture.video
     }
 
     @Test

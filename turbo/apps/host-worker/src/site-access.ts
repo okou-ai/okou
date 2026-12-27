@@ -14,7 +14,9 @@ import {
   type HostedSiteAccessDecision,
 } from "@okouai/api-contracts/contracts/hosted-site-access";
 
-export interface SiteAuthEnv {
+import { fetchSiteApi, type SiteApiEnv } from "./site-api";
+
+export interface SiteAuthEnv extends SiteApiEnv {
   readonly HOSTED_SITE_AUTH_URL?: string;
   readonly HOST_DOMAIN: string;
   readonly OKOU_HOST_DOMAIN: string;
@@ -254,7 +256,7 @@ export async function hostedSiteAuthCallback(
     `/api/host/sites/${pending.siteId}/sessions`,
     env.HOSTED_SITE_API_ORIGIN,
   );
-  const response = await fetch(exchange, {
+  const response = await fetchSiteApi(env, exchange, {
     method: "POST",
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
@@ -305,8 +307,13 @@ export function siteSessionToken(request: Request) {
   return token.success ? token.data : undefined;
 }
 
-async function decision(endpoint: URL, signal: AbortSignal, token?: string) {
-  const response = await fetch(endpoint, {
+async function decision(
+  env: SiteApiEnv,
+  endpoint: URL,
+  signal: AbortSignal,
+  token?: string,
+) {
+  const response = await fetchSiteApi(env, endpoint, {
     cache: "no-store",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
@@ -319,27 +326,29 @@ async function decision(endpoint: URL, signal: AbortSignal, token?: string) {
 }
 
 async function resolveDecision(
+  env: SiteApiEnv,
   endpoint: URL,
   signal: AbortSignal,
   token: string | undefined,
   delivery: boolean,
 ) {
   if (delivery && token) {
-    const { body, viewer } = await decision(endpoint, signal, token);
+    const { body, viewer } = await decision(env, endpoint, signal, token);
     if (viewer !== "anonymous" && viewer !== "session")
       throw new Error("Hosted site authority returned an invalid viewer");
     return { body, session: viewer === "session" };
   }
-  const anonymous = await decision(endpoint, signal);
+  const anonymous = await decision(env, endpoint, signal);
   if (!token || anonymous.body.decision !== "authenticate")
     return { body: anonymous.body, session: false };
-  const authenticated = await decision(endpoint, signal, token);
+  const authenticated = await decision(env, endpoint, signal, token);
   return { body: authenticated.body, session: true };
 }
 
 type DecisionMode = "access" | "delivery" | "asset-renewal";
 
 async function liveDecision(
+  env: SiteApiEnv,
   endpoint: URL,
   signal: AbortSignal,
   token: string | undefined,
@@ -347,7 +356,7 @@ async function liveDecision(
 ) {
   const checkedAt = Date.now();
   return {
-    ...(await resolveDecision(endpoint, signal, token, mode !== "access")),
+    ...(await resolveDecision(env, endpoint, signal, token, mode !== "access")),
     checkedAt,
   };
 }
@@ -359,6 +368,7 @@ const renewals = new Map<
   { signal: AbortSignal; result: ReturnType<typeof liveDecision> }
 >();
 async function requestDecision(
+  env: SiteApiEnv,
   request: Request,
   endpoint: URL,
   token: string | undefined,
@@ -366,7 +376,7 @@ async function requestDecision(
 ) {
   const { signal } = request;
   if (mode !== "asset-renewal")
-    return liveDecision(endpoint, signal, token, mode);
+    return liveDecision(env, endpoint, signal, token, mode);
   const key = JSON.stringify([
     new URL(request.url).origin,
     endpoint.href,
@@ -384,7 +394,7 @@ async function requestDecision(
     }
   }
   signal.throwIfAborted();
-  const result = liveDecision(endpoint, signal, token, mode);
+  const result = liveDecision(env, endpoint, signal, token, mode);
   renewals.set(key, { result, signal });
   try {
     return await result;
@@ -447,6 +457,7 @@ export async function authorizeSiteRequest(
       ? undefined
       : siteSessionToken(request);
   const { body, session, checkedAt } = await requestDecision(
+    env,
     request,
     endpoint,
     token,

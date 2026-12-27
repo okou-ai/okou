@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.retryUnexecutedWrite
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -65,21 +66,21 @@ internal class ModelAccountAccess(
     val prompt = mutable.asStateFlow()
     private var work: Job? = null
     private var codes: Channel<String>? = null
-    private var awaitingReceipt = false
+    private var pendingSend: AtomicBoolean? = null
 
     fun reconcileAccounts() {
         val current = mutable.value ?: return
-        val accounts = settings().accounts.value
-        val id = current.account?.id
-        if (accounts == null || (!awaitingReceipt && id != null && accounts.none { it.id == id })) {
-            dismiss()
-        }
+        val accounts = settings().accounts.value ?: return dismiss()
+        val reviewed = current.account ?: return
+        if (accounts.any { it.matchesReviewedAccount(reviewed) }) return
+        // Retire a stale attempt during token lookup, but keep an in-flight request's receipt.
+        val pending = pendingSend
+        if (pending == null || pending.compareAndSet(true, false)) dismiss()
     }
 
-    // A realtime refresh can remove the target before its own disconnect or replacement returns.
     private suspend fun confirmChange(
         session: ModelAccountSession? = null,
-        write: suspend () -> Boolean,
+        write: suspend (beforeWrite: () -> Unit) -> Boolean,
     ): Boolean =
         retryUnexecutedWrite(
             canWrite = authorized,
@@ -87,14 +88,19 @@ internal class ModelAccountAccess(
             awaitRetired = session?.let { it::awaitExpiry },
         ) {
             session?.checkActive()
-            awaitingReceipt = true
+            // Reconciliation on Main and dispatch on IO compete for this attempt only.
+            val pending = AtomicBoolean(true)
+            pendingSend = pending
             var confirmed = false
             try {
-                confirmed = write()
+                confirmed = write {
+                    if (!pending.compareAndSet(true, false))
+                        throw CancellationException("Account changed before submission")
+                }
                 confirmed
             } finally {
                 currentCoroutineContext().ensureActive()
-                awaitingReceipt = false
+                pendingSend = null
                 if (!confirmed) reconcileAccounts()
             }
         }
@@ -162,7 +168,8 @@ internal class ModelAccountAccess(
     ): Boolean {
         while (authorized()) {
             delay(minOf(interval, session.remainingMillis))
-            if (confirmChange(session) { service.poll(session) }) return true
+            if (confirmChange(session) { beforeWrite -> service.poll(session, beforeWrite) })
+                return true
         }
         return false
     }
@@ -180,8 +187,8 @@ internal class ModelAccountAccess(
                 if (!authorized() || session.remainingMillis <= 0) return false
                 mutable.value = pending.copy(phase = LinkPhase.Submitting)
                 try {
-                    return confirmChange(session) {
-                        service.submit(session, code)
+                    return confirmChange(session) { beforeWrite ->
+                        service.submit(session, code, beforeWrite)
                         true
                     }
                 } catch (failure: ApiFailure.Http) {
@@ -215,14 +222,15 @@ internal class ModelAccountAccess(
     }
 
     fun disconnect() {
+        reconcileAccounts()
         val request = mutable.value as? AccountPrompt.Disconnect ?: return
         if (request.pending || !available()) return
         val id = request.account.id
         mutable.value = request.copy(pending = true, failed = false)
         work = scope.launch {
             try {
-                confirmChange {
-                    service.disconnect(id)
+                confirmChange { beforeWrite ->
+                    service.disconnect(id, beforeWrite)
                     true
                 }
                 currentCoroutineContext().ensureActive()
@@ -242,7 +250,8 @@ internal class ModelAccountAccess(
 
     fun dismiss() {
         mutable.value = null
-        awaitingReceipt = false
+        pendingSend?.set(false)
+        pendingSend = null
         work?.cancel()
         work = null
     }

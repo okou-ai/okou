@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public struct ChatConnectorAccount: Decodable, Equatable, Sendable, Identifiable {
@@ -122,6 +123,29 @@ public struct ChatConnectorReceipt: Decodable, Sendable {
       return id.lowercased()
     }
   }
+}
+
+/// A new proof belongs to a single authorization, including a new browser
+/// start after an unavailable provider app. Only its digest leaves at start.
+public struct ChatConnectorProof: Sendable {
+  fileprivate let value: String
+  public init() {
+    value = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+      .base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  var binding: [String: String] {
+    let digest = SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    return ["mode": "native", "proofHash": digest]
+  }
+}
+
+public enum ChatConnectorReturn: Sendable {
+  case browser(ticket: String)
+  case sdk(parameters: [String: String])
 }
 
 public struct ChatConnectorService: Sendable {
@@ -292,7 +316,8 @@ public struct ChatConnectorService: Sendable {
   }
   public func start(
     status: ChatConnectorStatus, method: ChatConnectorMethod?,
-    values: [String: String], options: [String: String], nativeAppAuthorization: Bool = false,
+    values: [String: String], options: [String: String], proof: ChatConnectorProof,
+    nativeAppAuthorization: Bool = false,
     nativeAppClientID: String? = nil
   ) async throws -> ChatConnectorReceipt {
     struct Account: Encodable {
@@ -306,6 +331,7 @@ public struct ChatConnectorService: Sendable {
       var nativeCallback: String?
       var nativeAppAuthorization: String?
       var nativeAppClientId: String?
+      var completion: [String: String]?
       var values: [String: String]?
       var options: [String: String]?
     }
@@ -317,14 +343,15 @@ public struct ChatConnectorService: Sendable {
       guard status.builtin?.authMethods.contains(method) == true,
         method.hasRequiredInputs(values: values, options: options)
       else { throw ChatConnectorInputError.settingsChanged }
+      let oauth = ["auth-code", "automatic", "openid-auth"].contains(method.grantKind)
       let body = Body(
         account: account, authMethod: method.id,
         callbackTarget: method.grantKind == "auth-code" ? "app" : nil,
-        nativeCallback: ["auth-code", "automatic", "openid-auth"].contains(method.grantKind)
-          ? "ios-https" : nil,
+        nativeCallback: oauth ? "ios-https" : nil,
         nativeAppAuthorization: nativeAppAuthorization && method.grantKind == "auth-code"
           ? "ios" : nil,
         nativeAppClientId: nativeAppClientID,
+        completion: oauth ? proof.binding : nil,
         values: method.grantKind == "manual" ? method.manualValues(values) : nil,
         options: method.grantKind == "device-auth" ? method.deviceOptions(options) : nil)
       let data = try JSONEncoder().encode(body)
@@ -363,10 +390,11 @@ public struct ChatConnectorService: Sendable {
     if custom.usesBrowserAuthorization {
       struct Body: Encodable {
         let account: Account
+        let completion: [String: String]
       }
       return try await client.request(
         "/api/custom-connectors/\(custom.id)/oauth2/start", method: "POST",
-        body: JSONEncoder().encode(Body(account: account)),
+        body: JSONEncoder().encode(Body(account: account, completion: proof.binding)),
         headers: ["X-Okou-Native-Connector-Callback": "ios-https"])
     }
     return try await configureCustom(custom, connectionID: connectionID, values: values)
@@ -403,18 +431,29 @@ public struct ChatConnectorService: Sendable {
       return response.connectionId.lowercased()
     } catch let error as APIClientError where error.statusCode == 404 { return nil }
   }
-  public func completeProviderAuthorization(slug: String, parameters: [String: String])
-    async throws
-  {
+  public func completeProviderAuthorization(
+    attemptID: String, proof: ChatConnectorProof, result: ChatConnectorReturn
+  ) async throws {
+    struct Body: Encodable {
+      let kind: String
+      let attemptId: String
+      let proof: String
+      var ticket: String?
+      var query: [String: String]?
+    }
     struct Response: Decodable, Sendable {
       let status: String
       let message: String?
     }
-    let query =
-      parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
-      + [URLQueryItem(name: "responseMode", value: "json")]
+    let body: Body
+    switch result {
+    case .browser(let ticket):
+      body = Body(kind: "return", attemptId: attemptID, proof: proof.value, ticket: ticket)
+    case .sdk(let parameters):
+      body = Body(kind: "sdk", attemptId: attemptID, proof: proof.value, query: parameters)
+    }
     let result: Response = try await client.request(
-      "/api/connectors/\(slug)/callback", query: query)
+      "/api/connector-oauth/complete", method: "POST", body: JSONEncoder().encode(body))
     guard result.status == "success" else {
       throw APIClientError.http(
         status: 400, message: result.message ?? "Authorization failed. Try again.")

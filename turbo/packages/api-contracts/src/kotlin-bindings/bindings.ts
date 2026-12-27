@@ -135,7 +135,10 @@ import {
 } from "../contracts/workflows";
 import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
-import { connectorOAuthBindingRequestSchema } from "../contracts/connector-oauth-completion";
+import {
+  connectorOAuthBindingRequestSchema,
+  connectorOAuthCompletionContract,
+} from "../contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
@@ -430,6 +433,13 @@ const connectorBindings = [
     response: "ConnectorOauthCallback",
     querySchema: connectorOauthCallbackQuerySchema,
     route: builtinConnectorsSlugCallbackContract.callback,
+  },
+  {
+    name: "completeConnectorOauth",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    request: "CompleteConnectorOauthRequest",
+    route: connectorOAuthCompletionContract.complete,
   },
   {
     name: "connectorOpenIdStart",
@@ -1792,6 +1802,7 @@ const customConnectorAccessReadSchema = object({
 
 const customConnectorReadSchema = object({
   id: uuid(),
+  updatedAt: string(),
   slug: string(),
   displayName: string(),
   kind: customConnectorKindSchema,

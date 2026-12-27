@@ -1,6 +1,7 @@
 package ai.okou.checks
 
 import org.jetbrains.kotlin.psi.*
+import org.jetbrains.kotlin.psi.psiUtil.parents
 
 internal fun startupViolations(sources: List<Pair<String, KtFile>>): List<String> {
     val errors = mutableListOf<String>()
@@ -61,8 +62,12 @@ internal fun startupViolations(sources: List<Pair<String, KtFile>>): List<String
 
 // Inspect setup wrappers at their definition. Later calls can be genuine transitions.
 private fun KtExpression?.setupCall(): KtCallExpression? {
-    val only = if (this is KtBlockExpression) statements.singleOrNull() else this
+    val only =
+        if (this is KtBlockExpression) statements.dropWhile { it is KtNamedFunction }.singleOrNull()
+        else this
     val expression = KtPsiUtil.deparenthesize(only)
+    if (expression is KtIfExpression && expression.condition is KtNameReferenceExpression)
+        return expression.then.setupCall()
     if (expression !is KtDotQualifiedExpression) return expression as? KtCallExpression
     if (!expression.receiverExpression.isFixtureOrMember("compose")) return null
     return expression.selectorExpression as? KtCallExpression
@@ -83,28 +88,80 @@ private enum class Setup {
 private fun KtCallExpression.trailingBlock() =
     lambdaArguments.singleOrNull()?.getLambdaExpression()?.bodyExpression
 
+// Skip only passive declarations and fixture callbacks. A val can itself open or edit a UI.
+private fun KtExpression.isFixtureSetup(): Boolean {
+    if (this is KtProperty && !isVar) {
+        return when (val value = initializer) {
+            is KtConstantExpression -> true
+            is KtStringTemplateExpression -> !value.hasInterpolation()
+            is KtBinaryExpressionWithTypeRHS -> value.left.text == "compose.activity.application"
+            else -> false
+        }
+    }
+    if (
+        this !is KtBinaryExpression ||
+            operationReference.text != "=" ||
+            right !is KtLambdaExpression
+    )
+        return false
+    val owner = (left as? KtDotQualifiedExpression)?.receiverExpression?.text ?: return false
+    return owner == "fixture" || owner.endsWith(".fixture")
+}
+
+// Follow only earlier, parameterless local helpers. Declaration order rules out recursion.
+private fun KtCallExpression.localBody(): KtExpression? {
+    if (valueArguments.isNotEmpty()) return null
+    val name = calleeExpression?.text ?: return null
+    return parents
+        .filterIsInstance<KtBlockExpression>()
+        .flatMap { it.statements.filterIsInstance<KtNamedFunction>() }
+        .firstOrNull {
+            it.name == name && it.valueParameters.isEmpty() && it.textRange.endOffset <= textOffset
+        }
+        ?.bodyExpression
+}
+
 // Cleanup wrappers leave the first action unchanged. Stop at any scenario action.
-private fun KtBlockExpression?.startsWithRestart(): Boolean {
-    val first = this?.statements?.firstOrNull() ?: return false
+private fun KtExpression?.startsWithRestart(): Boolean {
+    val actions =
+        if (this is KtBlockExpression) statements.dropWhile { it.isFixtureSetup() }
+        else listOfNotNull(this)
+    val first = actions.firstOrNull() ?: return false
     if (first is KtTryExpression) return first.tryBlock.startsWithRestart()
     if (
         first is KtProperty &&
             !first.isVar &&
             first.initializer?.text == "compose.activityRule.scenario"
     ) {
-        return statements.getOrNull(1)?.text == "${first.name}.recreate()"
+        return actions.getOrNull(1)?.text == "${first.name}.recreate()"
     }
-    if (first is KtCallExpression) {
-        when (first.calleeExpression?.text) {
+    if (
+        first is KtIfExpression &&
+            first.condition?.text == "recreate" &&
+            first.then.isActivityRestart()
+    ) {
+        return first.parents
+            .filterIsInstance<KtNamedFunction>()
+            .flatMap { it.valueParameters }
+            .firstOrNull { it.name == "recreate" }
+            ?.defaultValue
+            ?.text == "true"
+    }
+    val setter = if (first is KtIfExpression) first.then else first
+    if (setter is KtCallExpression) {
+        when (setter.calleeExpression?.text) {
             "releaseLatches",
-            "releaseLatchesResult" -> return first.trailingBlock().startsWithRestart()
+            "releaseLatchesResult",
+            "withTestFontScale" -> return setter.trailingBlock().startsWithRestart()
+        }
+        setter.localBody()?.let {
+            return it.startsWithRestart()
         }
     }
     // Some keyboard helpers set the font scale before restarting.
-    val setter = if (first is KtIfExpression) first.then else first
     val call = (setter as? KtDotQualifiedExpression)?.selectorExpression as? KtCallExpression
     return if (call?.calleeExpression?.text == "setFontScale")
-        statements.getOrNull(1).isActivityRestart()
+        actions.getOrNull(1).isActivityRestart()
     else first.isActivityRestart()
 }
 

@@ -682,11 +682,13 @@ fun OkouActionSurface(
     isCapsule: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
+    // Directory actions, including empty-state recovery, can take focus inside a lazy list.
+    val actionModifier = modifier.then(LocalListPaneFocusObserver.current)
     if (LocalChatCardActions.current) {
         OkouButtonFrame(
             kind = treatment.kind,
             onClick = onClick,
-            modifier = modifier,
+            modifier = actionModifier,
             enabled = enabled,
             pending = pending,
             announcePending = announcePending,
@@ -703,7 +705,7 @@ fun OkouActionSurface(
     OkouButtonFrame(
         kind = treatment.kind,
         onClick = onClick,
-        modifier = modifier,
+        modifier = actionModifier,
         enabled = enabled,
         pending = pending,
         announcePending = announcePending,

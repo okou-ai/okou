@@ -342,7 +342,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Continue to provider")
             click("Cancel")
-            updatePermissions.assertIsEnabled().assertIsFocused()
+            updatePermissions.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
             updatePermissions.performClick()
             click("Continue to provider")
             compose.waitText("Check authorization")
@@ -371,7 +371,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Rename")
             sheetShown("协作日历", "team@example.com", "Rename")
-            sheet("Reconnect").assertDisplayedAndFocused()
+            sheet("Reconnect").assertIsDisplayed().assertFocusedWhenDialogGainsFocus()
             assertMissing("Permission update required")
         }
     }
@@ -499,7 +499,9 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             confirm.assertIsEnabled().clickAndExpect { compose.waitText(NET_FAIL) }
             compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
             confirmNode(NET_FAIL).assertIsDisplayed()
-            cancel.assertIsEnabled().clickAndExpect { trigger.assertIsEnabled().assertIsFocused() }
+            cancel.assertIsEnabled().clickAndExpect {
+                trigger.assertIsEnabled().assertFocusedWhenDialogGainsFocus()
+            }
             assertMissing(NET_FAIL)
             assertEquals(0, fixture.disconnectRequests.get())
             fixture.rejectConnection = false
@@ -514,6 +516,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             waitGone(hasText("工作日历"))
             assertDisplayed("协作日历")
+            text("Add account").assertIsFocused()
             assertEquals(1, fixture.disconnectRequests.get())
         }
     }

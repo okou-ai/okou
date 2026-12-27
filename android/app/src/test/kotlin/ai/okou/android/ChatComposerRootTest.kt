@@ -333,12 +333,12 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(application = DraftModelRootApplication::class)
+    @Config(application = HeldModelDefaultApplication::class)
     fun effortEditsPreserveUltrafastOnlyWhileTheSelectedModelOffersIt() {
-        val app = draftApp
-        app.contextGate.countDown()
-        app.modelFixture.gptFastAvailable = false
-        app.modelFixture.gptUltrafastAvailable = true
+        val app = startWithModelCatalog {
+            gptFastAvailable = false
+            gptUltrafastAvailable = true
+        }
         waitExists(hasText("Personal chat"))
         val ready = readySession()
         val tail = app.fixture.chats.rowEventTail()
@@ -403,12 +403,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(application = DraftModelRootApplication::class)
+    @Config(application = HeldModelDefaultApplication::class)
     fun conversationModelUpdatesImmediatelyAndSendUsesServerSettings() {
-        val app = draftApp
-        app.modelFixture.gptFastMultiplier = 2.75
-        cleanupApplication = app
-        app.contextGate.countDown()
+        val app = startWithModelCatalog { gptFastMultiplier = 2.75 }
         app.sendGate.countDown()
         val requestGate = LatchGate()
         val releaseUncertainSave = CountDownLatch(1)
@@ -499,7 +496,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 fast.focusAndAssert().assertIsFocused()
                 refreshDefaultModel { app.modelFixture.gptFastAvailable = false }
                 waitGone(hasTestTag("chat-model-speed"))
-                waitExists(hasTestTag("chat-model-list") and isFocused())
+                tag("chat-model-list").assertFocusedWhenDialogGainsFocus()
                 chooseEffort("Medium")
                 assertEffort("Medium")
                 awaitConversation { requests.size == 5 }
@@ -535,12 +532,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @KeyboardInput
-    @Config(application = DraftModelRootApplication::class)
+    @Config(application = HeldModelDefaultApplication::class)
     fun newChatUsesItsDraftModelAndAdvancedOptionsOnFirstSend() {
-        val app = draftApp
-        app.modelFixture.gptFastMultiplier = null
-        cleanupApplication = app
-        app.contextGate.countDown()
+        val app = startWithModelCatalog { gptFastMultiplier = null }
         app.sendGate.countDown()
 
         text("New Message").performClick()

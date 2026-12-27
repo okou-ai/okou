@@ -14,6 +14,7 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -98,6 +99,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                     fields = emptyList(),
                     integrationManaged = false,
                     managedStatus = null,
+                    updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 )
             var state by
                 mutableStateOf(

@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -88,7 +90,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 usage.assertIsDisplayed()
                 fast.assertTextContains("Standard")
                 chooseValue("chat-model-speed", "Fast")
-                fast.assertTextContains("Fast")
+                fast.assertTextContains("Fast").assertFocusedWhenDialogGainsFocus()
                 awaitSave(1)
                 assertEquals(JsonPrimitive("priority"), fixture.writes.last()["serviceTier"])
                 chooseValue("chat-model-effort", "High")
@@ -143,6 +145,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     @KeyboardInput
     fun anUnavailableSavedModelCanBeResetToAutoWithoutClosingThePicker() {
         val accounts = FocusRequester()
+        var hostFocused by mutableStateOf(true)
         withSettingFixture(
             configureFixture = { onlyAuto = true },
             seedRecord =
@@ -151,8 +154,19 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                     confirmedLabel = "GPT 5.6 Sol",
                 ),
             content = { model, snackbar ->
+                val window = LocalWindowInfo.current
                 Column {
-                    DefaultModelSetting(model, snackbar, {}, accounts)
+                    // Keep the first keyboard target distinct from the requested fallback.
+                    SettingsRow("Credit usage", leading = {}, onClick = {})
+                    CompositionLocalProvider(
+                        LocalWindowInfo provides
+                            object : WindowInfo by window {
+                                override val isWindowFocused: Boolean
+                                    get() = hostFocused
+                            },
+                    ) {
+                        DefaultModelSetting(model, snackbar, {}, accounts)
+                    }
                     SettingsRow(
                         "Subscriptions",
                         leading = {},
@@ -173,8 +187,12 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
             assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
             row.assertTextContains("Okou").assertIsFocused()
-            clickBackAndExpect { entry.assertDoesNotExist() }
-            text("Subscriptions").assertIsFocused()
+            onIdle { hostFocused = false }
+            val subscriptions = text("Subscriptions").assertIsNotFocused()
+            clickBackAndExpect { assertMissing(row, entry) }
+            subscriptions.assertIsNotFocused()
+            onIdle { hostFocused = true }
+            subscriptions.assertIsFocused()
         }
     }
 
@@ -550,10 +568,13 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             effort.assertTextContains("High")
             chooseValue("chat-model-effort", "Extra high")
             onIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
-            effort.focus().assertIsFocused()
+            effort.focus().assertIsFocused().performClick()
+            val menuOption = node(hasText("Extra high") and hasAnyAncestor(isPopup()))
+            menuOption.assertIsDisplayed()
             onIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
             effort.assertDoesNotExist()
-            row.assertIsFocused().assertTextContains("Plan restricted")
+            menuOption.assertDoesNotExist()
+            row.assertTextContains("Plan restricted").assertFocusedWhenDialogGainsFocus()
             onIdle { assertEquals(2, changes.size) }
         }
 

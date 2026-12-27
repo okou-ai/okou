@@ -16,6 +16,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.rememberModalOpener
 import ai.okou.android.settingsDetailsStacked
 import android.Manifest
 import android.content.pm.PackageManager
@@ -37,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -324,6 +327,7 @@ internal fun PhoneConnection(
     enabled: Boolean,
     onUnlink: () -> Unit,
     onRetryUnlink: () -> Unit,
+    unlinkOpen: Boolean = false,
 ) {
     val phone = state.phone
     val link = state.link
@@ -354,14 +358,26 @@ internal fun PhoneConnection(
                             enabled = enabled,
                             treatment = OkouActionTreatment.Outline,
                         )
-                    link == PhoneLink.Corrupt ->
-                        OkouActionButton(
-                            stringResource(R.string.phone_unlink),
-                            onUnlink,
-                            enabled = enabled,
-                            treatment = OkouActionTreatment.Outline,
-                        )
-                    showSlot -> SlotNote(enabled, onUnlink)
+                    link == PhoneLink.Corrupt || showSlot -> {
+                        val focus = remember(link) { FocusRequester() }
+                        val open =
+                            rememberModalOpener(
+                                focus,
+                                unlinkOpen,
+                                onUnlink,
+                                enabled = enabled,
+                            )
+                        val modifier = Modifier.focusRequester(focus)
+                        if (showSlot) SlotNote(enabled, open, modifier)
+                        else
+                            OkouActionButton(
+                                stringResource(R.string.phone_unlink),
+                                open,
+                                modifier,
+                                enabled = enabled,
+                                treatment = OkouActionTreatment.Outline,
+                            )
+                    }
                 }
             }
     }
@@ -399,7 +415,7 @@ internal fun PhoneConnection(
 }
 
 @Composable
-private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit) {
+private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.phone_unlink)
     val note = stringResource(R.string.phone_slot, label)
     val start = note.indexOf(label)
@@ -417,6 +433,7 @@ private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit) {
                     start + label.length,
                 )
         },
+        modifier = modifier,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )

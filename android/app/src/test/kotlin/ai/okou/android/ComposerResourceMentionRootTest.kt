@@ -14,7 +14,7 @@ import org.robolectric.annotation.*
 class MentionRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
-        remoteDeviceDirectoryService = fixture.service.remoteDeviceDirectory
+        remoteDeviceDirectoryService = fixture.workspace.remoteDeviceDirectory
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") { mentionDevices("Weekly") }
         fixture.chats.interceptCommandPath("/api/artifact-mention-candidates", "GET") {
             if (it.requestUrl?.queryParameter("keyword") != "rese") return@interceptCommandPath null

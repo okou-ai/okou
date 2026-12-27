@@ -133,14 +133,37 @@ data class ConnectorAction(
 
 data class ConnectorImpact(val accountId: String, val read: ConnectorRead<Long>)
 
-data class CustomConnectorEditorState(
+internal class PendingOAuthWrite(
+    val baseline: CustomConnectorDefinition,
+    val input: CustomConnectorWriteInput,
+)
+
+@ConsistentCopyVisibility
+data class CustomConnectorEditorState
+internal constructor(
     val session: CustomConnectorEditorSession,
     val saving: Boolean = false,
     val problem: CustomConnectorSaveProblem? = null,
-    val oauthConfirmPending: Boolean = false,
+    internal val pendingOAuthWrite: PendingOAuthWrite? = null,
     val iconLoading: Boolean = false,
     val iconError: CustomConnectorIconError? = null,
 ) {
+    val oauthConfirmPending: Boolean
+        get() = pendingOAuthWrite != null
+
+    internal val editAccessLost: Boolean
+        get() =
+            session.baseline?.canEdit == false || problem == CustomConnectorSaveProblem.Unavailable
+
+    internal val statusIsError: Boolean
+        get() =
+            when (problem) {
+                CustomConnectorSaveProblem.Forbidden -> true
+                CustomConnectorSaveProblem.Network,
+                CustomConnectorSaveProblem.Failed -> !editAccessLost
+                else -> false
+            }
+
     val canExitWithoutConfirmation: Boolean
         get() = !saving && !session.isDirty
 }

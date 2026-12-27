@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlin.coroutines.*
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -401,6 +402,7 @@ class WorkspaceSearchModelTest {
                 fields = emptyList(),
                 integrationManaged = false,
                 managedStatus = null,
+                updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 kind = CustomConnectorKind.Http,
                 prefixTemplates = listOf("https://billing.internal/v1"),
             )
@@ -414,6 +416,7 @@ class WorkspaceSearchModelTest {
                 fields = emptyList(),
                 integrationManaged = true,
                 managedStatus = null,
+                updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                 kind = CustomConnectorKind.Http,
                 prefixTemplates = listOf("https://open.feishu.cn"),
             )

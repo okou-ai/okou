@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
@@ -138,7 +139,7 @@ async function readHostedSiteToken(
   const source = new URL(url);
   const response = await accept(
     client(hostContract).sitePreview({
-      params: { publicSlug: source.hostname.split(".")[0]! },
+      params: { publicSlug: hostedSiteLabel(source.hostname) },
       query: { hostname: source.hostname },
       fetchOptions: { cache: "no-store" },
     }),

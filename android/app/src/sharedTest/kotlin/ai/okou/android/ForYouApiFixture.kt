@@ -15,7 +15,7 @@ internal const val SUGGESTION_NOTE = "Prioritize the onboarding problems"
 
 internal class ForYouApiFixture : Closeable {
     val composer = ComposerApiFixture()
-    val service = checkNotNull(composer.service.forYou)
+    val service = checkNotNull(composer.workspace.forYou)
     private val acknowledged = ConcurrentHashMap.newKeySet<String>()
     private val handled = ConcurrentHashMap.newKeySet<String>()
     private val ids = listOf(FIRST_SUGGESTION, NEXT_SUGGESTION, PAUSED_AUTOMATION)

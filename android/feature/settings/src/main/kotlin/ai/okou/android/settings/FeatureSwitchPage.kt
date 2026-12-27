@@ -254,6 +254,7 @@ fun FeatureSwitchContent(
         OkouConfirmationDialog(
             stringResource(R.string.settings_feature_switches_debug_off_title),
             stringResource(R.string.settings_feature_switches_debug_off),
+            destructive = true,
             onDismiss = { confirmDebugOff = false },
             onConfirm = {
                 confirmDebugOff = false

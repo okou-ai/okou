@@ -293,7 +293,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             day.assertIsFocused().assertIsSelected().press(Key.DirectionDown)
             val week = compose.onNode(hasText("7 days") and menu)
             week.assertIsFocused().press(Key.Enter)
-            duration.assertIsFocused().assertTextContains("7 days")
+            duration.assertTextContains("7 days").assertFocusedWhenDialogGainsFocus()
             duration.press(Key.Enter)
             week.assertIsFocused().assertIsSelected().press(Key.Escape)
             duration.assertIsFocused().assertTextContains("7 days")

@@ -159,8 +159,8 @@ class CustomConnectorAuthorization(
         runner.pauseVerification()
     }
 
-    fun onNativeAuthorizationReturn(attemptId: String): Boolean =
-        runner.onNativeAuthorizationReturn(attemptId)
+    fun onNativeAuthorizationReturn(attemptId: String, ticket: String? = null): Boolean =
+        runner.onNativeAuthorizationReturn(attemptId, ticket)
 
     fun startOAuth() {
         if (!runner.ensureAuthorized()) return
@@ -186,9 +186,10 @@ class CustomConnectorAuthorization(
                 )
             },
         ) {
+            val proof = ConnectorOAuthProof()
             when (
                 val result = runner.fenced {
-                    service.startCustomOAuth(current.connector.id, current.connectionId)
+                    service.startCustomOAuth(current.connector.id, current.connectionId, proof)
                 }
             ) {
                 is CustomConnectorOAuthStartResult.Connected ->
@@ -199,6 +200,7 @@ class CustomConnectorAuthorization(
                         mayAuthorizeOnMismatch = mayAuthorize,
                     )
                 is CustomConnectorOAuthStartResult.Authorization -> {
+                    runner.retainProof(proof)
                     runner.setDeadline(OAUTH_AUTHORIZATION_WINDOW)
                     updateState {
                         it.copy(
@@ -283,6 +285,8 @@ class CustomConnectorAuthorization(
             is CustomConnectorAuthorizationStep.Browser -> {
                 if (!current.browserOpened) return
                 runner.checkBrowserCompletion(
+                    service = service,
+                    attemptId = step.attemptId,
                     onStart = ::markBusyStart,
                     readCompletion = {
                         service.customOAuthCompletion(current.connector.id, step.attemptId)

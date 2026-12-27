@@ -100,7 +100,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                     } else null
                 val composer = owners.testModel {
                     ChatComposerModel(
-                        api.service,
+                        api.service.composer,
                         app.composerJournal,
                         api.identity,
                         { true },

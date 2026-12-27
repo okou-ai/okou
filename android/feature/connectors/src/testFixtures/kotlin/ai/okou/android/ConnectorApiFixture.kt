@@ -10,6 +10,7 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.*
@@ -100,11 +101,13 @@ data class FixtureCustomConnector(
     val oauthConfig: OAuthConfig? = providerAdapter?.let { OAuthConfig(providerAdapter = it) },
     val managedConnected: Boolean = false,
     val managedAccountId: String? = null,
+    val updatedAt: Instant = Instant.parse("2026-12-14T00:00:00Z"),
 ) {
     fun toJson(
         extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
     ): JsonObject = buildJsonObject {
         put("id", id)
+        put("updatedAt", updatedAt.toString())
         put("slug", slug)
         put("displayName", displayName)
         put("kind", kind)
@@ -200,6 +203,9 @@ class ConnectorApiFixture(
     @Volatile var rejectCustomConnectorsStatus: Int? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
+    @Volatile var onCustomUpdateReply: (() -> Unit)? = null
+    @Volatile var onCustomDetailReply: (() -> Unit)? = null
+    @Volatile var onCustomDirectoryReply: (() -> Unit)? = null
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
@@ -303,6 +309,9 @@ class ConnectorApiFixture(
     @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
     @Volatile var googleNativeCallbackReplyGate: CountDownLatch? = null
     val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
+    val oauthProofHashes = CopyOnWriteArrayList<String>()
+    val oauthReturnTickets = CopyOnWriteArrayList<String>()
+    @Volatile var denyBrowserReturn = false
     val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     @Volatile private var latestOauthAttemptId = CONNECTOR_OAUTH_ATTEMPT
     @Volatile var failOauthCompletion = false
@@ -539,6 +548,15 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (path == "/api/custom-connectors" && request.method == "GET") {
+                        onCustomDirectoryReply?.invoke()
+                    }
+                    if (parts.size == 3 && parts[1] == "custom-connectors") {
+                        when (request.method) {
+                            "PUT" -> onCustomUpdateReply?.invoke()
+                            "GET" -> onCustomDetailReply?.invoke()
+                        }
+                    }
                     if (path == "/api/connector-accounts/connections") onAccountListReply?.invoke()
                     if (path == "/api/connector-account-access") {
                         overviewRequests.incrementAndGet()
@@ -562,11 +580,7 @@ class ConnectorApiFixture(
                     }
                     if (request.method == "POST" && path == EXTERNAL_COMPLETE_PATH)
                         externalCodeReplyGate?.await()
-                    if (
-                        request.method == "GET" &&
-                            (path == "/api/connectors/gmail/callback" ||
-                                path == "/api/connectors/$CONNECTOR_CALENDAR/callback")
-                    ) {
+                    if (request.method == "POST" && path == "/api/connector-oauth/complete") {
                         googleNativeCallbackStarted?.countDown()
                         googleNativeCallbackReplyGate?.await()
                     }
@@ -734,7 +748,11 @@ class ConnectorApiFixture(
         synchronized(accounts) { customConnectors[connector.id] = connector }
 
     fun updateCustomConnector(id: String, update: (Connector) -> Connector): Unit =
-        synchronized(accounts) { customConnectors[id]?.let { customConnectors[id] = update(it) } }
+        synchronized(accounts) {
+            customConnectors[id]?.let {
+                customConnectors[id] = update(it).copy(updatedAt = it.updatedAt + 1.seconds)
+            }
+        }
 
     fun removeCustomConnector(id: String): Unit =
         synchronized(accounts) {
@@ -838,6 +856,7 @@ class ConnectorApiFixture(
                 }
         val updated =
             base.copy(
+                updatedAt = base.updatedAt + 1.seconds,
                 displayName = displayName,
                 kind = kind,
                 endpoint = requestBody.textOrNull("endpoint"),
@@ -935,7 +954,7 @@ class ConnectorApiFixture(
                 val connector = customConnectors[id] ?: return rejected(404)
                 if (connector.providerAdapter == "feishu" || !connector.accessOwner)
                     return rejected(403)
-                customConnectors[id] = connector.copy(accessMode = mode)
+                updateCustomConnector(id) { it.copy(accessMode = mode) }
                 MockResponse().setResponseCode(204)
             }
             customPath && parts.size == 3 && request.method == "DELETE" -> {
@@ -1228,6 +1247,9 @@ class ConnectorApiFixture(
                 val reconnect = reconnectAccountId != null
                 val intent = if (reconnect) "reconnect" else "add"
                 val nativeAppAuthorization = requestBody.textOrNull("nativeAppAuthorization")
+                val binding = requestBody["completion"]?.jsonObject ?: return rejected(400)
+                if (binding.textOrNull("mode") != "native") return rejected(400)
+                oauthProofHashes += binding.textOrNull("proofHash") ?: return rejected(400)
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
                     requestBody.textOrNull("authMethod") != "oauth" ||
@@ -1286,20 +1308,39 @@ class ConnectorApiFixture(
                     }
                 }
             }
-            request.method == "GET" &&
-                (path == "/api/connectors/gmail/callback" ||
-                    path == "/api/connectors/$CONNECTOR_CALENDAR/callback") -> {
-                val slug = parts[2]
-                val code = url.queryParameter("code")
-                val state = url.queryParameter("state")
-                val responseMode = url.queryParameter("responseMode")
-                googleNativeCallbackRequests +=
-                    slug to mapOf("code" to code, "state" to state, "responseMode" to responseMode)
+            request.method == "POST" && path == "/api/connector-oauth/complete" -> {
+                val payload = body(request)
+                val proof = payload.textOrNull("proof") ?: return rejected(400)
                 if (
-                    responseMode != "json" ||
-                        state != CONNECTOR_GOOGLE_NATIVE_STATE ||
-                        code.isNullOrBlank()
+                    payload.textOrNull("attemptId") != latestOauthAttemptId ||
+                        !proof.matches(Regex("[A-Za-z0-9_-]{43}")) ||
+                        java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(proof.toByteArray())
+                            .toHexString() != oauthProofHashes.lastOrNull()
                 )
+                    return rejected(400)
+                val slug = oauthStartNativeAuthorizations.last().first
+                if (payload.textOrNull("kind") == "return") {
+                    oauthReturnTickets += payload.textOrNull("ticket") ?: return rejected(400)
+                    if (denyBrowserReturn) {
+                        return json {
+                            put("status", "error")
+                            put("message", "Connector authorization cancelled")
+                        }
+                    }
+                    if (slug == "strava") authorizeStrava() else authorizeGmail()
+                    return json {
+                        put("status", "success")
+                        put("username", "member@example.com")
+                    }
+                }
+                if (payload.textOrNull("kind") != "sdk") return rejected(400)
+                val query = payload["query"]?.jsonObject ?: return rejected(400)
+                val code = query.textOrNull("code")
+                val state = query.textOrNull("state")
+                googleNativeCallbackRequests +=
+                    slug to query.mapValues { it.value.jsonPrimitive.content }
+                if (state != CONNECTOR_GOOGLE_NATIVE_STATE || code.isNullOrBlank())
                     return rejected(400)
                 googleNativeCallbackErrorMessage?.let { message ->
                     return json {

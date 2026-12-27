@@ -469,7 +469,9 @@ enum class ArtifactLinkPhase {
     Saving,
     Unavailable,
     ReadFailed,
-    SaveFailed,
+    PrecheckFailed,
+    SaveRejected,
+    SaveUnconfirmed,
     AccessChanged,
 }
 
@@ -480,16 +482,33 @@ data class ArtifactLinkState(
     val accessUnconfirmed: Boolean = false,
     val refreshing: Boolean = false,
 ) {
+    internal fun statusIsError(actionFailed: Boolean): Boolean =
+        when (phase) {
+            ArtifactLinkPhase.SaveRejected -> true
+            ArtifactLinkPhase.Unavailable,
+            ArtifactLinkPhase.ReadFailed,
+            ArtifactLinkPhase.PrecheckFailed,
+            ArtifactLinkPhase.SaveUnconfirmed,
+            ArtifactLinkPhase.AccessChanged -> false
+            else -> actionFailed
+        }
+
     val busy: Boolean
         get() = phase == ArtifactLinkPhase.Saving
 
     val usable: ArtifactLink?
         get() = confirmed.takeIf { hasAccessData && !accessUnconfirmed }
 
+    internal val saveFailed: Boolean
+        get() =
+            phase == ArtifactLinkPhase.PrecheckFailed ||
+                phase == ArtifactLinkPhase.SaveRejected ||
+                phase == ArtifactLinkPhase.SaveUnconfirmed
+
     private val hasAccessData: Boolean
         get() =
             phase == ArtifactLinkPhase.Ready ||
-                phase == ArtifactLinkPhase.SaveFailed ||
+                saveFailed ||
                 phase == ArtifactLinkPhase.AccessChanged
 
     val canEdit: Boolean
@@ -571,7 +590,7 @@ internal constructor(
             when {
                 usable != null -> phase
                 artifactProblem(error) != ArtifactProblem.Temporary -> ArtifactLinkPhase.ReadFailed
-                accessUnconfirmed -> ArtifactLinkPhase.SaveFailed
+                accessUnconfirmed -> ArtifactLinkPhase.SaveUnconfirmed
                 else -> ArtifactLinkPhase.Ready
             }
         return copy(phase = nextPhase, refreshing = false)
@@ -603,20 +622,11 @@ internal constructor(
         val confirmed = current.confirmed ?: return
         if (current.busy || current.accessUnconfirmed) return
         val defaultDraft = confirmed.draftFor()
-        if (
-            current.draft == defaultDraft &&
-                current.phase != ArtifactLinkPhase.SaveFailed &&
-                current.phase != ArtifactLinkPhase.AccessChanged
-        ) {
-            return
-        }
         val nextPhase =
-            if (
-                current.phase == ArtifactLinkPhase.SaveFailed ||
-                    current.phase == ArtifactLinkPhase.AccessChanged
-            )
+            if (current.saveFailed || current.phase == ArtifactLinkPhase.AccessChanged)
                 ArtifactLinkPhase.Ready
             else current.phase
+        if (current.draft == defaultDraft && current.phase == nextPhase) return
         mutable.value = current.copy(phase = nextPhase, draft = defaultDraft)
     }
 
@@ -680,14 +690,19 @@ internal constructor(
                 ArtifactLinkState(phase, saved, nextDraft)
             }
             is ArtifactLinkUpdate.Failed ->
-                if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                else if (result.rechecked != null)
-                    ArtifactLinkState(ArtifactLinkPhase.SaveFailed, result.rechecked, draft)
-                else
-                    copy(
-                        phase = ArtifactLinkPhase.SaveFailed,
-                        accessUnconfirmed = accessUnconfirmed || result.accessUnconfirmed,
-                    )
+                when {
+                    result.error.linkUnavailable() ->
+                        ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                    result.accessUnconfirmed ->
+                        copy(phase = ArtifactLinkPhase.SaveUnconfirmed, accessUnconfirmed = true)
+                    result.rechecked != null ->
+                        ArtifactLinkState(ArtifactLinkPhase.SaveRejected, result.rechecked, draft)
+                    // Only role edits require a precheck. A rejected scope change has no fresh
+                    // policy and cannot resolve a previous write's unknown outcome.
+                    requested.audience == confirmed?.audience ->
+                        copy(phase = ArtifactLinkPhase.PrecheckFailed)
+                    else -> copy(phase = ArtifactLinkPhase.SaveRejected)
+                }
         }
 
     internal fun applySiteUpdate(key: ArtifactPolicyKey, policy: SitePolicy) {
@@ -701,7 +716,8 @@ internal constructor(
                 SitePolicy.Unconfirmed ->
                     current.copy(
                         phase =
-                            if (current.canEdit) ArtifactLinkPhase.SaveFailed else current.phase,
+                            if (current.canEdit) ArtifactLinkPhase.SaveUnconfirmed
+                            else current.phase,
                         accessUnconfirmed = true,
                     )
                 is SitePolicy.Confirmed ->
@@ -727,7 +743,7 @@ internal constructor(
                 return afterSave(ArtifactLinkUpdate.Confirmed(updated), requested)
         }
         return copy(
-            phase = if (phase == ArtifactLinkPhase.SaveFailed) ArtifactLinkPhase.Ready else phase,
+            phase = if (saveFailed) ArtifactLinkPhase.Ready else phase,
             confirmed = updated,
             draft = refreshedDraft(updated),
             accessUnconfirmed = false,

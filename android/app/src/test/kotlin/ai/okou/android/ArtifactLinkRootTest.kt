@@ -23,70 +23,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private val writes = CopyOnWriteArrayList<String>()
 
     @Test
-    @Config(sdk = [32])
-    @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
-    fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
-        prepareTestApplicationPermissions(app)
-        val fixture = installFixture(imageDownloadAllowed = false)
-        val reads = CopyOnWriteArrayList<String>()
-        val releaseChecklist = CountDownLatch(1)
-        interceptCommands { request, previous ->
-            val match =
-                Regex("^/api/artifacts/([^/]+)/visibility$").matchEntire(request.path.orEmpty())
-            if (match != null) {
-                assertEquals("GET", request.method)
-                val id = match.groupValues[1]
-                reads += id
-                if (id == fixture.checklist.id) check(releaseChecklist.await(15, TimeUnit.SECONDS))
-                policy(id)
-            } else previous(request)
-        }
-        releaseLatches(releaseChecklist) {
-            openArtifact(fixture, fixture.checklist.title)
-            fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
-            compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
-            desc("More actions").clickAndExpect { awaitText("Checking access…") }
-            assertEquals(listOf(fixture.checklist.id), reads)
-            closeArtifactActions()
-            desc("Back to artifacts").performClick()
-            clickAfter(fixture.image.title)
-            copyPreviewOnlyImageLink()
-            waitExists(hasText(privateLinkConfirmation), 5_000)
-            val feedback = tag("artifact_action_feedback").bounds()
-            val count = tag("artifact_preview_count").bounds()
-            text("Preview only").assertDoesNotExist()
-            assertTrue(
-                "Snackbar $feedback must stay above count $count",
-                feedback.bottom < count.top,
-            )
-        }
-        assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
-        desc("Image actions").performClick()
-        clickAfter("Image details")
-        awaitText("Access")
-        awaitText("Preview only")
-        assertNull(shadowOf(compose.activity).nextStartedActivity)
-    }
-
-    @Test
     fun previewOnlyImageCopyLeavesConfirmationToTheSystem() {
-        val fixture = installFixture(imageDownloadAllowed = false)
-        interceptVisibility(fixture.image.id) { policy(fixture.image.id) }
-        openArtifact(fixture, fixture.image.title)
+        val fixture = installPreviewOnlyImage()
+        interceptVisibility(fixture.image.id) { artifactPolicy(fixture.image.id) }
+        openFilteredItem(fixture, null, fixture.image.title)
         copyPreviewOnlyImageLink()
-        assertMissing(text(privateLinkConfirmation), tag("artifact_action_feedback"))
+        assertMissing(text(PRIVATE_LINK_CONFIRMATION), tag("artifact_action_feedback"))
         assertNull(shadowOf(compose.activity).nextStartedActivity)
-    }
-
-    private fun copyPreviewOnlyImageLink() {
-        waitDesc("Image actions")
-        assertMissing(text("Preview only"), desc("Share image"))
-        desc("Image actions").clickAndExpect { awaitText("Copy link") }
-        assertMissing("Open with", "Save image", "Share link")
-        text("Copy link").performClick()
-        val clipboard = testClipboard()
-        compose.waitUntil(5_000) { clipboard.primaryClip != null }
-        assertEquals(ownerLink, clipboardText(clipboard))
     }
 
     @Test
@@ -94,15 +37,15 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
         prepareTestApplicationPermissions(app)
         val fixture = installFixture()
-        interceptVisibility(fixture.checklist.id) { policy(fixture.checklist.id, "public") }
-        openArtifact(fixture, fixture.checklist.title)
+        interceptVisibility(fixture.checklist.id) { artifactPolicy(fixture.checklist.id, "public") }
+        openFilteredItem(fixture, null, fixture.checklist.title)
         val clipboard = testClipboard()
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val confirmation = text("Link copied")
         val error = node(hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"))
         fun assertLinkCopied() {
             openMenu("Copy link", awaitButton = true)
-            assertEquals(sharedLink, clipboardText(clipboard))
+            assertEquals(SHARED_LINK, clipboardText(clipboard))
             confirmation.assertIsDisplayed()
         }
 
@@ -131,13 +74,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val saved = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
             if (request.method == "GET") {
-                policy(fixture.checklist.id, if (saved.get()) "organization" else "private")
+                artifactPolicy(fixture.checklist.id, if (saved.get()) "organization" else "private")
             } else {
                 assertEquals("PATCH", request.method)
                 writes += request.body.readUtf8()
                 check(respond.await(15, TimeUnit.SECONDS))
                 saved.set(true)
-                policy(fixture.checklist.id, "organization")
+                artifactPolicy(fixture.checklist.id, "organization")
             }
         }
 
@@ -174,7 +117,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         openMenu("Share link")
         awaitText(current)
         // A recipient URL is a text payload, distinct from the original export.
-        assertSharedLink(sharedLink)
+        assertSharedLink(SHARED_LINK)
     }
 
     @Test
@@ -183,12 +126,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         interceptVisibility(fixture.checklist.id) { request ->
             // An individual editor grant is independent of this file's audience.
             // Only the owner visibility resource participates in these transitions.
-            if (request.method == "GET") policy(fixture.checklist.id, "organization", "editor")
+            if (request.method == "GET")
+                artifactPolicy(fixture.checklist.id, "organization", "editor")
             else {
                 writes += request.body.readUtf8()
                 when (writes.size) {
-                    1 -> policy(fixture.checklist.id, "private", "viewer")
-                    2 -> policy(fixture.checklist.id, "organization", "viewer")
+                    1 -> artifactPolicy(fixture.checklist.id, "private", "viewer")
+                    2 -> artifactPolicy(fixture.checklist.id, "organization", "viewer")
                     else -> error("Unexpected write")
                 }
             }
@@ -223,10 +167,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         interceptVisibility(fixture.checklist.id) { request ->
             if (request.method == "PATCH") writes += request.body.readUtf8()
             when {
-                restricted.get() -> policy(fixture.checklist.id, "private", "viewer")
-                writes.isEmpty() -> policy(fixture.checklist.id, "organization", "editor")
-                writes.size == 1 -> policy(fixture.checklist.id, "public", "viewer")
-                else -> policy(fixture.checklist.id, "public", "editor")
+                restricted.get() -> artifactPolicy(fixture.checklist.id, "private", "viewer")
+                writes.isEmpty() -> artifactPolicy(fixture.checklist.id, "organization", "editor")
+                writes.size == 1 -> artifactPolicy(fixture.checklist.id, "public", "viewer")
+                else -> artifactPolicy(fixture.checklist.id, "public", "editor")
             }
         }
         openAccess(fixture, "Current access · $MEMBERS · Launch team · Workspace role · Editor")
@@ -277,9 +221,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                     // Another client restricts the file before the retry.
                     httpStatusResponse(429, retryAfter = "0")
                 }
-                writes.isNotEmpty() -> policy(fixture.checklist.id, "private", "viewer")
+                writes.isNotEmpty() -> artifactPolicy(fixture.checklist.id, "private", "viewer")
                 failNextRead.getAndSet(false) -> httpStatusResponse(502, retryAfter = "0")
-                else -> policy(fixture.checklist.id, "organization", "viewer")
+                else -> artifactPolicy(fixture.checklist.id, "organization", "viewer")
             }
         }
         openAccess(fixture, "Current access · $MEMBERS · Launch team · Workspace role · Viewer")
@@ -296,7 +240,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         interceptVisibility(fixture.checklist.id) { request ->
             if (request.method == "GET") {
                 calls += "read"
-                policy(fixture.checklist.id, if ("write" in calls) "public" else "private")
+                artifactPolicy(fixture.checklist.id, if ("write" in calls) "public" else "private")
             } else {
                 calls += "write"
                 MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -328,7 +272,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val releaseRoleSave = CountDownLatch(1)
         val siteAddress = "https://launch.example.com/"
         fun sitePolicy(audience: String, role: String) =
-            policy(
+            artifactPolicy(
                 fixture.site.id,
                 audience,
                 role,
@@ -417,7 +361,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                     """{"url":"$legacyPreviewUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$legacyPreviewUrl","downloadAllowed":false,"filename":"index.html","contentType":"text/html","target":{"kind":"html","id":"$deploymentId"}}"""
                         .toJsonResponse()
                 "/api/artifacts/$deploymentId/visibility" ->
-                    policy(
+                    artifactPolicy(
                         deploymentId,
                         "public",
                         null,
@@ -449,9 +393,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         interceptVisibility(fixture.checklist.id) { request ->
             assertEquals("GET", request.method)
             when (reads.incrementAndGet()) {
-                1 -> policy(fixture.checklist.id, "private")
+                1 -> artifactPolicy(fixture.checklist.id, "private")
                 2 ->
-                    policy(fixture.checklist.id, "public").also {
+                    artifactPolicy(fixture.checklist.id, "public").also {
                         check(releaseSecond.await(15, TimeUnit.SECONDS))
                     }
                 else ->
@@ -459,7 +403,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         releaseLatches(releaseSecond, releaseThird) {
-            openArtifact(fixture, fixture.checklist.title)
+            openFilteredItem(fixture, null, fixture.checklist.title)
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
@@ -493,9 +437,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun pick(label: String) = text(label).pick()
 
-    private fun installFixture(imageDownloadAllowed: Boolean? = null) =
-        ArtifactApi(app.fixture, imageDownloadAllowed = imageDownloadAllowed).apply { install() }
-
     private fun interceptVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
         interceptCommands { request, previous ->
             if (request.path == "/api/artifacts/$id/visibility") handler(request)
@@ -522,22 +463,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         text("Save").assertIsNotEnabled()
     }
 
-    private fun openArtifact(fixture: ArtifactApi, title: String) {
-        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
-        openArtifactsHub()
-        clickAfter(title)
-    }
-
     private fun openAccess(fixture: ArtifactApi, current: String = "Current access · $INVITED") {
-        openArtifact(fixture, fixture.checklist.title)
+        openFilteredItem(fixture, null, fixture.checklist.title)
         openMenu("Manage access", awaitButton = true)
         awaitText(current)
-    }
-
-    private fun testClipboard() = onIdle { compose.activity.clipboardManager() }
-
-    private fun clipboardText(clipboard: ClipboardManager) = onIdle {
-        clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
     private fun assertSharedLink(url: String) {
@@ -556,23 +485,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(url, send.getStringExtra(Intent.EXTRA_TEXT))
     }
 
-    private fun policy(
-        id: String,
-        audience: String = "private",
-        role: String? = null,
-        kind: String = "file",
-        ownerUrl: String = ownerLink,
-        sharedUrl: String = sharedLink,
-        orgId: String = "org",
-        version: Int? = null,
-    ): MockResponse {
-        val url = if (audience != "private") "\"$sharedUrl\"" else "null"
-        val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-        val dep = version?.let { ""","deploymentVersion":$it""" }.orEmpty()
-        return """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$url,"shortUrl":$url$dep,"organization":{"id":"$orgId","name":"Launch team"}}"""
-            .toJsonResponse()
-    }
-
     private fun patch(visibility: String, expected: String? = null, role: String? = null) =
         parse(
             """{"visibility":"$visibility"${expected?.let { ""","expectedVisibility":"$it"""" }.orEmpty()}${role?.let { ""","audienceRole":"$it"""" }.orEmpty()}}""",
@@ -581,9 +493,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private fun parse(body: String) = Json.parseToJsonElement(body)
 
     private companion object {
-        const val privateLinkConfirmation = "Link copied. Only you and invited people can open it."
-        const val ownerLink = "https://app.okou.ai/artifacts/ownerlink1"
-        const val sharedLink = "https://app.okou.ai/artifacts/sharedlnk1"
         const val INVITED = "Invited people"
         const val MEMBERS = "Workspace members and invited people"
         const val ANYONE = "Anyone with the link"

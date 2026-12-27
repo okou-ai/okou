@@ -659,8 +659,11 @@ and fixed-scale setup that recreates the Activity. Use `@KeyboardInput` with
 the app's launch fixtures and set fixed font sizes on Robolectric's `@Config`.
 The check also flags `@KeyboardInput` on helpers, lifecycle methods, or tests
 whose fixtures do not apply it. Only the JUnit test method selects the mode.
-It recognizes whole-body wrappers and common nested setup patterns by syntax.
-Review arbitrary helper chains and mid-test transitions manually.
+It recognizes whole-body wrappers, including earlier parameterless local helpers
+and default-on recreation inside them. It can look past literals, an application
+cast and fixture callback assignments before the restart. It stops at a scenario
+action such as opening the editor. Review other helper chains and mid-test
+transitions manually.
 
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With
@@ -885,6 +888,9 @@ After verifying the snapshot response headers and extracting the archive, CI rec
 inode, size and modification time of `default_boot/ram.bin` on that runner.
 Rewriting or replacing the RAM file during device setup requests a refresh.
 A warm boot can update load counters in `snapshot.pb` without triggering one.
+Both snapshot jobs check their test jobs' success directly. A prebuilt native
+library hit can skip the upstream `node` job without blocking a requested refresh
+on a successful main push.
 
 If `sdkmanager` exits 1 with `Error on ZipFile unknown archive` for the
 Android Emulator or API 35 system image, CI names the package and reports the
@@ -1041,6 +1047,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:composer` owns draft sync, uploads, message delivery and recovery.
+  Its canonical service uses the workspace's authorized API and signed transfer
+  clients. The app caches previews after upload and refreshes lists after the
+  server accepts a message.
 - `:feature:conversation` renders the timeline and schedules automatic mark-read
   requests.
 - `:feature:chat-list` owns chat and project list requests and reconciles read

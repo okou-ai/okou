@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.*
@@ -23,6 +24,7 @@ import java.time.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.*
@@ -117,7 +119,7 @@ class WorkflowHostUiTest {
                         restoreEditorFocus = false,
                         onEditorFocusRestored = {},
                         onToggle = {},
-                        onDelete = {},
+                        onDelete = { false },
                         onViewConnection = { _, _ -> },
                         restoreConnectionFocus = pending.value,
                         onConnectionFocusRestored = { pending.value = false },
@@ -336,14 +338,14 @@ class WorkflowHostUiTest {
         var currentSummary = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
         var currentAccess = viewers
         val shareWrites = mutableListOf<UpdateWorkflowAccessRequest>()
-        var failNextShare = false
+        val rejectFirstShare = CompletableDeferred<Unit>()
         service.catalogRead = { listOf(currentSummary) }
         service.detailRead = { currentDetail }
         service.access = { currentAccess }
         service.share = { request ->
             shareWrites += request
-            if (failNextShare) {
-                failNextShare = false
+            if (shareWrites.size == 1) {
+                rejectFirstShare.await()
                 throw httpError(503)
             }
             currentDetail = currentDetail.copy(visibility = WorkflowDetailVisibility.PRIVATE)
@@ -409,11 +411,18 @@ class WorkflowHostUiTest {
             onlyMe.assertIsSelected()
             revokeNote.assertIsDisplayed()
             save.assertIsEnabled()
-            canView.performClick()
+            // Both taps reach the handlers before the Save button can be disabled.
+            val saveClick =
+                checkNotNull(save.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            canView.performSemanticsAction(SemanticsActions.OnClick) { select ->
+                assertTrue(select())
+                assertTrue(saveClick())
+            }
             canView.assertIsSelected()
             sharingNote.assertIsDisplayed()
             revokeNote.assertDoesNotExist()
             save.assertIsNotEnabled()
+            assertTrue(shareWrites.isEmpty())
             deliverSharing(
                 WorkflowDetailVisibility.PUBLIC,
                 WorkflowSummaryVisibility.PUBLIC,
@@ -486,9 +495,12 @@ class WorkflowHostUiTest {
             save.assertIsEnabled()
             assertTrue(shareWrites.isEmpty())
 
-            // Failed save keeps the draft across readback and retry submits Only me.
-            failNextShare = true
-            save.performClick()
+            // A second click before recomposition must not hide the first save's failure.
+            save.performSemanticsAction(SemanticsActions.OnClick) { click ->
+                assertTrue(click())
+                assertTrue(click())
+            }
+            rejectFirstShare.complete(Unit)
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
                     val ui = model.state.value
@@ -498,6 +510,7 @@ class WorkflowHostUiTest {
             compose
                 .onNodeWithText("Couldn’t complete this action. Check the result before retrying.")
                 .assertIsDisplayed()
+            assertFalse(checkNotNull(model.state.value.issue).confirmedFailure)
             onlyMe.assertIsSelected()
             revokeNote.assertIsDisplayed()
             save.assertIsEnabled()
@@ -595,6 +608,9 @@ class WorkflowHostUiTest {
         compose.onNodeWithContentDescription("Actions for $path").performClick()
         compose.onNodeWithText("Delete").performClick()
         val dialog = compose.onNodeWithText("Delete file")
+        dialog.assertExists()
+        // The row is visible but the model has no active detail to mutate.
+        compose.onNodeWithText("Delete").performClick()
         dialog.assertExists()
         compose.runOnIdle { current.value = detail("one", "two") }
         dialog.assertExists()

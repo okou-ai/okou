@@ -274,8 +274,10 @@ connector's accounts.
 - **Concurrent readback:** Replace untouched editors silently with newer
   confirmed server values; when local edits exist, preserve input, cursor,
   selection, and scroll while updating the comparison baseline for `Save` and
-  `Discard` (becoming clean silently if equal). Cancelling Discard restores
-  editor focus, selection, scroll, and keyboard.
+  `Discard` (becoming clean silently if equal). Dismiss a pending Discard
+  prompt without following the exit request when the draft becomes clean
+  or the editor becomes unavailable. `Keep editing` restores editor focus,
+  selection, scroll, and keyboard visibility.
 - **Validation and submission:** Validate on submit (and optionally on blur
   after an actual edit), focusing the first invalid field while keeping other
   edits. In flight, freeze submission, keep form/scroll/cursor intact, show
@@ -284,7 +286,7 @@ connector's accounts.
 - Use the field's supporting-text slot for single-field errors, or a
   Subheadline (`15`) status row `8` units above actions for multi-field/fieldless
   actions (muted foreground for reconciliation and temporary read/check
-  failures, `Error` red for confirmed write failures).
+  failures, `Error` red for confirmed write or local action failures).
 
 ## Write results and reconciliation
 

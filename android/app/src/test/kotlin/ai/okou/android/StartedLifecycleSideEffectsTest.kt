@@ -29,6 +29,7 @@ import androidx.navigationevent.*
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -713,6 +714,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                             emptyList(),
                             false,
                             null,
+                            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
                         )
                     try {
                         val lifecycle =

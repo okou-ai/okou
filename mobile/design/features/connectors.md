@@ -337,8 +337,15 @@ cancel, or exit.
     directly. Preserve step breaks and inline emphasis. Only absolute HTTP(S)
     links without credentials open via
     [External links](../shared/layout-and-navigation.md#external-links).
-  - Browser OAuth uses Chrome Custom Tabs and dismisses the Custom Tab on
-    verified App Link (or custom-scheme) return.
+  - If the authorization panel closes while account verification continues,
+    return keyboard focus to `Connect` or `Add account` when it becomes
+    available again, unless the user has moved to another control.
+  - Browser OAuth uses Chrome Custom Tabs. Only a matching verified App Link
+    can supply a return ticket. A custom-scheme link can wake a receipt check.
+    The initiating session keeps a separate proof in memory for each start,
+    submits the ticket or Google SDK result once, then reads the matching
+    account receipt. Switching workspace, cancellation, expiry or exit clears
+    the proof. An unavailable provider app starts a fresh browser attempt.
   - Surface failures (including browser launch failures and specific MCP
     `Automatic` OAuth discovery, unsupported-authorization, registration,
     unsafe-URL, temporary provider-unavailability, and binding-change failures,
@@ -354,8 +361,14 @@ cancel, or exit.
   - Launches browser OAuth in the user's default external browser via the system
     URL handler (never an in-app authentication session; an in-app Safari view
     is used only for managed-only web fallbacks).
-  - Supports native provider apps for **Strava, TikTok, and Dropbox** with
-    automatic browser fallback.
+  - **Strava** uses the same Universal Link ticket as browser OAuth.
+    **TikTok and Dropbox** return provider results directly. The initiating
+    session completes the registered mode with its in-memory proof and checks
+    the exact attempt receipt before reporting success. A bare attempt link
+    can only refresh the receipt. The browser needs no Okou login.
+    An unavailable provider app starts a fresh browser attempt. Cancellation
+    ends the flow. Clear proof on completion, expiry (ten minutes), exit or
+    workspace change.
   - Copy differences vs. Android: `Submit code` (iOS) vs. `Confirm code`
     (Android), and `Open authorization page` (iOS) vs. `Continue to provider`
     (Android).
@@ -424,6 +437,12 @@ closing and reopening a modal:
   preset chips, exclusions, concurrent readbacks), and Firewall Permissions
   read-only vs. editable modes, `Ask every time` default, category batch menus,
   `Reset`, exit/discard state, Back while saving, and `320dp` / `200%` wrapping.
+- On Android, close the panel during a pending account check. Verify that
+  focus returns when the action becomes available and stays in Search if
+  the user has moved there.
+- With an Android keyboard, close an account panel and check that focus
+  returns to its row once the detail window regains focus. Cancel a custom
+  connector deletion and verify the same timing for the More button.
 - On iOS: verify Settings → Connections → `Connectors` (`Connected` /
   `Discover`, `Needs attention` split, `36pt` short category chips, direct `+`
   connect vs. card detail), Composer `+` → `Connectors` sheet (built-in +

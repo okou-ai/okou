@@ -407,7 +407,9 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         field.replaceTextAndExpect(overlong) { text(warning).assertDoesNotExist() }
         field.performTextReplacement("Field notes")
         confirmCreate().performClick()
-        waitExists(hasText("Couldn’t create the project. Your name is kept."))
+        val failed = hasText("Couldn’t create the project. Your name is kept.")
+        waitExists(failed)
+        unmergedNode(failed).assertTextColor(resolvePalette(OkouColorPalette.DEFAULT, false).error)
         field.assertTextContains("Field notes").performTextReplacement("Revised")
         text("Cancel").clickAndExpect { text("Discard").assertIsDisplayed() }
         text("Discard").clickAndExpect { filter.assertIsFocused() }
@@ -498,6 +500,10 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val failed = hasText("Couldn’t create the project. Your name is kept.")
         waitExists(failed)
         assertEachCount(1, writes.get(), lookups.get())
+        unmergedNode(failed)
+            .assertTextColor(
+                resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant,
+            )
         field.assertTextContains("Field notes")
         confirmCreate().assertIsEnabled()
         field.replaceTextAndExpect("Another draft") { field.assertTextContains("Another draft") }

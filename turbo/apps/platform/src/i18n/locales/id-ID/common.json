@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
+      "source": {
+        "agent": "Diminta oleh agen",
+        "cli": "Diminta dari CLI",
+        "ios": "Diminta dari aplikasi iOS"
+      },
       "titleConnect": "Lanjutkan menghubungkan {{connector}}",
       "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
     },
@@ -3252,6 +3257,9 @@
       "nativeConnectedAs": "Terhubung sebagai {{username}}. Kembali ke Okou…",
       "nativeConnectedDescription": "Akun Anda telah terhubung. Kembali ke Okou…",
       "nativeErrorDescription": "{{error}} Kembali ke Okou untuk mencoba lagi.",
+      "oauthConfirm": "Lanjutkan hanya jika Anda meminta koneksi ini untuk {{workspace}} sebagai {{user}}.",
+      "oauthRecovery": "Tautan mungkin kedaluwarsa. Periksa akun dan ruang kerja yang Anda gunakan saat memulai.",
+      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi.",
       "success": "Terhubung"
     },
     "card": {

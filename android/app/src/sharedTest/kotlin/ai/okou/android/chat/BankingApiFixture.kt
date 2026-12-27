@@ -125,7 +125,7 @@ internal class BankingApiFixture : Closeable {
 
     fun actionModel(scope: CoroutineScope, history: StateFlow<ConversationUiState>? = null) =
         BankingActionModel(
-            composer.service.conversationActions.bankingService(),
+            composer.workspace.conversationActions.bankingService(),
             ChatActionContinuation(composer.service, history),
             {},
             { throw it },

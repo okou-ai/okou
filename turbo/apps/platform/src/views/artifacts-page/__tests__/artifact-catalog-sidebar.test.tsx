@@ -527,6 +527,7 @@ test("Reopening a private website after its preview expires requests a fresh add
 });
 
 test("The catalog sidebar refreshes a private website after publication changes", async () => {
+  const hostname = "private-release--pr-60327.sites.vm7.io";
   let version = 1;
   const title = "Private release website";
   const detail: ArtifactDetail = {
@@ -536,7 +537,7 @@ test("The catalog sidebar refreshes a private website after publication changes"
       id: "f0000000-0000-4000-a000-000000000002",
       slug: "private-release",
       publicSlug: "private-release",
-      url: "https://private-release.okou.app/",
+      url: `https://${hostname}/`,
       deploymentVersion: 1,
       entrypoint: "index.html",
       spaFallback: false,
@@ -546,16 +547,23 @@ test("The catalog sidebar refreshes a private website after publication changes"
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, detail);
   });
-  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+  context.mocks.api(hostContract.sitePreview, ({ params, query, respond }) => {
+    if (
+      params.publicSlug !== "private-release" ||
+      query.hostname !== hostname
+    ) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Unknown website" },
+      });
+    }
     return respond(200, {
-      url: `https://pv-private-release-v${version}.okou.app/`,
+      url: `https://pv-private-release-v${version}--pr-60327.sites.vm7.io/`,
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
   });
   await setupPage({
     context,
     path: "/artifacts?tab=hosted-site",
-    host: "app.okou.ai",
   });
   await waitFor(() => {
     expect(context.mocks.ably.hasSubscription("artifact:changed")).toBeTruthy();
@@ -563,7 +571,7 @@ test("The catalog sidebar refreshes a private website after publication changes"
   click(await findArtifactAction(title));
   await expect(screen.findByTitle(`${title} preview`)).resolves.toHaveAttribute(
     "src",
-    "https://pv-private-release-v1.okou.app/",
+    "https://pv-private-release-v1--pr-60327.sites.vm7.io/",
   );
 
   version = 2;
@@ -573,7 +581,7 @@ test("The catalog sidebar refreshes a private website after publication changes"
   await waitFor(() => {
     expect(screen.getByTitle(`${title} preview`)).toHaveAttribute(
       "src",
-      "https://pv-private-release-v2.okou.app/",
+      "https://pv-private-release-v2--pr-60327.sites.vm7.io/",
     );
   });
   const sidebar = screen.getByTestId("artifact-sidebar");
@@ -582,7 +590,7 @@ test("The catalog sidebar refreshes a private website after publication changes"
   click(await findArtifactAction(title));
   await expect(screen.findByTitle(`${title} preview`)).resolves.toHaveAttribute(
     "src",
-    "https://pv-private-release-v2.okou.app/",
+    "https://pv-private-release-v2--pr-60327.sites.vm7.io/",
   );
 });
 

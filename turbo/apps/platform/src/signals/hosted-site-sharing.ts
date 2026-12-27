@@ -1,3 +1,4 @@
+import { hostedSiteLabel } from "@okouai/core/hosted-site-preview";
 import { debounceCommand, resetSignal, throttleCommand } from "./utils.ts";
 import { createHostedSiteDomainSignals } from "./hosted-site-domains.ts";
 import {
@@ -288,13 +289,13 @@ function createSiteUrlSignals(
       return {
         ...saved,
         url: currentUrl,
-        publicSlug: new URL(currentUrl).hostname.split(".")[0]!,
+        publicSlug: hostedSiteLabel(new URL(currentUrl).hostname),
       };
     }
     const url = new URL(currentUrl);
     const result = await accept(
       get(apiClient$)(hostContract).siteUrl({
-        params: { publicSlug: url.hostname.split(".")[0]! },
+        params: { publicSlug: hostedSiteLabel(url.hostname) },
         query: { hostname: url.hostname },
         fetchOptions: { cache: "no-store" },
       }),
@@ -384,7 +385,7 @@ function createHostedSiteSaveCommand(args: {
         set(saved$, {
           ...details,
           url,
-          publicSlug: new URL(url).hostname.split(".")[0]!,
+          publicSlug: hostedSiteLabel(new URL(url).hostname),
           effectiveUrl: result.effectiveUrl,
         });
         set(cancel$);

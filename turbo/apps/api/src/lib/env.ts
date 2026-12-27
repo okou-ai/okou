@@ -1,3 +1,4 @@
+import { hostedPreviewScope } from "@okouai/core/hosted-site-preview";
 import type { input, ZodType } from "zod";
 
 import {
@@ -83,6 +84,12 @@ export function optionalEnv(name: string): string | undefined {
     return overrideEnv[name];
   }
   return processEnv[name] || packedEnv[name] || undefined;
+}
+
+export function sitePreviewScope() {
+  const ref =
+    env("ENV") === "preview" ? optionalEnv("OKOU_PREVIEW_JOB_REF") : undefined;
+  return ref ? hostedPreviewScope(ref) : { suffix: "", prefix: "" };
 }
 
 /** Lazily derive synchronous values from fixed instance configuration. */

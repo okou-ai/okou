@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.EqualWidthTabs
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
@@ -26,6 +27,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
@@ -69,12 +71,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -244,6 +248,11 @@ internal fun ColumnScope.CreditUsageContent(
     if (selectedKey != null && !hasSelection) {
         SideEffect { selectedKey = null }
     }
+    var returning by remember(selectedKey) { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val rowModifier: (CreditUsageSelectionKey) -> Modifier = { key ->
+        if (returning && key == selectedKey) Modifier.focusRequester(focus) else Modifier
+    }
     SettingsDetailStatus(stringResource(R.string.settings_credit_usage_scope, workspaceName))
     if (showTeamTab) {
         CreditUsageTabBar(current = activeTab, onSelect = onSelectTab)
@@ -268,6 +277,7 @@ internal fun ColumnScope.CreditUsageContent(
                 loadMoreFailed = state.loadMoreFailed,
                 waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
+                rowModifier = rowModifier,
                 onSelectDetail = { selectedKey = it },
             )
         CreditUsageTab.Team ->
@@ -278,30 +288,36 @@ internal fun ColumnScope.CreditUsageContent(
                 profilesById = profilesById,
                 waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
+                rowModifier = rowModifier,
                 onSelectDetail = { selectedKey = it },
             )
     }
-    when {
-        selectedPersonalRow != null -> {
-            val detail = rememberSelectedPersonalCreditUsageDetail(selectedPersonalRow, dates)
-            CreditUsageBreakdownSheet(
-                detail = detail,
-                onDismiss = { selectedKey = null },
-                onOpenChat = onOpenChat,
-            )
+    if (hasSelection && returning) {
+        val input = LocalInputModeManager.current
+        LaunchedWhenInteractive(selectedKey, enabled = LocalWindowInfo.current.isWindowFocused) {
+            focus.restoreFocusIfKeyboard(input)
+            selectedKey = null
         }
-        selectedTeamMember != null -> {
-            val detail =
-                rememberSelectedTeamCreditUsageDetail(
-                    selectedTeamMember,
-                    profilesById[selectedTeamMember.userId],
-                )
-            CreditUsageBreakdownSheet(
-                detail = detail,
-                onDismiss = { selectedKey = null },
-                onOpenChat = onOpenChat,
-            )
-        }
+    } else {
+        val detail =
+            when {
+                selectedPersonalRow != null ->
+                    rememberSelectedPersonalCreditUsageDetail(selectedPersonalRow, dates)
+                selectedTeamMember != null ->
+                    rememberSelectedTeamCreditUsageDetail(
+                        selectedTeamMember,
+                        profilesById[selectedTeamMember.userId],
+                    )
+                else -> return
+            }
+        CreditUsageBreakdownSheet(
+            detail = detail,
+            onDismiss = { returning = true },
+            onOpenChat = {
+                selectedKey = null
+                onOpenChat(it)
+            },
+        )
     }
 }
 
@@ -448,6 +464,7 @@ private fun MyCreditUsageBody(
     loadMoreFailed: Boolean,
     waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
+    rowModifier: (CreditUsageSelectionKey) -> Modifier,
     onSelectDetail: (CreditUsageSelectionKey) -> Unit,
 ) {
     val page = read.value
@@ -518,6 +535,7 @@ private fun MyCreditUsageBody(
                         val onRowClick =
                             remember(onSelectDetail, rowKey) { { onSelectDetail(rowKey) } }
                         CreditUsageRow(
+                            modifier = rowModifier(rowKey),
                             positions = positions,
                             title = title,
                             subtitle = timestamp,
@@ -571,6 +589,7 @@ private fun TeamCreditUsageBody(
     profilesById: Map<String, WorkspaceMemberProfile>,
     waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
+    rowModifier: (CreditUsageSelectionKey) -> Modifier,
     onSelectDetail: (CreditUsageSelectionKey) -> Unit,
 ) {
     val snapshot = read.value
@@ -637,6 +656,7 @@ private fun TeamCreditUsageBody(
                         val onRowClick =
                             remember(onSelectDetail, memberKey) { { onSelectDetail(memberKey) } }
                         CreditUsageRow(
+                            modifier = rowModifier(memberKey),
                             title = displayName,
                             subtitle = secondaryEmail,
                             memberId = member.userId,
@@ -709,6 +729,7 @@ private fun CreditUsageSummaryHeader(totalCredits: Double, countLabel: String) {
 
 @Composable
 private fun CreditUsageRow(
+    modifier: Modifier,
     title: String,
     subtitle: String?,
     credits: Double,
@@ -725,7 +746,8 @@ private fun CreditUsageRow(
     val creditsText = formatBalance(credits)
     Row(
         modifier =
-            Modifier.fillMaxWidth()
+            modifier
+                .fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
@@ -875,11 +897,7 @@ private fun CreditUsageBreakdownSheet(
                 if (detail.threadId != null) {
                     OkouActionButton(
                         label = stringResource(R.string.settings_credit_usage_open_chat),
-                        onClick = {
-                            val id = detail.threadId
-                            onDismiss()
-                            onOpenChat(id)
-                        },
+                        onClick = { onOpenChat(detail.threadId) },
                         treatment = OkouActionTreatment.Primary,
                     )
                 }

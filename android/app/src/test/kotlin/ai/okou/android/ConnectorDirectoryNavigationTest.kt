@@ -22,7 +22,7 @@ class ConnectorDirectoryRootApplication : TestOkouApplication() {
         connectors = ConnectorApiFixture()
         chats = ComposerApiFixture()
         connectorService = connectors.service
-        chatService = chats.service
+        chatService = chats.workspace
         composerService = chats.service
         journalStore =
             ComposerJournalStore(
@@ -142,7 +142,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         discard.assertDoesNotExist()
         back.commit()
         discard.assertIsDisplayed()
-        node(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+        node(hasText("Keep editing") and hasAnyAncestor(isDialog())).performClick()
 
         val gate = CountDownLatch(1)
         app.connectors.firewallWriteGate = gate

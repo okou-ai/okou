@@ -42,6 +42,7 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
+import ai.okou.android.rememberModalOpener
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
@@ -461,7 +462,10 @@ fun ColumnScope.WorkspaceSettingsDataPage(
                 if (startupReadFailed) {
                     current.copy(accounts = current.accounts.copy(unavailable = true))
                 } else current
-            if (model != null && actionsEnabled) ModelAccountDialogs(model.accountAccess)
+            val access = model?.accountAccess
+            val prompt = access?.prompt?.collectAsStateWithLifecycle()?.value
+            if (access != null && prompt != null && actionsEnabled)
+                ModelAccountDialogs(access, prompt)
             ModelAccounts(
                 workspace,
                 state,
@@ -472,6 +476,7 @@ fun ColumnScope.WorkspaceSettingsDataPage(
                 actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
+                accountPromptOpen = prompt != null,
             )
         }
         SettingsDestination.CreditBalance,
@@ -737,6 +742,7 @@ fun ColumnScope.ModelAccounts(
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
     resetAccount: (ModelAccountSubscription) -> Unit = {},
+    accountPromptOpen: Boolean = false,
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
@@ -796,7 +802,9 @@ fun ColumnScope.ModelAccounts(
                 )
             },
             action = {
-                ConnectAccountPicker(state, accountActionsEnabled) { connectAccount(it, null) }
+                ConnectAccountPicker(state, accountActionsEnabled, accountPromptOpen) {
+                    connectAccount(it, null)
+                }
             },
         )
         return
@@ -857,6 +865,7 @@ fun ColumnScope.ModelAccounts(
                                             actionsEnabled,
                                             activateAccount,
                                             accountActionsEnabled,
+                                            accountPromptOpen,
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
                                             {
@@ -880,6 +889,7 @@ fun ColumnScope.ModelAccounts(
                                     provider = providerName,
                                     atLimit = group.size >= MODEL_ACCOUNT_LIMIT_PER_PROVIDER,
                                     enabled = accountActionsEnabled,
+                                    holdFocusReturn = accountPromptOpen,
                                 ) {
                                     connectAccount(provider, null)
                                 }
@@ -911,6 +921,7 @@ private fun ModelAccountRow(
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
     accountActionsEnabled: Boolean,
+    holdFocusReturn: Boolean,
     reconnect: () -> Unit,
     disconnect: () -> Unit,
     requestReset: () -> Unit,
@@ -1034,6 +1045,7 @@ private fun ModelAccountRow(
                     providerName,
                     accessibleName,
                     accountActionsEnabled,
+                    holdFocusReturn,
                     reconnect,
                     disconnect,
                 )
@@ -1058,7 +1070,7 @@ private fun ModelAccountRow(
                 )
                 OkouActionButton(
                     stringResource(UiR.string.okou_action_reconnect),
-                    reconnect,
+                    rememberModalOpener(reconnectFocus, holdFocusReturn, reconnect),
                     Modifier.focusRequester(reconnectFocus),
                     enabled = accountActionsEnabled,
                     treatment = OkouActionTreatment.Text,

@@ -23,7 +23,7 @@ open class WorkflowRootApplication : TestOkouApplication() {
         fixture = WorkflowApiFixture(chats = ComposerApiFixture(simulateHistory = false).chats)
         fixture.beforeCatalog = { gate.await() }
         chatService = fixture.service
-        composerService = fixture.service
+        composerService = fixture.service.composer
         searchService = fixture.service
         workflows = fixture.service.workflowService
         connectorFixture = ConnectorApiFixture()

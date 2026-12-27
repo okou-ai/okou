@@ -116,7 +116,9 @@ class ConnectorServiceTest {
     fun oauthReceiptIsBoundToTheAttemptAndConnector() = withConnectorService { fixture, service ->
         val method = service.detail("gmail").methods.single()
         val target = ConnectorAccountTarget(Target.Builtin("gmail"), null)
-        val pending = service.start(target, method, emptyMap()) as ConnectorAuthorization.Browser
+        val pending =
+            service.start(target, method, emptyMap(), ConnectorOAuthProof())
+                as ConnectorAuthorization.Browser
         assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
         assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
         assertNull(service.oauthCompletion("gmail", pending.attemptId))
@@ -163,9 +165,14 @@ class ConnectorServiceTest {
                     runCatching {
                         val connectorAccountTarget =
                             ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null)
-                        service.start(connectorAccountTarget, method, emptyMap())
+                        service.start(
+                            connectorAccountTarget,
+                            method,
+                            emptyMap(),
+                            ConnectorOAuthProof(),
+                        )
                     },
-                    runCatching { service.startCustomOAuth(customId, null) },
+                    runCatching { service.startCustomOAuth(customId, null, ConnectorOAuthProof()) },
                     runCatching {
                         service.setCustomValues(
                             customId,
@@ -447,7 +454,7 @@ class ConnectorServiceTest {
         val returnedId = AtomicReference(managedIdUpper)
 
         fun managedJson(id: String) =
-            """{"id":"$id","slug":"_feishu","displayName":"Feishu","kind":"http","prefixTemplates":["https://open.feishu.cn"],"iconDataUrl":"$VALID_CUSTOM_CONNECTOR_PNG_DATA_URL","authMode":"oauth","oauthConfig":{"providerAdapter":"feishu","clientId":"client-id","authorizationUrl":"https://provider.example/auth","tokenUrl":"https://provider.example/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}},"fields":[],"headerInjections":[],"queryInjections":[],"connected":true,"connectedAccountId":"$accountId","missingRequiredFields":[],"configuredFieldKeys":[]}"""
+            """{"id":"$id","updatedAt":"2026-12-14T00:00:00.000Z","slug":"_feishu","displayName":"Feishu","kind":"http","prefixTemplates":["https://open.feishu.cn"],"iconDataUrl":"$VALID_CUSTOM_CONNECTOR_PNG_DATA_URL","authMode":"oauth","oauthConfig":{"providerAdapter":"feishu","clientId":"client-id","authorizationUrl":"https://provider.example/auth","tokenUrl":"https://provider.example/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}},"fields":[],"headerInjections":[],"queryInjections":[],"connected":true,"connectedAccountId":"$accountId","missingRequiredFields":[],"configuredFieldKeys":[]}"""
 
         val dispatcher =
             object : Dispatcher() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.4](https://github.com/okou-ai/okou/compare/okou-node-v1.49.3...okou-node-v1.49.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **node:** keep the activity log writable under a restrictive umask ([#60324](https://github.com/okou-ai/okou/issues/60324)) ([4c2fc6d](https://github.com/okou-ai/okou/commit/4c2fc6d9d32e41f54e0008a1627e5a1a5cfef0bb))
+
 ## [1.49.3](https://github.com/okou-ai/okou/compare/okou-node-v1.49.2...okou-node-v1.49.3) (2026-12-27)
 
 

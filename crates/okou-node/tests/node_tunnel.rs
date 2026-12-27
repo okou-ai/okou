@@ -961,6 +961,90 @@ async fn binary_preview_points_to_original_bytes_without_sending_them() {
     std::fs::remove_dir_all(std::path::Path::new(&kept.path).parent().unwrap()).unwrap();
 }
 
+#[tokio::test]
+async fn activity_log_stays_writable_under_a_restrictive_umask() {
+    let home = tempfile::tempdir().unwrap();
+    let status = tokio::time::timeout(
+        Duration::from_secs(30),
+        tokio::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "activity_log_umask_child"])
+            .env("HOME", home.path())
+            .env("OKOU_NODE_ACTIVITY_TEST_HOME", home.path())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(status.success());
+
+    let log = std::fs::read_to_string(home.path().join(".okou/pipe/activity.jsonl")).unwrap();
+    let records: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 201);
+    assert_eq!(records[0]["seed"], 1);
+    assert_eq!(records[198]["seed"], 199);
+    for (record, name) in records[199..].iter().zip(["compact", "after"]) {
+        assert_eq!(record["kind"], "upload");
+        assert_eq!(
+            record["destination"],
+            home.path().join(name).to_str().unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "runs in an isolated process with a temporary HOME and its own umask"]
+async fn activity_log_umask_child() {
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(home) = std::env::var_os("OKOU_NODE_ACTIVITY_TEST_HOME") else {
+        return;
+    };
+    let home = std::path::PathBuf::from(home);
+    assert_eq!(okou_node::config::home_dir().unwrap(), home);
+    nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o222));
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let log = home.join(".okou/pipe/activity.jsonl");
+    let mut upload = async |name: &str| {
+        let request = format!(
+            "PUT /v1/fs/write?path={} HTTP/1.1\r\nContent-Length: 4\r\n\r\nnote",
+            encoded_path(home.join(name))
+        );
+        let response = client.http("svc:fs", request).await;
+        assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+        assert_eq!(
+            fs::metadata(&log).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    };
+    upload("first").await;
+    let first = fs::read_to_string(&log).unwrap();
+    assert_eq!(first.lines().count(), 1);
+    fs::set_permissions(&log, fs::Permissions::from_mode(0o400)).unwrap();
+    upload("recovered").await;
+    let recovered = fs::read_to_string(&log).unwrap();
+    assert!(recovered.starts_with(&first));
+    assert_eq!(recovered.lines().count(), 2);
+
+    // Cross 1 MiB with one old record, leaving small records to retain.
+    let mut seed = fs::File::create(&log).unwrap();
+    writeln!(seed, "{}", json!({ "padding": "x".repeat(1024 * 1024) })).unwrap();
+    for i in 0..200 {
+        writeln!(seed, "{}", json!({ "seed": i })).unwrap();
+    }
+    drop(seed);
+    upload("compact").await;
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 200);
+    upload("after").await;
+}
+
 /// Waits until the Desktop activity log has `count` records matching `filter`.
 async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<Value> {
     let log = okou_node::config::home_dir()

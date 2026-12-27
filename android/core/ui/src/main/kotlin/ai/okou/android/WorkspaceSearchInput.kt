@@ -108,21 +108,22 @@ fun WorkspaceSearchInput(
             commitHistory.committedSelection = state.selection
         }
     }
-    val revertOnBlur = Modifier.onFocusChanged { focusState ->
-        val wasFocused = commitHistory.focused
-        commitHistory.focused = focusState.isFocused
-        if (
-            wasFocused &&
-                !focusState.isFocused &&
-                (commitHistory.composing || state.composition != null)
-        ) {
-            commitHistory.composing = false
-            state.revertUncommittedSearchText(
-                commitHistory.committedText,
-                commitHistory.committedSelection,
-            )
+    val revertOnBlur =
+        LocalListPaneFocusObserver.current.onFocusChanged { focusState ->
+            val wasFocused = commitHistory.focused
+            commitHistory.focused = focusState.isFocused
+            if (
+                wasFocused &&
+                    !focusState.isFocused &&
+                    (commitHistory.composing || state.composition != null)
+            ) {
+                commitHistory.composing = false
+                state.revertUncommittedSearchText(
+                    commitHistory.committedText,
+                    commitHistory.committedSelection,
+                )
+            }
         }
-    }
     if (leadingAction != null) {
         val hasText = state.text.isNotEmpty()
         WorkspaceSearchField(
@@ -193,6 +194,7 @@ fun WorkspaceSearchBackButton(
 ) {
     IconButton(
         onClick = onBack,
+        modifier = LocalListPaneFocusObserver.current,
     ) {
         // The same 20 dp back glyph as the top app bar's.
         Icon(
@@ -234,6 +236,7 @@ private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabl
     IconButton(
         onClick = onClear,
         enabled = enabled,
+        modifier = LocalListPaneFocusObserver.current,
     ) {
         Icon(
             painterResource(R.drawable.okou_ic_close),

@@ -43,21 +43,23 @@ internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
             }
     }
 
-    protected fun createRunControlsModel(history: ConversationHistoryModel): RunControlsModel =
-        compose.runOnUiThread {
-            owners
-                .testModel {
-                    RunControlsModel(
-                        fixture.service,
-                        RunControlOwners(),
-                        fixture.identity,
-                        history,
-                        { true },
-                        {},
-                    )
-                }
-                .also { it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add) }
-        }
+    protected fun createRunControlsModel(
+        history: ConversationHistoryModel,
+        service: RunControlService = fixture.service,
+    ): RunControlsModel = compose.runOnUiThread {
+        owners
+            .testModel {
+                RunControlsModel(
+                    service,
+                    RunControlOwners(),
+                    fixture.identity,
+                    history,
+                    { true },
+                    {},
+                )
+            }
+            .also { it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add) }
+    }
 
     protected fun openRoute(
         threadId: String = CHAT_PERSONAL,

@@ -214,7 +214,6 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h520dp")
     fun reopeningHubAndChangingSearchKeywordResetDirectoryScrollPosition() {
-        recreate()
         val fixture = installAndOpen(HUB, extraFiles = 20, awaitItem = { it.checklist.title })
         val deepRow = row("Launch reference 18")
         tag("artifact_list").performScrollToNode(deepRow)
