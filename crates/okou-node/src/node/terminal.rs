@@ -36,6 +36,7 @@ const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
 pub(super) struct Hub {
+    agents: agent::Agents,
     sessions: Arc<Mutex<BTreeMap<Uuid, Session>>>,
     changes: watch::Sender<()>,
     updates: Arc<super::context::UpdateWindow>,
@@ -217,8 +218,6 @@ impl Session {
             .ok_or(io::ErrorKind::ConnectionAborted)?;
         let sessions = Arc::downgrade(&hub.sessions);
         let changes = hub.changes.clone();
-        let cols = vt100::Parser::DEFAULT_COLS;
-        let rows = vt100::Parser::DEFAULT_ROWS;
         let shell = super::shell::terminal_shell();
         let mut cmd = std::process::Command::new(&shell);
         configure_titles(&mut cmd, &shell);
@@ -238,6 +237,35 @@ impl Session {
         } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
+        let (session, _task) = Self::spawn(
+            cmd,
+            controller,
+            changes.clone(),
+            Some(activity),
+            move || {
+                if let Some(sessions) = sessions.upgrade()
+                    && sessions
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&id)
+                        .is_some()
+                {
+                    changes.send_replace(());
+                }
+            },
+        )?;
+        Ok(session)
+    }
+
+    fn spawn(
+        cmd: std::process::Command,
+        controller: Uuid,
+        changes: watch::Sender<()>,
+        activity: Option<super::context::Activity>,
+        on_exit: impl FnOnce() + Send + 'static,
+    ) -> io::Result<(Self, tokio::task::JoinHandle<()>)> {
+        let cols = vt100::Parser::DEFAULT_COLS;
+        let rows = vt100::Parser::DEFAULT_ROWS;
         let (master, mut group) = spawn_pty(cmd, cols, rows)?;
         let state = Arc::new(Mutex::new(Screen {
             parser: vt100::Parser::new_with_callbacks(
@@ -246,7 +274,7 @@ impl Session {
                 0,
                 Title {
                     text: String::new(),
-                    changes: changes.clone(),
+                    changes,
                 },
             ),
             controller,
@@ -260,7 +288,7 @@ impl Session {
             input,
             stop: stop.clone(),
         };
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             let _activity = activity;
             let exited = {
                 let reader = read_pty(master.clone(), state.clone());
@@ -282,21 +310,30 @@ impl Session {
                     }
                 }
             };
-            if let Some(sessions) = sessions.upgrade()
-                && sessions
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&id)
-                    .is_some()
-            {
-                changes.send_replace(());
-            }
+            on_exit();
             stop.cancel();
             if !exited {
                 let _ = group.terminate_with(ProcessSignal::Hup, KILL_GRACE).await;
             }
         });
-        Ok(session)
+        Ok((session, task))
+    }
+
+    fn snapshot(&self, id: Uuid, viewer: Uuid) -> (View, Vec<u8>, u16, u16, bool) {
+        let screen = self.screen();
+        let (rows, cols) = screen.parser.screen().size();
+        (
+            View {
+                id,
+                needs_primary: screen.parser.screen().alternate_screen(),
+                events: screen.events.subscribe(),
+                stop: self.stop.clone(),
+            },
+            screen.parser.screen().state_formatted().into_bytes(),
+            cols.get(),
+            rows.get(),
+            screen.controller == viewer,
+        )
     }
 
     fn screen(&self) -> std::sync::MutexGuard<'_, Screen> {
@@ -389,6 +426,7 @@ impl Hub {
         directories: Arc<DirectoryBrowser>,
     ) -> Self {
         Self {
+            agents: agent::Agents::default(),
             sessions: Default::default(),
             changes: watch::channel(()).0,
             updates,
@@ -441,20 +479,7 @@ impl Hub {
             }
         };
         let session = sessions.get(&id).ok_or(io::ErrorKind::NotFound)?;
-        let screen = session.screen();
-        let (rows, cols) = screen.parser.screen().size();
-        Ok((
-            View {
-                id,
-                needs_primary: screen.parser.screen().alternate_screen(),
-                events: screen.events.subscribe(),
-                stop: session.stop.clone(),
-            },
-            screen.parser.screen().state_formatted().into_bytes(),
-            cols.get(),
-            rows.get(),
-            screen.controller == viewer,
-        ))
+        Ok(session.snapshot(id, viewer))
     }
     fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) {
         if let Some(session) = self.sessions().get(&id)
@@ -495,10 +520,16 @@ async fn next_event(view: &mut Option<View>) -> Option<Event> {
     let Some(view) = view else {
         return std::future::pending().await;
     };
-    tokio::select! {
-        biased;
-        event = view.events.recv() => event.ok(),
-        _ = view.stop.cancelled() => None,
+    view.next().await
+}
+
+impl View {
+    async fn next(&mut self) -> Option<Event> {
+        tokio::select! {
+            biased;
+            event = self.events.recv() => event.ok(),
+            _ = self.stop.cancelled() => None,
+        }
     }
 }
 

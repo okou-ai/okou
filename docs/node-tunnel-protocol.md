@@ -829,12 +829,18 @@ only from the verified, single-use grant. An ordinary terminal grant
 cannot select it by sending a different first frame.
 
 Use the same length and JSON framing. Send `list` for an `agents` response
-with installed agent names and managed sessions. Send `start` (agent, name,
-cwd), `attach` (name), or `resume` (name) to open a native viewer. A
-`snapshot` includes the name, a fresh viewer id, cols, and rows. Input is
-enabled directly, subject to the native exclusive attachment. Use that id
-for `input` and `resize`. The host discards requests for previous viewers.
-Output and sizes use the terminal encoding. Detaching or losing the stream
+with installed agent names and managed sessions. The first `list` subscribes
+the stream to full catalog updates on Core status and lifecycle events.
+Later `list` requests refresh the catalog. Clients never need to poll.
+
+Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
+viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
+name, cols and rows, followed by the visible grid and live terminal output.
+Viewers of one session share a single native attachment. Use the current
+viewer id for `input` and `resize`. The host discards stale ids and queues
+accepted inputs in arrival order. Keystrokes from different viewers can
+interleave. Resizes apply to all viewers. Output and sizes use the terminal
+encoding. Disconnecting the last viewer releases the native input lease and
 leaves the underlying agent running. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
 issuing any further mutation. Never replay keystrokes on reconnect.

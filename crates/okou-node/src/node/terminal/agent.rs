@@ -1,26 +1,32 @@
-//! A signed Agent stream owns only a transient viewer PTY. Herdr owns the
-//! long-lived PTY. Dropping the stream must release the kantutani input lease.
-use super::{KILL_GRACE, output, read_json, resize_pty, spawn_pty, write_json};
+//! One kantutani writer per local session. Each authorized stream gets its
+//! own subscription and input id, even when joining an existing writer.
+use super::{Event, Session, View, output, read_json, write_json};
 use crate::node::{
     agent_tools,
     context::NodeContext,
-    process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup},
+    process_group::{DropPolicy, ManagedProcessGroup, SessionSetup},
     shell::ShellEnv,
 };
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    fs::File,
-    io::{self, Read, Write},
-    num::NonZeroU16,
+    collections::BTreeMap,
+    io,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, Interest, unix::AsyncFd},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite},
+    sync::{Mutex, OnceCell, watch},
+    task::JoinHandle,
     time::timeout,
+};
+use tokio_util::{
+    codec::{FramedRead, LinesCodec},
+    task::AbortOnDropHandle,
 };
 use uuid::Uuid;
 
@@ -77,12 +83,17 @@ struct Tools {
 
 impl Tools {
     fn command(&self, action: &str) -> Command {
-        let mut cmd = Command::new(self.dir.join("kantutani"));
+        let mut cmd = self.helper("kantutani");
+        cmd.arg(action);
+        cmd
+    }
+
+    fn helper(&self, name: &str) -> Command {
+        let mut cmd = Command::new(self.dir.join(name));
         if let Some(vars) = &self.shell.vars {
             cmd.envs(vars);
         }
-        cmd.env("KANTUTANI_HC", self.dir.join("herdr-core"))
-            .arg(action);
+        cmd.env("KANTUTANI_HC", self.dir.join("herdr-core"));
         cmd
     }
 
@@ -138,57 +149,169 @@ async fn run(mut cmd: Command) -> io::Result<Value> {
     .await?
 }
 
-struct Viewer {
-    id: Uuid,
-    master: Arc<AsyncFd<File>>,
-    group: ManagedProcessGroup,
+// A notification only invalidates the catalog. Never send Core's raw
+// terminal metadata (including argv) to the browser. Coalesce bursts and
+// share one kantutani lookup across streams observing the same change.
+struct Monitor {
+    changes: watch::Receiver<Arc<OnceCell<Value>>>,
+    task: AbortOnDropHandle<()>,
 }
 
-impl Viewer {
-    async fn write(&self, mut bytes: &[u8]) -> io::Result<()> {
-        while !bytes.is_empty() {
-            let n = self
-                .master
-                .async_io(Interest::WRITABLE, |mut fd| fd.write(bytes))
-                .await?;
-            if n == 0 {
-                return Err(io::ErrorKind::WriteZero.into());
+impl Monitor {
+    fn start(tools: &Tools) -> io::Result<Self> {
+        let mut cmd = tools.helper("herdr-core");
+        cmd.args(["events", "--json"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut group =
+            ManagedProcessGroup::spawn(cmd, SessionSetup::NewSession, DropPolicy::KillGroup)?;
+        let stdout = group.take_stdout().ok_or(io::ErrorKind::BrokenPipe)?;
+        let mut lines = FramedRead::new(stdout, LinesCodec::new_with_max_length(32 * 1024 * 1024));
+        let (tx, changes) = watch::channel(Arc::new(OnceCell::new()));
+        let task = tokio::spawn(async move {
+            let _group = group;
+            while let Some(Ok(line)) = lines.next().await {
+                let Ok(event) = serde_json::from_str::<Value>(&line) else {
+                    break;
+                };
+                // The first snapshot closes the race with the initial list.
+                if event.get("terminals").is_some()
+                    || event.get("method").and_then(Value::as_str) == Some("missed")
+                    || matches!(
+                        event.pointer("/params/type").and_then(Value::as_str),
+                        Some(
+                            "created"
+                                | "finished"
+                                | "lost"
+                                | "restarted"
+                                | "removed"
+                                | "labels"
+                                | "status"
+                        )
+                    )
+                {
+                    tx.send_replace(Arc::new(OnceCell::new()));
+                }
             }
-            bytes = bytes.get(n..).ok_or(io::ErrorKind::InvalidData)?;
+        });
+        Ok(Self {
+            changes,
+            task: AbortOnDropHandle::new(task),
+        })
+    }
+}
+
+// This id stays inside the host. A stream must still present its own fresh
+// snapshot id before it can enqueue bytes or resize the shared attachment.
+const SHARED_WRITER: Uuid = Uuid::nil();
+
+struct Writer {
+    session: Weak<Session>,
+    task: JoinHandle<()>,
+}
+
+#[derive(Default)]
+pub(super) struct Agents {
+    writers: Mutex<BTreeMap<String, Writer>>,
+    monitor: std::sync::Mutex<Weak<Monitor>>,
+}
+
+impl Agents {
+    fn subscribe(&self, tools: &Tools) -> io::Result<Arc<Monitor>> {
+        let mut slot = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(monitor) = slot.upgrade()
+            && !monitor.task.is_finished()
+        {
+            return Ok(monitor);
         }
+        let monitor = Arc::new(Monitor::start(tools)?);
+        *slot = Arc::downgrade(&monitor);
+        Ok(monitor)
+    }
+
+    async fn attach(&self, tools: &Tools, name: &str) -> io::Result<Arc<Session>> {
+        let mut writers = self.writers.lock().await;
+        writers.retain(|_, w| !w.task.is_finished());
+        if let Some(writer) = writers.get_mut(name) {
+            if let Some(session) = writer.session.upgrade()
+                && !session.stop.is_cancelled()
+            {
+                return Ok(session);
+            }
+            // A concurrent last detach may still be releasing input.lock.
+            (&mut writer.task).await?;
+        }
+        let mut cmd = tools.command("attach");
+        cmd.arg("--").arg(name);
+        let (session, task) =
+            Session::spawn(cmd, SHARED_WRITER, watch::channel(()).0, None, || {})?;
+        let session = Arc::new(session);
+        writers.insert(
+            name.to_owned(),
+            Writer {
+                session: Arc::downgrade(&session),
+                task,
+            },
+        );
+        Ok(session)
+    }
+
+    async fn stop(&self, tools: &Tools, name: &str) -> io::Result<()> {
+        let mut writers = self.writers.lock().await;
+        if let Some(writer) = writers.get_mut(name) {
+            if let Some(session) = writer.session.upgrade() {
+                session.stop.cancel();
+            }
+            (&mut writer.task).await?;
+            writers.remove(name);
+        }
+        let mut cmd = tools.command("stop");
+        cmd.arg("--").arg(name);
+        run(cmd).await?;
         Ok(())
     }
 }
 
-async fn read(viewer: &Option<Viewer>, buf: &mut [u8]) -> io::Result<usize> {
-    let Some(viewer) = viewer else {
-        return std::future::pending().await;
-    };
-    match viewer
-        .master
-        .async_io(Interest::READABLE, |mut fd| fd.read(buf))
-        .await
-    {
-        Err(err) if err.raw_os_error() == Some(libc::EIO) => Ok(0),
-        result => result,
-    }
+struct Viewer {
+    session: Arc<Session>,
+    name: String,
+    view: View,
 }
 
-async fn detach(viewer: &mut Option<Viewer>) -> io::Result<()> {
-    if let Some(mut previous) = viewer.take() {
-        previous
-            .group
-            .terminate_with(ProcessSignal::Hup, KILL_GRACE)
-            .await?;
-    }
-    Ok(())
+async fn snapshot(
+    out: &mut (impl AsyncWrite + Unpin),
+    session: Arc<Session>,
+    name: String,
+) -> io::Result<Viewer> {
+    let id = Uuid::new_v4();
+    let (view, bytes, cols, rows, _) = session.snapshot(id, SHARED_WRITER);
+    write_json(
+        out,
+        &json!({"type":"snapshot","name":name,"id":id,"cols":cols,"rows":rows}),
+    )
+    .await?;
+    output(out, &bytes).await?;
+    Ok(Viewer {
+        session,
+        name,
+        view,
+    })
+}
+
+async fn next_event(viewer: &mut Option<Viewer>) -> Option<Event> {
+    let Some(current) = viewer else {
+        return std::future::pending().await;
+    };
+    current.view.next().await
 }
 
 async fn change_session(
     tools: &Tools,
     directories: &crate::directories::DirectoryBrowser,
+    agents: &Agents,
     request: Request,
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<(String, Arc<Session>)>> {
     let (name, action) = match request {
         Request::Start { name, agent, cwd } => {
             let dir = directories
@@ -205,9 +328,7 @@ async fn change_session(
         }
         Request::Attach { name } => (name, None),
         Request::Stop { name } => {
-            let mut cmd = tools.command("stop");
-            cmd.arg("--").arg(name);
-            run(cmd).await?;
+            agents.stop(tools, &name).await?;
             return Ok(None);
         }
         _ => return Err(io::ErrorKind::InvalidInput.into()),
@@ -216,7 +337,8 @@ async fn change_session(
         cmd.arg(&name);
         run(cmd).await?;
     }
-    Ok(Some(name))
+    let session = agents.attach(tools, &name).await?;
+    Ok(Some((name, session)))
 }
 
 pub(in crate::node) async fn serve(
@@ -231,17 +353,20 @@ pub(in crate::node) async fn serve(
         dir: agent_tools::tools().ok_or(io::ErrorKind::Unsupported)?,
         shell: ctx.shell_env().await,
     };
-    serve_tools(io, tools, &ctx.directories).await
+    serve_tools(io, tools, &ctx.directories, &ctx.terminals.agents).await
 }
 
 async fn serve_tools(
     io: impl AsyncRead + AsyncWrite + Unpin,
     tools: Tools,
     directories: &crate::directories::DirectoryBrowser,
+    agents: &Agents,
 ) -> io::Result<()> {
     let (mut reader, mut out) = tokio::io::split(io);
     let mut viewer: Option<Viewer> = None;
-    let mut buffer = [0; 8192];
+    let monitor = agents.subscribe(&tools)?;
+    let mut changes = monitor.changes.clone();
+    let mut watching = false;
     loop {
         // Keep a partially received frame alive while forwarding native output.
         let request = read_json::<Request>(&mut reader);
@@ -249,52 +374,64 @@ async fn serve_tools(
         let action = loop {
             tokio::select! {
                 request = &mut request => break request?,
-                n = read(&viewer, &mut buffer) => match n? {
-                    0 => {
-                        detach(&mut viewer).await?;
+                changed = changes.changed(), if watching => {
+                    changed.map_err(|_| io::ErrorKind::BrokenPipe)?;
+                    let pending = changes.borrow_and_update().clone();
+                    let catalog = pending.get_or_try_init(|| tools.list()).await?;
+                    write_json(&mut out, catalog).await?;
+                }
+                event = next_event(&mut viewer) => match event {
+                    Some(Event::Output { bytes, alternate }) => {
+                        if !alternate && viewer.as_ref().is_some_and(|v| v.view.needs_primary)
+                            && let Some(v) = viewer.take() {
+                            viewer = Some(snapshot(&mut out, v.session, v.name).await?);
+                        } else {
+                            output(&mut out, &bytes).await?;
+                        }
+                    }
+                    Some(Event::Size(cols, rows)) => write_json(&mut out, &json!({"type":"size","cols":cols,"rows":rows})).await?,
+                    Some(Event::Control(_)) => {}
+                    None => {
+                        viewer = None;
                         write_json(&mut out, &json!({"type":"detached"})).await?;
                     }
-                    count => output(&mut out, buffer.get(..count).ok_or(io::ErrorKind::InvalidData)?).await?,
-                },
+                }
             }
         };
         match action {
             Request::Input { id, data } => {
                 if let Some(current) = &viewer
-                    && current.id == id
+                    && current.view.id == id
                 {
-                    timeout(Duration::from_secs(5), current.write(data.as_bytes())).await??;
+                    // All viewers feed the same FIFO, without a control handoff.
+                    timeout(
+                        Duration::from_secs(5),
+                        current
+                            .session
+                            .input
+                            .send((SHARED_WRITER, data.into_bytes())),
+                    )
+                    .await?
+                    .map_err(|_| io::ErrorKind::BrokenPipe)?;
                 }
             }
             Request::Resize { id, cols, rows } => {
                 if let Some(current) = &viewer
-                    && current.id == id
-                    && let (Some(cols), Some(rows)) = (
-                        NonZeroU16::new(cols.clamp(2, 400)),
-                        NonZeroU16::new(rows.clamp(2, 160)),
-                    )
+                    && current.view.id == id
                 {
-                    resize_pty(&current.master, cols, rows)?;
-                    write_json(&mut out, &json!({"type":"size","cols":cols,"rows":rows})).await?;
+                    current.session.resize(SHARED_WRITER, cols, rows);
                 }
             }
-            Request::List => write_json(&mut out, &tools.list().await?).await?,
+            Request::List => {
+                watching = true;
+                changes.borrow_and_update();
+                write_json(&mut out, &tools.list().await?).await?;
+            }
             other => {
-                detach(&mut viewer).await?;
-                match change_session(&tools, directories, other).await {
-                    Ok(Some(name)) => {
-                        let mut cmd = tools.command("attach");
-                        cmd.arg("--").arg(&name);
-                        let cols = vt100::Parser::DEFAULT_COLS;
-                        let rows = vt100::Parser::DEFAULT_ROWS;
-                        let (master, group) = spawn_pty(cmd, cols, rows)?;
-                        let id = Uuid::new_v4();
-                        viewer = Some(Viewer { id, master, group });
-                        write_json(
-                            &mut out,
-                            &json!({"type":"snapshot","name":name,"id":id,"cols":cols,"rows":rows}),
-                        )
-                        .await?;
+                viewer = None;
+                match change_session(&tools, directories, agents, other).await {
+                    Ok(Some((name, session))) => {
+                        viewer = Some(snapshot(&mut out, session, name).await?);
                     }
                     Ok(None) => write_json(&mut out, &json!({"type":"stopped"})).await?,
                     Err(err) => {
@@ -302,6 +439,7 @@ async fn serve_tools(
                         write_json(&mut out, &json!({"type":"unavailable"})).await?;
                     }
                 }
+                changes.borrow_and_update();
                 write_json(&mut out, &tools.list().await?).await?;
             }
         }
@@ -357,6 +495,8 @@ case "$1" in
     *) exit 1 ;;
 esac"#,
         );
+        executable(&dir.join("herdr-core"), "#!/bin/sh\nkill -STOP $$\n");
+        let agents = Agents::default();
         let tools = Tools {
             dir: dir.to_owned(),
             shell: Arc::new(ShellEnv {
@@ -391,9 +531,134 @@ esac"#,
             assert!(screen.contains("received fresh"), "{screen}");
         };
         tokio::select! {
-            result = serve_tools(server,tools,&directories) => panic!("stream exited: {result:?}"),
+            result = serve_tools(server, tools, &directories, &agents) => panic!("stream exited: {result:?}"),
             result = timeout(Duration::from_secs(5),verify) => result.unwrap(),
         }
+    }
+
+    #[cfg(bundled_agent_tools)]
+    async fn send(client: &mut DuplexStream, view: &Value, text: &str) {
+        write_json(client, &json!({"type":"input","id":view["id"],"data":text}))
+            .await
+            .unwrap();
+    }
+
+    #[cfg(bundled_agent_tools)]
+    async fn wait_state(client: &mut DuplexStream, expected: &str) {
+        loop {
+            let list = receive(client, "agents").await;
+            if list["sessions"][0]["state"] == expected {
+                return;
+            }
+        }
+    }
+
+    #[cfg(bundled_agent_tools)]
+    #[tokio::test]
+    async fn two_viewers_share_output_input_and_status_without_requesting_refresh() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let dir = PathBuf::from(env!("OKOU_AGENT_TOOLS"));
+        executable(
+            &home.join("claude"),
+            r#"#!/bin/sh
+stty -echo
+echo "shared-ready"
+while read -r line; do
+    case "$line" in
+        block) printf '\033]7501;app=claude-code:state=blocked:kind=permission\007' ;;
+        allow) printf '\033]7501;app=claude-code:state=done\007' ;;
+        *) printf 'seen-%s\n' "$line" ;;
+    esac
+done
+"#,
+        );
+        let vars = std::collections::HashMap::from([
+            ("HOME".into(), home.to_string_lossy().into_owned()),
+            ("PATH".into(), format!("{}:/usr/bin:/bin", home.display())),
+            ("HC_SESSION".into(), "two-viewers".into()),
+            (
+                "KANTUTANI_HOME".into(),
+                home.join("data").to_string_lossy().into_owned(),
+            ),
+        ]);
+        let shell = Arc::new(ShellEnv {
+            program: "/bin/sh".into(),
+            vars: Some(vars.clone()),
+        });
+        let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let agents = Agents::default();
+        let serve_client = |stream| {
+            serve_tools(
+                stream,
+                Tools {
+                    dir: dir.clone(),
+                    shell: shell.clone(),
+                },
+                &directories,
+                &agents,
+            )
+        };
+        let (mut a, server_a) = tokio::io::duplex(65536);
+        let (mut b, server_b) = tokio::io::duplex(65536);
+        let (left, detached) = tokio::sync::oneshot::channel();
+        let verify = async {
+            write_json(&mut a, &json!({"type":"list"})).await.unwrap();
+            receive(&mut a, "agents").await;
+            write_json(
+                &mut a,
+                &json!({"type":"start","name":"pair","agent":"claude","cwd":"~"}),
+            )
+            .await
+            .unwrap();
+            let first = receive(&mut a, "snapshot").await;
+            displayed(&mut a, "shared-ready").await;
+            send(&mut a, &first, "early\r").await;
+            displayed(&mut a, "seen-early").await;
+            write_json(&mut b, &json!({"type":"list"})).await.unwrap();
+            receive(&mut b, "agents").await;
+            write_json(&mut b, &json!({"type":"attach","name":"pair"}))
+                .await
+                .unwrap();
+            let second = receive(&mut b, "snapshot").await;
+            assert_ne!(first["id"], second["id"]);
+            displayed(&mut b, "seen-early").await;
+            send(&mut a, &first, "left\r").await;
+            displayed(&mut b, "seen-left").await;
+            send(&mut b, &second, "right\r").await;
+            displayed(&mut a, "seen-right").await;
+            send(&mut a, &first, "block\r").await;
+            wait_state(&mut b, "blocked").await;
+            send(&mut b, &second, "allow\r").await;
+            wait_state(&mut a, "done").await;
+            drop(a);
+            detached.await.unwrap();
+            send(&mut b, &second, "alone\r").await;
+            displayed(&mut b, "seen-alone").await;
+            write_json(&mut b, &json!({"type":"stop","name":"pair"}))
+                .await
+                .unwrap();
+            receive(&mut b, "stopped").await;
+        };
+        let exercise = async {
+            tokio::select! {
+                result = serve_client(server_b) => panic!("second stream exited: {result:?}"),
+                _ = async {
+                    tokio::join!(async {
+                        let result = serve_client(server_a).await;
+                        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+                        left.send(()).unwrap();
+                    }, verify);
+                } => {}
+            }
+        };
+        let result = timeout(Duration::from_secs(15), exercise).await;
+        Command::new(dir.join("herdr-core"))
+            .envs(vars)
+            .args(["server", "stop"])
+            .output()
+            .unwrap();
+        result.unwrap();
     }
 
     // Exercise both release binaries without a vendor login or a user's Core.
@@ -425,6 +690,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
             vars: Some(vars.clone()),
         });
         let directories = crate::directories::DirectoryBrowser::new(home.to_owned());
+        let agents = Agents::default();
         let exercise = async {
             for first in [true, false] {
                 let (mut client, server) = tokio::io::duplex(65536);
@@ -482,7 +748,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                     }
                 };
                 tokio::select! {
-                    result=serve_tools(server,tools,&directories)=>panic!("stream exited: {result:?}"),
+                    result = serve_tools(server, tools, &directories, &agents)=>panic!("stream exited: {result:?}"),
                     ()=verify=>{},
                 }
             }
