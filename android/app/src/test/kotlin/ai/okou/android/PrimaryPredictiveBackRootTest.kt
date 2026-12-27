@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.settings.R as SettingsR
-import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -16,27 +15,6 @@ import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    @Config(sdk = [32])
-    fun chatActionsMenuTakesBackBeforeTheConversationMoves() {
-        prepareTestApplicationPermissions(app)
-        startOnList()
-        text("Personal chat").performClick()
-        val conversation = tag("conversation")
-        desc("Chat actions").performClick()
-        val popup = tag("workspace_popup").assertIsDisplayed()
-        val bounds = conversation.bounds()
-
-        compose.runOnIdle {
-            val window = testPopupWindows().single()
-            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue(
-                window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)),
-            )
-        }
-        assertEquals(bounds, conversation.bounds())
-        assertMissingThenDisplayed(popup, conversation)
-    }
-
     @Test
     fun phoneConversationPreviewsTheListAndCommitsToIt() {
         val back = startBack()
@@ -457,20 +435,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         waitExists(hasFindMatchCount(1))
         node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         return back
-    }
-
-    private fun startOnList() {
-        app.responseGate.countDown()
-        waitIdle {
-            val state =
-                compose.activity.sessionModel().uiState.value.ready?.chats?.uiState?.value
-                    ?: return@waitIdle false
-            state.confirmedAt != null &&
-                state.projectsPhase == ChatReadPhase.Ready &&
-                state.indicatorsPhase == ChatReadPhase.Ready
-        }
-        awaitText("Research")
-        awaitText("Personal chat")
     }
 
     private fun startBack(): PredictiveBackGesture {

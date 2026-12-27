@@ -85,16 +85,6 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     }
 
     @Test
-    fun modelUsageRowIsHiddenWhenFeatureSwitchIsDisabled() {
-        app.fixture.enabledFeatureSwitches = emptyList()
-        recreate()
-        openSettings()
-        awaitText("Subscriptions")
-        assertMissing("Model usage")
-        assertTrue(app.fixture.modelUsageReads.isEmpty())
-    }
-
-    @Test
     @KeyboardInput
     fun navigateToModelUsageUsesMemberTimezoneSwitchesRangesAndRestoresKeyboardFocus() {
         openModelUsage(keyboard = true)

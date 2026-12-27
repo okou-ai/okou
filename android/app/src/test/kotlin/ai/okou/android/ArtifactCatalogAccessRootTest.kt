@@ -354,8 +354,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 else -> respond(request)
             }
         }
-        openFilteredItem(fixture, "Files", fixture.video.title)
-        waitDesc("Play")
+        openCatalogVideo(fixture)
         waitMainIdle("initial poster request", 8_000) { reads.get() > 0 }
         openArtifactActions()
         clickAfter("View source conversation")

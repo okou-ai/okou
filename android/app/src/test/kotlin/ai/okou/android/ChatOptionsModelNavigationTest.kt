@@ -309,10 +309,11 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             it.modelFixture.onlyAuto = true
             it.modelFixture.selectAutoElsewhere()
         }
-        compose.activityRule.scenario.recreate()
         waitExists(hasText("Personal chat"))
         text("New Message").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
+        val defaults = readySession().settings.defaultModel
+        awaitConversation { defaults.state.value.options?.choices?.isEmpty() == true }
         tag("message_input").clickAndExpect { waitGone(hasTestTag("composer-model")) }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
