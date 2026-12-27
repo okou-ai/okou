@@ -328,10 +328,12 @@ queries.
   If so, reserve the height of the localized notice above
   the grid. Only display and announce the notice once the page confirms it.
   Follow the shared
-  [tabular data preview rules](#tabular-data-previews) (plus italic
-  `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
-  filter change, and Back precedence
-  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`).
+  [tabular data preview rules](#tabular-data-previews). Use `OnSurfaceVariant`
+  for italic `NULL` and `[BLOB, <size>]` labels. On Android, use `OnSurface`
+  for these labels while text is selected in the table. Restore the muted color
+  when selection clears. Scroll back to the top on sort or filter change.
+  Back follows the order
+  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`.
   Tapping `Table schema` opens the shared
   adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
   present) and restores focus to `Table schema` on dismiss. Include virtual

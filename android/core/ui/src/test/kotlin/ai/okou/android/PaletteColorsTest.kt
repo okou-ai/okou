@@ -85,6 +85,12 @@ class PaletteColorsTest {
                         )
                     }
                     check(
+                        "selected text on alternating table rows",
+                        colors.onSurface,
+                        highlight.compositeOver(okou.fillHover),
+                        4.5f,
+                    )
+                    check(
                         "selected composer text",
                         colors.onSurface,
                         highlight.compositeOver(okou.composerFill),

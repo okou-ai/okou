@@ -11,6 +11,7 @@ import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -192,6 +193,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
+    @Config(shadows = [NoOpMagnifierShadow::class])
     fun tableDetailRendersStickyHeaderNullBlobAndNumbers() {
         val db =
             createDatabase(
@@ -216,11 +218,23 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
         compose.text("items").assertIsDisplayed()
         compose.text("4 columns · 2 rows").assertIsDisplayed()
-        compose.text("Alpha").assertIsDisplayed()
+        val textCell = compose.text("Alpha").assertIsDisplayed()
         compose.text("9.5").assertIsDisplayed()
         compose.onAllNodesWithText("NULL").assertCountEquals(2)
-        compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
-        compose.text("[BLOB, $blobSize]").assertIsDisplayed()
+        val nullCell = compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
+        val blobCell = compose.text("[BLOB, $blobSize]").assertIsDisplayed()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        fun checkCellColors(secondary: Color) {
+            assertEquals(secondary, nullCell.textLayout().layoutInput.style.color)
+            assertEquals(secondary, blobCell.textLayout().layoutInput.style.color)
+            assertEquals(colors.onSurface, textCell.textLayout().layoutInput.style.color)
+        }
+        checkCellColors(colors.onSurfaceVariant)
+        val point = nullCell.textLayout().getBoundingBox(1).center
+        nullCell.performTouchInput { longClick(point) }
+        checkCellColors(colors.onSurface)
+        nullCell.performTouchInput { click(point) }
+        checkCellColors(colors.onSurfaceVariant)
     }
 
     @Test
