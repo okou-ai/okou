@@ -249,6 +249,9 @@ that stops being ready.
     draft if a refresh changes its reviewed content or reports it missing
     before dispatch. Even if a later refresh restores the original content,
     the user must confirm the draft again.
+    If a read before submission or during Google approval loses access, hide
+    the draft details and summary and clear its selection. Keep any action
+    already started on another device pending until its outcome is confirmed.
     For both actions, count each draft once. Include confirmations received
     while later drafts are in progress. If another device completes Gmail
     approval, count the result even when a card or detail refresh arrives

@@ -209,6 +209,7 @@ class MailDraftModel(
 
     private class WriteAttempt(val action: Write, val batchId: String?) {
         var approved = true
+        var approvedElsewhere = false
         var outlookDeleteAcknowledged = false
         val unconfirmedError: Error
             get() = if (action == Write.Send) Error.SendUnconfirmed else Error.DeleteUnconfirmed
@@ -1531,7 +1532,7 @@ class MailDraftModel(
                 else -> false
             }
         if (!accepted) return false
-        if (awaitingAnswer) trackPendingWrite(id)
+        if (awaitingAnswer) trackPendingWrite(id).approvedElsewhere = true
         if (status != MailDraftStatus.SENDING && !trashing) unconfirmedWrites.remove(id)
         if (!trashing) write.observedStatus = status
         return true
@@ -1914,7 +1915,7 @@ class MailDraftModel(
                     applyDraft(id, draft)
                     if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
                 },
-                onFailure = { readFailure(id, it) },
+                onFailure = { readFailure(id, it, fromDetailRead = true) },
                 onFinish = {
                     if (draftReads.remove(id, this)) {
                         clearChecking(id)
@@ -2212,13 +2213,21 @@ class MailDraftModel(
         }
     }
 
-    private fun readFailure(id: String, error: ApiFailure, fromGmailRead: Boolean = false) {
+    private fun invalidateDeniedRead(
+        id: String,
+        error: ApiFailure,
+        fromDetailRead: Boolean = false,
+    ): Boolean {
         val unavailable = error.isMailDraftUnavailable()
-        if (unavailable || error.isWorkspaceSessionFailure()) {
-            // A resync can start a refresh while Gmail read approval is in flight.
-            if (fromGmailRead) draftReads[id]?.request?.cancel() else cancelGmailRead(id)
-            invalidateDraftReads(id, unavailable)
-        } else {
+        if (!unavailable && !error.isWorkspaceSessionFailure()) return false
+        // A detail load and a preflight or approval read can overlap. Retire the other reader.
+        if (fromDetailRead) cancelGmailRead(id) else draftReads[id]?.request?.cancel()
+        invalidateDraftReads(id, unavailable)
+        return true
+    }
+
+    private fun readFailure(id: String, error: ApiFailure, fromDetailRead: Boolean = false) {
+        if (!invalidateDeniedRead(id, error, fromDetailRead)) {
             val unconfirmedError = unconfirmedReadError(id)
             if (unconfirmedError != null) {
                 updateAllBatchMemberReviews(id) { it.copy(error = unconfirmedError) }
@@ -2233,6 +2242,19 @@ class MailDraftModel(
             updateFailedDraft(id) { it.copy(error = reason, unavailable = false) }
         }
         report(error)
+    }
+
+    // A preflight or approval refresh can lose read access. A rejected POST alone cannot
+    // establish that. A late approval read also cannot reject a write started on another device.
+    private fun handleBatchReadFailure(
+        id: String,
+        write: WriteAttempt,
+        error: ApiFailure,
+    ): Boolean {
+        if (!write.approvedElsewhere && hasDispatchedWrite(id)) return false
+        val denied = invalidateDeniedRead(id, error)
+        if (denied && !write.approvedElsewhere) write.receipt = BatchOutcome.Failed
+        return denied || write.approvedElsewhere
     }
 
     private inline fun updateFailedDraft(id: String, change: (Entry) -> Entry) {
@@ -2277,7 +2299,7 @@ class MailDraftModel(
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
                     gmailReads.remove(id, read)
-                    readFailure(id, error, fromGmailRead = true)
+                    readFailure(id, error)
                 }
             }
         read = GmailRead(draft, job)
@@ -2444,9 +2466,10 @@ class MailDraftModel(
                             } catch (error: ApiFailure) {
                                 currentCoroutineContext().ensureActive()
                                 authFailed = error.isAuthorizationLostFailure()
+                                val handled = handleBatchReadFailure(id, write, error)
                                 report(error)
                                 when {
-                                    write.observedStatus != null -> {
+                                    handled || write.observedStatus != null -> {
                                         rateLimited = error.isMailRateLimited()
                                         null
                                     }
@@ -2832,12 +2855,12 @@ class MailDraftModel(
                         }
                     } catch (error: ApiFailure) {
                         currentCoroutineContext().ensureActive()
+                        authStopped = error.isAuthorizationLostFailure()
                         when {
-                            write.observedStatus != null -> {
+                            handleBatchReadFailure(id, write, error) ||
+                                write.observedStatus != null -> {
                                 rateLimited = error.isMailRateLimited()
-                                authStopped = error.isAuthorizationLostFailure()
                                 stopLoop = rateLimited || authStopped
-                                report(error)
                             }
                             error.isMailRateLimited() -> {
                                 unconfirmedWrites.remove(id)
@@ -2847,13 +2870,11 @@ class MailDraftModel(
                                 rateLimited = true
                                 stopLoop = true
                             }
-                            error.isAuthorizationLostFailure() -> {
+                            authStopped -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
                                 write.receipt = BatchOutcome.Failed
-                                authStopped = true
-                                report(error)
                                 stopLoop = true
                             }
                             (if (summary.gmailReview != null)
@@ -2865,8 +2886,8 @@ class MailDraftModel(
                                 write.receipt = BatchOutcome.Failed
                                 refreshIds += id
                             }
-                            else -> report(error)
                         }
+                        report(error)
                     } finally {
                         finishWrite(id, allowPendingRefresh = allowPendingRefresh)
                     }
