@@ -283,8 +283,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         compose.setOkouContent {
             ComposerVoiceTray(
                 tray =
-                    VoiceTray(
-                        VoiceTrayPhase.Recording,
+                    VoiceTray.Recording(
+                        remember { VoiceWaveform() },
                         canSend = canSend.value,
                         canTranscribe = false,
                         live = false,

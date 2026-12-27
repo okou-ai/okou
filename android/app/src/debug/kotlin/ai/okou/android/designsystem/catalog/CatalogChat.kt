@@ -18,7 +18,7 @@ import ai.okou.android.chat.ComposerWorkflowState
 import ai.okou.android.chat.ConversationGreeting
 import ai.okou.android.chat.OkouComposerSurface
 import ai.okou.android.chat.VoiceTray
-import ai.okou.android.chat.VoiceTrayPhase
+import ai.okou.android.chat.VoiceWaveform
 import ai.okou.android.chat.candidates
 import ai.okou.android.chat.okouComposerSurface
 import ai.okou.android.core.ui.R as UiR
@@ -256,14 +256,15 @@ private fun WorkflowSample() {
 /** Compare the recording actions in the same composer, without starting the microphone. */
 @Composable
 private fun DictationSample() {
-    val levels = remember {
-        List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f }
+    val waveform = remember {
+        VoiceWaveform(
+            List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f },
+        )
     }
-    val recording =
-        VoiceTray(VoiceTrayPhase.Recording, levels = levels, canSend = true, live = false)
+    val recording = VoiceTray.Recording(waveform, canSend = true, live = false)
     VoiceTraySample(recording)
     CatalogSampleLabel("Becoming text")
-    VoiceTraySample(VoiceTray(VoiceTrayPhase.Converting))
+    VoiceTraySample(VoiceTray.Converting)
     CatalogSampleLabel("Voice only · Send recording")
     VoiceTraySample(recording.copy(canTranscribe = false))
     CatalogSampleLabel("Voice only · Save draft")

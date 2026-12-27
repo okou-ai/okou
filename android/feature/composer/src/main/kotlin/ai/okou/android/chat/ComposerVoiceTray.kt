@@ -34,22 +34,31 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 
-enum class VoiceTrayPhase {
-    Recording,
-    Converting,
-    Sending,
+/** Everything the tray draws, so a catalog page can show it without a microphone. */
+sealed interface VoiceTray {
+    data class Recording(
+        val waveform: VoiceWaveform,
+        val canSend: Boolean,
+        val canTranscribe: Boolean = true,
+        val live: Boolean = true,
+    ) : VoiceTray
+
+    data object Converting : VoiceTray
+
+    data object Sending : VoiceTray
 }
 
-/** Everything the tray draws, so a catalog page can show it without a microphone. */
-data class VoiceTray(
-    val phase: VoiceTrayPhase,
-    val levels: List<Float> = emptyList(),
-    val lastSampleNanos: Long = 0L,
-    /** The recording may go out as a voice message, rather than only become text. */
-    val canSend: Boolean = false,
-    val canTranscribe: Boolean = true,
-    val live: Boolean = true,
-)
+@Composable
+internal fun RecordingWaveform(waveform: VoiceWaveform, modifier: Modifier, live: Boolean = true) {
+    val samples = waveform.samples
+    OkouLiveWaveform(
+        samples.levels,
+        samples.lastSampleNanos,
+        VoiceLevelMillis,
+        modifier,
+        isLive = live,
+    )
+}
 
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
@@ -67,7 +76,6 @@ fun ComposerVoiceTray(
     enabled: Boolean = true,
 ) {
     val okou = LocalOkouColors.current
-    val recording = tray.phase == VoiceTrayPhase.Recording
     Row(
         modifier
             .fillMaxWidth()
@@ -79,7 +87,7 @@ fun ComposerVoiceTray(
         IconButton(
             onClick = onDiscard,
             // The recording is already on its way; there is nothing left to throw away.
-            enabled = enabled && recording,
+            enabled = enabled && tray is VoiceTray.Recording,
             colors =
                 IconButtonDefaults.iconButtonColors(
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -92,13 +100,11 @@ fun ComposerVoiceTray(
                 Modifier.size(OkouIconSize.toolbar),
             )
         }
-        if (recording) {
-            OkouLiveWaveform(
-                tray.levels,
-                tray.lastSampleNanos,
-                VoiceLevelMillis,
+        if (tray is VoiceTray.Recording) {
+            RecordingWaveform(
+                tray.waveform,
                 Modifier.weight(1f).height(OkouControl.waveformHeight),
-                isLive = tray.live,
+                live = tray.live,
             )
             if (tray.canSend || !tray.canTranscribe) {
                 WithButtonFocusOutline(
@@ -146,7 +152,7 @@ fun ComposerVoiceTray(
             )
             Text(
                 stringResource(
-                    if (tray.phase == VoiceTrayPhase.Converting) R.string.voice_converting
+                    if (tray == VoiceTray.Converting) R.string.voice_converting
                     else R.string.voice_uploading,
                 ),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
