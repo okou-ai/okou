@@ -105,6 +105,10 @@ discard on Back and hub navigation; saving locks exit.
   draft and ask again if saving would still disconnect accounts. An identical
   refresh leaves the save in progress. Once the update has been sent, wait
   for its response even if a refresh already shows the new values.
+  When the directory refreshes, use the updated route and access settings
+  when reopening the editor from the current or a cached detail screen.
+  If the detail request reports that the connector is unavailable, keep
+  editing, sharing, and deletion disabled until detail access is restored.
   After saving, refresh the account overview and detail status. Failed creation shows
   `Couldn’t create this custom connector. Your draft is kept.`; failed edits show
   `Couldn’t save. Your changes are kept.`. Successful creation inserts the

@@ -856,6 +856,57 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
         }
 
     @Test
+    fun directoryRefreshKeepsReopenedAndCachedEditorsOnTheConfirmedRoute() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            suspend fun changeRoute(route: String) {
+                fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
+                    it.copy(prefixTemplates = listOf(route))
+                }
+                model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+                model.await { it.userCustomByTarget?.get(target)?.prefixTemplates == listOf(route) }
+            }
+
+            val updated = "https://shared.example.com/v2"
+            changeRoute(updated)
+            val reopened = model.openEditSession(CUSTOM_HTTP_ID)
+            assertEquals(updated, reopened.prefixesRaw.text.toString())
+            model.closeCustomEditor()
+
+            model.select(null)
+            val latest = "https://shared.example.com/v3"
+            changeRoute(latest)
+            model.select(target)
+            // Reopen from the cached detail before the next detail read can finish.
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            assertEquals(latest, session.prefixesRaw.text.toString())
+            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor == null }
+            val write = fixture.customUpdateWrites.single().second
+            assertEquals(
+                latest,
+                write["prefixTemplates"]!!.jsonArray.single().jsonPrimitive.content,
+            )
+        }
+
+    @Test
+    fun unavailableDetailBlocksActionsEvenWhenTheDirectoryStillListsTheOwner() =
+        withCustomModel(httpConnector(accessMode = "viewer")) { fixture, model ->
+            model.setOpen(true, loadBrowse = false)
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            model.invalidateTarget(target)
+            val denied = model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
+            assertTrue(denied.userCustomByTarget?.get(target)?.access?.owner == true)
+            assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
+            assertFalse(
+                model.shareCustomConnector(CUSTOM_HTTP_ID, AccessMode.Viewer, AccessMode.Private),
+            )
+            assertFalse(model.deleteCustomConnector(CUSTOM_HTTP_ID))
+        }
+
+    @Test
     fun detailRouteChangeBeforeConfirmedOAuthDispatchKeepsDraftForRetry() =
         withCustomModel(oauthHttpConnector()) { fixture, model ->
             model.setOpen(true, loadBrowse = false)
