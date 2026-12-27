@@ -1,5 +1,6 @@
 import CCState
 import ChatData
+import ChatDomain
 import Foundation
 
 /// Confirmed Project names, membership operations and native list disclosure for one workspace.
@@ -68,7 +69,8 @@ final class ChatProjectStore {
   private var restoredSnapshot = false
   private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
   private enum Operation: Equatable {
-    case create(name: String, threadID: String?, folder: ChatProjectFolder?)
+    // Creation receipts distinguish canonically equivalent names with different UTF-8 bytes.
+    case create(nameUTF8: Data, threadID: String?, folder: ChatProjectFolder?)
     case rename(String)
     case archive(Bool)
     case delete
@@ -263,10 +265,11 @@ final class ChatProjectStore {
   func create(name: String, fromThreadID: String? = nil, folder: ChatProjectFolder? = nil) async
     -> ChatProject?
   {
-    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = name.trimmingCharacters(in: .ecmaScriptWhitespace)
     guard !name.isEmpty, name.utf16.count <= 120 else { return nil }
     return await mutate(
-      key: "create", payload: .create(name: name, threadID: fromThreadID, folder: folder),
+      key: "create",
+      payload: .create(nameUTF8: Data(name.utf8), threadID: fromThreadID, folder: folder),
       body: { [service] eventID in
         try await service.create(
           name: name, eventID: eventID, fromThreadID: fromThreadID, folder: folder)

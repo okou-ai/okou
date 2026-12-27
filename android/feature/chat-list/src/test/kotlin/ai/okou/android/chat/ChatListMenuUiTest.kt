@@ -633,7 +633,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
     @Test
     fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
-        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
         val computer =
             ProjectComputer(
                 "studio",

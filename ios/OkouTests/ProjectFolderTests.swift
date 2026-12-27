@@ -104,6 +104,8 @@ final class ProjectFolderTests: XCTestCase {
       XCTAssertNil(ChatProjectFolder(connectionID: host, path: path))
     }
     var draft = ProjectCreationDraft()
+    draft.name = "\u{FEFF}"
+    XCTAssertFalse(draft.canCreate)
     let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/Users/you/Atlas"))
     draft.select(folder, on: "Mac", home: "/Users/you")
     XCTAssertEqual(draft.displayPath, "~/Atlas")
@@ -223,15 +225,16 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertTrue(after.shared.isEmpty)
   }
 
-  func testAnExplicitRetryUsesTheSameIDOnlyForTheSameConnectionAndPath() async throws {
-    let ids = ProjectAttempts()
+  func testAnExplicitRetryUsesTheSameIDOnlyForTheSameSubmittedNameAndFolder() async throws {
+    let attempts = ProjectAttempts()
     let fixture = workspaceStoreFixture { request in
       guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
         throw URLError(.unsupportedURL)
       }
       let fields = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
       let id = try XCTUnwrap(fields["id"])
-      ids.value.withLock { $0.append(id) }
+      let name = try XCTUnwrap(fields["name"])
+      attempts.value.withLock { $0.append((id, Data(name.utf8))) }
       return .init(status: 400, body: #"{"error":{"message":"Rejected"}}"#)
     }
     let workspace = fixture.workspace()
@@ -240,17 +243,23 @@ final class ProjectFolderTests: XCTestCase {
     let first = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/one"))
     let other = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/two"))
     let switched = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: "/two"))
-    for folder in [first, first, other, switched] {
-      let result = await workspace.projects.create(name: "Design", folder: folder)
+    let decomposed = "Cafe\u{301}"
+    for (name, folder) in [
+      ("\u{FEFF}Café ", first), ("Café", first), (decomposed, first),
+      (decomposed, other), (decomposed, switched)
+    ] {
+      let result = await workspace.projects.create(name: name, folder: folder)
       XCTAssertNil(result)
     }
-    let writes = ids.value.withLock { $0 }
-    XCTAssertEqual(writes.count, 4)
-    XCTAssertEqual(writes.first, writes.dropFirst().first)
-    XCTAssertEqual(Set(writes).count, 3)
+    let writes = attempts.value.withLock { $0 }
+    let expectedNames = ["Café", "Café", decomposed, decomposed, decomposed]
+    XCTAssertEqual(writes.map(\.name), expectedNames.map { Data($0.utf8) })
+    let ids = writes.map(\.id)
+    XCTAssertEqual(ids.first, ids.dropFirst().first)
+    XCTAssertEqual(Set(ids).count, 4)
   }
 }
 
 private final class ProjectAttempts: Sendable {
-  let value = Mutex<[String]>([])
+  let value = Mutex<[(id: String, name: Data)]>([])
 }

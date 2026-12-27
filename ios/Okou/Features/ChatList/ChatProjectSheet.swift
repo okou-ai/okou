@@ -16,7 +16,7 @@ struct ProjectCreationDraft {
   private(set) var computerName = ""
   private(set) var displayPath = ""
   private(set) var revoked = false
-  var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+  var trimmed: String { name.trimmingCharacters(in: .ecmaScriptWhitespace) }
   var dirty: Bool { !trimmed.isEmpty || folder != nil }
   var canCreate: Bool { !trimmed.isEmpty && trimmed.utf16.count <= 120 && !revoked }
 

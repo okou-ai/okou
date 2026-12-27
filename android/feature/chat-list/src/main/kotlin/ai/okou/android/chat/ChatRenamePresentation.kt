@@ -87,21 +87,25 @@ internal class RenameEditor(initialName: String) {
 class WorkspaceNameField(
     initialName: String = "",
     initialSelection: TextRange = TextRange(initialName.length),
+    private val normalize: (String) -> String = ::normalizedRenameName,
 ) {
     val input = TextFieldState(initialText = initialName, initialSelection = initialSelection)
+    val normalizedName: String
+        get() = normalize(input.text.toString())
+
     var focusedSelection: TextRange = input.selection
     var overlongSubmission by mutableStateOf<String?>(null)
         private set
 
     fun submitProjectName(): String? {
-        val name = input.text.toString().trim()
+        val name = normalizedName
         overlongSubmission = name.takeIf { it.length > ProjectNameLimit }
         return name.takeIf { it.length in 1..ProjectNameLimit }
     }
 
     internal fun clearLengthErrorOnEdit() {
         val rejected = overlongSubmission ?: return
-        if (normalizedRenameName(input.text) != rejected) overlongSubmission = null
+        if (normalizedName != rejected) overlongSubmission = null
     }
 }
 
@@ -113,7 +117,7 @@ class ProjectCreationEditor(
     initialFolder: ProjectFolder? = null,
     initiallyRevoked: Boolean = false,
 ) {
-    val field = WorkspaceNameField(initialName, initialSelection)
+    val field = WorkspaceNameField(initialName, initialSelection, String::trimJsWhitespace)
     var folder by mutableStateOf(initialFolder)
         private set
 
@@ -128,7 +132,7 @@ class ProjectCreationEditor(
         folder = choice
         revoked = false
         browser = null
-        if (choice != null && field.input.text.isBlank()) {
+        if (choice != null && field.normalizedName.isEmpty()) {
             val name =
                 choice.path.substringAfterLast('/').take(ProjectNameLimit).dropLastWhile {
                     it.isHighSurrogate()
@@ -196,7 +200,7 @@ class WorkspaceNamePresentation : ViewModel() {
                 editor.fromThreadId == creation.fromThreadId &&
                 editor.folder?.connectionId == creation.connectionId &&
                 editor.folder?.path == creation.path &&
-                normalizedRenameName(editor.field.input.text) == creation.name
+                editor.field.normalizedName == creation.name
         val projectId =
             creation.id.takeIf { id ->
                 matches && chats.uiState.value.projects.any { it.id == id }

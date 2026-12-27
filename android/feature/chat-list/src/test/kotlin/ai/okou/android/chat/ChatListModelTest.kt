@@ -1913,7 +1913,8 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
                     folder.copy(path = "/b", connectionId = "second"),
                     null,
                 )) {
-                settleAfter { model.createProject(" Notes ", CHAT_PERSONAL, choice) }
+                val name = if (writes.isEmpty()) "\uFEFFNotes " else " Notes "
+                settleAfter { model.createProject(name, CHAT_PERSONAL, choice) }
                 assertEquals(CreatePhase.Unconfirmed, model.state.projectList.creation?.phase)
             }
             assertEquals(5, writes.size)

@@ -187,10 +187,7 @@ internal fun RenameProjectDialog(
 }
 
 internal fun projectNameError(field: WorkspaceNameField): RenameFieldError? =
-    if (
-        field.overlongSubmission != null &&
-            field.overlongSubmission == normalizedRenameName(field.input.text)
-    )
+    if (field.overlongSubmission != null && field.overlongSubmission == field.normalizedName)
         RenameFieldError.TooLong
     else null
 

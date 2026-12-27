@@ -74,7 +74,7 @@ internal fun CreateProjectDialog(
     computers: ProjectComputers? = null,
     sourceTitle: String? = null,
     draftOnly: Boolean = false,
-    changed: Boolean = editor.folder != null || editor.field.input.text.isNotBlank(),
+    changed: Boolean = editor.folder != null || editor.field.normalizedName.isNotEmpty(),
     create: (String) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -156,7 +156,7 @@ private fun projectForm(
     dismiss: () -> Unit,
 ): EditorPage {
     val field = editor.field
-    val confirmEnabled = canSubmit && !busy && field.input.text.isNotBlank()
+    val confirmEnabled = canSubmit && !busy && field.normalizedName.isNotEmpty()
     val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
     val idle =
         stringResource(

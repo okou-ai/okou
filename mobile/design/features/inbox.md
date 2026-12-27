@@ -457,7 +457,8 @@ silent while preserving in-memory state.
   [mixed form](../shared/components.md#mixed-form-sheets) with `Project name`
   and an optional `Computer folder` row. Android uses the adaptive panel and iOS
   uses an inset-grouped sheet. Opening the form requires no computer access.
-  Trim the name and require 1–120 UTF-16 code units.
+  Trim the name using the API's ECMAScript whitespace rules and require
+  1–120 UTF-16 code units.
   - Open the folder row to search accessible personal and shared computers.
     Show offline computers disabled. Use the computer's file service without
     enabling Agent access. Start at its home directory (`~`) or reopen the
@@ -486,6 +487,7 @@ silent while preserving in-memory state.
     folder with access or clears it. Submit the computer and absolute path
     together, or omit both. Preserve the draft on failure. Reuse a pending
     creation ID only for the same trimmed name, source chat and binding.
+    Compare the submitted name by its UTF-8 bytes without Unicode normalization.
   - Android shows `Creating…` / `Checking…`. Standalone success switches to
     `Chats`, expands the new Project, scrolls to it and restores keyboard focus
     to its header. On iOS the new Project joins the list expanded.

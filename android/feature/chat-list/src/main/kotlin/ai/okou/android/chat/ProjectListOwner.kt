@@ -418,7 +418,7 @@ internal class ProjectListOwner(
     ) {
         if (!current()) return
         val phase = state.creation?.phase
-        val name = input.trim()
+        val name = input.trimJsWhitespace()
         if (
             phase?.inProgress == true ||
                 phase == ProjectCreatePhase.Confirmed ||
