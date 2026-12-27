@@ -91,9 +91,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         var ready by mutableStateOf(false)
         var mode by mutableStateOf(InputMode.Touch)
         val returns = DirectoryReturnFocus()
-        val input = testInputModeManager({ mode })
         compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides input) {
+            FocusReturnTestContent(mode) {
                 val position = rememberLazyListState()
                 val row = remember { FocusRequester() }
                 val fallback = remember { FocusRequester() }
@@ -131,7 +130,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             }
         }
 
+        val anchor = text("Anchor")
         for ((openMode, readyMode) in focusReturnModes) {
+            anchor.focus(assertSuccess = false).assertIsFocused()
             updateAndSettle {
                 ready = false
                 mode = openMode
@@ -150,6 +151,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 row.assertIsNotFocused()
                 updateAndSettle { mode = InputMode.Keyboard }
                 row.assertIsNotFocused()
+                anchor.assertIsFocused()
             }
         }
     }

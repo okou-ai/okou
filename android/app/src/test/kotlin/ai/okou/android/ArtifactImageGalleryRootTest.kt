@@ -299,7 +299,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         setSourceHidden(25, false)
         awaitText("View source conversation")
         closeArtifactActions()
-        node(image).assertIsFocused()
+        node(actions).assertIsFocused()
+        node(image).focus().assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
 

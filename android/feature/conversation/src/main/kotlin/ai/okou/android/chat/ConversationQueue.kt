@@ -198,13 +198,14 @@ private fun ConversationQueue(
             titleFocus.restoreFocusIfKeyboard(input)
             return@LaunchedEffect
         }
-        focused = null
         val nextIndex = previous.adjacentIndexIn(entries)
         val nextId = entries[nextIndex].message.id
         if (position.layoutInfo.visibleItemsInfo.none { it.key == nextId }) {
             position.scrollToItem(nextIndex)
         }
         val nextFocus = snapshotFlow { requesters[nextId] }.filterNotNull().first()
+        if (focused !== previous) return@LaunchedEffect
+        focused = null
         if (!nextFocus.restoreFocusIfKeyboard(input)) {
             titleFocus.restoreFocusIfKeyboard(input)
         }

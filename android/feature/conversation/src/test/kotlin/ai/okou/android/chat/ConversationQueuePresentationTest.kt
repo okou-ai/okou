@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.State
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -135,6 +137,25 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun touchRemovalDoesNotTransferFocusOrReplayItOnTheNextRefresh() =
+        withTouchMode(false) {
+            var mode by mutableStateOf(InputMode.Keyboard)
+            val entries = mutableStateOf(queueEntries(4))
+            showQueue(entries, input = testInputModeManager({ mode }))
+            queueItem(1).focus(assertSuccess = false).assertIsFocused()
+            compose.runOnIdle {
+                mode = InputMode.Touch
+                entries.value = entries.value.filterNot { it.message.id == "queued-1" }
+            }
+            queueItem(2).assertIsDisplayed().assertIsNotFocused()
+            compose.runOnIdle {
+                mode = InputMode.Keyboard
+                entries.value = entries.value.dropLast(1)
+            }
+            queueItem(2).assertIsDisplayed().assertIsNotFocused()
+        }
+
+    @Test
     fun skipFeedbackKeepsKeyboardFocusOnTheQueueRow() =
         withTouchMode(false) {
             val feedback = SnackbarHostState()
@@ -162,10 +183,12 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     private fun showQueue(
         entries: State<List<ConversationMessage>>,
         feedback: SnackbarHostState? = null,
+        input: InputModeManager? = null,
     ) = compose.setContent {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         CompositionLocalProvider(
+            LocalInputModeManager provides (input ?: LocalInputModeManager.current),
             LocalWindowInfo provides
                 object : WindowInfo by window {
                     override val containerSize: IntSize

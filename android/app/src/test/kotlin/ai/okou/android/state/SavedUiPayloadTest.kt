@@ -229,14 +229,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 previewOffsetPx = 72,
                 expanded = true,
             )
-        val capturedFindMaps = mutableListOf<Map<*, *>>()
-        withParcel(
-            rememberState = { rememberConversationFindHost() to rememberConversationCodeVisit() },
-            transform = { saved ->
-                if (saved is Map<*, *> && "threadId" in saved) capturedFindMaps += saved
-                saved
-            },
-        ) {
+        withParcel({ rememberConversationFindHost() to rememberConversationCodeVisit() }) {
             mutate { (host, codeState) ->
                 host.visit =
                     findVisit(
@@ -298,9 +291,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                     )
                 host.visit =
                     findVisit(conversationFindTarget).also {
-                        it.returnFocus.returningFrom(
-                            "touch-return",
-                        )
+                        it.returnFocus.returningFrom("result")
                     }
             }
             restore { (host, _) ->
@@ -308,9 +299,10 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertFalse(find.focusOnEntry)
                 assertFalse(find.restoreActionsFocus)
                 assertNull(find.focusedResult)
-                val touchReturn = checkNotNull(find.returnFocus.pending)
-                assertEquals("touch-return", touchReturn.rowKey)
-                assertFalse("returnByKeyboard" in capturedFindMaps.last())
+                val pending = checkNotNull(find.returnFocus.pending)
+                assertEquals("result", pending.rowKey)
+                assertNull(pending.previousIndex)
+                assertNull(pending.rowOffset)
                 val t = checkNotNull(find.target)
                 assertEquals("run", t.id)
                 assertEquals("block", t.markdownBlockPath)
