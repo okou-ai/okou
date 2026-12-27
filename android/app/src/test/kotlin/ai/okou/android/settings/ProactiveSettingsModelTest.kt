@@ -76,6 +76,7 @@ private suspend fun TestScope.withControlledReads(
     beforeRead: suspend () -> String,
     identity: WorkspaceIdentity =
         WorkspaceIdentity("https://example.test", "member", "session", "workspace"),
+    cache: WorkspaceSettingsCache? = null,
     block: suspend (ProactiveSettingsModel) -> Unit,
 ) {
     ApiTransport(
@@ -90,7 +91,7 @@ private suspend fun TestScope.withControlledReads(
                     this,
                     ProactivePreferencesService(transport),
                     identity,
-                    cache = null,
+                    cache,
                     authorized = { true },
                     onSessionFailure = { throw it },
                     notice = {},
@@ -1126,6 +1127,54 @@ class ProactiveFeedAccessTest {
     @Test
     fun denialOfTheDispatchedTrailingReadRevokesTheSave() =
         checkQueuedRefresh(200, keepSave = false)
+
+    @Test
+    fun feedDispatchedAfterASaveRevokesItEvenIfTheRefreshStartedEarlier() =
+        withProactive { api, fixture ->
+            val file = temporary.newFolder().resolve("settings.preferences_pb")
+            val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+            suspend fun cachedOffers() =
+                cache.load(api.identity, Setting.Offers.cacheKey, ProactivePreference.serializer())
+            val token = SuspendGate()
+            var holdNext = false
+            withControlledReads(
+                beforeRead = {
+                    if (holdNext) {
+                        holdNext = false
+                        token.hold()
+                    }
+                    "fixture-token"
+                },
+                identity = api.identity,
+                cache = cache,
+            ) { model ->
+                val offers = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                offers.show()
+                other.show()
+                offers.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+
+                fixture.sourcesReadStatus = 403
+                holdNext = true
+                completeOnExit(token.release) {
+                    model.refresh()
+                    token.started.await()
+                    offers.choose(false)
+                    offers.awaitConfirmed(false)
+                    assertEquals(false, cachedOffers()?.value?.enabled)
+                    assertEquals(1, fixture.reads.size)
+                    model.refresh()
+                }
+
+                val _ = other.state.first { it.readFailed }
+                assertTrue(offers.state.value.readFailed)
+                assertFalse(offers.state.value.canChoose)
+                assertNull(cachedOffers())
+                assertEquals(2, fixture.reads.size)
+                assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            }
+        }
 
     private fun checkQueuedRefresh(heldStatus: Int, keepSave: Boolean) =
         withProactive { api, fixture ->

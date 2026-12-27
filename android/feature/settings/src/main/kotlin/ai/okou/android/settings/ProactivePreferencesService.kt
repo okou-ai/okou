@@ -47,7 +47,12 @@ internal constructor(
 ) {
     constructor(transport: ApiTransport) : this(transport, transport.createService<SettingsApi>())
 
-    internal suspend fun readFeedSources() = transport.read(api) { forYouSources(it) }
+    internal suspend fun readFeedSources(onDispatch: () -> Unit = {}) =
+        transport.read(api) {
+            // Token lookup can suspend, and renewal can dispatch this GET a second time.
+            onDispatch()
+            forYouSources(it)
+        }
 
     internal suspend fun readMorningBrief() =
         transport.read(api) { morningBriefPreference(it) }.toPreference()

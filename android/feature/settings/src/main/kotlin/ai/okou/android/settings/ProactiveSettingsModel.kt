@@ -12,6 +12,7 @@ import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
+import java.util.Collections
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -133,15 +134,18 @@ class ProactiveSettingsModel(
 
     // A late cache restore joins the same request or consumes its settled result.
     private val waitingForFeed = mutableSetOf<ProactiveSetting>()
-    private val savedSinceDispatch = mutableSetOf<ProactiveSetting>()
+    private var savedSinceDispatch = mutableSetOf<ProactiveSetting>()
     private var feedResult: Result<ForYouSources>? = null
     private var feedInvalidated = false
     private val feed =
         reader(
             read = {
                 feedInvalidated = false
-                savedSinceDispatch.clear()
-                service.readFeedSources()
+                // Dispatch runs on the transport dispatcher. A retired read can only clear its
+                // own set, even if a new read has already started.
+                val saves = Collections.synchronizedSet(mutableSetOf<ProactiveSetting>())
+                savedSinceDispatch = saves
+                service.readFeedSources(saves::clear)
             },
             onSuccess = ::receiveFeed,
             onFailure = { error, denied ->
