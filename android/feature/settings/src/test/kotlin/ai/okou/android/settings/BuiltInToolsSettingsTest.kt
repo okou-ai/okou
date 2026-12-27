@@ -112,6 +112,37 @@ class BuiltInToolsSettingsTest {
         }
 
     @Test
+    fun reconnectAndImageNoticesDuringBackoffShareTheOriginalRetryBudget() =
+        toolsTest(open = false) {
+            val catalogAttempts = mutableListOf<Long>()
+            fixture.catalogOverride = {
+                catalogAttempts += testScheduler.currentTime
+                throw httpError(429, retryAfter = 8)
+            }
+            fixture.imageModelOverride = { throw httpError(429, retryAfter = 8) }
+            fixture.disabledToolsOverride = { throw httpError(429, retryAfter = 8) }
+            showAndRun()
+            val started = checkNotNull(ui.catalog.initialReadStartedAt)
+            repeat(2) { index ->
+                advance(1_000)
+                refreshAndRun()
+                settings.invalidateImagePreference()
+                advance(6_999)
+                assertEquals(index + 1, fixture.imageReads)
+                assertEquals(index + 1, fixture.disabledReads)
+                assertSame(started, ui.catalog.initialReadStartedAt)
+                advance(1)
+            }
+            advance(24_000)
+            assertEquals(listOf(0L, 8_000L, 16_000L), catalogAttempts)
+            assertEquals(3, fixture.imageReads)
+            assertEquals(3, fixture.disabledReads)
+            assertTrue(
+                ui.catalog.initialFailure && ui.imageUnavailable && ui.preferencesUnavailable,
+            )
+        }
+
+    @Test
     fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() =
         toolsTest(open = false) {
             assertNull(ui.catalog.value)

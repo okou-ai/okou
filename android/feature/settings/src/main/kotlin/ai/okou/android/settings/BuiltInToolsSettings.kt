@@ -15,7 +15,6 @@ import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import kotlin.time.TimeSource
@@ -171,7 +170,6 @@ class BuiltInToolsSettings(
                 }
             },
             onSessionFailure = ::reportSessionFailure,
-            retryDelay = { _, _ -> null },
         )
 
     private val imagePreferenceRead =
@@ -212,7 +210,6 @@ class BuiltInToolsSettings(
                 }
             },
             onSessionFailure = ::reportSessionFailure,
-            retryDelay = { _, _ -> null },
         )
 
     private val imagePlanRead =
@@ -281,12 +278,10 @@ class BuiltInToolsSettings(
 
     fun refresh() {
         if (!canRead()) return
-        // Reconnecting starts fresh reads even if a request on the old link is still pending.
-        clearCatalogFeedback()
-        catalogRead.replace()
-        toolPreferencesRead.replace()
-        imagePreferenceRead.replace()
-        imagePlanRead.replace()
+        catalogRead.refresh()
+        toolPreferencesRead.refresh()
+        imagePreferenceRead.refresh()
+        imagePlanRead.refresh()
     }
 
     fun invalidateBilling() {
@@ -342,25 +337,15 @@ class BuiltInToolsSettings(
             state.first { !writing(it) }
             if (!canRead()) return null
             val before = revision()
-            var value: T? = null
-            val failure =
-                retryBoundedRead(canRead = ::canRead) {
-                    try {
-                        value = load()
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        error
-                    }
-                }
-            currentCoroutineContext().ensureActive()
-            if (!canRead()) return null
-            if (failure != null && failure.isWorkspaceSessionFailure()) throw failure
-            if (before == revision()) {
-                if (failure != null) throw failure
-                return value
+            try {
+                val value = load()
+                currentCoroutineContext().ensureActive()
+                if (before == revision()) return value
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (before == revision() || error.isWorkspaceSessionFailure()) throw error
             }
         }
         return null

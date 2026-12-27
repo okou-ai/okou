@@ -1,12 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.markContentReadStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -16,7 +16,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 val EmailSubscription.canReceive: Boolean
@@ -51,9 +50,34 @@ class EmailSubscriptionSettings(
     private var panelOpen = false
     private var visible = false
     private var restored = false
-    private var readRequested = false
-    private var reading = false
-    private var work: Job? = null
+    private var refreshAfterWrite = false
+    private var saving: Job? = null
+    private val subscriptionRead: CoalescedRead<EmailSubscription> =
+        CoalescedRead(
+            scope = scope,
+            canRead = { visible && authorized() && saving == null },
+            read = ::readVisible,
+            onSuccess = { publishRead(it, nowMillis()) },
+            onSessionFailure = onSessionFailure,
+            onFailure = { error, _ ->
+                if (error is ApiFailure.Http && error.status == 403) {
+                    clearInaccessible(writeRejected = false)
+                } else {
+                    val current = mutable.value
+                    mutable.value =
+                        current.copy(
+                            read =
+                                current.read.failedRead(denied = false) {
+                                    if (panelOpen) SettingsRefreshFailure() else null
+                                },
+                        )
+                }
+            },
+            onFinish = {
+                val current = mutable.value
+                mutable.value = current.copy(read = current.read.withoutActiveRead())
+            },
+        )
 
     fun setPanelOpen(open: Boolean) {
         panelOpen = open
@@ -78,48 +102,46 @@ class EmailSubscriptionSettings(
     fun visible(active: Boolean) {
         if (visible == active) return
         visible = active
-        readRequested = active
-        if (!active && reading) work?.cancel()
-        synchronize()
+        if (active) refresh()
+        else {
+            refreshAfterWrite = false
+            subscriptionRead.cancel()
+        }
+    }
+
+    internal fun refresh() {
+        if (!visible || !authorized()) return
+        if (saving != null) refreshAfterWrite = true else subscriptionRead.refresh()
     }
 
     fun subscribe(subscribed: Boolean) {
         val current = mutable.value
         if (!authorized() || !current.canChange || current.checked == subscribed) return
         mutable.value = current.copy(desired = subscribed, saveFailure = null)
-        if (reading && work?.isActive == true) {
-            readRequested = visible
-            work?.cancel()
+        if (saving != null) return
+        if (subscriptionRead.running) {
+            refreshAfterWrite = true
+            subscriptionRead.cancel()
         }
-        synchronize()
-    }
-
-    private fun synchronize() {
-        if (work != null || !scope.isActive || !authorized()) return
-        val current = mutable.value
-        val write = current.desired != null
-        if (!write && (!readRequested || !visible)) return
-        reading = !write
-        if (reading) readRequested = false
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                if (write) save() else readVisible()
-            }
-        work = job
-        // A rapid dismiss can cancel a scheduled read before its body starts.
-        job.invokeOnCompletion {
-            scope.launch {
-                if (work === job) {
-                    work = null
-                    reading = false
-                    synchronize()
+                try {
+                    save()
+                } finally {
+                    if (saving === currentCoroutineContext()[Job]) {
+                        saving = null
+                        if (refreshAfterWrite) {
+                            refreshAfterWrite = false
+                            refresh()
+                        }
+                    }
                 }
             }
-        }
+        saving = job
         job.start()
     }
 
-    private suspend fun readVisible() {
+    private suspend fun readVisible(): EmailSubscription {
         if (!restored) {
             val stored = cache?.loadEmail(identity)
             requireOwner()
@@ -131,61 +153,21 @@ class EmailSubscriptionSettings(
                         else SettingsRead(stored.value, readAt = stored.readAt),
                 )
             restored = true
+            subscriptionRead.takePending()
         }
-        refresh()
-    }
-
-    private suspend fun refresh() {
-        val before = mutable.value
+        val current = mutable.value
         mutable.value =
-            before.copy(
+            current.copy(
                 read =
-                    before.read.copy(
-                        unavailable = before.read.value != null && before.read.unavailable,
-                        refreshing = before.read.isStale(nowMillis()),
-                        refreshFailure = null,
-                        initialReadStartedAt =
-                            if (before.read.value == null) markContentReadStart() else null,
-                    ),
+                    current.read
+                        .startingRead(
+                            MemorySnapshotClock,
+                            stale = current.read.isStale(nowMillis()),
+                            keepFailure = true,
+                        )
+                        .copy(refreshFailure = null),
             )
-        try {
-            publishRead(readWithBoundedRetry(authorized, ::fetchOnce), nowMillis())
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            requireOwner()
-            onSessionFailure(error)
-            requireOwner()
-            val current = mutable.value
-            if (error is ApiFailure.Http && error.status == 403) {
-                clearInaccessible(writeRejected = false)
-            } else {
-                mutable.value =
-                    current.copy(
-                        read =
-                            current.read.copy(
-                                unavailable = true,
-                                refreshFailure =
-                                    if (panelOpen && current.read.value != null)
-                                        SettingsRefreshFailure()
-                                    else null,
-                            ),
-                    )
-            }
-        } finally {
-            if (work === currentCoroutineContext()[Job]) {
-                val current = mutable.value
-                mutable.value =
-                    current.copy(
-                        read = current.read.copy(refreshing = false, initialReadStartedAt = null),
-                    )
-            }
-        }
-    }
-
-    private suspend fun fetchOnce(): EmailSubscription {
-        requireOwner()
-        return service.emailSubscription().also { requireOwner() }
+        return service.emailSubscription()
     }
 
     private suspend fun save() {
@@ -271,6 +253,7 @@ class EmailSubscriptionSettings(
     }
 
     private fun clearInaccessible(writeRejected: Boolean) {
+        refreshAfterWrite = false
         cache?.saveEmail(identity, null)
         val cleared =
             mutable.value.copy(
@@ -293,27 +276,11 @@ class EmailSubscriptionSettings(
 
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        val retiring = work
-        work = null
-        reading = false
-        readRequested = false
-        val current = mutable.value
-        if (
-            current.desired != null ||
-                current.read.refreshing ||
-                current.read.initialReadStartedAt != null
-        ) {
-            mutable.value =
-                current.copy(
-                    desired = null,
-                    read =
-                        current.read.copy(
-                            refreshing = false,
-                            initialReadStartedAt = null,
-                        ),
-                )
-        }
-        retiring?.cancel()
+        refreshAfterWrite = false
+        subscriptionRead.cancel()
+        saving?.cancel()
+        saving = null
+        clearPendingDesired()
     }
 
     private fun clearPendingDesired() {

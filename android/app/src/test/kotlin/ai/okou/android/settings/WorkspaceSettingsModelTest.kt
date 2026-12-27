@@ -423,6 +423,72 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
+    fun resyncRecoversObservedSubscriptionsAndSwitchesAndLeavesHiddenPagesIdle() =
+        withSettingsSession { api ->
+            var emailReads = 0
+            var optionReads = 0
+            var labReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun emailSubscription(): EmailSubscription {
+                        if (++emailReads == 1) throw httpError(400)
+                        return EmailSubscription(
+                            true,
+                            SettingsApiFixture.emailAddress,
+                            EmailDeliveryStatus.AVAILABLE,
+                        )
+                    }
+
+                    override suspend fun featureSwitches(): EnabledFeatureSwitches {
+                        if (++optionReads == 1) throw httpError(400)
+                        return EnabledFeatureSwitches(listOf("_debug"))
+                    }
+
+                    override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                        if (++labReads == 1) throw httpError(400)
+                        return LabFeatureSwitchCatalog(emptyList())
+                    }
+                }
+            val m = realtimeSettings(api, service, invalidations)
+            val resync = WorkspaceSettingsRealtimeInvalidation(resync = true)
+            runStep {
+                m.showConversation(true)
+                m.emailSubscription.visible(true)
+            }
+            assertTrue(m.ui.conversationOptions.initialFailure)
+            assertTrue(m.emailSubscription.state.value.read.initialFailure)
+            runStep { invalidations.emit(resync) }
+            assertEquals(true, m.ui.conversationOptions.value?.debug)
+            assertEquals(true, m.emailSubscription.state.value.checked)
+            assertEquals(0, labReads)
+
+            runStep {
+                m.emailSubscription.visible(false)
+                m.visible(Dest.FeatureSwitches)
+                m.featureSwitches.show()
+            }
+            assertTrue(m.featureSwitches.state.value.catalog.initialFailure)
+            runStep { invalidations.emit(resync) }
+            assertNotNull(m.featureSwitches.state.value.catalog.value)
+            assertEquals(false, m.ui.conversationOptions.value?.debug)
+            assertEachCount(2, emailReads, optionReads, labReads)
+        }
+
+    @Test
+    fun resyncRefreshesOpenProactiveSettings() = withSettingsSession { api ->
+        val fixture = ProactiveSettingsApiFixture(api)
+        val m = realtimeSettings(api, api.service, invalidations)
+        val proactive = checkNotNull(m.proactive)
+        proactive.show()
+        val morning = proactive.morningBrief.state
+        val _ = morning.first { it.confirmed?.enabled == false }
+        fixture.morningEnabled = true
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
+        val _ = morning.first { it.confirmed?.enabled == true }
+        assertEquals(2, fixture.reads.count { it == "morning-brief" })
+    }
+
+    @Test
     fun runModelsAndResyncRefreshActiveDefaultModelAccountsAndModelUsageInPlace() =
         withSettingsApi { api, _ ->
             DefaultModelApiFixture(api)

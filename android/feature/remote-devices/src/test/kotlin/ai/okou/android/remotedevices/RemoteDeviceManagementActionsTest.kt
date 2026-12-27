@@ -11,6 +11,7 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
 import java.io.IOException
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.*
@@ -279,9 +280,10 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             val callsBeforeOrdinary = h.service.listCalls
             h.service.deleteHandler = {}
 
+            h.clock += 9.minutes
             assertEquals(Succeeded, deleteAndRun(h, ownedThree.id))
             assertEquals(listOf(sharedThree), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
+            assertEquals(0.minutes, checkNotNull(h.ui.directoryConfirmedAt).elapsedNow())
             assertFalse(h.ui.directoryRefreshing)
             assertEquals(callsBeforeOrdinary, h.service.listCalls)
         }

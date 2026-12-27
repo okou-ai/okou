@@ -406,6 +406,10 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         onAnswer { httpFail(409) }
         onRead { networkFail("Offline") }
         submit(grant)
+        advanceTimeBy(6_000)
+        assertEquals(3, backend.reads.size)
+        runCurrent()
+        assertEquals(4, backend.reads.size)
         assertEquals(Failed, card(grant).entry)
         onRead { memberGrantForm() }
         submit(grant)

@@ -170,6 +170,28 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
         }
 
     @Test
+    fun importSignalDuringBackoffIsCoveredByTheRetry() = workflowTest {
+        showDirectory()
+        val imports = model.imports
+        service.startImport = { importSession("live") }
+        imports.open()
+        imports.copy {}
+        var reads = 0
+        service.results = {
+            if (++reads == 1) throw httpError(429, retryAfter = 8)
+            summaryList
+        }
+        val watching = watch(imports, "live")
+        act { model.realtimeChanged(skillImport = true) }
+        advance(7_999)
+        assertEquals(1, reads)
+        advance(1)
+        assertEquals(2, reads)
+        assertEquals(setOf(workflowId), imports.progress.value?.imported?.keys)
+        watching.cancelAndJoin()
+    }
+
+    @Test
     fun burstDuringAReadConvergesAndAResumeRecoversAfterFailure() = workflowTest {
         service.catalogRead = { emptyList() }
         showDirectory()
