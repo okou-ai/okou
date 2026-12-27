@@ -346,26 +346,31 @@ internal class DocumentTree(
     }
 
     fun mkdir(parts: List<String>, parents: Boolean, commit: (() -> Unit) -> Unit): Boolean {
-        val first = if (parents) 1 else parts.size
-        for (depth in first..parts.size) {
-            withParent(parts.take(depth)) { parent, dir, verify ->
-                val target = File(dir.path, parts[depth - 1])
+        if (parts.isEmpty()) throw SecurityException()
+        val first = if (parents) 0 else parts.lastIndex
+        var parent = resolve(parts.take(first))
+        for (index in first..parts.lastIndex) {
+            parent.requireDirectory()
+            val dir = localDirectory(parent) ?: throw SecurityException()
+            dir.use {
+                val target = File(dir.path, parts[index])
                 var entry = child(parent, target.name)
                 if (entry == null) {
-                    verify()
+                    verifyDirectory(parent, dir)
                     try {
                         commit { Files.createDirectory(target.toPath()) }
-                        if (depth == parts.size) return true
-                        return@withParent
+                        if (index == parts.lastIndex) return true
+                        entry = child(parent, target.name) ?: throw FileNotFoundException()
                     } catch (e: FileAlreadyExistsException) {
                         // A concurrent creator may have supplied this exact parent.
                         if (!parents) throw e
                         entry = child(parent, target.name) ?: throw e
                     }
                 }
-                if (depth < parts.size) entry.requireDirectory()
+                if (index < parts.lastIndex) entry.requireDirectory()
                 if (!parents || !entry.directory) throw FileAlreadyExistsException(target.name)
                 checkType(entry, target)
+                parent = entry
             }
         }
         return false
@@ -388,7 +393,17 @@ internal class DocumentTree(
             val source = File(from.path, parts.last())
             val entry = checkedSource(parent, source)
             if (entry.flags and Document.FLAG_SUPPORTS_DELETE == 0) throw SecurityException()
-            if (recursive && entry.directory) removeContents(parts, entry, commit)
+            if (recursive && entry.directory) {
+                val mount = localDirectory(directory()) ?: throw SecurityException()
+                mount.use {
+                    removeContents(
+                        parts.size,
+                        entry,
+                        File(mount.path, parts.joinToString("/")),
+                        commit,
+                    )
+                }
+            }
             verify()
             commit { Files.delete(source.toPath()) }
         }
@@ -409,8 +424,9 @@ internal class DocumentTree(
 
     // Keep commits short so access changes can interrupt a long operation.
     private fun removeContents(
-        parts: List<String>,
+        depth: Int,
         parent: PhoneDocument,
+        location: File,
         commit: (() -> Unit) -> Unit,
     ) {
         val directory = localDirectory(parent) ?: throw SecurityException()
@@ -418,7 +434,7 @@ internal class DocumentTree(
             while (true) {
                 val batch = deletionBatch(parent)
                 if (batch.isEmpty()) return
-                if (parts.size + 1 >= MaxPhonePathDepth) throw FileOperationFailure(501)
+                if (depth + 1 >= MaxPhonePathDepth) throw FileOperationFailure(501)
                 for (entry in batch) {
                     if (isUploadName(entry.name)) {
                         val reason =
@@ -435,8 +451,13 @@ internal class DocumentTree(
                         throw SecurityException()
                     val file = File(directory.path, entry.name)
                     checkType(entry, file)
-                    if (entry.directory) removeContents(parts + entry.name, entry, commit)
-                    verifyDirectory(resolve(parts), directory)
+                    if (entry.directory) {
+                        removeContents(depth + 1, entry, File(location, entry.name), commit)
+                    }
+                    // Compare the name under the pinned mount with the open directory.
+                    // Only the descriptor-relative path is used for the actual change.
+                    if (!Files.isSameFile(location.toPath(), directory.path.toPath()))
+                        throw SecurityException()
                     commit { Files.delete(file.toPath()) }
                 }
                 if (batch.size < 1024) return

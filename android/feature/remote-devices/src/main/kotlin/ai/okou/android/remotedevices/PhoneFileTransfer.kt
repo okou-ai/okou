@@ -66,12 +66,12 @@ private fun reply(
     body: JsonObject? = null,
     length: Long? = null,
     reason: String? = null,
-    partial: Boolean = false,
+    changed: Boolean = false,
     created: Boolean? = null,
     version: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
-    if (partial) put("partial", true)
+    if (changed) put("changed", true)
     if (created != null) put("created", created)
     if (version != null) put("version", version)
     if (reason != null) put("reason", reason)
@@ -290,7 +290,7 @@ internal class PhoneFileTransfer(
                     is FileOperationFailure -> error.status to error.reason
                     else -> status(error) to null
                 }
-            reply(code, reason = reason, partial = changed)
+            reply(code, reason = reason, changed = changed)
         }
 
     private fun <T> commit(operation: () -> T): T {
@@ -350,7 +350,12 @@ internal class PhoneFileTransfer(
             when (op) {
                 "mkdir" -> {
                     val created = tree.mkdir(relative, option("parents"), ::commit)
-                    return reply(200, fileMetadata(path, false), created = created)
+                    return reply(
+                        200,
+                        fileMetadata(path, false),
+                        changed = changed,
+                        created = created,
+                    )
                 }
                 "remove" -> tree.remove(relative, option("recursive"), ::commit)
                 "rename" -> {
@@ -367,7 +372,7 @@ internal class PhoneFileTransfer(
             }
             // As with PUT, report a successful commit even if cancellation races
             // the response. Rust must retire the old search results.
-            return reply(200)
+            return reply(200, changed = changed)
         }
 
         if (op == "entries")

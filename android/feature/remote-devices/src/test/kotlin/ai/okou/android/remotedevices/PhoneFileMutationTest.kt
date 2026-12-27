@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.system.Os
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -35,6 +36,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 },
             )
         var otherDevice = 2L
+        var onDirectoryClosed: (() -> Unit)? = null
         val phone =
             PhoneFolders(
                 { context },
@@ -47,7 +49,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     PhoneDirectory(
                         dir,
                         (if (second) otherDevice else 1L) to dir.path.hashCode().toLong(),
-                        AutoCloseable {},
+                        AutoCloseable { onDirectoryClosed?.invoke() },
                         changeStamp = dir.path,
                     ) { from, to, mode ->
                         assertTrue(mode is PhoneMove.Rename)
@@ -98,6 +100,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                     session.transfer().open("mkdir", "/$a/folder/sub") { put("parents", true) }
                 assertEquals(200, result.status)
                 assertEquals(created, result.getValue("created").jsonPrimitive.boolean)
+                assertEquals(created, "changed" in result)
             }
             val exists = session.transfer().open("mkdir", "/$a/folder")
             assertEquals(409, exists.status)
@@ -109,7 +112,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             val blocked = session.transfer().open("mkdir", "/$a/busy/sub") { put("parents", true) }
             assertEquals(400, blocked.status)
             assertEquals("not_directory", blocked.getValue("reason").jsonPrimitive.content)
-            assertFalse("partial" in blocked)
+            assertFalse("changed" in blocked)
             assertEquals("existing", root.resolve("busy").readText())
             val file = root.resolve("folder/sub/note").apply { writeText("new") }
             val old = other.resolve("note").apply { writeText("old") }
@@ -147,16 +150,16 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertEquals(409, nonempty.status)
             assertEquals("directory_not_empty", nonempty.getValue("reason").jsonPrimitive.content)
             val firstUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
-            onRootQuery = {
+            onDirectoryClosed = {
                 if (!file.exists()) {
-                    onRootQuery = null
+                    onDirectoryClosed = null
                     phone.resolver.releasePersistableUriPermission(firstUri, flags)
                 }
             }
             val interrupted =
                 session.transfer().open("remove", "/$a/folder") { put("recursive", true) }
             assertEquals(403, interrupted.status)
-            assertTrue(interrupted.getValue("partial").jsonPrimitive.boolean)
+            assertTrue(interrupted.getValue("changed").jsonPrimitive.boolean)
             assertFalse(file.exists())
             assertTrue(root.resolve("folder/sub").isDirectory)
             phone.resolver.takePersistableUriPermission(firstUri, flags)
@@ -224,6 +227,66 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     }
 
     @Test
+    fun recursiveChangesDoNotRescanAncestorsForEachChild() =
+        withWritableFolder { root, session, mount ->
+            val parts = List(6) { "dir$it" }
+            val path = parts.joinToString("/")
+            var listings = 0
+            afterLocalListing = { listings++ }
+            fun mkdir() = session.transfer().open("mkdir", "/$mount/$path") { put("parents", true) }
+            assertTrue(mkdir().getValue("created").jsonPrimitive.boolean)
+            assertTrue(listings <= 2 * parts.size)
+            listings = 0
+            assertFalse(mkdir().getValue("created").jsonPrimitive.boolean)
+            assertEquals(parts.size, listings)
+            val folder = root.resolve(path)
+            repeat(32) { folder.resolve("note$it").writeText("text") }
+            listings = 0
+            val result =
+                session.transfer().open("remove", "/$mount/$path") { put("recursive", true) }
+            assertEquals(200, result.status)
+            assertFalse(folder.exists())
+            assertTrue(listings <= 2 * parts.size)
+        }
+
+    @Test
+    fun recursiveRemoveStopsWhenThePinnedDirectoryMovesDuringListing() {
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "move").toFile()
+        installProvider(localRoot = root)
+        val folder = root.resolve("folder").apply { mkdir() }
+        folder.resolve("note").writeText("original")
+        val moved = root.resolve("moved")
+        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+        val tree =
+            DocumentTree(context.contentResolver, uri, CancellationSignal()) { _, document, _ ->
+                val dir =
+                    when (DocumentsContract.getDocumentId(document)) {
+                        "r" -> root
+                        "r/folder" -> {
+                            // An open descriptor will still address the original after the rename.
+                            afterLocalListing = {
+                                afterLocalListing = null
+                                Files.move(folder.toPath(), moved.toPath())
+                                assertTrue(folder.mkdir())
+                                folder.resolve("note").writeText("replacement")
+                            }
+                            moved
+                        }
+                        else -> error("Unexpected document")
+                    }
+                PhoneDirectory(dir, 1L to dir.path.hashCode().toLong(), AutoCloseable {}) { _, _, _
+                    ->
+                    error("Unexpected rename")
+                }
+            }
+        assertThrows(SecurityException::class.java) {
+            tree.remove(listOf("folder"), true) { it() }
+        }
+        assertEquals("original", moved.resolve("note").readText())
+        assertEquals("replacement", folder.resolve("note").readText())
+    }
+
+    @Test
     fun recursiveRemoveDistinguishesAnActiveUploadFromAnUnknownStage() =
         withWritableFolder { root, session, mount ->
             val dir = root.resolve("folder").apply { mkdir() }
@@ -241,7 +304,7 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             val stale = remove()
             assertEquals(409, stale.status)
             assertEquals("staging_conflict", stale.getValue("reason").jsonPrimitive.content)
-            assertFalse("partial" in stale)
+            assertFalse("changed" in stale)
             assertEquals("unowned", stage.readText())
         }
 
@@ -249,9 +312,9 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     fun mkdirReportsOnlyAncestorsCreatedByThisRequest() =
         withWritableFolder { root, session, mount ->
             val parent = root.resolve("parent")
-            onRootQuery = {
+            afterLocalListing = {
                 if (parent.isDirectory) {
-                    onRootQuery = null
+                    afterLocalListing = null
                     parent.resolve("busy").writeText("occupied")
                 }
             }
@@ -259,8 +322,20 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 val result =
                     session.transfer().open("mkdir", "/$mount/parent/busy") { put("parents", true) }
                 assertEquals(409, result.status)
-                assertEquals(changed, "partial" in result)
+                assertEquals(changed, "changed" in result)
             }
+            val other = root.resolve("other")
+            afterLocalListing = {
+                if (other.isDirectory) {
+                    afterLocalListing = null
+                    assertTrue(other.resolve("leaf").mkdir())
+                }
+            }
+            val result =
+                session.transfer().open("mkdir", "/$mount/other/leaf") { put("parents", true) }
+            assertEquals(200, result.status)
+            assertFalse(result.getValue("created").jsonPrimitive.boolean)
+            assertTrue(result.getValue("changed").jsonPrimitive.boolean)
         }
 
     @Test

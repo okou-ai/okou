@@ -1,6 +1,6 @@
 //! A cursor identifies the directory structure and the last key consumed.
-//! Retain just one sorted window per host. Rescanning after eviction or on
-//! storage without a reliable change stamp must produce the same page.
+//! Recent directories share a cache budget. Rescanning after eviction or
+//! on storage without a reliable change stamp must produce the same page.
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -15,7 +15,9 @@ use sha2::{Digest, Sha256};
 use super::{Conflict, Error, Result, option};
 
 const WINDOW_ROWS: usize = 16_384;
-const WINDOW_BYTES: usize = 8 * 1024 * 1024;
+const CACHE_BYTES: usize = 8 * 1024 * 1024;
+const CACHE_DIRECTORIES: usize = 4;
+const CACHE_TTL: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,7 +76,7 @@ impl Window {
         }
         self.bytes += cost(key, Some(&row));
         self.rows.insert(key.to_owned(), Some(row));
-        while self.rows.len() > WINDOW_ROWS || self.bytes > WINDOW_BYTES && self.rows.len() > 1 {
+        while self.rows.len() > WINDOW_ROWS || self.bytes > CACHE_BYTES && self.rows.len() > 1 {
             if let Some((end, evicted)) = self.rows.pop_last() {
                 self.bytes -= cost(&end, evicted.as_ref());
                 // Reclaiming a duplicate later must not let us skip this key.
@@ -92,15 +94,43 @@ struct Snapshot {
     path: String,
     stamp: String,
     created: Instant,
-    window: Arc<Window>,
+    window: Window,
 }
 
 #[derive(Default)]
-pub struct DirectoryPages(Mutex<Option<Snapshot>>);
+pub struct DirectoryPages(Mutex<Vec<Arc<Snapshot>>>);
 
 impl DirectoryPages {
     pub fn invalidate(&self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // Drop potentially large windows after releasing the lock.
+        let _old = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
+    fn get(&self, path: &str) -> Option<Arc<Snapshot>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|s| s.path == path && s.created.elapsed() < CACHE_TTL)
+            .cloned()
+    }
+
+    fn remember(&self, snapshot: Snapshot) {
+        // Prefer the newest scans. A single large directory can still use the full budget.
+        let mut snapshots = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut remaining = CACHE_BYTES - snapshot.window.bytes;
+        snapshots.retain(|old| {
+            if old.path == snapshot.path
+                || old.created.elapsed() >= CACHE_TTL
+                || old.window.bytes > remaining
+            {
+                return false;
+            }
+            remaining -= old.window.bytes;
+            true
+        });
+        snapshots.truncate(CACHE_DIRECTORIES - 1);
+        snapshots.insert(0, Arc::new(snapshot));
     }
 }
 
@@ -153,38 +183,29 @@ impl Page {
         cache: &DirectoryPages,
         scan: impl FnOnce(Option<&str>, &mut Window) -> Result<Option<String>>,
     ) -> Result<Value> {
-        let candidate = cache
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|s| {
-                self.cursor.is_some()
-                    && s.path == path
-                    && s.created.elapsed() < Duration::from_secs(15)
-                    && s.window.rows.contains_key(&self.after)
-                    && s.window
-                        .rows
-                        .last_key_value()
-                        .is_some_and(|(last, _)| last > &self.after)
-            })
-            .map(|s| (s.stamp.clone(), s.window.clone()));
+        let candidate = self.cursor.and_then(|_| cache.get(path)).filter(|s| {
+            s.window.rows.contains_key(&self.after)
+                && s.window
+                    .rows
+                    .last_key_value()
+                    .is_some_and(|(last, _)| last > &self.after)
+        });
         let mut window = Window::default();
-        let stamp = scan(candidate.as_ref().map(|(key, _)| key.as_str()), &mut window)?;
-        if let Some((expected, cached)) = candidate
-            && stamp.as_ref() == Some(&expected)
+        let stamp = scan(candidate.as_ref().map(|s| s.stamp.as_str()), &mut window)?;
+        if let Some(cached) = candidate
+            && stamp.as_ref() == Some(&cached.stamp)
         {
-            return self.select(path, &cached);
+            return self.select(path, &cached.window);
         }
         let page = self.select(path, &window)?;
         if let Some(stamp) = stamp
             && window.rows.len() > self.limit
         {
-            *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Snapshot {
+            cache.remember(Snapshot {
                 path: path.to_owned(),
                 stamp,
                 created: Instant::now(),
-                window: Arc::new(window),
+                window,
             });
         }
         Ok(page)
@@ -236,5 +257,62 @@ impl Page {
             "nextCursor": next,
             "incomplete": incomplete,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interleaved_pages_share_a_budget_and_recheck_each_directory() {
+        let cache = DirectoryPages::default();
+        let read = |path: &str, cursor: &str, hit: bool| {
+            let uri = format!("/v1/fs/entries?limit=1{cursor}").parse().unwrap();
+            let page = Page::parse(&uri).unwrap();
+            page.read(path, &cache, |cached, window| {
+                assert_eq!(cached, hit.then_some(path));
+                if !hit {
+                    for name in ["a", "b"] {
+                        window.push(
+                            &page,
+                            Entry {
+                                path: format!("{path}/{name}"),
+                                name: name.to_owned(),
+                                kind: Kind::File,
+                                size: None,
+                                modified_at: None,
+                                read_only: false,
+                            },
+                        );
+                    }
+                }
+                Ok(Some(path.to_owned()))
+            })
+            .unwrap()
+        };
+        let first = |path| {
+            format!(
+                "&cursor={}",
+                read(path, "", false)["nextCursor"].as_str().unwrap()
+            )
+        };
+        let left = first("/left");
+        let right = first("/right");
+        assert_eq!(read("/left", &left, true)["entries"][0]["path"], "/left/b");
+        assert_eq!(
+            read("/right", &right, true)["entries"][0]["path"],
+            "/right/b"
+        );
+        cache.remember(Snapshot {
+            path: "/large".into(),
+            stamp: "full".into(),
+            created: Instant::now(),
+            window: Window {
+                bytes: CACHE_BYTES,
+                ..Default::default()
+            },
+        });
+        assert_eq!(read("/left", &left, false)["entries"][0]["path"], "/left/b");
     }
 }

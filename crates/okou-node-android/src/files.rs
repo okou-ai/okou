@@ -111,7 +111,7 @@ struct Opened {
     status: u16,
     reason: Option<Value>,
     #[serde(default)]
-    partial: bool,
+    changed: bool,
     #[serde(default)]
     created: bool,
     version: Option<String>,
@@ -231,7 +231,11 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
 }
 
 fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
-    let mut opened = file.begin(request).map_err(|_| unavailable())?;
+    check_reply(file.begin(request))
+}
+
+fn check_reply(reply: io::Result<Opened>) -> files::Result<Opened> {
+    let mut opened = reply.map_err(|_| unavailable())?;
     let status = match (
         opened.status,
         opened.reason.as_ref().and_then(Value::as_str),
@@ -244,7 +248,7 @@ fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
         )),
         _ => check_status(i32::from(opened.status), 200),
     };
-    status.map_err(|err| err.with_partial(opened.partial))?;
+    status.map_err(|err| err.with_partial(opened.changed))?;
     Ok(opened)
 }
 
@@ -344,22 +348,14 @@ impl<T: Operation> Backend for Saf<T> {
 
     async fn mutate(self, change: Mutation) -> files::Result<Option<DirectoryResult>> {
         self.call(move |file| {
-            let opened = open(file, json!(change));
-            // Even a rejected final step can leave earlier children changed.
-            if opened.is_ok()
-                || matches!(
-                    change,
-                    Mutation::Mkdir { parents: true, .. }
-                        | Mutation::Remove {
-                            recursive: true,
-                            ..
-                        }
-                )
-            {
+            let reply = file.begin(json!(change));
+            // Another writer can supply the last directory after we created its ancestors.
+            // A lost bridge reply also leaves the outcome uncertain.
+            if reply.as_ref().map_or(true, |result| result.changed) {
                 file.index().invalidate();
                 file.pages().invalidate();
             }
-            let opened = opened?;
+            let opened = check_reply(reply)?;
             opened
                 .body
                 .map(|body| {

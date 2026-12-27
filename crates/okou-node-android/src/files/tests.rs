@@ -97,7 +97,7 @@ impl Operation for Documents {
             Some("remove") if path == "/f1/interrupted" => {
                 return Ok(Opened {
                     status: 409,
-                    partial: true,
+                    changed: true,
                     reason: Some(json!("staging_conflict")),
                     ..Default::default()
                 });
@@ -155,7 +155,9 @@ impl Operation for Documents {
             }
             _ => None,
         };
-        let created = path != "/f1/existing";
+        let created = req["op"] == "mkdir" && path != "/f1/existing";
+        let changed = self.status == StatusCode::OK
+            && (created || matches!(req["op"].as_str(), Some("rename" | "remove")));
         if !matches!(
             req["op"].as_str(),
             Some("checkSearch" | "directory" | "commit")
@@ -168,6 +170,7 @@ impl Operation for Documents {
             body,
             length: self.length,
             created,
+            changed,
             ..Default::default()
         })
     }
@@ -308,6 +311,50 @@ async fn file_changes_refresh_home_and_mounted_search_without_a_grant_change() {
             } else {
                 assert_eq!(body["items"], json!([]));
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn unchanged_operations_keep_search_and_pages_but_partial_changes_retire_both() {
+    let docs = Arc::new(Documents::default());
+    let search = "GET /v1/fs/search?workspace=/f1&q=note HTTP/1.1\r\n\r\n";
+    assert!(exchange(&docs, search, u64::MAX).await.contains("note"));
+    let route = "GET /v1/fs/entries?path=/f1&limit=1";
+    docs.batches.lock().unwrap().push_back(json!({"entries":[
+        {"name":"a","path":"/f1/a","kind":"file","readOnly":false},
+        {"name":"b","path":"/f1/b","kind":"file","readOnly":false}
+    ],"incomplete":false,"stamp":"v1"}));
+    let first = exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await;
+    let page: Value = serde_json::from_str(first.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let next = format!("{route}&cursor={cursor} HTTP/1.1\r\n\r\n");
+    for (change, status, reads) in [
+        ("mkdir?path=/f1/existing&parents=true", 200, 1),
+        ("remove?path=/drives/C&recursive=true", 403, 1),
+        ("remove?path=/f1/interrupted&recursive=true", 409, 2),
+    ] {
+        let request = format!("POST /v1/fs/{change} HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+        assert!(
+            exchange(&docs, &request, u64::MAX)
+                .await
+                .starts_with(&format!("HTTP/1.1 {status}"))
+        );
+        assert!(exchange(&docs, search, u64::MAX).await.contains("note"));
+        assert_eq!(*docs.directory_reads.lock().unwrap(), reads);
+        if reads == 1 {
+            docs.batches
+                .lock()
+                .unwrap()
+                .push_back(json!({"entries":[],"incomplete":false,"stamp":"v1"}));
+            assert!(exchange(&docs, &next, u64::MAX).await.contains("/f1/b"));
+        } else {
+            // The refreshed provider listing has different names.
+            assert!(
+                exchange(&docs, &next, u64::MAX)
+                    .await
+                    .contains("stale_cursor")
+            );
         }
     }
 }
