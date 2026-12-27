@@ -25,10 +25,10 @@ import {
   auditFilters$,
   auditObservedResources$,
   auditPage$,
-  clearAllAuditFilters$,
+  changeAuditFilters$,
+  type AuditFilterChange,
   loadMoreAuditEvents$,
-  retryAuditPage$,
-  setAuditRunFilter$,
+  refreshAuditHistory$,
   showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
@@ -320,23 +320,27 @@ export function AuditHistorySection() {
       ? { isAdmin: org.role === "admin" }
       : null;
 
-  const retry = useSet(retryAuditPage$);
-  const clearFilters = useSet(clearAllAuditFilters$);
-  const setRunFilter = useSet(setAuditRunFilter$);
+  const retry = useSet(refreshAuditHistory$);
+  const change = useSet(changeAuditFilters$);
+  const pageData =
+    currentLoadable.state === "hasData" ? currentLoadable.data : null;
+  const observed = (appended ?? pageData)?.observed ?? observedResources;
+  const onChange = (update: AuditFilterChange) => {
+    change(update, observed, pageSignal);
+  };
 
   const resourceOptions = combineResourceOptions(
-    observedResources,
+    observed,
     devicesLoadable.state === "hasData" ? devicesLoadable.data : [],
     filters.type,
   );
   const isLoading = currentLoadable.state === "loading";
   const isError = currentLoadable.state === "hasError";
-  const pageData =
-    currentLoadable.state === "hasData" ? currentLoadable.data : null;
 
   return (
     <div className="flex flex-col gap-6">
       <AuditToolbar
+        onChange={onChange}
         permissionsEnabled={permissionsEnabled}
         filters={filters}
         resourceOptions={resourceOptions}
@@ -353,13 +357,13 @@ export function AuditHistorySection() {
             filtered={hasActiveAuditFilters(filters)}
             formatters={formatters}
             onFilterByRun={(runId) => {
-              runAuditCommand(setRunFilter(runId, pageSignal));
+              onChange({ runId });
             }}
             onRetry={() => {
-              runAuditCommand(retry(pageSignal));
+              retry();
             }}
             onClearFilters={() => {
-              runAuditCommand(clearFilters(pageSignal));
+              onChange("clear");
             }}
           />
         </div>

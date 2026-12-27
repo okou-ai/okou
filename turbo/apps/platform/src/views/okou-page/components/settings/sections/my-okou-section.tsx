@@ -36,7 +36,7 @@ export function MyOkouSection() {
       value={tab}
       onValueChange={(tab) => {
         if (signal && (tab === "proactive" || tab === "instructions")) {
-          setTab(tab, signal);
+          detach(setTab(tab, signal), Reason.DomCallback);
         }
       }}
     >

@@ -1,5 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved, useLoadableState } from "ccstate-react";
 import {
   Button,
   DropdownMenuItem,
@@ -41,12 +41,12 @@ type SubscriptionUsageWindow = AccountMenuSubscriptionUsageWindow;
 const LOW_REMAINING_PERCENT = 20;
 
 export function useSubscriptionUsageRows() {
-  const usage = useLoadable(sidebarSubscriptionUsage$);
+  const status = useLoadableState(sidebarSubscriptionUsage$);
   const resolved = useLastResolved(sidebarSubscriptionUsage$);
   return {
-    loading: usage.state === "loading" && !resolved,
+    loading: status === "loading" && !resolved,
     rows: resolved?.rows ?? [],
-    ready: usage.state === "hasData",
+    ready: status === "hasData",
   };
 }
 

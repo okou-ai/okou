@@ -32,15 +32,10 @@ import {
   setAuditPermissionQuery$,
 } from "../../signals/audit-page/audit-permissions.ts";
 import {
-  setAuditActionFilter$,
-  setAuditResourceFilter$,
-  setAuditRunFilter$,
-  setAuditTimeRange$,
-  selectAuditTab$,
+  type AuditFilterChange,
   showAuditPermissions$,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
 import {
   auditDeviceFallback,
@@ -48,10 +43,7 @@ import {
   auditFilterResourceLabel,
   auditTimeRangeText,
 } from "./audit-labels.ts";
-import {
-  AUDIT_PERMISSION_SEARCH_ID,
-  runAuditCommand,
-} from "./audit-shared.tsx";
+import { AUDIT_PERMISSION_SEARCH_ID } from "./audit-shared.tsx";
 
 // Every filter shows its value, so the row says what is filtered without a
 // count or a second row to open.
@@ -94,16 +86,22 @@ function resolveSelectedResourceLabel(
     : `${fallbackConnector} ${formatShortId(parsed.value, 4)}`;
 }
 
-function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
+type ChangeFilter = (change: AuditFilterChange) => void;
+
+function TimeRangeSelect({
+  value,
+  onChange,
+}: {
+  readonly value: AuditTimeRange;
+  readonly onChange: ChangeFilter;
+}) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setTimeRange = useSet(setAuditTimeRange$);
   return (
     <Select
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue !== null && isAuditTimeRange(nextValue)) {
-          runAuditCommand(setTimeRange(nextValue, pageSignal));
+          onChange({ timeRange: nextValue });
         }
       }}
     >
@@ -132,15 +130,15 @@ function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
 }
 
 function ActionFilterSelect({
+  onChange,
   value,
   availableActions,
 }: {
+  readonly onChange: ChangeFilter;
   readonly value: AuditActionFilter;
   readonly availableActions: readonly AuditAction[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setAction = useSet(setAuditActionFilter$);
   const allLabel = t(($) => {
     return $.auditHistory.filters.allEvents;
   });
@@ -152,9 +150,7 @@ function ActionFilterSelect({
         if (nextValue === null) {
           return;
         }
-        runAuditCommand(
-          setAction(parseAuditActionFilter(nextValue), pageSignal),
-        );
+        onChange({ action: parseAuditActionFilter(nextValue) });
       }}
     >
       <SelectTrigger
@@ -183,15 +179,15 @@ function ActionFilterSelect({
 }
 
 function ResourceFilterSelect({
+  onChange,
   value,
   options,
 }: {
+  readonly onChange: ChangeFilter;
   readonly value: string;
   readonly options: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const setResource = useSet(setAuditResourceFilter$);
   const allLabel = t(($) => {
     return $.auditHistory.filters.allResources;
   });
@@ -209,7 +205,7 @@ function ResourceFilterSelect({
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue !== null) {
-          runAuditCommand(setResource(nextValue, pageSignal));
+          onChange({ resourceKey: nextValue });
         }
       }}
     >
@@ -306,19 +302,18 @@ function AuditSegment({
 }
 
 export function AuditToolbar({
+  onChange,
   permissionsEnabled,
   filters,
   resourceOptions,
 }: {
+  readonly onChange: ChangeFilter;
   readonly permissionsEnabled: boolean;
   readonly filters: AuditFilters;
   readonly resourceOptions: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const selectTab = useSet(selectAuditTab$);
   const permissions = useGet(showAuditPermissions$) && permissionsEnabled;
-  const setRun = useSet(setAuditRunFilter$);
 
   return (
     <div className="@container flex flex-col gap-3">
@@ -329,7 +324,7 @@ export function AuditToolbar({
             value={permissions ? "permissions" : filters.type}
             onValueChange={(value) => {
               if (value === "permissions" || isAuditTypeFilter(value)) {
-                runAuditCommand(selectTab(value, pageSignal));
+                onChange(value === "permissions" ? value : { type: value });
               }
             }}
             aria-label={t(($) => {
@@ -377,12 +372,14 @@ export function AuditToolbar({
           <PermissionSearch />
         ) : (
           <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
-            <TimeRangeSelect value={filters.timeRange} />
+            <TimeRangeSelect onChange={onChange} value={filters.timeRange} />
             <ActionFilterSelect
+              onChange={onChange}
               value={filters.action}
               availableActions={actionsForAuditType(filters.type)}
             />
             <ResourceFilterSelect
+              onChange={onChange}
               value={filters.resourceKey}
               options={resourceOptions}
             />
@@ -402,7 +399,7 @@ export function AuditToolbar({
               return $.auditHistory.filters.clearRunFilter;
             })}
             onClear={() => {
-              runAuditCommand(setRun(null, pageSignal));
+              onChange({ runId: null });
             }}
           />
         </div>

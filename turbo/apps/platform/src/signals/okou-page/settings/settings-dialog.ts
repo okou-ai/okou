@@ -2,7 +2,7 @@ import type { AuditFilters } from "../../audit-page/audit-page-model.ts";
 import { watchMyInstructions$ } from "../../my-okou.ts";
 import {
   prepareAuditHistory$,
-  enterAuditSection$,
+  refreshAuditHistory$,
   closeAuditSection$,
 } from "../../audit-page/audit-page-signals.ts";
 import {
@@ -29,7 +29,7 @@ import {
   updateSearchParams$,
 } from "../../route.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
-import { detach, Reason, resetSignal } from "../../utils.ts";
+import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
 import { reloadConnectorCatalogRelease$ } from "./connector-catalog-release.ts";
@@ -147,20 +147,11 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   set(stopSection$);
   const section = get(internalActiveSection$);
   if (section === "access-history") {
-    // The section owns the list and its retry UI. Loading filter options
-    // must not block opening Settings or reject its route setup.
-    detach(
-      set(enterAuditSection$, set(resetSection$, signal)),
-      Reason.Daemon,
-      "Remember visible audit resources",
-    );
+    set(refreshAuditHistory$);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
-    detach(
-      set(watchMyInstructions$, set(resetSection$, signal)),
-      Reason.Daemon,
-      "Watch personal instructions",
-    );
+    return set(watchMyInstructions$, set(resetSection$, signal));
   }
+  return Promise.resolve();
 });
 export const setMyOkouTab$ = command(
   ({ get, set }, tab: "instructions" | "proactive", signal: AbortSignal) => {
@@ -171,7 +162,7 @@ export const setMyOkouTab$ = command(
       params.delete("focus");
     }
     set(replaceSearchParams$, params, get(historyState$), get(hash$));
-    set(enterSection$, signal);
+    return set(enterSection$, signal);
   },
 );
 
@@ -212,7 +203,7 @@ export const setSettingsActiveSection$ = command(
       setSettingsSectionParam(params, section);
       set(updateSearchParams$, params);
     }
-    set(enterSection$, signal);
+    return set(enterSection$, signal);
   },
 );
 
@@ -235,7 +226,7 @@ export const openSettingsBuyCredits$ = command(
   ({ set }, entry: BillingEntryPoint, signal: AbortSignal) => {
     set(recordBillingEntry$, entry);
     set(requestBuyCreditsScroll$);
-    set(setSettingsActiveSection$, "billing", signal);
+    return set(setSettingsActiveSection$, "billing", signal);
   },
 );
 
@@ -358,7 +349,11 @@ export const setSettingsDialogOpen$ = command(
     }
     if (get(settingsDialogSessionActive$)) {
       set(internalSettingsDialogOpen$, true);
-      set(setSettingsActiveSection$, get(internalActiveSection$), pageSignal);
+      await set(
+        setSettingsActiveSection$,
+        get(internalActiveSection$),
+        pageSignal,
+      );
       return;
     }
 
@@ -380,8 +375,10 @@ export const setSettingsDialogOpen$ = command(
       set(reloadIndexedDbDiagnostics$);
     }
     set(internalSettingsDialogOpen$, true);
-    set(enterSection$, modalSignal);
-    await set(initProfileName$, modalSignal);
+    await Promise.all([
+      set(enterSection$, modalSignal),
+      set(initProfileName$, modalSignal),
+    ]);
     pageSignal.throwIfAborted();
     modalSignal.throwIfAborted();
     const params = new URLSearchParams(get(searchParams$));
