@@ -1,5 +1,11 @@
 import { nodePanel$ } from "../remote-node.ts";
-import { panelCollapsed$, panelOwnerKeys, isPanel } from "./panel-location.ts";
+import {
+  panelCollapsed$,
+  panelOwnerKeys,
+  isPanel,
+  panelSession$,
+  setPanelSession$,
+} from "./panel-location.ts";
 import {
   imageLocation$,
   setupImagePanel$,
@@ -8,7 +14,7 @@ import {
 import { libraryArtifactId$ } from "../artifacts-page/artifact-location.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import { setupBrowserPanel$ } from "./browser-panel.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
@@ -88,21 +94,14 @@ const currentPanel$ = computed((get) => {
 });
 
 const resetPanelSignal$ = resetSignal();
-const session$ = state<{
-  key: string;
-  signal: AbortSignal;
-  selection: string;
-} | null>(null);
-export const panelSession$ = computed((get) => {
-  return get(session$);
-});
 const refreshLibraryPanel$ = command(async ({ set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
   set(artifactCatalogSidebar.reload$);
   await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
   return false;
 });
 export const stopPanel$ = command(({ get, set }) => {
-  if (get(session$)) {
+  if (get(panelSession$)) {
     set(resetPanelSignal$);
   }
   set(clearPanelThread$);
@@ -152,7 +151,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
       signal,
     );
-    await set(artifactCatalogSidebar.openArtifact$, libraryId, signal);
+    await set(artifactCatalogSidebar.openArtifact$, signal);
     return;
   }
   if (kind === "chat" && threadId) {
@@ -173,7 +172,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     return;
   }
   const panel = get(currentPanel$);
-  const previous = get(session$);
+  const previous = get(panelSession$);
   if (!panel) {
     if (previous) {
       set(stopPanel$);
@@ -200,16 +199,16 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   }
   const changed = previous?.key !== key;
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
-  set(session$, { key, signal, selection });
+  set(setPanelSession$, { key, signal, selection });
   if (changed) {
     const libraryId = get(libraryArtifactId$);
     signal.addEventListener(
       "abort",
       () => {
-        if (get(session$)?.signal !== signal) {
+        if (get(panelSession$)?.signal !== signal) {
           return;
         }
-        set(session$, null);
+        set(setPanelSession$, null);
         if (libraryId) {
           // The panel is already aborting. Its workspace owns the reveal.
           set(artifactCatalogSidebar.close$, parent);

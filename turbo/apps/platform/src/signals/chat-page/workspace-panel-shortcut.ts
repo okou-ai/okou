@@ -9,9 +9,12 @@ import {
   expandWorkspacePanel$,
   openThreadArtifacts$,
 } from "./panel-coordinator.ts";
-import { panelCollapsed$, panelShortcutEnabled$ } from "./panel-location.ts";
+import {
+  panelCollapsed$,
+  panelShortcutEnabled$,
+  panelSession$,
+} from "./panel-location.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
-import { panelSession$ } from "./setup-panel.ts";
 
 export const canToggleWorkspacePanel$ = computed((get) => {
   return (

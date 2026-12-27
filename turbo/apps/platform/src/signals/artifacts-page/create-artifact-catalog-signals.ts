@@ -3,10 +3,7 @@ import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/ar
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
   attachmentThumbnailUrl,
-  createAttachmentPreviewRegistry,
   readAttachmentThumbnail,
-  shouldRefreshArtifactPreview,
-  type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import {
   command,
@@ -30,7 +27,6 @@ import type {
 import { accept } from "../../lib/accept.ts";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { artifactDetailPreview } from "./artifact-catalog-preview.ts";
 import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 
 import { authenticatedSessionKey$ } from "../auth.ts";
@@ -110,14 +106,9 @@ export interface ArtifactCatalogQuery {
 
 export interface ArtifactCatalogSelection {
   readonly reloadSelectedArtifactDetail$: Command<void, []>;
-  readonly ensureSelectedArtifactPreview$: Command<
-    Promise<AttachmentPreviewSignals | null>,
-    [string, AbortSignal]
-  >;
   readonly selectedArtifactDetail$: Computed<
     Promise<CatalogArtifactDetail | null>
   >;
-  readonly selectedArtifactPreview$: Computed<AttachmentPreviewSignals | null>;
 }
 
 export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
@@ -340,18 +331,12 @@ export function createCatalogSelectionSignals(
     favoritePreview$?: Computed<boolean>;
   },
 ): ArtifactCatalogSelection {
-  const previews = createAttachmentPreviewRegistry();
   const detailVersion$ = state(0);
   const reloadSelectedArtifactDetail$ = command(({ set }) => {
-    set(previews.refresh$);
     set(detailVersion$, (version) => {
       return version + 1;
     });
   });
-  const registeredPreview$ = state<{
-    id: string;
-    preview: AttachmentPreviewSignals;
-  } | null>(null);
   const selectedArtifactDetail$ = computed(
     async (get): Promise<CatalogArtifactDetail | null> => {
       const artifactId = get(selectedId$);
@@ -382,39 +367,9 @@ export function createCatalogSelectionSignals(
     },
   );
 
-  const ensureSelectedArtifactPreview$ = command(
-    async ({ get, set }, artifactId: string, signal: AbortSignal) => {
-      if (get(selectedId$) !== artifactId) {
-        return null;
-      }
-      const detail = await get(selectedArtifactDetail$);
-      signal.throwIfAborted();
-      if (get(selectedId$) !== artifactId) {
-        return null;
-      }
-      if (!detail) {
-        set(registeredPreview$, null);
-        return null;
-      }
-      const source = artifactDetailPreview(detail);
-      const registered = set(previews.register$, {
-        url: source.url,
-        contentType: source.contentType,
-        refreshOnArtifactChange: shouldRefreshArtifactPreview(source.kind),
-      });
-      set(registeredPreview$, { id: artifactId, preview: registered });
-      return registered;
-    },
-  );
-
   return {
-    ensureSelectedArtifactPreview$,
     selectedArtifactDetail$,
     reloadSelectedArtifactDetail$,
-    selectedArtifactPreview$: computed((get) => {
-      const entry = get(registeredPreview$);
-      return entry?.id === get(selectedId$) ? entry.preview : null;
-    }),
   };
 }
 

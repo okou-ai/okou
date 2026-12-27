@@ -17,6 +17,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   fileArtifactDetail,
@@ -408,6 +409,56 @@ test("Closing a loading sidebar cancels its preview and allows a later reopen", 
   expect(frame).toHaveAttribute("src", `${url}#navpanes=0`);
 });
 
+test("Reopening a private website after its preview expires requests a fresh address", async () => {
+  const title = "Private release";
+  const detail = hostedSiteArtifactDetail(
+    artifact({ title, kind: "hosted-site" }),
+    {
+      siteId: "f0000000-0000-4000-a000-000000000002",
+      slug: "private-release",
+      url: "https://private-release.okou.app/",
+    },
+  );
+  let time = Date.parse("2026-12-27T00:00:00Z");
+  mockNow(() => {
+    return time;
+  }, context.signal);
+  serveCatalog(detail);
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return respond(200, detail);
+  });
+  let grants = 0;
+  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+    grants++;
+    return respond(200, {
+      url: `https://pv-private-release-v${grants}.okou.app/`,
+      expiresAt: new Date(time + 48 * 60 * 60 * 1000).toISOString(),
+    });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?tab=hosted-site",
+    host: "app.okou.ai",
+  });
+  click(await findArtifactAction(title));
+  await expect(screen.findByTitle(`${title} preview`)).resolves.toHaveAttribute(
+    "src",
+    "https://pv-private-release-v1.okou.app/",
+  );
+  const panel = screen.getByTestId("artifact-sidebar");
+  click(getButtonByName("Close artifact", panel));
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+
+  time += 49 * 60 * 60 * 1000;
+  click(await findArtifactAction(title));
+  await expect(screen.findByTitle(`${title} preview`)).resolves.toHaveAttribute(
+    "src",
+    "https://pv-private-release-v2.okou.app/",
+  );
+});
+
 test("The catalog sidebar refreshes a private website after publication changes", async () => {
   let version = 1;
   const title = "Private release website";
@@ -506,17 +557,14 @@ test("Reopening a catalog item reads the file selected by its publication update
   await act(() => {
     context.mocks.ably.trigger("artifact:changed", { artifactId: item.id });
   });
+  const updated = await screen.findByTestId("artifact-sidebar");
   await expect(
-    within(await screen.findByTestId("artifact-sidebar")).findByText(
-      "field-notes-approved.txt",
-    ),
+    within(updated).findByText("field-notes-approved.txt"),
   ).resolves.toBeVisible();
-  click(
-    getButtonByName(
-      "Close artifact",
-      await screen.findByTestId("artifact-sidebar"),
-    ),
-  );
+  await expect(
+    within(updated).findByText("Approved observations from the estuary"),
+  ).resolves.toBeVisible();
+  click(getButtonByName("Close artifact", updated));
   await waitFor(() => {
     expect(sidebar()).toBeNull();
   });

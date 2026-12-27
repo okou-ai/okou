@@ -90,11 +90,8 @@ import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
 import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
-import {
-  panelSession$,
-  syncPanel$,
-  stopPanel$,
-} from "./chat-page/setup-panel.ts";
+import { panelSession$ } from "./chat-page/panel-location.ts";
+import { syncPanel$, stopPanel$ } from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";

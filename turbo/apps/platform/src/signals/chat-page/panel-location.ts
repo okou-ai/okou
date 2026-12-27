@@ -1,4 +1,4 @@
-import { computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { workspacePanelShortcut$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
@@ -26,6 +26,22 @@ export const panelOwnerKeys = {
 export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
   return id !== null && Object.hasOwn(panelOwnerKeys, id);
 }
+
+interface PanelSession {
+  readonly key: string;
+  readonly signal: AbortSignal;
+  readonly selection: string;
+}
+
+const session$ = state<PanelSession | null>(null);
+export const panelSession$ = computed((get) => {
+  return get(session$);
+});
+export const setPanelSession$ = command(
+  ({ set }, session: PanelSession | null) => {
+    set(session$, session);
+  },
+);
 
 export const panelShortcutEnabled$ = computed((get) => {
   return get(workspacePanelShortcut$) && !get(mobileChatViewport$);

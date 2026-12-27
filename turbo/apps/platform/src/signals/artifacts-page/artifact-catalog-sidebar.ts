@@ -12,31 +12,20 @@ import { createCatalogSelectionSignals } from "./create-artifact-catalog-signals
 import { favoritePreview$, libraryArtifactId$ } from "./artifact-location.ts";
 /** The org-wide catalog owns a preview without inventing a chat thread. */
 export function createArtifactCatalogSidebarSignals() {
-  const session$ = state<{ id: string; ownerSignal: AbortSignal } | null>(null);
   const internalFullscreen$ = state(false);
   const resetOpenSignal$ = resetSignal();
   const imageCanvas = createZoomableImageCanvasSignals();
   const diagram = createArtifactDiagramPreviewSignals();
 
-  const readOwner$ = command(({ get }) => {
-    const session = get(session$);
-    return session?.id === get(libraryArtifactId$)
-      ? session.ownerSignal
-      : undefined;
-  });
   const catalog = createCatalogSelectionSignals(libraryArtifactId$, {
     favoritePreview$,
   });
   const preview = createCatalogArtifactPreviewSignals(catalog, diagram.open$);
-  const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(
-    catalog,
-    readOwner$,
-  );
+  const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(catalog);
 
   const close$ = command(({ set }, signal: AbortSignal) => {
     // Reopening replaces a pending dismissal before its paint can commit.
     const dismissal = set(resetOpenSignal$, signal);
-    set(session$, null);
 
     set(internalFullscreen$, false);
 
@@ -56,55 +45,36 @@ export function createArtifactCatalogSidebarSignals() {
     open$: computed((get) => {
       return get(libraryArtifactId$) !== null;
     }),
-    openArtifact$: command(
-      async ({ get, set }, artifactId: string, signal: AbortSignal) => {
-        signal.throwIfAborted();
-        const openSignal = set(resetOpenSignal$, signal);
-        set(diagram.dispose$);
-        openSignal.addEventListener(
-          "abort",
-          () => {
-            set(diagram.dispose$);
-          },
-          { once: true },
-        );
-        set(imageCanvas.reset$);
+    openArtifact$: command(async ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      const openSignal = set(resetOpenSignal$, signal);
+      set(diagram.dispose$);
+      openSignal.addEventListener(
+        "abort",
+        () => {
+          set(diagram.dispose$);
+        },
+        { once: true },
+      );
+      set(imageCanvas.reset$);
 
-        set(session$, { id: artifactId, ownerSignal: openSignal });
-        const detail = await get(catalog.selectedArtifactDetail$);
-        signal.throwIfAborted();
-        openSignal.throwIfAborted();
-        if (!detail) {
-          return;
-        }
-        if (detail.kind === "shared-thread") {
-          window.location.assign(
-            `/share/threads/${encodeURIComponent(detail.sharedThread.id)}`,
-          );
-          return;
-        }
-        await set(refreshPreviewSessions$, openSignal);
-        signal.throwIfAborted();
-        openSignal.throwIfAborted();
-        const selectedPreview = await set(
-          catalog.ensureSelectedArtifactPreview$,
-          artifactId,
-          openSignal,
+      const detail = await get(catalog.selectedArtifactDetail$);
+      signal.throwIfAborted();
+      openSignal.throwIfAborted();
+      if (!detail) {
+        return;
+      }
+      if (detail.kind === "shared-thread") {
+        window.location.assign(
+          `/share/threads/${encodeURIComponent(detail.sharedThread.id)}`,
         );
-        signal.throwIfAborted();
-        openSignal.throwIfAborted();
-        if (selectedPreview) {
-          await set(
-            selectedPreview.refreshOnOpen$,
-            preview.contentReady$,
-            openSignal,
-          );
-          signal.throwIfAborted();
-          openSignal.throwIfAborted();
-        }
-        await set(refreshWorkspaceLayout$, openSignal);
-      },
-    ),
+        return;
+      }
+      await set(refreshPreviewSessions$, openSignal);
+      signal.throwIfAborted();
+      openSignal.throwIfAborted();
+      await set(refreshWorkspaceLayout$, openSignal);
+    }),
     close$,
     refreshPreviewSessions$,
     fullscreen$: computed((get) => {

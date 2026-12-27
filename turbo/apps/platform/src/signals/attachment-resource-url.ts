@@ -1,11 +1,4 @@
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
   resolveArtifactImageTransformOrigin,
@@ -20,7 +13,7 @@ import { webFilesContract } from "@okouai/api-contracts/client/web-files";
 import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifact-shares";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
-import { authenticatedWebFile } from "../lib/message-url.ts";
+import { authenticatedWebFile, tryParseUrl } from "../lib/message-url.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import {
   currentHostedSiteUrl,
@@ -94,7 +87,7 @@ async function readArtifactReferenceToken(
   };
 }
 
-async function readWebFileToken(
+export async function readWebFileToken(
   createClient: ApiClientFactory,
   fileId: string,
   showErrorToast: boolean,
@@ -118,7 +111,11 @@ async function readWebFileToken(
   };
 }
 
-function isEditableHostedSiteUrl(source: URL): boolean {
+function isEditableHostedSiteUrl(url: string): boolean {
+  const source = tryParseUrl(url);
+  if (!source) {
+    return false;
+  }
   const domain = resolveEditableHostedSiteDomain();
   const label = source.hostname.endsWith(`.${domain}`)
     ? source.hostname.slice(0, -domain.length - 1)
@@ -134,66 +131,84 @@ function createCurrentUrl$(url: string) {
   });
 }
 
+async function readHostedSiteToken(
+  client: ApiClientFactory,
+  url: string,
+): Promise<AttachmentPresignedToken> {
+  const source = new URL(url);
+  const response = await accept(
+    client(hostContract).sitePreview({
+      params: { publicSlug: source.hostname.split(".")[0]! },
+      query: { hostname: source.hostname },
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200],
+    undefined,
+    { showErrorToast: false },
+  );
+  const resource = new URL(response.body.url);
+  resource.pathname = source.pathname;
+  resource.search = source.search;
+  resource.hash = source.hash;
+  return {
+    token: response.body.expiresAt === null ? url : resource.href,
+    expiresAt: response.body.expiresAt,
+    previewImageUrl: response.body.previewImageUrl,
+    publicUrl: url,
+  };
+}
+
+function readFileToken(
+  client: ApiClientFactory,
+  url: string,
+  showErrorToast: boolean,
+) {
+  const reference = parseArtifactReference(url, location.origin);
+  if (reference) {
+    return readArtifactReferenceToken(client, reference, showErrorToast);
+  }
+  const file = authenticatedWebFile(url);
+  return file ? readWebFileToken(client, file.id, showErrorToast) : null;
+}
+
+async function readPreviewFileToken(
+  client: ApiClientFactory,
+  url: string,
+  showErrorToast: boolean,
+) {
+  const token = await readFileToken(client, url, showErrorToast);
+  return token?.expiresAt && Date.parse(token.expiresAt) <= now()
+    ? readFileToken(client, url, showErrorToast)
+    : token;
+}
+
 function createAttachmentPresignedToken$(
   url: string,
   refreshVersion$: State<number>,
   showErrorToast: boolean,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
-  const reference = parseArtifactReference(url, location.origin);
-  if (reference) {
-    return computed((get) => {
+  if (isEditableHostedSiteUrl(url)) {
+    const currentSource$ = createCurrentUrl$(url);
+    return computed(async (get) => {
       get(refreshVersion$);
-      return readArtifactReferenceToken(
-        get(apiClient$),
-        reference,
-        showErrorToast,
-      );
+      const source = get(currentSource$);
+      if (!(await get(clerk$)).user) {
+        return null;
+      }
+      return readHostedSiteToken(get(apiClient$), source);
     });
   }
-  const file = authenticatedWebFile(url);
-  if (file) {
-    return computed((get) => {
-      get(refreshVersion$);
-      return readWebFileToken(get(apiClient$), file.id, showErrorToast);
+  if (
+    !parseArtifactReference(url, location.origin) &&
+    !authenticatedWebFile(url)
+  ) {
+    return computed(() => {
+      return Promise.resolve(null);
     });
   }
-  if (URL.canParse(url)) {
-    const source = new URL(url);
-    if (isEditableHostedSiteUrl(source)) {
-      const currentSource$ = createCurrentUrl$(url);
-      return computed(async (get) => {
-        get(refreshVersion$);
-        const currentSourceUrl = get(currentSource$);
-        const currentSource = new URL(currentSourceUrl);
-        if (!(await get(clerk$)).user) {
-          return null;
-        }
-        const response = await accept(
-          get(apiClient$)(hostContract).sitePreview({
-            params: { publicSlug: currentSource.hostname.split(".")[0]! },
-            query: { hostname: currentSource.hostname },
-            fetchOptions: { cache: "no-store" },
-          }),
-          [200],
-          undefined,
-          { showErrorToast: false },
-        );
-        const resource = new URL(response.body.url);
-        resource.pathname = currentSource.pathname;
-        resource.search = currentSource.search;
-        resource.hash = currentSource.hash;
-        return {
-          token:
-            response.body.expiresAt === null ? currentSourceUrl : resource.href,
-          expiresAt: response.body.expiresAt,
-          previewImageUrl: response.body.previewImageUrl,
-          publicUrl: currentSourceUrl,
-        };
-      });
-    }
-  }
-  return computed(() => {
-    return Promise.resolve(null);
+  return computed((get) => {
+    get(refreshVersion$);
+    return readPreviewFileToken(get(apiClient$), url, showErrorToast);
   });
 }
 
@@ -229,13 +244,7 @@ export async function readAttachmentThumbnail(
   url: string,
   size: AttachmentThumbnailSize,
 ) {
-  const reference = parseArtifactReference(url, location.origin);
-  const file = authenticatedWebFile(url);
-  const token = reference
-    ? await readArtifactReferenceToken(client, reference, false)
-    : file
-      ? await readWebFileToken(client, file.id, false)
-      : null;
+  const token = await readFileToken(client, url, false);
   return attachmentThumbnailUrl(
     { url: token?.token ?? url, contentType: token?.contentType },
     size,
@@ -248,9 +257,7 @@ function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
     !type || type === "application/octet-stream" || type === "image/*";
   const isHeic =
     type === "image/heic" ||
-    (genericType &&
-      URL.canParse(source.url) &&
-      /\.heic$/iu.test(new URL(source.url).pathname));
+    (genericType && /\.heic$/iu.test(tryParseUrl(source.url)?.pathname ?? ""));
   // Convert HEIC for browsers without a native decoder, at its original
   // dimensions rather than the thumbnail size. Downloads keep resourceUrl$.
   return isHeic
@@ -260,6 +267,23 @@ function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
         resolveArtifactImageTransformOrigin(),
       )
     : source.url;
+}
+
+/** The signed-in catalog shares one resolution between the preview and its actions. */
+export async function resolveCatalogPreview(
+  client: ApiClientFactory,
+  url: string,
+  contentType: string,
+) {
+  const token = isEditableHostedSiteUrl(url)
+    ? await readHostedSiteToken(client, url)
+    : await readPreviewFileToken(client, url, true);
+  const resourceUrl = token?.token ?? url;
+  return {
+    resourceUrl,
+    imageUrl: resolveBrowserImageUrl({ url: resourceUrl, contentType }),
+    shareUrl: token ? token.publicUrl : url,
+  };
 }
 
 interface AttachmentPreviewOptions {
@@ -300,51 +324,6 @@ export function createAttachmentPreviewSignals(
         return Promise.resolve(resolvedToken);
       })
     : createAttachmentPresignedToken$(url, refreshVersion$, showErrorToast);
-  // Failed reads stay visible for this visit. The next deliberate open can
-  // invalidate just this version without discarding a newer or usable preview.
-  const retryVersion$ = state<number | null>(null);
-  const refreshOnOpen$ = command(
-    async (
-      { get, set },
-      content$: Computed<Promise<unknown>> | undefined,
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      if (refreshOnArtifactChange) {
-        return;
-      }
-      if (get(retryVersion$) === get(refreshVersion$)) {
-        set(refresh$);
-      }
-      let version = get(refreshVersion$);
-      let reusable = false;
-      using _preview = {
-        [Symbol.dispose]() {
-          if (
-            !reusable &&
-            !signal.aborted &&
-            version === get(refreshVersion$)
-          ) {
-            set(retryVersion$, version);
-          }
-        },
-      };
-      const token = await get(presignedToken$);
-      signal.throwIfAborted();
-      if (version !== get(refreshVersion$)) {
-        return;
-      }
-      if (token?.expiresAt && Date.parse(token.expiresAt) <= now()) {
-        set(refresh$);
-        version = get(refreshVersion$);
-      }
-      if (content$) {
-        await get(content$);
-        signal.throwIfAborted();
-      }
-      reusable = true;
-    },
-  );
   const resourceUrl$ = computed(async (get) => {
     get(refreshVersion$);
     const resource = (await get(presignedToken$))?.token ?? url;
@@ -352,11 +331,7 @@ export function createAttachmentPreviewSignals(
   });
   const shareUrl$ = computed(async (get) => {
     // A canonical share address does not depend on a temporary preview grant.
-    if (
-      !resolvedToken &&
-      URL.canParse(url) &&
-      isEditableHostedSiteUrl(new URL(url))
-    ) {
+    if (!resolvedToken && isEditableHostedSiteUrl(url)) {
       return get(createCurrentUrl$(url));
     }
     const token = await get(presignedToken$);
@@ -384,7 +359,6 @@ export function createAttachmentPreviewSignals(
   return {
     refresh$,
     refreshOnArtifactChange$,
-    refreshOnOpen$,
     linkUrl$: resourceUrl$,
     presignedToken$,
     resourceUrl$,
@@ -422,52 +396,6 @@ export function attachmentPreviewSignalsFor(
       refreshOnArtifactChange: source.refreshOnArtifactChange,
     })
   );
-}
-
-interface AttachmentPreviewRegistry {
-  /** Refresh mutable previews without reloading retained file versions. */
-  readonly refresh$: Command<void, []>;
-  /** Get or create the one preview graph owned for a canonical resource URL. */
-  readonly register$: Command<
-    AttachmentPreviewSignals,
-    [AttachmentPreviewSource]
-  >;
-}
-
-/** A lifecycle-scoped registry for owners that retain multiple previews. */
-export function createAttachmentPreviewRegistry(): AttachmentPreviewRegistry {
-  const internalPreviewsByUrl$ = state<
-    ReadonlyMap<string, AttachmentPreviewSignals>
-  >(new Map());
-  const register$ = command(
-    (
-      { get, set },
-      source: AttachmentPreviewSource,
-    ): AttachmentPreviewSignals => {
-      const url = publicAttachmentUrl(source.url);
-      const previews = get(internalPreviewsByUrl$);
-      const existing = previews.get(url);
-      if (existing) {
-        return existing;
-      }
-      const preview = attachmentPreviewSignalsFor({
-        url,
-        contentType: source.contentType,
-        refreshOnArtifactChange: source.refreshOnArtifactChange,
-        ...(source.preview ? { preview: source.preview } : {}),
-      });
-      const next = new Map(previews);
-      next.set(url, preview);
-      set(internalPreviewsByUrl$, next);
-      return preview;
-    },
-  );
-  const refresh$ = command(({ get, set }) => {
-    for (const preview of get(internalPreviewsByUrl$).values()) {
-      set(preview.refreshOnArtifactChange$);
-    }
-  });
-  return { register$, refresh$ };
 }
 
 export function createAttachmentResourceUrl$(url: string) {

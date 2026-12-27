@@ -1,7 +1,8 @@
+import { panelSession$ } from "./panel-location.ts";
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import {
-  createAttachmentPreviewRegistry,
+  createAttachmentPreviewSignals,
   shouldRefreshArtifactPreview,
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
@@ -18,7 +19,7 @@ import {
   isTextPreviewKind,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { detach, onRef, Reason, resetSignal } from "../utils.ts";
+import { detach, onRef, Reason } from "../utils.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 import type {
   createMessageArtifactDetails,
@@ -50,11 +51,7 @@ import {
 // live resources such as attachment handles and preview sessions.
 // ---------------------------------------------------------------------------
 
-/**
- * The artifact detail target serves two entry paths: a card opened from the
- * thread's catalog list, and a message attachment promoted from the lightbox
- * into split view.
- */
+/** The sidebar renders catalog entries and message attachments. */
 export type ArtifactPreviewKind =
   | "markdown"
   | "text"
@@ -105,7 +102,7 @@ export type ArtifactRefInput = ArtifactFileRef | ArtifactMetadataRef;
 type AttachmentArtifactRef = ArtifactRef &
   Pick<
     AttachmentPreviewSignals,
-    "refreshOnArtifactChange$" | "refreshOnOpen$" | "artifactShareIdentity$"
+    "refreshOnArtifactChange$" | "artifactShareIdentity$"
   >;
 
 interface ThreadArtifactPreviewContext {
@@ -138,17 +135,9 @@ function withTextPreview(
   };
 }
 
-export type ThreadPanelArtifactSource =
-  | {
-      readonly kind: "catalog";
-      readonly artifactId: string;
-      readonly ownerSignal: AbortSignal;
-    }
-  | {
-      readonly kind: "attachment";
-      readonly ref: AttachmentArtifactRef;
-      readonly ownerSignal: AbortSignal;
-    };
+type ThreadPanelArtifactSource =
+  | { readonly kind: "catalog" }
+  | { readonly kind: "attachment"; readonly ref: AttachmentArtifactRef };
 
 export type ThreadPanelTarget =
   | { readonly type: "artifacts" }
@@ -165,7 +154,7 @@ export interface ThreadPanelSignals {
   readonly readArtifactOwner$: Command<AbortSignal | undefined, []>;
   readonly artifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly target$: Computed<ThreadPanelTarget | null>;
-  readonly openCatalogArtifact$: Command<Promise<void>, [string, AbortSignal]>;
+  readonly openCatalogArtifact$: Command<Promise<void>, [AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactMetadataRef, AbortSignal]>;
   readonly refreshAttachmentPreviews$: Command<void, []>;
   readonly refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>;
@@ -206,37 +195,17 @@ const refreshClosedLayout$ = command(
   },
 );
 
-function createThreadPanelSessionSignals(dispose$: Command<void, []>) {
-  const resetPanelSessionSignal$ = resetSignal();
-  const startSession$ = command(({ set }, signal: AbortSignal): AbortSignal => {
-    signal.throwIfAborted();
-    set(dispose$);
-    const sessionSignal = set(resetPanelSessionSignal$, signal);
-    sessionSignal.addEventListener(
-      "abort",
-      () => {
-        set(dispose$);
-      },
-      { once: true },
-    );
-    return sessionSignal;
-  });
-  return { resetPanelSessionSignal$, startSession$ };
-}
-
-function createAttachmentCommands(
-  startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [ThreadPanelTarget, AbortSignal]>,
+function createOpenAttachmentCommand(
+  openPreview$: Command<void, [AbortSignal]>,
+  setAttachment$: Command<void, [AttachmentArtifactRef]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
-  const previews = createAttachmentPreviewRegistry();
-  const openAttachment$ = command(
+  return command(
     ({ set }, input: ArtifactMetadataRef, signal: AbortSignal): void => {
-      const sessionSignal = set(startSession$, signal);
+      set(openPreview$, signal);
       const kind = classifyChatAttachment(input);
-      const preview = set(previews.register$, {
-        url: input.url,
+      const preview = createAttachmentPreviewSignals(input.url, {
         contentType: input.contentType,
         refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
       });
@@ -255,18 +224,7 @@ function createAttachmentCommands(
         ...source,
         artifactReads: set(artifactDetails.register$, source.url),
       };
-      set(
-        publishTarget$,
-        {
-          type: "artifact",
-          source: {
-            kind: "attachment",
-            ownerSignal: sessionSignal,
-            ref,
-          },
-        },
-        sessionSignal,
-      );
+      set(setAttachment$, ref);
       set(
         selectArtifactPreviewSessions$,
         "sidebar",
@@ -275,52 +233,8 @@ function createAttachmentCommands(
           shareAvailable: ref.shareAvailable,
           artifactShareIdentity$: ref.artifactShareIdentity$,
         },
-        sessionSignal,
+        signal,
       );
-      detach(
-        set(ref.refreshOnOpen$, ref.text$, sessionSignal),
-        Reason.DomCallback,
-        "retry attachment preview on open",
-      );
-    },
-  );
-  return { openAttachment$, refreshAttachmentPreviews$: previews.refresh$ };
-}
-
-function createOpenCatalogArtifactCommand(
-  startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [ThreadPanelTarget, AbortSignal]>,
-  artifactCatalog: ArtifactCatalogViewSignals,
-  contentReady$: Computed<Promise<void>>,
-  refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>,
-) {
-  return command(
-    async ({ set }, artifactId: string, signal: AbortSignal): Promise<void> => {
-      const sessionSignal = set(startSession$, signal);
-
-      set(
-        publishTarget$,
-        {
-          type: "artifact",
-          source: { kind: "catalog", artifactId, ownerSignal: sessionSignal },
-        },
-        sessionSignal,
-      );
-      await set(refreshPreviewSessions$, sessionSignal);
-      signal.throwIfAborted();
-      sessionSignal.throwIfAborted();
-      const selectedPreview = await set(
-        artifactCatalog.ensureSelectedArtifactPreview$,
-        artifactId,
-        sessionSignal,
-      );
-      signal.throwIfAborted();
-      sessionSignal.throwIfAborted();
-      if (selectedPreview) {
-        await set(selectedPreview.refreshOnOpen$, contentReady$, sessionSignal);
-        signal.throwIfAborted();
-        sessionSignal.throwIfAborted();
-      }
     },
   );
 }
@@ -389,7 +303,6 @@ function createThreadPanelPreviewSignals(
   );
   return {
     diagram,
-    contentReady$: preview.contentReady$,
     selectedArtifactText$: preview.text$,
     selectedArtifactMarkdownTree$: preview.markdownTree$,
     selectedArtifactResourceUrl$: preview.resourceUrl$,
@@ -399,7 +312,8 @@ function createThreadPanelPreviewSignals(
 }
 
 function createThreadTool(threadId: string) {
-  const previewSession$ = state<ThreadPanelArtifactSource | null>(null);
+  // Only message attachments need a resolved handle from the thread.
+  const attachment$ = state<AttachmentArtifactRef | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
     const params = get(panelSearchParams$);
     if ((params.get("pnl_threadId") ?? "") !== threadId) {
@@ -415,30 +329,26 @@ function createThreadTool(threadId: string) {
       case "computers": {
         return { type: "remote-access" };
       }
-      case "artifact":
+      case "artifact": {
+        return params.has("pnl_artifactId")
+          ? { type: "artifact", source: { kind: "catalog" } }
+          : null;
+      }
       case "attachment": {
-        const source = get(previewSession$);
-        if (!source) {
-          return null;
-        }
-        const matches =
-          source.kind === "catalog"
-            ? panel === "artifact" &&
-              source.artifactId === params.get("pnl_artifactId")
-            : panel === "attachment";
-        return matches ? { type: "artifact", source } : null;
+        const ref = get(attachment$);
+        return ref
+          ? { type: "artifact", source: { kind: "attachment", ref } }
+          : null;
       }
       default: {
         return null;
       }
     }
   });
-  const selectPreview$ = command(
-    ({ set }, target: ThreadPanelTarget | null) => {
-      set(previewSession$, target?.type === "artifact" ? target.source : null);
-    },
-  );
-  return { tool$, selectPreview$ };
+  const setAttachment$ = command(({ set }, ref: AttachmentArtifactRef) => {
+    set(attachment$, ref);
+  });
+  return { tool$, setAttachment$ };
 }
 
 export function createThreadPanelSignals(
@@ -446,49 +356,31 @@ export function createThreadPanelSignals(
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ): ThreadPanelSignals {
-  const { tool$, selectPreview$ } = createThreadTool(threadId);
-  const readCatalogOwner$ = command(({ get }) => {
-    const target = get(tool$);
-    return target?.type === "artifact" && target.source.kind === "catalog"
-      ? target.source.ownerSignal
-      : undefined;
-  });
-  const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(
-    artifactCatalog,
-    readCatalogOwner$,
-  );
+  const { tool$, setAttachment$ } = createThreadTool(threadId);
+  const refreshPreviewSessions$ =
+    createCatalogPreviewSessionsRefresh$(artifactCatalog);
   const internalFullscreen$ = state(false);
   const automationEditor = createThreadAutomationEditorSignals();
   const imageCanvas = createZoomableImageCanvasSignals();
   const preview = createThreadPanelPreviewSignals(threadId, artifactCatalog);
   const previewContext = { openDiagram$: preview.diagram.open$, threadId };
-  const { resetPanelSessionSignal$, startSession$ } =
-    createThreadPanelSessionSignals(preview.diagram.dispose$);
+  const openPreview$ = command(({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(prepareNarrowPanelScroll$);
+    set(imageCanvas.reset$);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(preview.diagram.dispose$);
+      },
+      { once: true },
+    );
+    detach(set(refreshWorkspaceLayout$, signal), Reason.DomCallback);
+  });
 
-  const publishTarget$ = command(
-    ({ get, set }, target: ThreadPanelTarget, signal: AbortSignal): void => {
-      set(prepareNarrowPanelScroll$);
-      if (get(tool$)?.type !== target.type) {
-        set(internalFullscreen$, false);
-      }
-      set(imageCanvas.reset$);
-
-      set(selectPreview$, target);
-      detach(set(refreshWorkspaceLayout$, signal), Reason.DomCallback);
-    },
-  );
-
-  const openCatalogArtifact$ = createOpenCatalogArtifactCommand(
-    startSession$,
-    publishTarget$,
-    artifactCatalog,
-    preview.contentReady$,
-    refreshPreviewSessions$,
-  );
-
-  const attachment = createAttachmentCommands(
-    startSession$,
-    publishTarget$,
+  const openAttachment$ = createOpenAttachmentCommand(
+    openPreview$,
+    setAttachment$,
     previewContext,
     artifactDetails,
   );
@@ -497,8 +389,6 @@ export function createThreadPanelSignals(
     if (signal.aborted) {
       return;
     }
-    set(resetPanelSessionSignal$);
-    set(selectPreview$, null);
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);
     set(imageCanvas.reset$);
@@ -509,16 +399,24 @@ export function createThreadPanelSignals(
   return {
     target$: tool$,
     readArtifactOwner$: command(({ get }) => {
-      const target = get(tool$);
-      return target?.type === "artifact"
-        ? target.source.ownerSignal
+      return get(tool$)?.type === "artifact"
+        ? get(panelSession$)?.signal
         : undefined;
     }),
 
     computers: createComputersPanel(),
     artifactDetails,
-    openCatalogArtifact$,
-    ...attachment,
+    openCatalogArtifact$: command(async ({ set }, signal: AbortSignal) => {
+      set(openPreview$, signal);
+      await set(refreshPreviewSessions$, signal);
+    }),
+    openAttachment$,
+    refreshAttachmentPreviews$: command(({ get, set }) => {
+      const target = get(tool$);
+      if (target?.type === "artifact" && target.source.kind === "attachment") {
+        set(target.source.ref.refreshOnArtifactChange$);
+      }
+    }),
     refreshPreviewSessions$,
     close$,
     ...automationEditor,

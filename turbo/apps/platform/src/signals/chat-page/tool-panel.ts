@@ -157,9 +157,8 @@ export const setupToolPanel$ = command(
           signal,
         );
       }
-      const artifactId = params.get("pnl_artifactId");
-      if (kind === "artifact" && artifactId) {
-        await set(panel.openCatalogArtifact$, artifactId, signal);
+      if (kind === "artifact" && params.has("pnl_artifactId")) {
+        await set(panel.openCatalogArtifact$, signal);
         signal.throwIfAborted();
       }
     }
