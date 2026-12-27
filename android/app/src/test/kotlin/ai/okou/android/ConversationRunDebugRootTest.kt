@@ -145,12 +145,14 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         // The workspace switches reach Compose after the settings model. Measure both
         // edges in the layout with the two reply headers in place.
         compose.waitUntilNodeCount(hasTestTag("conversation_reply_header"), 2, 10_000)
-        val stopped = tag("conversation_stopped").bounds()
-        // Reverse LazyColumn places the latest (stopped) turn's reply actions at index 0 and the
-        // earlier failed turn's reply actions at index 1.
-        val stoppedActions =
-            compose.onAllNodes(hasTestTag("conversation_reply_actions"))[0].bounds()
-        assertEquals(8.dp, stoppedActions.top - stopped.bottom)
+        // The reversed list places the stopped turn's actions first.
+        val card = hasTestTag("conversation_stopped")
+        val actions = hasTestTag("conversation_reply_actions")
+        val nodes = compose.onAllNodes(card or actions).fetchSemanticsNodes()
+        val stopped = nodes.single(card::matches)
+        val stoppedActions = nodes.first(actions::matches)
+        val gap = stoppedActions.positionInRoot.y - stopped.positionInRoot.y - stopped.size.height
+        assertEquals(8.dp, with(compose.density) { gap.toDp() })
         openRunLogs(debugButtons[0])
         assertDebugIntent(stoppedRunId)
         openRunLogs(debugButtons[1])
