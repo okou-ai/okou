@@ -1622,19 +1622,21 @@ class MailDraftModel(
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
                 ?: existing?.summary?.status?.takeIf { it.isTerminal }
+                ?: currentBatchMember(batchId, memberId)?.status?.takeIf { it.isTerminal }
                 ?: if (predatesWrite)
                     currentBatchMember(batchId, memberId).effectiveReviewStatus(incoming)
                 else null
+        val knownReview =
+            if (knownStatus == MailDraftStatus.DELETED) {
+                mutable.value[memberId]?.draft?.gmailReview?.takeIf {
+                    it == GmailReviewState.TRASHED
+                } ?: existing?.summary?.gmailReview?.takeIf { it == GmailReviewState.TRASHED }
+            } else null
         val summary =
             if (
                 knownStatus != null && knownStatus != incoming.status && !incoming.status.isTerminal
             ) {
-                incoming.withStatus(
-                    status = knownStatus,
-                    detailAvailable =
-                        if (knownStatus == MailDraftStatus.DELETED) false
-                        else incoming.detailAvailable,
-                )
+                incoming.withStatus(knownStatus, knownReview = knownReview)
             } else {
                 incoming
             }
@@ -2110,14 +2112,7 @@ class MailDraftModel(
     private fun publishBatchMemberStatus(id: String, status: MailDraftStatus, error: Error?) {
         if (status.isInFlight) markWriteForActiveStreams(id)
         updateAllBatchMemberReviews(id) { existing ->
-            val updatedSummary =
-                existing.summary?.withStatus(
-                    status = status,
-                    detailAvailable =
-                        if (status == MailDraftStatus.DELETED) false
-                        else existing.summary.detailAvailable,
-                )
-            existing.copy(summary = updatedSummary, error = error)
+            existing.copy(summary = existing.summary?.withStatus(status), error = error)
         }
         syncBatchMemberStatus(id, status)
         applyDetailStatus(id, status, error)
@@ -2140,12 +2135,7 @@ class MailDraftModel(
             if (reading || existing?.error.isUnconfirmed) refresh(id)
             return
         }
-        val updatedDraft =
-            draft.copy(
-                status = status,
-                detailAvailable =
-                    if (status == MailDraftStatus.DELETED) false else draft.detailAvailable,
-            )
+        val updatedDraft = draft.withStatus(status, knownReview = summary?.gmailReview)
         val changed = summary != null && updatedDraft.toReviewDraft() != summary
         // A different review cannot make the old body safe to send or discard.
         val usable = updatedDraft.takeUnless { changed && status == MailDraftStatus.DRAFT }
@@ -2785,8 +2775,10 @@ class MailDraftModel(
                             if (batchReviewGeneration(batchId) != generation) {
                                 writes.clearedIds += id
                                 stopLoop = true
+                                allowPendingRefresh = false
                             } else if (currentMember == null || !currentMember.isAvailable) {
                                 write.receipt = BatchOutcome.Skipped
+                                allowPendingRefresh = false
                             } else if (
                                 fresh.toReviewDraft() != expected ||
                                     fresh.gmailReview != GmailReviewState.READY ||
@@ -2798,6 +2790,7 @@ class MailDraftModel(
                                     setMemberError(batchId, id, Error.ReviewChanged)
                                 }
                                 write.receipt = BatchOutcome.Skipped
+                                allowPendingRefresh = false
                             } else {
                                 val result =
                                     reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
@@ -2817,8 +2810,8 @@ class MailDraftModel(
                                     write.receipt = BatchOutcome.Skipped
                                 }
                                 stopLoop = batchReviewGeneration(batchId) != generation
+                                allowPendingRefresh = result == null && !stopLoop
                             }
-                            allowPendingRefresh = false
                         } else {
                             val result = deleteDirect(id, summary.provider)
                             write.receipt =
@@ -2950,11 +2943,7 @@ class MailDraftModel(
         if (provider != MailDraftProvider.OUTLOOK) {
             val draft = mutable.value[id]?.draft
             if (draft == null) applyBatchMemberStatus(id, MailDraftStatus.DELETED)
-            else
-                acceptWriteDraft(
-                    id,
-                    draft.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
-                )
+            else acceptWriteDraft(id, draft.withStatus(MailDraftStatus.DELETED))
             return DeleteResult(MailDraftStatus.DELETED)
         }
 

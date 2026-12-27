@@ -1842,6 +1842,125 @@ class MailDraftBatchResultTest {
             }
         }
     }
+
+    @Test
+    fun reconciledTerminalStatusClearsStaleGmailReviewAndPreservesTrashed() {
+        // 1. Batch card confirming DELETED clears stale TRASHING on both row and paused detail.
+        mailTest {
+            val readyA =
+                mailDraft("A").copy(gmailMessageId = "rev-a", gmailReview = GmailReviewState.READY)
+            val readyB =
+                mailDraft("B").copy(gmailMessageId = "rev-b", gmailReview = GmailReviewState.READY)
+            val trashingA =
+                readyA.copy(gmailReview = GmailReviewState.TRASHING, detailAvailable = false)
+            val trashedA =
+                readyA.copy(
+                    status = Status.DELETED,
+                    gmailReview = GmailReviewState.TRASHED,
+                    detailAvailable = false,
+                )
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            fixture.setDrafts(firstMailId to readyA, secondMailId to readyB)
+            fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+            activateWithBatch(firstMailId, reviewingBatch = true)
+            idle { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId, secondMailId) }
+            fixture[firstMailId] = trashingA
+            idle { fixture.emitDraftChange(firstMailId) }
+            idle { model.pauseDrafts(listOf(firstMailId)) }
+            fixture[firstMailId] = trashedA
+            idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+            val row = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+            assertEquals(Status.DELETED, row.summary?.status)
+            assertNull(row.summary?.gmailReview)
+            assertEquals(Status.DELETED, entryOf(firstMailId).draft?.status)
+            assertNull(entryOf(firstMailId).draft?.gmailReview)
+        }
+
+        // 2. Review stream delivering TRASHED updates paused detail from TRASHING to TRASHED.
+        mailTest {
+            val readyA =
+                mailDraft("A").copy(gmailMessageId = "rev-a", gmailReview = GmailReviewState.READY)
+            val trashingA =
+                readyA.copy(gmailReview = GmailReviewState.TRASHING, detailAvailable = false)
+            val trashedA =
+                readyA.copy(
+                    status = Status.DELETED,
+                    gmailReview = GmailReviewState.TRASHED,
+                    detailAvailable = false,
+                )
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            fixture[firstMailId] = readyA
+            fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+            activateWithBatch(firstMailId, reviewingBatch = true)
+            idle { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId) }
+            fixture[firstMailId] = trashingA
+            idle { fixture.emitDraftChange(firstMailId) }
+            idle { model.pauseDrafts(listOf(firstMailId)) }
+            val streamGate = SuspendGate()
+            fixture.reviewStreamHandler = {
+                flow {
+                    streamGate.hold()
+                    emit(MailReviewItem(firstMailId, trashedA.toReviewDraft()))
+                }
+            }
+            completeOnExit(streamGate.release) {
+                step { model.activateBatch("other-batch", reviewing = true) }
+                streamGate.started.await()
+                fixture[firstMailId] = trashedA
+                idle { streamGate.release.complete(Unit) }
+            }
+            assertEquals(Status.DELETED, entryOf(firstMailId).draft?.status)
+            assertEquals(GmailReviewState.TRASHED, entryOf(firstMailId).draft?.gmailReview)
+        }
+
+        // 3. Stale APPROVAL stream item after terminal batch card DELETED stays deleted cleanly.
+        mailTest {
+            val approvalA =
+                mailDraft("A")
+                    .copy(
+                        gmailMessageId = "rev-a",
+                        gmailReview = GmailReviewState.APPROVAL,
+                        detailAvailable = false,
+                    )
+            val trashedA =
+                approvalA.copy(status = Status.DELETED, gmailReview = GmailReviewState.TRASHED)
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            fixture[firstMailId] = approvalA
+            idle { model.activateBatch(mailBatchId, reviewing = true) }
+            fixture[firstMailId] = trashedA
+            fixture.reviewStreamHandler = {
+                flow { emit(MailReviewItem(firstMailId, approvalA.toReviewDraft())) }
+            }
+            idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+            val row = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+            assertEquals(Status.DELETED, row.summary?.status)
+            assertNull(row.summary?.gmailReview)
+        }
+    }
+
+    @Test
+    fun batchCardConfirmingDeletedDuringDiscardPromptRefreshesVisibleDetail() = mailTest {
+        val readyA =
+            mailDraft("A").copy(gmailMessageId = "rev-a", gmailReview = GmailReviewState.READY)
+        val trashedA =
+            readyA.copy(
+                status = Status.DELETED,
+                gmailReview = GmailReviewState.TRASHED,
+                detailAvailable = false,
+            )
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture[firstMailId] = readyA
+        fixture.onReviewed = { id, _, _ -> gmailPrompt(id) }
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        idle { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId) }
+        assertTrue(firstMailId in model.gmailReviews.value)
+        fixture[firstMailId] = trashedA
+        // Card-only refresh on a second batch confirms DELETED without starting a review stream.
+        idle { model.activateBatch("other-batch", reviewing = false) }
+        assertEquals(Status.DELETED, entryOf(firstMailId).draft?.status)
+        assertEquals(GmailReviewState.TRASHED, entryOf(firstMailId).draft?.gmailReview)
+        batchResult().assertFields(discarded = 1, skipped = 0, awaitingConfirmation = 0)
+    }
 }
 
 class MailDraftBulkModelTest {

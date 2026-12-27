@@ -243,10 +243,41 @@ fun MailDraft.hasRecipients(): Boolean = to.isNotEmpty() || cc.isNotEmpty() || b
 fun MailReviewDraft.hasRecipients(): Boolean =
     to.isNotEmpty() || cc.isNotEmpty() || bcc.isNotEmpty()
 
+private fun GmailReviewState?.forReconciledStatus(
+    previous: MailDraftStatus,
+    next: MailDraftStatus,
+    knownReview: GmailReviewState? = null,
+): GmailReviewState? =
+    when {
+        next == MailDraftStatus.DELETED ->
+            (knownReview ?: this).takeIf { it == GmailReviewState.TRASHED }
+        next == previous -> this
+        else -> takeIf { it == GmailReviewState.READY }
+    }
+
 internal fun MailReviewDraft.withStatus(
     status: MailDraftStatus,
-    detailAvailable: Boolean = this.detailAvailable,
-): MailReviewDraft = copy(status = status, detailAvailable = detailAvailable)
+    detailAvailable: Boolean =
+        if (status == MailDraftStatus.DELETED) false else this.detailAvailable,
+    knownReview: GmailReviewState? = null,
+): MailReviewDraft =
+    copy(
+        status = status,
+        detailAvailable = detailAvailable,
+        gmailReview = gmailReview.forReconciledStatus(this.status, status, knownReview),
+    )
+
+internal fun MailDraft.withStatus(
+    status: MailDraftStatus,
+    detailAvailable: Boolean =
+        if (status == MailDraftStatus.DELETED) false else this.detailAvailable,
+    knownReview: GmailReviewState? = null,
+): MailDraft =
+    copy(
+        status = status,
+        detailAvailable = detailAvailable,
+        gmailReview = gmailReview.forReconciledStatus(this.status, status, knownReview),
+    )
 
 fun MailDraft.toReviewDraft(): MailReviewDraft =
     MailReviewDraft(
