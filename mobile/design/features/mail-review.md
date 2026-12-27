@@ -242,6 +242,9 @@ that stops being ready.
     actions use the ready selection in batch order across pages and filters.
     If a tap arrives after that selection or its reviewed content changes,
     ignore the tap. A confirmation applies only to the dialog the user saw.
+    If a selected draft's summary changes before confirmation, close the
+    dialog and keep eligible drafts selected. Restoring the original summary
+    still requires opening a new dialog.
     From confirmation through the Gmail policy check and each write, keep
     Send and Discard disabled for that draft in detail and other batches.
     Release the drafts if the check fails or the review closes during the

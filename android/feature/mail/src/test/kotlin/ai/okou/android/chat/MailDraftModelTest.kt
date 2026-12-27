@@ -542,6 +542,46 @@ class MailDraftBounceModelTest {
 
 class MailDraftApprovalTest {
     @Test
+    fun anEditedBodyRetiresAnOpenDiscardEvenIfTheEditIsReverted() = mailTest {
+        val original = outlookDraft()
+        fixture[firstMailId] = original
+        activateReviewing(firstMailId)
+        model.openDeleteConfirmation(firstMailId, original)
+        val old = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+
+        fixture[firstMailId] = original.copy(body = "Edited")
+        refreshIdle(firstMailId)
+        assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        fixture[firstMailId] = original
+        refreshIdle(firstMailId)
+        idle { model.answerDeleteConfirmation(firstMailId, old, confirmed = true) }
+        assertTrue(fixture.deletes.isEmpty())
+
+        model.openDeleteConfirmation(firstMailId, original)
+        val current = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        refreshIdle(firstMailId)
+        assertSame(current, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        idle { model.answerDeleteConfirmation(firstMailId, current, confirmed = true) }
+        assertEquals(listOf(firstMailId), fixture.deletes)
+    }
+
+    @Test
+    fun aRevisedRowRetiresAnOpenDiscardBeforeDetailReloads() = mailTest {
+        val original = fixture[firstMailId]
+        activateReviewing(firstMailId)
+        model.openDeleteConfirmation(firstMailId, original)
+        val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        fixture[firstMailId] = original.copy(subject = "Revised")
+        withHeldRead(start = { model.activateBatch(otherBatch, reviewing = true) }) {
+            assertNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+            step { model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true) }
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        }
+        assertEditable(firstMailId, fixture[firstMailId])
+        assertTrue(fixture.deletes.isEmpty())
+    }
+
+    @Test
     fun deniedBatchPreflightRetiresTheCachedDetailAndSelection() {
         for (action in MailDraftModel.Write.entries) {
             mailTest {
@@ -2651,19 +2691,26 @@ class MailDraftBulkModelTest {
                 model.openBatchConfirmation(mailBatchId, action, original)
                 val firstDialog = checkNotNull(dialog())
 
-                fixture[firstMailId] = first.copy(to = listOf("changed@example.com"))
+                val revised = first.copy(to = listOf("changed@example.com"))
+                fixture[firstMailId] = revised
                 idle { fixture.emitDraftChange(firstMailId) }
+                assertNull(dialog())
                 assertEquals(
                     fixture.drafts.keys,
                     model.batchReviews.value[mailBatchId]?.selectedIds,
                 )
-                idle { model.confirmBatch(mailBatchId, firstDialog) }
-                assertTrue(fixture.batchSends.isEmpty())
-                assertTrue(fixture.deletes.isEmpty())
-                model.dismissBatchConfirmation(mailBatchId, firstDialog)
                 model.openBatchConfirmation(mailBatchId, action, original)
                 assertNull(dialog())
 
+                // Returning to the same recipients cannot revive an old confirmation.
+                fixture[firstMailId] = first
+                idle { fixture.emitDraftChange(firstMailId) }
+                idle { model.confirmBatch(mailBatchId, firstDialog) }
+                assertTrue(fixture.batchSends.isEmpty())
+                assertTrue(fixture.deletes.isEmpty())
+
+                fixture[firstMailId] = revised
+                idle { fixture.emitDraftChange(firstMailId) }
                 model.openBatchConfirmation(mailBatchId, action, displayed())
                 val replacement = checkNotNull(dialog())
                 idle { model.confirmBatch(mailBatchId, firstDialog) }

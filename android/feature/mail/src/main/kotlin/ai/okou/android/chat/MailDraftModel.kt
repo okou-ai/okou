@@ -73,7 +73,9 @@ sealed class MailBatchDialog(
             drafts.map { it.first },
             drafts.all { it.second.gmailReview == GmailReviewState.READY },
             drafts.any { it.second.gmailReview != null },
-        )
+        ) {
+        internal val reviewed = drafts.toMap()
+    }
 
     // Keep the disabled dialog's wording, never its recipients or subjects.
     class Unavailable(previous: Confirmation) :
@@ -792,7 +794,7 @@ class MailDraftModel(
 
         // From here on the confirmed scope is fixed. Writes recheck each reviewed draft.
         val confirmationIds = dialog.ids
-        val reviewedSnapshot = dialog.drafts.toMap()
+        val reviewedSnapshot = dialog.reviewed
         val checkGmail =
             dialog.action == Write.Send &&
                 reviewedSnapshot.values.any { it.provider == MailDraftProvider.GMAIL }
@@ -1471,16 +1473,38 @@ class MailDraftModel(
     private fun hasDispatchedWrite(id: String): Boolean =
         id in unconfirmedWrites || activeWrites[id]?.observedStatus != null
 
-    // Retire the confirmation without releasing the reservation. A late read can restore the
-    // original summary, but only the user can confirm a changed or unavailable draft again.
-    private fun retireApproval(id: String, summary: MailReviewDraft? = null): Boolean {
-        val write = activeWrites[id] ?: return false
-        if (!write.approved) return false
+    // A later refresh can restore the original content, but must never revive an old dialog.
+    // A single discard reviews the whole draft. A batch only reviews its summaries.
+    private fun retireApproval(
+        id: String,
+        summary: MailReviewDraft? = null,
+        detail: MailDraft? = null,
+    ): Boolean {
+        val shown = mutableDraftReviews.value[id]?.deleteConfirmation?.draft
+        var retired =
+            when {
+                shown == null -> false
+                detail != null -> detail != shown
+                else -> summary != shown.toReviewDraft()
+            }
+        if (retired) dismissDeleteConfirmation(id)
+        for ((batchId, review) in mutableBatchReviews.value) {
+            val dialog = review.dialog as? MailBatchDialog.Confirmation ?: continue
+            val expected = dialog.reviewed[id] ?: continue
+            if (!review.checkingGmailReview && summary != expected) {
+                dismissBatchConfirmation(batchId, dialog)
+                retired = true
+            }
+        }
+
+        // After confirmation keep the reservation until the writer releases it.
+        val write = activeWrites[id] ?: return retired
+        if (!write.approved) return retired
         if (summary != null) {
             val reviewed =
                 if (write.batchId == null) mutable.value[id]?.draft?.toReviewDraft()
                 else batchRowReview(write.batchId, id)?.summary
-            if (summary == reviewed) return false
+            if (summary == reviewed) return retired
         }
         write.approved = false
         // A request already in flight can still return a prompt requiring another submission.
@@ -1951,7 +1975,7 @@ class MailDraftModel(
         if (isProvisionalDelete(id, draft.provider, draft.status)) return
         val resolved = recordWriteStatus(id, draft.status, gmailReview = draft.gmailReview)
         val summary = draft.toReviewDraft()
-        retireApproval(id, summary)
+        retireApproval(id, summary, draft)
         publishReview(id, summary, resolved, draft = draft)
     }
 
