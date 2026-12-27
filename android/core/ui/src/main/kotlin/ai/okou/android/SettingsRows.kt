@@ -472,6 +472,7 @@ fun SettingsMenuTrigger(
     val focusManager = LocalFocusManager.current
     val inputModeManager = LocalInputModeManager.current
     val inputMode = inputModeManager.inputMode
+    val listFocus = LocalListPaneFocus.current
     val dismissPending = dismissToken > 0 && dismissToken != handledDismissToken
     LaunchedEffect(dismissToken) {
         handledDismissToken = dismissToken
@@ -536,6 +537,7 @@ fun SettingsMenuTrigger(
         dismissPending,
     ) {
         if (dismissPending) return@LaunchedWhenInteractive
+        if (!open && restoreFocus && listFocus?.value == true) restoreFocus = false
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false

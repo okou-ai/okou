@@ -84,9 +84,10 @@ fun rememberModalOpener(
 ): () -> Unit {
     var pending by remember(focus) { mutableStateOf(false) }
     val input = LocalInputModeManager.current
+    val listFocus = LocalListPaneFocus.current
     LaunchedWhenInteractive(pending, enabled = pending && !holdFocusReturn) {
         pending = false
-        focus.restoreFocusIfKeyboard(input)
+        if (listFocus?.value != true) focus.restoreFocusIfKeyboard(input)
     }
     return {
         pending = true

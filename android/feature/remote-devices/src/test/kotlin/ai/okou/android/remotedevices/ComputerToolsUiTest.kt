@@ -14,9 +14,11 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -335,7 +337,8 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
-    fun cancellingUnlinkWaitsForTheInlineLinkToReturn() {
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp-mdpi")
+    fun cancellingUnlinkReturnsToItsOpenerUnlessFocusMovesToSearch() {
         val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "unlink-focus")
         val id = "linked-phone"
         store.updateHostId(store.getOrCreateInstallationId().installationId, id)
@@ -345,7 +348,20 @@ internal class ComputerToolsUiTest {
             lateinit var input: InputModeManager
             openPhone {
                 input = LocalInputModeManager.current
-                Detail(ThisPhoneId, actionsEnabled = enabled)
+                val listFocus = remember { mutableStateOf(false) }
+                Row {
+                    BasicTextField(
+                        value = "",
+                        onValueChange = {},
+                        modifier =
+                            Modifier.width(344.dp).testTag("search").onFocusChanged {
+                                listFocus.value = it.hasFocus
+                            },
+                    )
+                    CompositionLocalProvider(LocalListPaneFocus provides listFocus) {
+                        Detail(ThisPhoneId, actionsEnabled = enabled)
+                    }
+                }
             }
             val slot =
                 compose.onNodeWithText(
@@ -354,14 +370,45 @@ internal class ComputerToolsUiTest {
                     useUnmergedTree = true,
                 )
             compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
-            slot.performScrollTo().performFirstLinkClick()
-            compose.onNodeWithText("Unlink").assertIsEnabled()
-            compose.runOnIdle { enabled = false }
-            compose.onNodeWithText("Unlink").assertIsNotEnabled()
-            compose.onNodeWithText("Cancel").performClick()
-            slot.assert(!hasAnyDescendant(isFocused()))
+            val menu = compose.onNodeWithTag("computer-manage")
+            val search = compose.onNodeWithTag("search")
+            fun openLink() {
+                slot.performScrollTo().performFirstLinkClick()
+            }
+            fun openMenu() {
+                menu.performClick()
+                compose.onNodeWithText("Unlink").performClick()
+            }
+            fun cancelWhileDisabled(open: () -> Unit) {
+                compose
+                    .onNodeWithContentDescription("Back")
+                    .performSemanticsAction(SemanticsActions.RequestFocus)
+                    .assertIsFocused()
+                open()
+                compose.onNodeWithText("Unlink").assertIsEnabled()
+                compose.runOnIdle { enabled = false }
+                compose.onNodeWithText("Unlink").assertIsNotEnabled()
+                compose.onNodeWithText("Cancel").performClick()
+                slot.assert(!hasAnyDescendant(isFocused()))
+            }
+
+            cancelWhileDisabled(::openLink)
             compose.runOnIdle { enabled = true }
             slot.assert(hasAnyDescendant(isFocused()))
+
+            cancelWhileDisabled(::openMenu)
+            compose.runOnIdle { enabled = true }
+            menu.assertIsFocused()
+
+            for (open in listOf(::openLink, ::openMenu)) {
+                cancelWhileDisabled(open)
+                search.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
+                search.assertIsFocused()
+                compose.runOnIdle { enabled = true }
+                menu.assertIsEnabled().assertIsNotFocused()
+                slot.assert(!hasAnyDescendant(isFocused()))
+                search.assertIsFocused()
+            }
             compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
         }
     }

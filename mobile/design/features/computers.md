@@ -106,11 +106,11 @@ shared row never gets local controls. The active workspace is implicit.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
   confirmation as the overflow menu. On cancellation, return keyboard focus
-  to the entry that opened the dialog once it is available again. If the
-  phone is no longer linked, cancel the return. Keep a failed removal
-  retryable. Remove the entry only after confirmed deletion. If the phone
-  then fails to clear its saved link, keep the detail open and retry only
-  local cleanup.
+  to the entry that opened the dialog once it is available again. Cancel the
+  return if the phone is no longer linked or the user moved to the list pane.
+  Keep a failed removal retryable. Remove the entry only after confirmed
+  deletion. If the phone then fails to clear its saved link, keep the detail
+  open and retry only local cleanup.
   Switching workspaces, signing out and expiry end the session. Opening the
   page never restarts it.
 
