@@ -236,15 +236,17 @@ that stops being ready.
     the `Sent` filter. Ignore a delayed checkbox or Select all tap if any
     draft it would select is no longer ready. Recovery requires a fresh tap.
     If a streamed summary conflicts with details just loaded during the same
-    review, keep the verified subject in the row, even after Back. Show
-    `Loading email draft…` and clear that row's selection and any affected
-    confirmation while rechecking it. If its detail is still open, keep the
-    content visible and disable Send, Discard, Move to Trash and Review access
-    until the check finishes. If another update arrives for that draft or
-    account, wait for the latest details before enabling the row. Other rows
-    remain usable. A new confirmation uses the refreshed recipients and
-    subject. If the check fails, keep the row unselectable until a successful
-    refresh. A missing draft or loss of access clears its content.
+    review, keep the verified subject in the row, even after Back. While
+    rechecking, show queued or sending progress if reported, otherwise show
+    `Loading email draft…`. Clear the row's selection and any affected
+    confirmation. Keep an open detail visible and disable Send, Discard,
+    Move to Trash and Review access until the check finishes. If another
+    update arrives for that draft or account, wait for the latest details
+    before enabling the row. Other rows remain usable. A new confirmation
+    uses the refreshed recipients and subject. If the check fails, keep the
+    row unselectable until a successful refresh. A missing draft or loss of
+    access clears its content. Once detail confirms that a message is queued,
+    sending, sent or deleted, an older summary cannot replace its subject.
     If a send returns to `Draft`, keep the row disabled until a fresh summary
     or detail confirms the recipients and account access. A status change
     alone cannot restore selection. Unopened rows use the summary stream.

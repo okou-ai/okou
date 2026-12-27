@@ -29,7 +29,7 @@ class MailBatchDetailFreshnessTest {
     }
 
     private fun verifyBatchAfterDetail(arrival: SummaryArrival, detail: MailDraft) =
-        withDelayedSummary { release ->
+        withEachNonterminalSummary { release ->
             if (arrival == SummaryArrival.BeforeDetail) idle { release.complete(Unit) }
             visitDetail(detail) {
                 if (arrival == SummaryArrival.WhileOpen) idle { release.complete(Unit) }
@@ -41,6 +41,7 @@ class MailBatchDetailFreshnessTest {
         }
 
     private fun MailTestScope.assertNextConfirmation(detail: MailDraft, arrival: SummaryArrival) {
+        assertEquals(arrival.name, detail.toReviewDraft(), row().summary)
         model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
         val selected = review().selectedIds
         val displayed = batchDrafts().selectedBatchDrafts(selected) { row(it) }
@@ -54,12 +55,11 @@ class MailBatchDetailFreshnessTest {
             val preview = (review().dialog as MailBatchDialog.Confirmation).drafts
             assertEquals(arrival.name, listOf(firstMailId to detail.toReviewDraft()), preview)
         }
-        assertEquals(detail.toReviewDraft(), row().summary)
     }
 
     @Test
     fun conflictBlocksConfirmationWhileSiblingsStreamAndAcceptsALaterEdit() =
-        withDelayedSummary { release ->
+        withEachNonterminalSummary { release ->
             val seen = visitDetail()
             model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
             model.openBatchConfirmation(
@@ -71,7 +71,9 @@ class MailBatchDetailFreshnessTest {
 
             val later = mailDraft("Edited again").copy(to = listOf("later@example.com"))
             fixture[firstMailId] = later
-            withHeldRead({ release.complete(Unit) }) {
+            val (_, finishRead) = fixture.holdReadGate()
+            completeOnExit(finishRead) {
+                step { release.complete(Unit) }
                 assertEquals(seen, row().summary)
                 assertFalse(row().canSend)
                 assertFalse(row().canDelete)
@@ -79,6 +81,7 @@ class MailBatchDetailFreshnessTest {
                 model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
                 assertTrue(review().selectedIds.isEmpty())
                 assertNull(review().dialog)
+                idle { finishRead.complete(Unit) }
             }
 
             assertEquals(later.toReviewDraft(), row().summary)
@@ -141,9 +144,32 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun aReplacementStreamCannotSettleARecheckAfterAnotherDraftChange() {
+    fun aLaterHeaderCannotSettleAPendingDetailCheck() {
         val edited = mailDraft("Edited again")
         val delayed = MailReviewItem(firstMailId, edited.toReviewDraft())
+        val next = SuspendGate()
+        withDelayedSummary(
+            initialStatus = MailDraftStatus.SENDING,
+            tail = {
+                next.hold()
+                emit(delayed)
+            },
+        ) { release ->
+            val seen = visitDetail()
+            fixture[firstMailId] = edited.asReconnect()
+            val (_, finishRead) = fixture.holdReadGate()
+            completeOnExit(next.release, finishRead) {
+                step { release.complete(Unit) }
+                assertEquals(MailDraftStatus.SENDING, batchDrafts().first().status)
+                step { next.release.complete(Unit) }
+                model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+                assertTrue(review().selectedIds.isEmpty())
+                assertEquals(seen, row().summary)
+                idle { finishRead.complete(Unit) }
+            }
+            assertNextConfirmation(edited.asReconnect(), SummaryArrival.AfterBack)
+        }
+
         val failed = MailReviewItem(firstMailId, draft = null, failed = true)
         for (item in listOf(delayed, failed, null)) {
             withDelayedSummary { release ->
@@ -263,11 +289,12 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun aLateDraftHeaderCannotReplaceTheSubjectVerifiedInATerminalDetail() {
-        for (status in listOf(MailDraftStatus.SENT, MailDraftStatus.DELETED)) {
-            withDelayedSummary { release ->
-                val seen = visitDetail(mailDraft("Final subject").copy(status = status))
+    fun aLateHeaderCannotReplaceTheSubjectAfterDetailConfirmsProgress() {
+        for (status in MailDraftStatus.entries.filterNot { it == MailDraftStatus.DRAFT }) {
+            withEachNonterminalSummary { release ->
+                val seen = visitDetail(mailDraft("Verified subject").copy(status = status))
                 idle { release.complete(Unit) }
+                assertEquals(status, batchDrafts().first().status)
                 assertEquals(seen, row().summary)
                 assertFalse(row().canSend)
                 assertEquals(listOf(firstMailId), fixture.reads)
@@ -595,10 +622,22 @@ class MailBatchDetailFreshnessTest {
         return detail.toReviewDraft()
     }
 
+    // A send can roll back after the batch captured its status but before the detail GET.
+    private fun withEachNonterminalSummary(
+        test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
+    ) {
+        for (status in
+            listOf(MailDraftStatus.DRAFT, MailDraftStatus.QUEUED, MailDraftStatus.SENDING)) {
+            withDelayedSummary(status, test = test)
+        }
+    }
+
     private fun withDelayedSummary(
+        initialStatus: MailDraftStatus = MailDraftStatus.DRAFT,
         tail: suspend FlowCollector<MailReviewItem>.() -> Unit = {},
         test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
     ) = mailTest {
+        fixture[firstMailId] = fixture[firstMailId].copy(status = initialStatus)
         val original = MailReviewItem(firstMailId.uppercase(), fixture[firstMailId].toReviewDraft())
         val gate = SuspendGate()
         fixture.reviewStreamHandler = {

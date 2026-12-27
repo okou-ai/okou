@@ -1664,7 +1664,10 @@ class MailDraftModel(
             updateBatchMemberReview(batchId, id) {
                 it.copy(recheck = Recheck.Detail, failed = false)
             }
-            pruneBatchReviewSelectionsForDraft(id)
+            // An in-flight header may predate a rollback. Show the progress immediately
+            // without copying its recipients or account state over the verified detail.
+            if (status.isInFlight) syncBatchMemberStatus(id, status)
+            else pruneBatchReviewSelectionsForDraft(id)
             refresh(id)
             return true
         }
@@ -1735,19 +1738,23 @@ class MailDraftModel(
         if (isProvisionalDelete(memberId, incoming.provider, incoming.status, overlapsDelete))
             return
         val predatesWrite = memberId in stream.writesAcknowledgedDuringStream || overlapsDelete
-        if (incoming.status != MailDraftStatus.DRAFT) draftReads[memberId]?.predatesWrite = true
+        // A superseded stream can still confirm a terminal result. Its draft or progress
+        // headers must not replace a row verified by a later detail or batch update.
+        if (
+            !incoming.status.isTerminal &&
+                existing != null &&
+                (predatesWrite || existing.summary?.status?.isTerminal == true)
+        )
+            return
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
-                ?: existing?.summary?.status?.takeIf { it.isTerminal }
                 ?: currentBatchMember(batchId, memberId)?.status?.takeIf { it.isTerminal }
                 ?: if (predatesWrite)
                     currentBatchMember(batchId, memberId).effectiveReviewStatus(incoming)
                 else null
-        if (predatesWrite && incoming.status == MailDraftStatus.DRAFT) {
-            // A first header may still display a queued send or an unconfirmed Outlook
-            // delete, but cannot restore editable recipients after a send rolls back.
-            if (existing != null || knownStatus == MailDraftStatus.DRAFT && !overlapsDelete) return
-        }
+        // A first header can display a locked row but cannot reopen a rolled-back send.
+        if (predatesWrite && knownStatus == MailDraftStatus.DRAFT && !overlapsDelete) return
+        if (incoming.status != MailDraftStatus.DRAFT) draftReads[memberId]?.predatesWrite = true
         val knownReview =
             if (knownStatus == MailDraftStatus.DELETED) {
                 mutable.value[memberId]?.draft?.gmailReview?.takeIf {
@@ -1765,15 +1772,18 @@ class MailDraftModel(
         // A cancelled preflight still holds its reservation. Keep the row busy, but let a
         // fresh stream update it on resume. Only a submitted write needs its result protected.
         val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
-        // A conflict starts a detail check for the batch. Back can evict the detail and
-        // another notification can replace the stream before that check has settled.
+        // The first conflicting header may have been buffered before a send rolled back.
+        // Once a check is running, a later send can supersede it but a draft cannot.
         val recheckDetail =
-            summary.status == MailDraftStatus.DRAFT &&
-                existing?.summary?.status == MailDraftStatus.DRAFT &&
-                (existing.recheck == Recheck.Detail ||
-                    memberId in stream.verifiedDetails && existing.summary != summary) &&
-                !dispatched &&
-                currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT
+            when {
+                dispatched || summary.status.isTerminal -> false
+                existing?.recheck == Recheck.Detail -> summary.status == MailDraftStatus.DRAFT
+                else ->
+                    memberId in stream.verifiedDetails &&
+                        existing?.summary?.status == MailDraftStatus.DRAFT &&
+                        existing.summary != summary &&
+                        currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT
+            }
         if (
             reconcileBatchWrite(
                 batchId,
@@ -2032,7 +2042,7 @@ class MailDraftModel(
     private fun needsBatchRecheck(id: String): Boolean = reviewingBatches.any { batchId ->
         mutableBatchMemberReviews.value[batchId]?.get(id)?.recheck == Recheck.Detail &&
             canReadBatch(batchId) &&
-            currentBatchMember(batchId, id)?.status == MailDraftStatus.DRAFT
+            currentBatchMember(batchId, id)?.status?.isTerminal == false
     }
 
     private fun observesDraft(id: String): Boolean =
