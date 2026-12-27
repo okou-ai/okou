@@ -137,7 +137,9 @@ failures.
     from chat or Search without a visible catalog. When the source is unknown,
     including images opened inside a document, recheck on artifact changes.
     A scheduled retry covers changes received during its wait without
-    restarting the delay or the skeleton timer.
+    restarting the delay or the skeleton timer. Keep a readable archive or
+    SQLite listing available during the check and after a temporary failure.
+    Clear it when access is revoked or the underlying file changes.
   - **Hosted websites and presentations:** Render both hosted websites and
     hosted HTML presentations live inside the same isolated full-viewport web
     viewer (see [Presentation viewer](media-viewers.md#presentation-viewer)),
@@ -430,6 +432,8 @@ conversation's [composer draft](composer.md#quoted-passages).
     vs. wide two-pane preview framing (`maximize-2` / `minimize-2`).
   - In both lists, check that updates during paging preserve the new rows,
     recovery is silent, and a final refresh failure shows one Snackbar.
+  - While viewing an archive, let a live refresh exhaust its retries and open
+    an entry. Revoke access and verify that both the entry and listing close.
   - Verify continuous browsing across mixed sequences, horizontal boundary
     gesture handoff, and focus/position return on Back.
   - Verify unified in-preview Find availability/hiding per type, toolbar
