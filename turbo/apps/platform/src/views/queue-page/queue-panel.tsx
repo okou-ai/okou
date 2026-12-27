@@ -1,3 +1,6 @@
+import { CloudComputers } from "../okou-page/cloud-computers.tsx";
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
+import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { Link } from "../router/link.tsx";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -16,12 +19,13 @@ import {
   Input,
   Badge,
 } from "@okouai/ui";
-import { Crown, Minus, Plus } from "lucide-react";
+import { ArrowUpRight, Crown, Minus, Plus } from "lucide-react";
 import {
   CONCURRENCY_QUANTITY_MAX,
   CONCURRENCY_QUANTITY_MIN,
   concurrencyQuantity$,
   setConcurrencyQuantity$,
+  closeComputerCapacityDialog$,
   closeQueuePanel$,
   computerCapacityDialogOpen$,
   openComputerCapacityDialog$,
@@ -790,7 +794,7 @@ export function ComputerCapacityDialog({
   const { t } = useTranslation();
   const open = useGet(computerCapacityDialogOpen$);
   const show = useSet(openComputerCapacityDialog$);
-  const close = useSet(closeQueuePanel$);
+  const close = useSet(closeComputerCapacityDialog$);
   const title = t(($) => {
     return $.queue.purchase.title;
   });
@@ -835,6 +839,25 @@ export function ComputerCapacityDialog({
         {usage && <QueueOffers tier={usage.tier} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ManageComputers() {
+  const { t } = useTranslation();
+  const open = useSet(openSettingsDialogAt$);
+  const pageSignal = useGet(pageSignal$);
+  return (
+    <Button
+      variant="neutral"
+      onClick={() => {
+        detach(open("computers", pageSignal), Reason.DomCallback);
+      }}
+    >
+      {t(($) => {
+        return $.computers.manageComputers;
+      })}
+      <ArrowUpRight aria-hidden />
+    </Button>
   );
 }
 
@@ -889,6 +912,7 @@ function QueuePanelContent() {
 }
 
 export function QueuePanel() {
+  const separate = useGet(workspaceComputers$);
   const close = useSet(closeQueuePanel$);
   const { t } = useTranslation();
   const queue = useLastLoadable(queueData$);
@@ -919,7 +943,11 @@ export function QueuePanel() {
         })}
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 pb-safe-offset-6">
-        <QueuePanelContent />
+        {separate ? (
+          <CloudComputers surface="panel" action={ManageComputers} />
+        ) : (
+          <QueuePanelContent />
+        )}
       </div>
     </aside>
   );

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   billingConcurrencyCheckoutContract,
@@ -311,69 +312,128 @@ test("The queue drawer receives the active organization's capacity update on its
   );
 });
 
-test("Computers opens the add-on form directly and reviews the selected quantity", async () => {
+test("The queue links admins to workspace settings and keeps the queue open when capacity is dismissed", async () => {
   installQueuePageFixture(context, {
-    billing: billingStatus({
-      concurrencyUnitAmountCents: 10_000,
-      concurrencyPurchaseReviewAvailable: true,
-    }),
-    queue: queueResponse(plan("team", 10, 4)),
+    billing: billingStatus({}),
+    queue: queueResponse(plan("team", 10)),
   });
-  context.mocks.api(
-    billingConcurrencyCheckoutContract.preview,
-    ({ body, respond }) => {
-      return respond(200, {
-        currentQuantity: 0,
-        targetQuantity: body.quantity,
-        immediateAmountCents: 5000,
-        nextRecurringAmountCents: body.quantity * 10_000,
-        currency: "usd",
-      });
-    },
-  );
   await setupPage({
     context,
-    path: "/computers",
+    path: "/?pnl_type=queue",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
-  const add = await findFastControl("button", "Add cloud computers");
-  click(add);
-  const dialog = await screen.findByRole("dialog", {
+  const drawer = await screen.findByRole("complementary", {
+    name: "All Okou Computers are busy",
+  });
+  click(await findFastControl("button", "Manage computers", drawer));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText(/New tasks start automatically/);
+  click(await findFastControl("button", "Add cloud computers", settings));
+  const add = await screen.findByRole("dialog", {
     name: "Add cloud computers",
   });
-  expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
-  expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
-  click(
-    await findFastControl("button", "Increase cloud computer count", dialog),
-  );
-  await expect(
-    findFastControl("button", "Increase active limit · $200/month", dialog),
-  ).resolves.toBeEnabled();
-  click(await findFastControl("button", "Close", dialog));
+  click(await findFastControl("button", "Close", add));
   await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
+    expect(add).not.toBeInTheDocument();
   });
-  click(add);
-  const reopened = await screen.findByRole("dialog", {
-    name: "Add cloud computers",
+  click(await findFastControl("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
   });
-  await expect(
-    within(reopened).findByRole("textbox", { name: "Quantity" }),
-  ).resolves.toHaveValue("1");
-  click(
-    await findFastControl("button", "Increase cloud computer count", reopened),
-  );
-  click(
-    await findFastControl(
-      "button",
-      "Increase active limit · $200/month",
-      reopened,
-    ),
-  );
-  const review = await screen.findByRole("dialog", {
-    name: "Review cloud computer purchase",
-  });
-  await expect(within(review).findByText(/\$200/)).resolves.toBeVisible();
+  expect(drawer).toBeVisible();
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
 });
+
+test("Workspace Computers omits the add-on and remaining count for unlimited capacity", async () => {
+  installQueuePageFixture(context, {
+    billing: billingStatus({}),
+    queue: queueResponse({ ...plan("team", 0, 0), available: -1 }),
+  });
+  await setupPage({
+    context,
+    path: "/?settings=computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
+  });
+  const view = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await view.findByText("0 in use · No limit");
+  expect(view.queryByText("Available")).toBeNull();
+  expect(view.queryByText("Add cloud computers")).toBeNull();
+  await view.findByText(/No active chats/);
+});
+
+test.each([false, true])(
+  "Computers reviews the selected add-on quantity (workspace settings enabled: %s)",
+  async (enabled) => {
+    installQueuePageFixture(context, {
+      billing: billingStatus({
+        concurrencyUnitAmountCents: 10_000,
+        concurrencyPurchaseReviewAvailable: true,
+      }),
+      queue: queueResponse(plan("team", 10, 4)),
+    });
+    context.mocks.api(
+      billingConcurrencyCheckoutContract.preview,
+      ({ body, respond }) => {
+        return respond(200, {
+          currentQuantity: 0,
+          targetQuantity: body.quantity,
+          immediateAmountCents: 5000,
+          nextRecurringAmountCents: body.quantity * 10_000,
+          currency: "usd",
+        });
+      },
+    );
+    await setupPage({
+      context,
+      path: enabled ? "/?settings=computers" : "/computers",
+      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: enabled },
+    });
+    const add = await findFastControl("button", "Add cloud computers");
+    click(add);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add cloud computers",
+    });
+    expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
+    expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
+    click(
+      await findFastControl("button", "Increase cloud computer count", dialog),
+    );
+    await expect(
+      findFastControl("button", "Increase active limit · $200/month", dialog),
+    ).resolves.toBeEnabled();
+    click(await findFastControl("button", "Close", dialog));
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    click(add);
+    const reopened = await screen.findByRole("dialog", {
+      name: "Add cloud computers",
+    });
+    await expect(
+      within(reopened).findByRole("textbox", { name: "Quantity" }),
+    ).resolves.toHaveValue("1");
+    click(
+      await findFastControl(
+        "button",
+        "Increase cloud computer count",
+        reopened,
+      ),
+    );
+    click(
+      await findFastControl(
+        "button",
+        "Increase active limit · $200/month",
+        reopened,
+      ),
+    );
+    const review = await screen.findByRole("dialog", {
+      name: "Review cloud computer purchase",
+    });
+    await expect(
+      within(review).findByText(/\$200/),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
 test("Computers offers a plan upgrade for a full Pro workspace", async () => {
   const queue = plan("pro", 3);
