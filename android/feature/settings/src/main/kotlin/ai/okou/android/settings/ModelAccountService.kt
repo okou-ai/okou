@@ -122,10 +122,11 @@ internal constructor(
                     }
         }
 
-    internal suspend fun poll(session: ModelAccountSession): Boolean {
+    internal suspend fun poll(session: ModelAccountSession, beforeWrite: () -> Unit): Boolean {
         val result =
             transport.write(api) {
                 session.checkActive()
+                beforeWrite()
                 completeCodexAccountAuth(it, CompleteCodexAccountAuthRequest(session.token))
             }
         // Superseded sessions also return "pending", but carry a terminal error.
@@ -135,11 +136,16 @@ internal constructor(
 
     private class CodexAuthorizationEnded : Exception()
 
-    internal suspend fun submit(session: ModelAccountSession, code: String) {
+    internal suspend fun submit(
+        session: ModelAccountSession,
+        code: String,
+        beforeWrite: () -> Unit,
+    ) {
         when (session.provider) {
             ModelAccountProvider.Claude ->
                 transport.write(api) {
                     session.checkActive()
+                    beforeWrite()
                     completeClaudeAccountAuth(
                         it,
                         CompleteClaudeAccountAuthRequest(session.token, code),
@@ -148,6 +154,7 @@ internal constructor(
             ModelAccountProvider.GoogleAi ->
                 transport.write(api) {
                     session.checkActive()
+                    beforeWrite()
                     completeGoogleAiAccountAuth(
                         it,
                         CompleteGoogleAiAccountAuthRequest(session.token, code),
@@ -174,7 +181,10 @@ internal constructor(
         }
     }
 
-    internal suspend fun disconnect(id: String) {
-        transport.writeNoContent(api) { disconnectModelAccount(it, id) }
+    internal suspend fun disconnect(id: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(api) {
+            beforeWrite()
+            disconnectModelAccount(it, id)
+        }
     }
 }

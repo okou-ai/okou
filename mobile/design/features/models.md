@@ -166,8 +166,9 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     trailing `48dp` `⋮` (`ellipsis-vertical`) overflow button opens the shared
     action menu (`Reconnect`, `Disconnect`). Close an unsubmitted confirmation
     or sign-in panel if the account disappears or its displayed identity
-    changes, even when the account ID stays the same. Wait for a submitted
-    request's receipt before reporting success or offering a retry.
+    changes, even when the account ID stays the same. This includes changes
+    received while the app is obtaining credentials. Once the request is sent,
+    wait for its receipt before reporting success or offering a retry.
   - **Empty, refresh & 10-account cap:** Displays cached accounts/limits
     immediately and refreshes on open, foreground return, and confirmed changes
     (refreshing available models and member default together on return without
