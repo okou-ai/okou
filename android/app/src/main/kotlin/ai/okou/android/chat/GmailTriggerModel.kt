@@ -1,12 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7Type
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerState.Created
@@ -65,7 +67,7 @@ internal class GmailTriggerModel(
     private val service: GmailTriggerService,
     composer: ChatComposerService,
     private val history: StateFlow<ConversationUiState>,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     val switches: StateFlow<FeatureSwitchSnapshot>,
     private val authorize: suspend (String?) -> GmailSignIn,
     private val onAccepted: (String) -> Unit,
@@ -74,6 +76,7 @@ internal class GmailTriggerModel(
     private val continuation = ChatActionContinuation(composer, history)
     private val entries = MutableStateFlow<Map<GmailTriggerRequest, GmailTriggerState>>(emptyMap())
     private val jobs = ConversationCardTracker<GmailTriggerRequest>(scope)
+    private val reads = mutableMapOf<GmailTriggerRequest, CoalescedRead<GmailTriggerProposal>>()
 
     init {
         scope.launch {
@@ -83,6 +86,7 @@ internal class GmailTriggerModel(
             history.collect {
                 for (card in entries.value.keys) {
                     if (!inConversation(card)) {
+                        reads.remove(card)?.cancel()
                         jobs.cancel(card)
                         entries.update { it - card }
                     } else reconcileReceipt(card)
@@ -98,12 +102,21 @@ internal class GmailTriggerModel(
         entries.observeEntry(card, GmailTriggerState.Checking)
 
     fun activate(card: GmailTriggerRequest) {
-        if (jobs.activate(card) && card !in entries.value) check(card)
+        if (jobs.activate(card)) refresh(card)
     }
 
     fun deactivate(card: GmailTriggerRequest) {
         // Going to Google can pause the chat. The workspace still owns the approval.
-        jobs.deactivate(card)
+        if (jobs.deactivate(card)) reads.remove(card)?.cancel()
+    }
+
+    fun onChatChanges(changes: ChatChanges) {
+        val all =
+            changes.resync || changes.connectorAccountAccess || "gmail" in changes.connectorSlugs
+        if (!all && changes.automationThreads.isEmpty()) return
+        for (card in jobs.visibleKeys) {
+            if (all || card.threadId in changes.automationThreads) refresh(card)
+        }
     }
 
     private fun loadVisible() {
@@ -125,6 +138,7 @@ internal class GmailTriggerModel(
 
     private fun reconcileReceipt(card: GmailTriggerRequest): Boolean {
         val receipt = continuation.recorded(card.threadId, card.id) ?: return false
+        reads.remove(card)?.cancel()
         jobs.cancel(card)
         val state = entries.value[card]
         val created = state as? Created
@@ -144,6 +158,7 @@ internal class GmailTriggerModel(
         operation: suspend () -> GmailTriggerState,
     ) {
         if (!inConversation(card) || reconcileReceipt(card)) return
+        reads.remove(card)?.cancel()
         jobs.launchExclusive(card, onStarted = { set(card, pending) }) {
             ensureCurrent(card)
             val next = operation()
@@ -163,16 +178,53 @@ internal class GmailTriggerModel(
     fun check(card: GmailTriggerRequest) {
         val state = entries.value[card]
         if (state != null && state !is Unavailable) return
-        run(card, GmailTriggerState.Checking) {
-            try {
-                val proposal = service.review(card)
-                if (proposal.created) Created(proposal, FollowupState.Idle) else Review(proposal)
-            } catch (error: ApiFailure) {
-                ensureCurrent(card)
-                onSessionFailure(error)
-                Unavailable.CheckFailed
-            }
+        read(card)
+    }
+
+    private fun refresh(card: GmailTriggerRequest) {
+        when (val state = current(card)) {
+            is Review -> if (!state.busy) read(card)
+            GmailTriggerState.Checking,
+            Unavailable.CheckFailed -> read(card)
+            else -> Unit
         }
+    }
+
+    private fun read(card: GmailTriggerRequest) {
+        if (!inConversation(card) || jobs.hasJob(card) || reconcileReceipt(card)) return
+        if (current(card) !is Review) set(card, GmailTriggerState.Checking)
+        reads
+            .getOrPut(card) {
+                CoalescedRead(
+                    scope = scope,
+                    canRead = {
+                        inConversation(card) && current(card) !is Created && !reconcileReceipt(card)
+                    },
+                    read = { service.review(card) },
+                    onSuccess = { proposal -> set(card, refreshedState(card, proposal)) },
+                    onFailure = { error, _ ->
+                        if (error !is ApiFailure) throw error
+                        set(card, Unavailable.CheckFailed)
+                        onSessionFailure(error)
+                    },
+                    isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+                    onFinish = { reads.remove(card) },
+                )
+            }
+            .refresh()
+    }
+
+    private fun refreshedState(
+        card: GmailTriggerRequest,
+        proposal: GmailTriggerProposal,
+    ): GmailTriggerState {
+        if (proposal.created) return Created(proposal, FollowupState.Idle)
+        val selected = (current(card) as? Review)?.selected ?: return Review(proposal)
+        val mailbox =
+            proposal.mailboxes.firstOrNull {
+                it.id == selected.id && it.email.equals(selected.email, ignoreCase = true)
+            } ?: return Review(proposal)
+        return Review(proposal, mailbox)
     }
 
     fun select(card: GmailTriggerRequest, mailbox: GmailTriggerMailbox) {
@@ -183,7 +235,10 @@ internal class GmailTriggerModel(
 
     fun cancel(card: GmailTriggerRequest) {
         val review = current(card) as? Review ?: return
-        if (!review.busy) set(card, GmailTriggerState.Closed)
+        if (!review.busy) {
+            reads.remove(card)?.cancel()
+            set(card, GmailTriggerState.Closed)
+        }
     }
 
     fun approve(card: GmailTriggerRequest, review: Review, prompt: String) {
@@ -246,6 +301,7 @@ internal class GmailTriggerModel(
     }
 
     fun clear() {
+        reads.values.toList().forEach { it.cancel() }
         jobs.clear()
         entries.value = emptyMap()
     }

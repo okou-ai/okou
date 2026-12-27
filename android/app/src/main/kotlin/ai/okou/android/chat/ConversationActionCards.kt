@@ -323,7 +323,7 @@ private constructor(
                     mailDrafts?.reconnect?.value?.presented == true
             },
             onDismissExtra = {
-                gmailAttachments?.model?.clear()
+                gmailAttachments?.model?.onNavigation()
                 gmailTriggers?.onNavigation()
                 connectors?.authorization?.hideAuthorizationForNavigation()
                 mailDrafts?.hideReconnect()
@@ -360,6 +360,8 @@ private constructor(
         codexResets?.onChatChanges(changes)
         financialCards?.onChatChanges(changes)
         mailDrafts?.onChatChanges(changes)
+        gmailTriggers?.onChatChanges(changes)
+        gmailAttachments?.model?.onChatChanges(changes)
         browserSessions?.onChatChanges(changes)
         browserUserActions?.onChatChanges(changes)
         elicitationActions?.onChatChanges(changes)

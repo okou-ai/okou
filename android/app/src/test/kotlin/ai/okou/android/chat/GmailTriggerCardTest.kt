@@ -141,6 +141,23 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun accountAccessChangeChecksForCreationOnAnotherDeviceWithoutSendingAnything() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(review())
+            server.enqueue(review(created = true))
+            render(transport)
+            compose.waitForCardText("Create trigger")
+            onIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
+                    .onChatChanges(ChatChanges(connectorAccountAccess = true))
+            }
+            compose.waitForCardText("Gmail trigger created")
+            assertMissing("Create trigger")
+            assertEquals(listOf("GET", "GET"), List(2) { server.requireRequest().method })
+            assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
     fun sameChatNavigationDuringReviewRestartsOnlyTheRead() =
         withMockApiTransport { server, transport ->
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))

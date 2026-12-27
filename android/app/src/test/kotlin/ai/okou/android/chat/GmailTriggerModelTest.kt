@@ -22,6 +22,7 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class GmailTriggerModelTest {
     private val connection = "db4ed18e-0102-4fc8-934c-a02b0bdb63b7"
     private val path = "/api/chat-threads/$thread/events/$event/gmail-trigger"
@@ -46,6 +47,88 @@ internal class GmailTriggerModelTest {
             { accepted.add(it) },
             { if (it.isWorkspaceSessionFailure()) throw it },
         )
+
+    @Test
+    fun duplicateCardsShareRetryAfterAndResumeRecoversAnExhaustedCheck() = runTest {
+        val attempts = mutableListOf<Long>()
+        MockWebServer().use { server ->
+            server.start()
+            ApiTransport(
+                    server.url("/"),
+                    tokens = {
+                        attempts += testScheduler.currentTime
+                        when (attempts.size) {
+                            1 -> throw ApiFailure.Http(429, null, null, 7)
+                            2,
+                            3 -> throw ApiFailure.Http(503, null, null, null)
+                            else -> "token"
+                        }
+                    },
+                    version = "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val model = model(transport)
+                    model.activate(card)
+                    model.activate(card)
+                    testScheduler.advanceTimeBy(1_000)
+                    model.deactivate(card)
+                    repeat(3) { model.onChatChanges(ChatChanges(resync = true)) }
+                    testScheduler.advanceTimeBy(9_000)
+                    testScheduler.runCurrent()
+                    assertEquals(listOf(0L, 7_000L, 10_000L), attempts)
+                    assertEquals(Unavailable.CheckFailed, model.current(card))
+                    model.deactivate(card)
+                    model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+                    testScheduler.runCurrent()
+                    assertEquals(3, attempts.size)
+                    server.enqueue(review())
+                    model.activate(card)
+                    model.observe(card).filterIsInstance<GmailTriggerState.Review>().first()
+                    server.requireRequest("GET", path)
+                    assertEquals(4, attempts.size)
+                }
+        }
+    }
+
+    @Test
+    fun refreshRebindsTheSelectedMailboxAndIgnoresUnrelatedAndClosedCards() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model = model(transport)
+                val home = """{"id":"$connection","email":"home@example.org","action":"use"}"""
+                val work = """{"id":"$inbox","email":"work@example.org","action":"use"}"""
+                server.enqueue(review("$home,$work"))
+                model.activate(card)
+                val reviews = model.observe(card).filterIsInstance<GmailTriggerState.Review>()
+                val initial = reviews.first()
+                model.select(card, initial.proposal.mailboxes.last())
+                model.onChatChanges(
+                    ChatChanges(automationThreads = setOf(event), connectorSlugs = setOf("slack")),
+                )
+                testScheduler.runCurrent()
+                server.enqueue(review("${work.replace("use", "reconnect")},$home"))
+                model.onChatChanges(ChatChanges(automationThreads = setOf(thread)))
+                val refreshed = reviews.first { it.proposal !== initial.proposal }
+                assertSame(refreshed.proposal.mailboxes.first(), refreshed.selected)
+                assertTrue(refreshed.needsConnection)
+
+                server.enqueue(review("$home,${work.replace(inbox, event)}"))
+                model.onChatChanges(ChatChanges(connectorSlugs = setOf("gmail")))
+                assertNull(reviews.first { it.proposal !== refreshed.proposal }.selected)
+                server.enqueue(review())
+                model.deactivate(card)
+                model.activate(card)
+                reviews.first { it.selected?.id == inbox }
+                model.cancel(card)
+                model.onChatChanges(ChatChanges(resync = true))
+                testScheduler.runCurrent()
+                assertEquals(GmailTriggerState.Closed, model.current(card))
+                assertEquals(4, server.requestCount)
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
 
     @Test
     fun explicitSelectionCreatesOnceAndSendsWebCompatibleInput() =
@@ -107,6 +190,7 @@ internal class GmailTriggerModelTest {
             server.enqueue(review(accounts = ""))
             val ready = model.load()
             model.approve(card, ready, prompt)
+            model.onChatChanges(ChatChanges(resync = true))
             result.complete(GmailSignIn.Cancelled)
             val restored = model.observe(card).first { it == ready } as GmailTriggerState.Review
             switches.value = FeatureSwitchSnapshot()

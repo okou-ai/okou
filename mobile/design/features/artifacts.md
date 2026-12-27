@@ -132,6 +132,11 @@ failures.
 ### Platform differences (Preview framing and containers)
 
 - **Android:**
+  - **Live updates:** Recheck active previews in the foreground on realtime
+    resync or changes to the source chat, including previews opened directly
+    from chat or Search without a visible catalog. When the source is unknown,
+    recheck on artifact changes. A scheduled retry covers changes received
+    during its wait without restarting the delay or the skeleton timer.
   - **Hosted websites and presentations:** Render both hosted websites and
     hosted HTML presentations live inside the same isolated full-viewport web
     viewer (see [Presentation viewer](media-viewers.md#presentation-viewer)),

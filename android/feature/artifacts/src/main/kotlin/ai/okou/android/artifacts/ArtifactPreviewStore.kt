@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ResponseLimitExceeded
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.markContentReadStart
@@ -14,6 +15,7 @@ import coil3.memory.MemoryCache
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -138,7 +140,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private val activePreviews = mutableMapOf<String, PreviewRecord>()
     private val previews = LinkedHashMap<String, PreviewRecord>(3, 0.75f, true)
-    private val previewJobs = mutableMapOf<String, Job>()
+
+    private class PreviewRead(val job: Job) {
+        var pending = false
+        var holdingFile = false
+    }
+
+    private val previewReads = mutableMapOf<String, PreviewRead>()
     private var previewPageJob: Job? = null
     private var cleared = false
     private val previewObservers = KeyedStateStore(::resolvePreview)
@@ -178,8 +186,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     private fun cancelAllPreviewJobs(clearPageJob: Boolean = false) {
-        previewJobs.values.forEach { it.cancel() }
-        previewJobs.clear()
+        previewReads.values.forEach { it.job.cancel() }
+        previewReads.clear()
         previewPageJob?.cancel()
         if (clearPageJob) previewPageJob = null
     }
@@ -234,17 +242,30 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (isSelected(id)) readPreview(id, refresh = true)
     }
 
-    fun refreshActivePreviews() {
+    fun refreshActivePreviews(changedThreads: Set<String>? = null) {
         if (!catalog.workspaceCatalogDenied) {
             for (slot in slots) {
                 val id = slot.selectedId ?: continue
-                if (id !in activePreviews) ensureSlotPreview(slot, id)
+                val thread = slotChatId(slot)
+                if (
+                    id !in activePreviews &&
+                        (changedThreads == null || thread == null || thread in changedThreads)
+                )
+                    ensureSlotPreview(slot, id)
             }
         }
         val unavailable = catalog.historyUnavailableThreads
         for (id in activePreviews.keys.toList()) {
-            val chatId = activePreviews[id]?.effectiveChatId
-            if (chatId == null || chatId !in unavailable) readPreview(id, refresh = true)
+            val chatId = activePreviews[id]?.effectiveChatId ?: contextChatIdFor(id)
+            // Workspace previews can be invalidated before their source chat is known.
+            if (
+                chatId != null &&
+                    (chatId in unavailable || changedThreads != null && chatId !in changedThreads)
+            )
+                continue
+            val read = previewReads[id]
+            if (read != null && read.job.isActive && !read.holdingFile) read.pending = true
+            else readPreview(id, refresh = true)
         }
     }
 
@@ -316,7 +337,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (evictActiveByCatalog) {
             cancelAllPreviewJobs()
         } else {
-            evictedRecords.keys.forEach { previewJobs.remove(it)?.cancel() }
+            evictedRecords.keys.forEach { previewReads.remove(it)?.job?.cancel() }
             if (visitMatchesThread) previewPageJob?.cancel()
         }
     }
@@ -347,7 +368,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         evictMatching(activePreviews, removed) { key, _ -> key in ids }
         evictMatching(previews, removed) { key, _ -> key in ids }
         for (key in ids) {
-            previewJobs.remove(key)?.cancel()
+            previewReads.remove(key)?.job?.cancel()
             if (isSelected(key)) removedSelection = key
             slots.forEach { it.adjacentIds.remove(key) }
             previewObservers.sync(key)
@@ -606,7 +627,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (
             wasLocal ||
                 current.content is ArtifactContent.PreparedPdf ||
-                previewJobs[id]?.isActive != true
+                previewReads[id]?.job?.isActive != true
         ) {
             readPreview(id, refresh = true)
         }
@@ -824,13 +845,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         for (removedId in removedIds) {
             slot.adjacentIds.remove(removedId)
             if (!isRetained(removedId)) {
-                previewJobs.remove(removedId)?.cancel()
+                previewReads.remove(removedId)?.job?.cancel()
                 activePreviews.remove(removedId)
             }
         }
-        previewJobs.keys
+        previewReads.keys
             .filter { it != selected && it !in adjacent && !isRetained(it) }
-            .forEach { previewJobs.remove(it)?.cancel() }
+            .forEach { previewReads.remove(it)?.job?.cancel() }
         val addedIds = mutableListOf<String>()
         if (ready) {
             for (entry in neighbors) {
@@ -1110,7 +1131,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
             if (revoked && id in activePreviews) {
                 evictPreviewLinkEditors(id)
-                previewJobs.remove(id)?.cancel()
+                previewReads.remove(id)?.job?.cancel()
                 val uploadedVisual = isUploadedVisual(id, target)
                 updatePreview(id) {
                     if (isFullScreenMedia || uploadedVisual) forgetImage(this)
@@ -1181,7 +1202,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val syncedIds = linkedSetOf<String>()
         for (id in overlayIds) {
             if (!rootSlot.contains(id)) {
-                previewJobs.remove(id)?.cancel()
+                previewReads.remove(id)?.job?.cancel()
                 if (activePreviews.remove(id) != null || id == previousSelected) syncedIds += id
             }
         }
@@ -1233,7 +1254,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 state?.info == null &&
                 existing.state.isTerminalRevocation()
         ) {
-            previewJobs.remove(id)?.cancel()
+            previewReads.remove(id)?.job?.cancel()
             val existingChatId = existing.effectiveChatId
             if (existingChatId == null || existingChatId !in catalog.historyUnavailableThreads) {
                 activePreviews[id] = existing.copy(sourceChatId = threadId)
@@ -1246,7 +1267,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 it.isFullScreenMedia || it.isZip || it.isSqlite
             }
         evictPreviewLinkEditors(id, state)
-        previewJobs.remove(id)?.cancel()
+        previewReads.remove(id)?.job?.cancel()
         activePreviews.remove(id)
         if (mediaState != null) {
             forgetImage(mediaState)
@@ -1382,7 +1403,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val content = record.state.content
         if (content.pinnedSource !== file) return
         if (content is ArtifactContent.ReadyFile) overlays.clear(setOf(id))
-        val readStartedAt = record.state.readStartedAt.takeIf { previewJobs[id]?.isActive == true }
+        val readStartedAt =
+            record.state.readStartedAt.takeIf { previewReads[id]?.job?.isActive == true }
         activePreviews[id] =
             record.copy(
                 state = record.state.copy(content = null, readStartedAt = readStartedAt),
@@ -1450,7 +1472,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             val revokeSource =
                 parsePreviewTarget(id, service::parseArtifact).inlineRevokeSource ?: id
             inlineImages.revoke(revokeSource, lostAccess)
-            previewJobs.remove(id)?.cancel()
+            previewReads.remove(id)?.job?.cancel()
             activePreviews[id]?.let { record ->
                 activePreviews[id] =
                     record.copy(
@@ -1509,7 +1531,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     (before.content as? ArtifactContent.Pdf)?.prepared == true ||
                     (before.content as? ArtifactContent.ReadyFile)?.prepared == true)
         if (!refresh) {
-            val previous = previewJobs[id]
+            val previous = previewReads[id]?.job
             if (previous?.isActive == true && !promote) return
             if (previous != null && (before.problem != null || before.content != null && !promote))
                 return
@@ -1519,85 +1541,104 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             failClosedPreview(id, previewThreadId, before)
             return
         }
-        previewJobs.remove(id)?.cancel()
+        previewReads.remove(id)?.job?.cancel()
         val startedAt =
             before.readStartedAt.takeIf {
                 !refresh && (preparedImage != null || preparedPdf || preparedFile)
             } ?: markContentReadStart(catalog.snapshotClock)
-        previewJobs[id] = scope.launch {
-            val target = parsePreviewTarget(id, service::parseArtifact)
-            // Unverified URL metadata describes the URL. Only reading it establishes access.
-            val unverifiedTarget =
-                target is PreviewTarget.ExternalMedia ||
-                    (target as? PreviewTarget.MessageLink)?.artifact is
-                        MessageArtifact.PublishedFile
-            val verifiedDetail =
-                !unverifiedTarget &&
-                    (target as? PreviewTarget.MessageLink)?.artifact !is MessageArtifact.HostedSite
-            var stage = ReadStage.Unverified
-            try {
-                updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
-                retryArtifactOperation(canRetry = catalog::isAuthorized) { remainingRetries ->
-                    if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    stage = ReadStage.Unverified
-                    val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
-                    if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    if (verifiedDetail) {
-                        stage = ReadStage.Detail
-                        target.inlineRevokeSource?.let(inlineImages::clearRevocation)
-                    }
-                    applyResolvedInfo(id, info)
-                    val content =
-                        loadPreviewContent(
-                            id = id,
-                            info = info,
-                            remainingRetries = remainingRetries,
-                            onFileAccess = {
-                                if (!unverifiedTarget) {
-                                    stage = ReadStage.FileAccess
-                                    if (target is PreviewTarget.Artifact) {
-                                        clearCatalogFileRevocation(info.resource)
+        lateinit var read: PreviewRead
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                val target = parsePreviewTarget(id, service::parseArtifact)
+                // Unverified URL metadata describes the URL. Only reading it establishes access.
+                val unverifiedTarget =
+                    target is PreviewTarget.ExternalMedia ||
+                        (target as? PreviewTarget.MessageLink)?.artifact is
+                            MessageArtifact.PublishedFile
+                val verifiedDetail =
+                    !unverifiedTarget &&
+                        (target as? PreviewTarget.MessageLink)?.artifact !is
+                            MessageArtifact.HostedSite
+                var stage = ReadStage.Unverified
+                try {
+                    updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
+                    retryArtifactOperation(canRetry = catalog::isAuthorized) { remainingRetries ->
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation
+                        read.pending = false
+                        stage = ReadStage.Unverified
+                        val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation
+                        if (verifiedDetail) {
+                            stage = ReadStage.Detail
+                            target.inlineRevokeSource?.let(inlineImages::clearRevocation)
+                        }
+                        applyResolvedInfo(id, info)
+                        val content =
+                            loadPreviewContent(
+                                id = id,
+                                info = info,
+                                remainingRetries = remainingRetries,
+                                onFileAccess = {
+                                    if (!unverifiedTarget) {
+                                        stage = ReadStage.FileAccess
+                                        if (target is PreviewTarget.Artifact) {
+                                            clearCatalogFileRevocation(info.resource)
+                                        }
                                     }
+                                },
+                            )
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation
+                        updatePreview(id) {
+                            withLoadedContent(content).also {
+                                when {
+                                    content is ArtifactContent.PreparedImage ||
+                                        content is ArtifactContent.PreparedPdf ||
+                                        content is ArtifactContent.LocalPdf ||
+                                        content is ArtifactContent.PreparedFile ||
+                                        (content is ArtifactContent.FilePreview &&
+                                            content != ArtifactContent.Unsupported) -> Unit
+                                    it.hasReadableContent -> rememberPreview(it)
+                                    else -> previews.remove(id)
                                 }
-                            },
-                        )
-                    if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    updatePreview(id) {
-                        withLoadedContent(content).also {
-                            when {
-                                content is ArtifactContent.PreparedImage ||
-                                    content is ArtifactContent.PreparedPdf ||
-                                    content is ArtifactContent.LocalPdf ||
-                                    content is ArtifactContent.PreparedFile ||
-                                    (content is ArtifactContent.FilePreview &&
-                                        content != ArtifactContent.Unsupported) -> Unit
-                                it.hasReadableContent -> rememberPreview(it)
-                                else -> previews.remove(id)
                             }
                         }
                     }
+                    val promoted = if (isSelected(id)) activePreviews[id]?.state else null
+                    if (
+                        (promoted?.content is ArtifactContent.PreparedImage ||
+                            promoted?.content is ArtifactContent.PreparedPdf ||
+                            promoted?.content is ArtifactContent.PreparedFile) &&
+                            previewReads[id] === read
+                    ) {
+                        // This read began as a neighbor. Recheck access for the selected original.
+                        previewReads.remove(id)
+                        readPreview(id)
+                        return@launch
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    val problem = artifactProblem(error)
+                    if (!catalog.isAuthorized() && problem != ArtifactProblem.Denied) return@launch
+                    if (
+                        !read.pending ||
+                            error.isWorkspaceSessionFailure() ||
+                            problem == ArtifactProblem.Denied ||
+                            problem == ArtifactProblem.Missing
+                    ) {
+                        handlePreviewFailure(id, error, target, unverifiedTarget, stage)
+                        return@launch
+                    }
                 }
-                val promoted = if (isSelected(id)) activePreviews[id]?.state else null
-                if (
-                    (promoted?.content is ArtifactContent.PreparedImage ||
-                        promoted?.content is ArtifactContent.PreparedPdf ||
-                        promoted?.content is ArtifactContent.PreparedFile) &&
-                        previewJobs[id] == currentCoroutineContext()[Job]
-                ) {
-                    // This read began as a neighbor. Recheck access for the selected original.
-                    previewJobs.remove(id)
-                    readPreview(id)
+                if (read.pending && previewReads[id] === read) {
+                    previewReads.remove(id)
+                    readPreview(id, refresh = true)
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (!catalog.isAuthorized() && artifactProblem(error) != ArtifactProblem.Denied) {
-                    return@launch
-                }
-                handlePreviewFailure(id, error, target, unverifiedTarget, stage)
             }
-        }
+        read = PreviewRead(job)
+        previewReads[id] = read
+        job.start()
     }
 
     private fun resolveSitePreviewUrl(
@@ -1967,7 +2008,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 else scope.launch { releasePinnedContent(id, file) }
             }
         }
-        // This selected/neighbor read owns the file until it leaves the pager window.
+        // The job stays alive to pin the file, but its network read has settled.
+        previewReads[id]?.let { read ->
+            read.holdingFile = true
+            if (read.pending) readPreview(id, refresh = true)
+        }
         awaitCancellation()
     }
 

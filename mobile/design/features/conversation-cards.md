@@ -642,6 +642,11 @@ Currently implemented on Android.
   being applied, plus the required email address when specified. Select a sole
   eligible mailbox automatically; for several choices, use wrapping radio rows
   with no initial selection.
+- Visible cards recheck on foreground return, realtime resync, Gmail connection
+  or account access changes, and workflow changes in this chat. Duplicate cards
+  share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
+  Keep the current review visible while checking and retain a selection that
+  still matches an eligible mailbox. A failed check can recover automatically.
 - Only **Create trigger** or **Connect and create trigger** can authorize
   creation. Use the existing Gmail sign-in flow for a new or expired
   connection. Opening the card, selecting an address, **Cancel**, and leaving
@@ -689,6 +694,11 @@ Shipped on both Android and iOS.
 - The server creates one input in that chat. Never synthesize a composer
   message or repeat a write on an ambiguous response. Keep any attachment
   picker below independent.
+- **Android:** Recheck visible reviews and failed reads on foreground return,
+  realtime resync, and Gmail connection or account access changes. Duplicate
+  cards share one [bounded read](../shared/state-and-feedback.md#automatic-retries).
+  Leaving the last card cancels the read. An unconfirmed submission still
+  requires an explicit status check or a recorded outcome.
 
 ## Gmail attachment picker
 

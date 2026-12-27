@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -54,6 +55,55 @@ class GmailAttachmentTest {
             )) assertNull(bad, GmailAttachmentRequest.parse(thread, event, bad))
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun visibleChecksCoalesceThroughRetriesAndRecoverAfterResume() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        withMockApiTransport(
+            tokens = {
+                if (started.complete(Unit)) release.await()
+                "token"
+            },
+        ) { server, transport ->
+            val model = attachmentModel(transport, onSessionFailure = {})
+            server.enqueue("{}".toJsonResponse(429).setHeader("Retry-After", "7"))
+            repeat(2) { server.enqueue("{}".toJsonResponse(503)) }
+            model.activate(card)
+            model.activate(card)
+            started.await()
+            model.deactivate(card)
+            repeat(3) { model.onChatChanges(ChatChanges(mailConnectorSlugs = setOf("gmail"))) }
+            release.complete(Unit)
+            model.waitFor(GmailAttachmentState.Unavailable)
+            assertEquals(10_000L, testScheduler.currentTime)
+            assertEquals(3, server.requestCount)
+            model.deactivate(card)
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(GmailAttachmentState.Unavailable, model.states.value[card])
+            server.enqueueJson(ready)
+            model.activate(card)
+            model.waitForReview()
+            model.onChatChanges(
+                ChatChanges(connectorSlugs = setOf("gmail"), mailConnectorSlugs = setOf("outlook")),
+            )
+            runCurrent()
+            server.enqueueJson(add)
+            model.onChatChanges(ChatChanges(connectorAccountAccess = true))
+            model.waitFor(GmailAttachmentState.Review(GmailAccess.Connect("me@example.org", null)))
+            model.approve(card, GmailAttachmentState.Review(GmailAccess.Ready))
+            assertTrue(model.states.value[card] is GmailAttachmentState.Review)
+            server.enqueueJson("""{"kind":"submitted"}""")
+            model.onChatChanges(ChatChanges(mailConnectorSlugs = setOf("gmail")))
+            model.waitFor(GmailAttachmentState.Submitted)
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(6, server.requestCount)
+            repeat(6) { server.expect("GET") }
+        }
+    }
+
     @Test
     fun disabledDoesNothingAndCancelDoesNotStartOAuth() =
         withMockApiTransport { server, transport ->
@@ -61,13 +111,13 @@ class GmailAttachmentTest {
                 var enabled = false
                 val model = attachmentModel(transport, enabled = { enabled })
                 model.check(card)
-                model.approve(card)
+                model.approveShownReview()
                 enabled = true
                 server.enqueueJson(add)
                 model.check(card)
                 model.waitForReview()
                 model.cancel(card)
-                model.approve(card)
+                model.approveShownReview()
                 model.check(card, refresh = true)
                 assertEquals(GmailAttachmentState.Closed, model.states.value[card])
                 server.expect("GET")
@@ -84,10 +134,10 @@ class GmailAttachmentTest {
             server.enqueueJson(ready)
             server.enqueue(receipt.toJsonResponse(201))
             model.approveAfterReview()
-            model.approve(card)
+            model.approveShownReview()
             model.check(card, refresh = true)
             model.waitFor(GmailAttachmentState.Submitted)
-            model.approve(card)
+            model.approveShownReview()
             model.check(card, refresh = true)
             server.expect("GET")
             server.expect("GET")
@@ -119,7 +169,7 @@ class GmailAttachmentTest {
                 model.approveAfterReview()
                 val intent = opened.await()
                 assertEquals(if (initial == ready) gmail else null, intent.reconnectId)
-                model.approve(card)
+                model.approveShownReview()
                 model.check(card, refresh = true)
                 oauth.complete(gmail)
                 model.waitFor(GmailAttachmentState.Submitted)
@@ -199,7 +249,7 @@ class GmailAttachmentTest {
                 repeat(2) { server.enqueueJson(add) }
                 model.check(card)
                 model.waitForReview()
-                model.approve(card)
+                model.approveShownReview()
                 opened.await()
                 receipt = FollowupDelivery.Sent
                 // The OAuth result can resume before the history collector runs.
@@ -230,7 +280,7 @@ class GmailAttachmentTest {
                     )
                 model.check(card)
                 model.check(card, refresh = true)
-                model.approve(card)
+                model.approveShownReview()
                 testScheduler.advanceUntilIdle()
                 assertEquals(GmailAttachmentState.Closed, model.states.value[card])
                 assertEquals(0, server.requestCount)
@@ -249,9 +299,9 @@ class GmailAttachmentTest {
                 model.waitFor(
                     GmailAttachmentState.Review(GmailAccess.Connect("me@example.org", null)),
                 )
-                model.approve(card)
+                model.approveShownReview()
                 model.waitFor(GmailAttachmentState.Submitted)
-                model.approve(card)
+                model.approveShownReview()
                 repeat(3) { server.expect("GET") }
                 assertEquals(3, server.requestCount)
             }
@@ -270,7 +320,7 @@ class GmailAttachmentTest {
                     if (code >= 400) GmailAttachmentState.Unavailable
                     else GmailAttachmentState.Unconfirmed,
                 )
-                model.approve(card)
+                model.approveShownReview()
                 assertEquals(3, server.requestCount)
             }
         }
@@ -285,7 +335,7 @@ class GmailAttachmentTest {
                 server.enqueue("{}".toJsonResponse(503))
                 model.approveAfterReview()
                 model.waitFor(GmailAttachmentState.Unavailable)
-                model.approve(card)
+                model.approveShownReview()
                 repeat(2) { server.expect("GET") }
                 assertEquals(2, server.requestCount)
             }
@@ -300,7 +350,11 @@ class GmailAttachmentTest {
             server.enqueueJson("""{"kind":"submitted"}""")
             model.approveAfterReview()
             model.waitFor(GmailAttachmentState.Unconfirmed)
-            model.approve(card)
+            model.approveShownReview()
+            model.activate(card)
+            model.onChatChanges(ChatChanges(resync = true))
+            testScheduler.runCurrent()
+            assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
             model.check(card, refresh = true)
             model.waitFor(GmailAttachmentState.Submitted)
             server.expect("GET")
@@ -327,10 +381,12 @@ class GmailAttachmentTest {
             onSessionFailure,
         )
 
+    private fun GmailAttachmentModel.approveShownReview() = approve(card, states.value[card])
+
     private suspend fun GmailAttachmentModel.approveAfterReview() {
         check(card)
         waitForReview()
-        approve(card)
+        approveShownReview()
     }
 
     private suspend fun GmailAttachmentModel.waitForReview() {
