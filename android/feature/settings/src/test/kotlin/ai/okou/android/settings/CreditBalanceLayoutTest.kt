@@ -172,19 +172,41 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
 
     private fun assertNarrowBalanceLayout() {
         val dark = mutableStateOf(false)
+        val clock = TestTimeSource()
+        val loaded = sampleState(pausedAutoRecharge = false)
+        val state =
+            mutableStateOf(
+                loaded.copy(
+                    workspaceCredits = SettingsRead(initialReadStartedAt = clock.markNow()),
+                ),
+            )
+        clock += ContentReadFeedbackDelayMillis.milliseconds
         compose.setScaledContent(dark = { dark.value }) {
             CreditBalance(
                 workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
+                state = state.value,
                 waitingForWorkspace = false,
                 onOpenMemberBalances = {},
                 nowMillis = { fixedNow },
             )
         }
 
+        val placeholderLeft =
+            compose
+                .onAllNodesWithTag("credit-balance-placeholder-value", useUnmergedTree = true)
+                .onFirst()
+                .performScrollTo()
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+                .left
+        compose.runOnIdle { state.value = loaded }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
+            assertEquals(
+                placeholderLeft,
+                text("2,000", useUnmergedTree = true).getUnclippedBoundsInRoot().left,
+            )
             assertNavigationTitleFits("Member balances")
             compose.assertNoVisualOverflow("Team plan", "Pro plan", "Auto-recharge")
         }

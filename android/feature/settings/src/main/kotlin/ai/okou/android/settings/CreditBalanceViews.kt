@@ -746,29 +746,8 @@ private fun BalanceCardSkeleton(visible: Boolean, member: Boolean = false) {
                 if (member) {
                     OkouSkeletonLine(type.bodySmall.lineHeight, Modifier.fillMaxWidth(.75f))
                 } else {
-                    val stacked = settingsDetailsStacked()
                     Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
-                        repeat(2) {
-                            CreditLabelValue(stacked) { label, value, _ ->
-                                Row(
-                                    label,
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(if (stacked) 8.dp else 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    OkouSkeletonBlock(Modifier.size(10.dp))
-                                    OkouSkeletonLine(
-                                        type.bodyLarge.lineHeight,
-                                        Modifier.width(112.dp),
-                                    )
-                                }
-                                OkouSkeletonLine(
-                                    type.bodyLarge.lineHeight,
-                                    if (stacked) value.padding(start = 18.dp) else value,
-                                    Modifier.width(56.dp),
-                                )
-                            }
-                        }
+                        repeat(2) { CreditBreakdownRowPlaceholder() }
                     }
                 }
             }

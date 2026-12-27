@@ -33,7 +33,9 @@ confirmed access loss).
   [12-color categorical palette](../shared/foundations.md#color-exceptions), and
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
   using [read-only detail cards](../shared/components.md#read-only-detail-cards)
-  (showing zero only when confirmed).
+  (showing zero only when confirmed). When values stack below their labels,
+  align the start of each value and its loading placeholder with the label
+  after the swatch and its `8dp` gap.
   - _Personal usage pack:_ Show `Purchased credits` and `Bonus credits` with the
     earliest expiration date beneath each category when active grants exist.
   - _Workspace balance (administrators):_ Distinguish `Team plan`, `Pro plan`,
