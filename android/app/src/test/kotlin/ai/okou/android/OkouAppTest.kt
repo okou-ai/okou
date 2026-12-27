@@ -494,7 +494,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("Appearance").assertExists()
         clickBack()
         // The list ends with the way back to every chat: a quiet row the height of the others.
-        val showAll = text("Show all chats")
+        val showAll = awaitLabel("Show all chats")
         showAll.assertIsDisplayed().assertHasClickAction().assertHeightIsEqualTo(48.dp)
         val showAllStyle = unmergedText("Show all chats").textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.bodyMedium.fontSize, showAllStyle.fontSize)
@@ -526,7 +526,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("Cancel").performClick()
         filter.assertIsFocused().clickAndExpect { text("Chats").assertIsSelected() }
         text("Mark all as read").assertIsNotEnabled()
-        text("Muted").clickAndExpect { text("Show all chats").assertIsDisplayed() }
+        // The menu is usable before the initial chat list has loaded its filter footer.
+        text("Muted").clickAndExpect { awaitLabel("Show all chats").assertIsDisplayed() }
         filter.assert(stateDesc("Muted"))
         filter.performClick()
         compose.onNode(hasText("Muted").and(isSelected())).assertIsDisplayed()
