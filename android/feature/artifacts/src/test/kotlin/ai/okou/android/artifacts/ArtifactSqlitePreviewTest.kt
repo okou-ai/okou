@@ -10,7 +10,13 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -65,21 +71,20 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     private fun renderOverview(
         index: SqliteDatabaseIndex,
         onOpenObject: (SqliteSchemaObject) -> Unit = {},
-        returnFocusKey: String? = null,
-        onReturnFocusConsumed: () -> Unit = {},
-    ) = compose.setContent {
-        CompositionLocalProvider(LocalDestinationInteractive provides true) {
-            OkouTheme(dark = false) {
-                ArtifactSqliteOverviewBody(
-                    index = index,
-                    active = true,
-                    onOpenObject = onOpenObject,
-                    returnFocusKey = returnFocusKey,
-                    onReturnFocusConsumed = onReturnFocusConsumed,
-                )
-            }
-        }
+    ) = setThemedContent {
+        ArtifactSqliteOverviewBody(index, active = true, onOpenObject = onOpenObject)
     }
+
+    private fun largeDatabase(): ArtifactContent.Sqlite {
+        val tables = List(200) { tableSchema("table_$it", col("id")) }
+        return ArtifactContent.Sqlite(temporary.newFile(), SqliteDatabaseIndex(4096L, tables))
+    }
+
+    private fun ArtifactContent.Sqlite.previewSource(problem: ArtifactProblem? = null) =
+        ViewerMediaSource.Artifact(
+            ArtifactPreviewState("db", null, content = this, problem = problem),
+            model = null,
+        )
 
     private fun renderTableDetail(
         overlay: () -> Overlay,
@@ -504,17 +509,190 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun overviewConsumesReturnFocusKeyWhenActive() {
-        var consumed = false
-        val users = tableSchema("users", col("id", "INTEGER", primaryKey = true), rowCount = 1)
-        renderOverview(
-            SqliteDatabaseIndex(fileSizeBytes = 4096L, objects = listOf(users)),
-            returnFocusKey = users.key,
-            onReturnFocusConsumed = { consumed = true },
-        )
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
+    fun overviewBoundsInitialRowWorkAndScrollsBetweenSummaryAndFeedbackInsidePager() {
+        val file = temporary.newFile("tables.sqlite")
+        val columns = listOf(col("id"))
+        val formatted = mutableSetOf<Int>()
+        fun measuredDatabase(count: Int): ArtifactContent.Sqlite {
+            val tables =
+                List(count) { i ->
+                    // Include prefetched subtitles even if the row never reaches semantics.
+                    val observed =
+                        object : List<SqliteColumn> by columns {
+                            override val size: Int
+                                get() {
+                                    formatted += i
+                                    return columns.size
+                                }
+                        }
+                    SqliteSchemaObject(
+                        "table_$i",
+                        SqliteObjectKind.Table,
+                        observed,
+                        rowCount = 1,
+                        storedColumnCount = columns.size,
+                    )
+                }
+            return ArtifactContent.Sqlite(file, SqliteDatabaseIndex(4096L, tables))
+        }
+        val databases = listOf(5, 200).map(::measuredDatabase)
+        var current by mutableStateOf(databases.first())
+        setThemedContent {
+            HorizontalPager(rememberPagerState(pageCount = { 2 }), Modifier.fillMaxSize()) { page ->
+                if (page == 0) {
+                    key(current.index.tables.size) {
+                        ArtifactPreview(
+                            current.previewSource(ArtifactProblem.Temporary),
+                            rememberScrollState(),
+                            wide = false,
+                            chrome = ViewerPageChrome(),
+                        )
+                    }
+                } else Text("Next document")
+            }
+        }
 
-        compose.waitUntil(5_000) { consumed }
-        assertTrue(consumed)
+        val list = tag("artifact_preview_surface")
+        for (database in databases) {
+            if (current !== database) {
+                updateAndSettle {
+                    formatted.clear()
+                    current = database
+                }
+            }
+            val count = database.index.tables.size
+            tag("artifact_sqlite_summary").assertIsDisplayed()
+            tag("artifact_sqlite_object_table_0").assertIsDisplayed().assertWidthIsEqualTo(280.dp)
+            val rows = compose.onAllNodes(hasText("table_", substring = true)).fetchSemanticsNodes()
+            val sample = "SQLite tables=$count, mounted=${rows.size}, subtitles=${formatted.size}"
+            println(sample)
+            assertTrue(sample, rows.size in 1..10)
+            assertTrue(sample, formatted.size in rows.size..minOf(count, 10))
+            if (count == 200) tag("artifact_sqlite_object_table_199").assertDoesNotExist()
+            list.performScrollToKey(database.index.tables.last().key)
+            tag("artifact_sqlite_object_table_${count - 1}").assertIsDisplayed()
+            text(compose.str(MediaR.string.artifact_preview_unavailable)).assertIsDisplayed()
+            list.performScrollToIndex(0)
+            tag("artifact_sqlite_summary").assertIsDisplayed()
+        }
+        list.performTouchInput { swipeLeft() }
+        text("Next document").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h800dp-mdpi")
+    fun touchReturnAndOpenWaitForTheActiveSettledPage() {
+        val database = largeDatabase()
+        val source = database.previewSource()
+        var active by mutableStateOf(false)
+        var settled by mutableStateOf(true)
+        var pending by mutableStateOf<String?>(database.index.tables.last().key)
+        val opened = mutableListOf<String>()
+        var consumed = 0
+        setThemedContent {
+            CompositionLocalProvider(LocalPagerSettled provides settled) {
+                ArtifactPreview(
+                    source,
+                    rememberScrollState(),
+                    wide = true,
+                    chrome = ViewerPageChrome(),
+                    active = active,
+                    onOpenSqliteObject = { opened += it.key },
+                    returnFocusKey = pending,
+                    onReturnFocusConsumed = {
+                        consumed++
+                        pending = null
+                    },
+                )
+            }
+        }
+        val first = tag("artifact_sqlite_object_table_0")
+        val last = tag("artifact_sqlite_object_table_199")
+        tag("artifact_preview_surface").assertWidthIsEqualTo(768.dp)
+        first.assertWidthIsEqualTo(704.dp).performClick()
+        last.assertDoesNotExist()
+        updateAndSettle {
+            active = true
+            settled = false
+        }
+        first.performClick()
+        last.assertDoesNotExist()
+        assertEquals(0, consumed)
+        assertTrue(opened.isEmpty())
+
+        updateAndSettle { settled = true }
+        last.assertIsDisplayed().assertIsNotFocused().performClick()
+        assertEquals(listOf(database.index.tables.last().key), opened)
+        assertEquals(1, consumed)
+
+        // A refreshed schema may no longer contain the table that was open.
+        updateAndSettle { pending = tableSchema("removed").key }
+        last.assertIsDisplayed().assertIsNotFocused()
+        assertEquals(2, consumed)
+    }
+
+    @Test
+    fun keyboardBackFromTableDetailRestoresTheDisposedRowOnce() {
+        val database = largeDatabase()
+        val source = database.previewSource()
+        val overlays = PreviewOverlayStack(createDir = { temporary.newFolder() }, deleteDirs = {})
+        var consumed = 0
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            setThemedContent {
+                val detail = overlays.sqliteTableOverlay
+                if (detail == null) {
+                    val pending = overlays.returnFocusFor("db")
+                    ArtifactPreview(
+                        source,
+                        rememberScrollState(),
+                        wide = false,
+                        chrome = ViewerPageChrome(),
+                        onOpenSqliteObject = {
+                            overlays.openTable("db", database, it.key, true, false)
+                        },
+                        returnFocusKey = pending?.key,
+                        onReturnFocusConsumed = {
+                            consumed++
+                            overlays.consumeReturnFocus(checkNotNull(pending))
+                        },
+                    )
+                } else {
+                    SqliteTableDetailScreen(
+                        detail,
+                        wide = false,
+                        onBack = { overlays.popSqliteTableOverlay(detail) },
+                        readPage = { _, table ->
+                            SqliteTableReadResult.Ready(tablePage(table.columns))
+                        },
+                    )
+                }
+            }
+            val target = database.index.tables[173]
+            val row = tag("artifact_sqlite_object_${target.name}")
+            val list = tag("artifact_preview_surface")
+            row.assertDoesNotExist()
+            list.performScrollToKey(target.key)
+            row.assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused()
+            row.performKeyInput { pressKey(Key.Enter) }
+            tag("artifact_sqlite_table_detail").assertIsDisplayed()
+            text(target.name).assertIsDisplayed()
+            row.assertDoesNotExist()
+            compose
+                .desc(compose.str(R.string.artifact_sqlite_back))
+                .performSemanticsAction(SemanticsActions.OnClick)
+
+            row.assertIsDisplayed().assertIsFocused()
+            assertNull(overlays.returnFocus)
+            list.performScrollToIndex(0)
+            tag("artifact_sqlite_summary").assertIsDisplayed()
+            list.performScrollToKey(target.key)
+            row.assertIsDisplayed()
+            assertEquals(1, consumed)
+        }
     }
 
     @Test
