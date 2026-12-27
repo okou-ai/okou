@@ -61,11 +61,6 @@ internal class GmailReviewedSend(
         var closed = false
         val changes = Channel<Unit>(Channel.CONFLATED)
         var answer = CompletableDeferred<GmailAnswer?>()
-
-        fun close() {
-            closed = true
-            answer.complete(null)
-        }
     }
 
     private val operations = mutableMapOf<String, Operation>()
@@ -85,8 +80,7 @@ internal class GmailReviewedSend(
     }
 
     fun stop() {
-        for (op in operations.values.toList()) op.close()
-        visible.value = emptyMap()
+        closeMatching { _, _ -> true }
     }
 
     fun close(id: String? = null, batchId: String? = null) {
@@ -98,12 +92,20 @@ internal class GmailReviewedSend(
     }
 
     private fun closeMatching(predicate: (String, Operation) -> Boolean) {
+        val matched = mutableListOf<Operation>()
+        val removedKeys = mutableSetOf<String>()
         for ((key, op) in operations.toList()) {
             if (predicate(key, op)) {
-                op.close()
-                visible.update { it - key }
+                op.closed = true
+                operations.remove(key, op)
+                removedKeys += key
+                matched += op
             }
         }
+        if (removedKeys.isNotEmpty()) {
+            visible.update { it - removedKeys }
+        }
+        for (op in matched) op.answer.complete(null)
     }
 
     fun choose(review: GmailReview, choice: GmailChoice) {
@@ -141,11 +143,13 @@ internal class GmailReviewedSend(
                         visible.update { it + (id to GmailReview(id, batchId, draft, result)) }
                         // Realtime can finish an approval on another device. Never replay a POST.
                         while (
-                            select {
-                                op.answer.onAwait { false }
-                                op.changes.onReceive { true }
-                            }
+                            !op.closed &&
+                                select {
+                                    op.answer.onAwait { false }
+                                    op.changes.onReceive { true }
+                                }
                         ) {
+                            if (op.closed) return null
                             val fresh = read(id)
                             if (op.closed) return null
                             if (fresh.status == MailDraftStatus.SENT)
@@ -158,8 +162,9 @@ internal class GmailReviewedSend(
             }
             return null
         } finally {
-            operations.remove(id)
-            visible.update { it - id }
+            if (operations.remove(id, op)) {
+                visible.update { it - id }
+            }
             op.changes.close()
             op.answer.cancel()
         }

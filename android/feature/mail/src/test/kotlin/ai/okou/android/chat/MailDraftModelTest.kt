@@ -757,6 +757,81 @@ class MailDraftApprovalTest {
         assertEquals(Status.DELETED, batchDrafts().last().status)
         assertTrue(fixture.reads.isEmpty())
     }
+
+    @Test
+    fun batchSessionLossRetiresGmailPromptAndQueuedConfirmation() {
+        for (immediate in listOf(false, true)) {
+            mailTest(immediate = immediate) {
+                fixture.onSessionFailure = {}
+                val ready =
+                    mailDraft("ready")
+                        .copy(gmailMessageId = "rev-1", gmailReview = GmailReviewState.READY)
+                fixture[firstMailId] = ready
+                fixture[secondMailId] = ready.copy(gmailMessageId = "rev-2")
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture.onReviewed = { id, _, answer ->
+                    if (answer == null) gmailPrompt(id)
+                    else GmailSendResult.Updated(fixture[id].copy(status = Status.SENT))
+                }
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                idle {
+                    selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId, secondMailId)
+                }
+                val prompt = model.gmailReviews.value.getValue(firstMailId)
+                fixture.beforeBatch = { throw httpError(401) }
+                idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+                assertTrue(model.gmailReviews.value.isEmpty())
+                fixture.beforeBatch = {}
+                idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+                idle { model.chooseGmail(prompt, prompt.approval.allow) }
+                assertEquals(listOf(GmailAction.Send), fixture.reviewActions)
+                assertEquals(Status.DRAFT, fixture[firstMailId].status)
+                assertEquals(Status.DRAFT, fixture[secondMailId].status)
+            }
+        }
+    }
+
+    @Test
+    fun pausedApprovalDetailDoesNotBlockBatchSendOrTrashOnceBatchIsReady() {
+        for (write in listOf(MailDraftModel.Write.Send, MailDraftModel.Write.Delete)) {
+            mailTest {
+                val ready =
+                    mailDraft("ready")
+                        .copy(gmailMessageId = "rev", gmailReview = GmailReviewState.READY)
+                val pending =
+                    ready.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture[firstMailId] = pending
+                fixture.onReviewed = { id, _, answer ->
+                    if (answer == null) gmailPrompt(id)
+                    else {
+                        val updated =
+                            if (write == MailDraftModel.Write.Send) {
+                                ready.copy(status = Status.SENT)
+                            } else {
+                                ready.copy(
+                                    status = Status.DELETED,
+                                    gmailReview = GmailReviewState.TRASHED,
+                                    detailAvailable = false,
+                                )
+                            }
+                        fixture[id] = updated
+                        GmailSendResult.Updated(updated)
+                    }
+                }
+                activateReviewing(firstMailId)
+                idle { model.pauseDrafts(listOf(firstMailId)) }
+                fixture[firstMailId] = ready
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                idle { selectAndConfirmBatch(write, firstMailId) }
+                val prompt = model.gmailReviews.value.getValue(firstMailId)
+                idle { model.chooseGmail(prompt, prompt.approval.allow) }
+                val expectedStatus =
+                    if (write == MailDraftModel.Write.Send) Status.SENT else Status.DELETED
+                assertEquals(expectedStatus, fixture[firstMailId].status)
+            }
+        }
+    }
 }
 
 class MailDraftReadbackTest {
