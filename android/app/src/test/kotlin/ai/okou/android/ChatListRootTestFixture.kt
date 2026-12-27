@@ -33,7 +33,7 @@ open class ChatListApplication : TestOkouApplication() {
 class ChatListDraftApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
-        composerService = fixture.service
+        composerService = fixture.service.composer
     }
 }
 

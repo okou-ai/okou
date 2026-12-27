@@ -157,7 +157,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         .also { owners.put("recovery", it) }
                 val composer =
                     ChatComposerModel(
-                            api.service,
+                            api.service.composer,
                             journalStore,
                             api.identity,
                             { true },

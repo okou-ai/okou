@@ -33,7 +33,7 @@ class NativeTextSendTest {
                 if (containsCreatedChat) showCreatedChat.await()
             }
             fixture.beforeSendReturn = showCreatedChat::countDown
-            replace(app::chatService, fixture.service)
+            replace(app::chatService, fixture.workspace)
             replace(app::composerService, fixture.service)
             replace(app::journalStore, journal)
             authentication.state.value = testAuthenticationState()

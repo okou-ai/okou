@@ -396,7 +396,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 
     override fun onCreate() {
         super.onCreate()
-        composerService = fixture.service
+        composerService = fixture.service.composer
         directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
         store = ComposerJournalStore(this, directory)
         journalStore = store

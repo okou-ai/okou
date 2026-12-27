@@ -31,10 +31,10 @@ class ForYouRootApplication : TestOkouApplication() {
         feed.beforeSummary = {
             summaryRequested.signalAndAwait { releaseSummary.await() }
         }
-        chatService = feed.composer.service
+        chatService = feed.composer.workspace
         composerService = feed.composer.service
-        workflows = feed.composer.service.workflowService
-        proactivePreferencesService = feed.composer.service.proactivePreferences
+        workflows = feed.composer.workspace.workflowService
+        proactivePreferencesService = feed.composer.workspace.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun source(id: String) =

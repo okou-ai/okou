@@ -17,7 +17,7 @@ class ChromeComposerApplication : ComposerRootApplication() {
         super.onCreate()
         chrome = ChromeMentionFixture(fixture)
         chatService = chrome
-        remoteDeviceDirectoryService = fixture.service.remoteDeviceDirectory
+        remoteDeviceDirectoryService = fixture.workspace.remoteDeviceDirectory
     }
 }
 

@@ -446,12 +446,13 @@ private constructor(
             }
             return ConversationActionCards(changes, overlays) { scope ->
                 val mailConnectors = owner.connectors
+                val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
                     remoteDeviceActions =
                         owner.remoteDevices?.let { service ->
                             RemoteDeviceActionModel(
                                 service,
-                                ChatActionContinuation(owner, history),
+                                continuation,
                                 scope,
                                 onContinuationAccepted = refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
@@ -463,7 +464,7 @@ private constructor(
                         owner.connectors?.let { service ->
                             ConnectorCardStores(
                                 service,
-                                ChatActionContinuation(owner, history),
+                                continuation,
                                 checkNotNull(overlayAuthorization),
                                 refreshAfterSend,
                                 onSessionFailure,
@@ -477,7 +478,7 @@ private constructor(
                         owner.browserAuthorizations?.let { service ->
                             BrowserAuthorizationModel(
                                 service,
-                                ChatActionContinuation(owner, history),
+                                continuation,
                                 refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
@@ -515,7 +516,7 @@ private constructor(
                         owner.gmailTriggers?.let { service ->
                             GmailTriggerModel(
                                 service,
-                                owner,
+                                owner.composer,
                                 history,
                                 scope,
                                 featureSwitches.snapshot,
@@ -559,7 +560,7 @@ private constructor(
                         owner.browserUserActions?.let { service ->
                             BrowserUserActionModel(
                                 service,
-                                ChatActionContinuation(owner, history),
+                                continuation,
                                 refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
@@ -567,7 +568,7 @@ private constructor(
                         },
                     elicitationActions =
                         ElicitationActionModel(
-                            owner,
+                            owner.composer,
                             history,
                             refreshAfterSend,
                             onSessionFailure,
@@ -577,7 +578,7 @@ private constructor(
                         ),
                     optionsActions =
                         OptionsActionModel(
-                            owner,
+                            owner.composer,
                             history,
                             refreshAfterSend,
                             onSessionFailure,

@@ -1041,6 +1041,10 @@ and any UI hierarchy and emulator diagnostics captured during the run.
   The list projection reconciles local edits, acknowledged writes and outgoing
   sends with replayed rows. The timeline derives chat origin and workflow IDs
   from confirmed events in server order before grouping events by run for display.
+- `:feature:composer` owns draft sync, uploads, message delivery and recovery.
+  Its canonical service uses the workspace's authorized API and signed transfer
+  clients. The app caches previews after upload and refreshes lists after the
+  server accepts a message.
 - `:feature:conversation` renders the timeline and schedules automatic mark-read
   requests.
 - `:feature:chat-list` owns chat and project list requests and reconciles read

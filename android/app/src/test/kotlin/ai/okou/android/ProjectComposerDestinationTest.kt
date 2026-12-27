@@ -27,7 +27,7 @@ private const val LongProjectName =
 class ProjectComposerRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
-        remoteDeviceDirectoryService = fixture.service.remoteDeviceDirectory
+        remoteDeviceDirectoryService = fixture.workspace.remoteDeviceDirectory
         fixture.chats.projects = {
             """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},{"id":"$SecondProject","name":"$LongProjectName","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}"""
                 .toJsonResponse()

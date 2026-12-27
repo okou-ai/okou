@@ -91,7 +91,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             }
             val playback =
                 VoicePlayback(
-                    wrapService(api.service.voiceService),
+                    wrapService(api.service.composer.voiceService),
                     "test",
                     authorized = authorized,
                     onSessionFailure = onSessionFailure,
@@ -417,7 +417,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         var narrow by mutableStateOf(false)
         var retries = 0
         ChatListApiFixture().use { api ->
-            val playback = VoicePlayback(api.service.voiceService, "test")
+            val playback = VoicePlayback(api.service.composer.voiceService, "test")
             compose.setContent {
                 OkouTheme {
                     CompositionLocalProvider(

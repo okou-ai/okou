@@ -29,7 +29,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
     protected class Resource(
         val identity: WorkspaceIdentity,
         val tokens: WorkspaceTokenProvider,
-        composerService: ChatComposerService,
+        override val composer: ChatComposerService,
         val realtime: ai.okou.android.TestRealtimeService = ai.okou.android.TestRealtimeService(),
         chats: TestChatBackend = TestChatService(),
     ) :
@@ -38,8 +38,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
             .TestAssistantRecoveryService(),
         ai.okou.android.chat.RealtimeService by realtime,
         TestHistoryBackend by chats,
-        ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
-        ChatComposerService by composerService {
+        ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService {
         var closed = false
         private val canonical =
             CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)

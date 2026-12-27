@@ -53,7 +53,7 @@ internal fun browserInputResponse(succeeded: Boolean = false, password: Boolean 
 internal class BrowserUserActionFixture : Closeable {
     val composer = ComposerApiFixture()
     val service
-        get() = checkNotNull(composer.service.browserUserActions)
+        get() = checkNotNull(composer.workspace.browserUserActions)
 
     val requests = CopyOnWriteArrayList<RecordedRequest>()
     @Volatile var response = browserInputResponse()

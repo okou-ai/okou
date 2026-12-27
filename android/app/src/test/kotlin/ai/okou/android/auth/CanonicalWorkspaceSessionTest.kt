@@ -110,6 +110,7 @@ class CanonicalWorkspaceSessionTest {
         assertEquals("org-a", session.organization().id)
         session.close()
         expectFailure<IllegalStateException> { session.organization() }
+        expectFailure<IllegalStateException> { session.composer.newChatReady() }
         assertEquals(1, server.requestCount)
     }
 
@@ -150,22 +151,5 @@ class CanonicalWorkspaceSessionTest {
         enqueuePreferences(memoryInitialized = false)
         enqueuePreferences(memoryInitialized = false)
         expectFailure<IllegalStateException> { it.preferences() }
-    }
-
-    @Test
-    fun newChatReadyChecksOnlyActiveOrganizationMembership() = sessionTest { session ->
-        server.enqueueBody(
-            """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":true,"hasOrg":true}""",
-        )
-        server.enqueueBody(
-            """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
-        )
-        server.enqueueBody(
-            """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":false,"hasOrg":false}""",
-        )
-        assertTrue(session.newChatReady())
-        assertTrue(session.newChatReady())
-        assertFalse(session.newChatReady())
-        assertEquals("/api/onboarding/status", server.requireRequest().path)
     }
 }
