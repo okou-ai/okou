@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
@@ -36,6 +37,7 @@ import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
@@ -48,6 +50,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouActionSkeleton
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
@@ -86,6 +89,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -95,6 +99,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -591,27 +596,13 @@ fun ConnectorDetails(
                                                             readScope = state.target,
                                                         ),
                                                 )
-                                            }
-                                            if (showsAccountAction) {
-                                                val first = accounts.isEmpty()
-                                                OkouActionButton(
-                                                    stringResource(
-                                                        if (first) R.string.connector_connect_button
-                                                        else R.string.connector_add,
-                                                    ),
+                                            } else if (showsAccountAction) {
+                                                ConnectorHeroAccountButton(
+                                                    first = accounts.isEmpty(),
                                                     onClick = addAccount,
                                                     modifier =
                                                         buttonModifier.focusRequester(addFocus),
                                                     enabled = canModify,
-                                                    treatment =
-                                                        if (first) OkouActionTreatment.Primary
-                                                        else OkouActionTreatment.Outline,
-                                                    leadingIcon = {
-                                                        ConnectorButtonIcon(
-                                                            if (first) UiR.drawable.okou_ic_plug
-                                                            else UiR.drawable.okou_ic_add,
-                                                        )
-                                                    },
                                                 )
                                             }
                                             if (showsPermissions) {
@@ -1324,9 +1315,52 @@ private fun ConnectorHeroContent(content: @Composable () -> Unit) {
 
 @Composable
 private fun ConnectorActionSkeleton(modifier: Modifier, visible: Boolean = true) {
-    val slot = modifier.height(OkouControl.minimumTarget)
-    if (visible) OkouSkeletonBlock(slot, cornerRadius = OkouControl.minimumTarget / 2)
-    else Spacer(slot)
+    Box(modifier.clearAndSetSemantics {}, propagateMinConstraints = true) {
+        ConnectorHeroAccountButton(
+            first = true,
+            onClick = {},
+            enabled = false,
+            modifier = if (visible) Modifier.okouActionSkeleton() else Modifier.drawWithContent {},
+        )
+    }
+}
+
+@Composable
+private fun ConnectorHeroAccountButton(
+    first: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        treatment = if (first) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
+    ) {
+        // Reserve both localized labels, keeping each icon centered with its own text.
+        Box(contentAlignment = Alignment.Center) {
+            ConnectorAccountLabel(!first, Modifier.clearAndSetSemantics {}.drawWithContent {})
+            ConnectorAccountLabel(first)
+        }
+    }
+}
+
+@Composable
+private fun ConnectorAccountLabel(first: Boolean, modifier: Modifier = Modifier) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(OkouButtonDefaults.IconSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConnectorButtonIcon(if (first) UiR.drawable.okou_ic_plug else UiR.drawable.okou_ic_add)
+        Text(
+            stringResource(
+                if (first) R.string.connector_connect_button else R.string.connector_add,
+            ),
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
