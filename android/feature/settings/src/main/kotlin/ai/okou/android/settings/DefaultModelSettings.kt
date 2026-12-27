@@ -97,8 +97,9 @@ internal constructor(
 
     internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
         val tier = request.serviceTier?.takeIf { choice?.fastMultiplier != null }
+        // Eviction can leave the catalog unknown while a replacement read is in flight.
         val unsupported =
-            request.modelSettingsPatch?.takeUnless { it.effort in choice?.efforts.orEmpty() }
+            request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
         if (tier == request.serviceTier && unsupported == null) return this
         return DefaultModelSave(
             request.selectedModel,

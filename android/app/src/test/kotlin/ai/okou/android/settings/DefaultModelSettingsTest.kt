@@ -1391,6 +1391,28 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         }
 
     @Test
+    fun retryKeepsTheSelectedEffortWhileTheCatalogIsEvicted() = withDefaultModel { api, fixture ->
+        var attempts = 0
+        val service =
+            api.service.onUpdate { update ->
+                if (++attempts == 1) throw httpError(429)
+                api.service.updateDefaultModelPreference(update)
+            }
+        val store = temporary.modelStore(backgroundScope)
+        val m =
+            model(api, store, service = service) {
+                assertEquals(429, (it as ApiFailure.Http).status)
+            }
+        assertEquals(Effort.MEDIUM, m.openWithModels().effort)
+        runStep { m.effort(Effort.HIGH) }
+        m.evictCatalogOptions()
+        advanceAndRun(3_000)
+        assertNull(m.awaitSettled().saveFeedback)
+        assertEquals(jp(GPT) to jp("high"), fixture.writes.single().writtenEffort())
+        assertEquals(Effort.HIGH, store.load(api.identity).confirmed.modelSettings[GPT]?.effort)
+    }
+
+    @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
         val requestGate = SuspendGate()
         val service =
