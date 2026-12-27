@@ -224,6 +224,11 @@ test("Mac chat starts without permissions and opens setup only from Computer", a
   const card = within(region);
   expect(card.getByText("Local Mac")).toBeInTheDocument();
   expect(card.getByText("Setup needed")).toBeInTheDocument();
+  await screen.findByText("Build Mac");
+  expect(screen.getByText(/Okou runs tasks in the cloud/)).toBeInTheDocument();
+  expect(
+    screen.queryByText(/Start a chat on a connected device/),
+  ).not.toBeInTheDocument();
   for (const label of ["Set up", "Install…", "Logs", "Settings"]) {
     click(await findFastControl("button", label, region));
   }

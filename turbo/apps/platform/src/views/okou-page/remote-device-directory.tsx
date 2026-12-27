@@ -1662,13 +1662,20 @@ function DeviceActions() {
 function DeviceGroupHint({ received }: { readonly received: boolean }) {
   const { t } = useTranslation();
   const allowance = useLastResolved(computerAllowance$);
+  const mac = useGet(thisMac$);
+  const showHint = received || !mac;
+  if (!showHint && !allowance) {
+    return null;
+  }
   return (
     <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
-      <p>
-        {t(($) => {
-          return received ? $.computers.teamHint : $.computers.myHint;
-        })}
-      </p>
+      {showHint && (
+        <p>
+          {t(($) => {
+            return received ? $.computers.teamHint : $.computers.myHint;
+          })}
+        </p>
+      )}
       {!received && allowance && (
         <span className="text-xs tabular-nums">
           {t(
