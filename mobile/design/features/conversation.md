@@ -399,7 +399,7 @@ is active or if it fails or stops.
 
 ### Reply identity
 
-With the Alpha switch `hideChatReplyAvatar` enabled, omit the Okou avatar,
+When the user hides reply avatars in Lab, omit the Okou avatar,
 its animation, accessibility element, loading placeholder and any avatar-only
 spacing throughout the transcript. Keep activity, work summaries, status cards,
 actions and share selection controls. The New Chat welcome is unchanged.
@@ -838,7 +838,7 @@ rules deliver here.
 
 ## Verification
 
-- Toggle `hideChatReplyAvatar` on and off. Check first send, history loading,
+- Check both avatar settings during first send, history loading,
   queued and streaming replies, completion, failure, stop and share selection.
   Check that dates and work summaries remain visible and the selection mark
   never overlaps a reply.
