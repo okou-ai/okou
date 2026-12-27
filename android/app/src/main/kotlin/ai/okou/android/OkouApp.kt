@@ -99,6 +99,7 @@ internal data class OkouAppConfig(
     val chatFormsEnabled: Boolean = false,
     val composerVoiceOnly: Boolean = false,
     val mediaGalleryEnabled: Boolean = false,
+    val showReplyAvatars: Boolean = true,
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
@@ -203,6 +204,7 @@ internal fun OkouApp(
             htmlPreviewEnabled = config.htmlPreviewEnabled,
             chatFormsEnabled = config.chatFormsEnabled,
             mediaGalleryEnabled = config.mediaGalleryEnabled,
+            showReplyAvatars = config.showReplyAvatars,
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
@@ -291,7 +293,8 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    host.conversationDebugVisibility(session.visibleConversationId != null)
+    // The first queued reply can appear before the new chat has a confirmed thread ID.
+    host.conversationDebugVisibility(session.modelVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(

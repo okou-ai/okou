@@ -116,12 +116,14 @@ function SidebarChristmasOfferBadge() {
 function SidebarUpgradeCardSurface({
   placement,
   nextLabel,
+  description,
   img,
   showChristmasOffer,
   onClick,
 }: {
   readonly placement: "sidebar" | "page";
   readonly nextLabel: string;
+  readonly description: string;
   readonly img: string;
   readonly showChristmasOffer: boolean;
   readonly onClick: () => void;
@@ -160,11 +162,7 @@ function SidebarUpgradeCardSurface({
           </button>
           {showChristmasOffer && <SidebarChristmasOfferBadge />}
         </div>
-        <p className="mt-0.5 text-[11px] text-nav-copy-muted">
-          {t(($) => {
-            return $.billing.sidebar.description;
-          })}
-        </p>
+        <p className="mt-0.5 text-[11px] text-nav-copy-muted">{description}</p>
       </div>
       <img
         src={img}
@@ -258,6 +256,15 @@ export function SidebarUpgradeCard({
       <SidebarUpgradeCardSurface
         placement={placement}
         nextLabel={nextLabel}
+        description={
+          next.tier === "pro"
+            ? t(($) => {
+                return $.billing.sidebar.proDescription;
+              })
+            : t(($) => {
+                return $.billing.plans.team.description;
+              })
+        }
         img={next.img}
         showChristmasOffer={showChristmasOffer}
         onClick={handleClick}

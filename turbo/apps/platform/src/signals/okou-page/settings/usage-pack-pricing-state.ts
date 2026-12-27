@@ -12,6 +12,7 @@ import { USAGE_PACKS_USD } from "@okouai/api-contracts/validators/billing";
 
 import { onRef } from "../../utils.ts";
 
+export const TEAM_CLOUD_COMPUTERS = 10;
 export const MINIMUM_USAGE_PACK_USD = USAGE_PACKS_USD[0];
 
 export type { UsagePackUsd };

@@ -1105,8 +1105,8 @@
       "title": "恢復{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多積分和雲端電腦",
       "getPlan": "升級至 {{plan}}",
+      "proDescription": "每月獲得更多積分",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
@@ -3113,26 +3113,33 @@
   },
   "computers": {
     "active": "我的進行中對話",
+    "available": "可用",
     "busy": "所有 Okou 雲電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
     "capacityDescription": "Okou 雲電腦可以瀏覽網頁、執行程式碼。每項任務占用一台，完成後自動釋放。",
     "cloud": "Okou 雲電腦",
     "connect": "連接裝置",
     "description": "Okou 可以在雲端工作，也可以使用你連接的裝置上的應用程式和檔案。",
+    "deviceDescription": "連接裝置後，就能在對話中使用上面的應用程式和檔案。",
+    "devices": "裝置",
     "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
+    "firstDevice": "連接你的第一部裝置",
     "fullAdmin": "請聯絡工作區管理員升級。",
     "fullRemove": "每人最多可連接 {{limit}} 台裝置。請先移除一台，再連接新裝置。",
     "fullTitle": "已達裝置連接上限",
     "fullUpgrade": "目前方案每人最多可連接 {{limit}} 台裝置。升級至 {{plan}} 後，每人可連接 {{next}} 台。",
     "increase": "提高活躍上限",
+    "inUse": "共 {{limit}} 台，已用 {{active}} 台",
     "limit": "Okou 雲電腦活躍上限",
     "manage": "管理活躍上限",
+    "manageComputers": "管理雲電腦",
     "members": "查看用量",
     "mine": "我的裝置",
     "myHint": "在已連接的裝置上開啟對話，讓 Okou 使用本機應用程式和檔案。",
     "noneShared": "目前沒有人與你共享裝置",
     "okou": "Okou 雲電腦",
     "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
+    "other": "其他人",
     "others": "其他成員",
     "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
     "privacy": "同一個組織內的所有使用者共用 Okou 雲電腦，但不同使用者的資料完全隔離。共用 Okou 雲電腦不會讓其他成員看到你的資料或對話內容。",
@@ -3143,9 +3150,12 @@
     "registered": "已註冊 {{used}} / {{limit}} 台",
     "rule": "每項任務占用一台 Okou 雲電腦，完成後自動釋放。",
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
+    "settings": "雲電腦",
+    "sharedPrivacy": "工作區成員共用雲電腦，彼此看不到對方的對話和檔案。",
     "team": "與我共享的裝置",
     "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
     "title": "電腦",
+    "unlimited": "已用 {{active}} 台，數量不限",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 雲電腦",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
@@ -5358,12 +5368,9 @@
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
-        "creditsPerMonth": "每月 {{credits}} 積分",
-        "emailSupport": "郵件支援",
         "keepUsagePacks": "保留目前的成員用量包設定",
         "prioritySupport": "優先支援"
       },
-      "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
     }

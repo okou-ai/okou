@@ -519,71 +519,93 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   });
 });
 
-test("the device tabs show owner sharing scopes and reveal shared search results", async () => {
-  function device(displayName: string): RemoteDeviceWireItem {
-    const id = crypto.randomUUID();
-    return {
-      id,
-      displayName,
-      accessAllowed: false,
-      accessExpiresAt: null,
-      connections: [
-        {
-          id,
-          displayName,
-          kind: "desktop",
-          lastSeenAt: null,
-        },
-      ],
-    };
-  }
-  const devices: RemoteDeviceWireItem[] = [
-    { ...device("Work laptop"), sharing: { scope: "private" } },
-    { ...device("Office server"), sharing: { scope: "organization" } },
-    {
-      ...device("Build node"),
-      sharing: { scope: "members", userIds: ["member"] },
-    },
-    { ...device("Studio Mac"), sharedWithMe: true },
-  ];
+test.each([false, true])(
+  "the device tabs show owner sharing scopes and reveal shared search results (workspace computers %s)",
+  async (separate) => {
+    function device(displayName: string): RemoteDeviceWireItem {
+      const id = crypto.randomUUID();
+      return {
+        id,
+        displayName,
+        accessAllowed: false,
+        accessExpiresAt: null,
+        connections: [
+          {
+            id,
+            displayName,
+            kind: "desktop",
+            lastSeenAt: null,
+          },
+        ],
+      };
+    }
+    const devices: RemoteDeviceWireItem[] = [
+      { ...device("Work laptop"), sharing: { scope: "private" } },
+      { ...device("Office server"), sharing: { scope: "organization" } },
+      {
+        ...device("Build node"),
+        sharing: { scope: "members", userIds: ["member"] },
+      },
+      { ...device("Studio Mac"), sharedWithMe: true },
+    ];
+    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+      return respond(200, { devices });
+    });
+    await setupPage({
+      context,
+      path: "/computers",
+      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: separate },
+    });
+    const mine = await findFastControl("tab", /My devices\s*3/);
+    expect(mine).toHaveAttribute("aria-selected", "true");
+    const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
+    expect(panel.getByText("Only me")).toBeInTheDocument();
+    expect(panel.getByText("Entire organization")).toBeInTheDocument();
+    expect(panel.getByText("Specific members")).toBeInTheDocument();
+    const sharedName = separate
+      ? /Shared with me\s*1/
+      : /Devices shared with me\s*1/;
+    click(await findFastControl("tab", sharedName));
+    await screen.findByText("Studio Mac");
+    expect(screen.queryByText("Work laptop")).toBeNull();
+    click(mine);
+    await screen.findByText("Work laptop");
+    fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+      target: { value: "Studio" },
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Studio Mac")).toBeInTheDocument();
+      expect(queryFastControl("tab", sharedName)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+  },
+);
+
+test("An empty Devices page has one connection action that opens the install dialog", async () => {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+    return respond(200, { devices: [] });
   });
   await setupPage({
     context,
     path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
-  const mine = await findFastControl("tab", /My devices\s*3/);
-  expect(mine).toHaveAttribute("aria-selected", "true");
-  const panel = within(screen.getByRole("tabpanel", { name: /My devices/ }));
-  expect(panel.getByText("Only me")).toBeVisible();
-  expect(panel.getByText("Entire organization")).toBeVisible();
-  expect(panel.getByText("Specific members")).toBeVisible();
-  click(await findFastControl("tab", /Devices shared with me\s*1/));
-  await screen.findByText("Studio Mac");
-  expect(screen.queryByText("Work laptop")).toBeNull();
-  click(mine);
-  await screen.findByText("Work laptop");
-  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
-    target: { value: "Studio" },
-  });
-  await waitFor(() => {
-    expect(screen.getByText("Studio Mac")).toBeVisible();
-    expect(queryFastControl("tab", /Devices shared with me/)).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
+  await screen.findByRole("heading", { name: "Connect your first device" });
+  expect(screen.getAllByText("Connect device")).toHaveLength(1);
+  click(await findFastControl("button", "Connect device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
 });
 
-test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+function mockPersonalComputerUsage() {
   const chat = mockChatLifecycle(context, {
     threadId: context.resourceId,
     threadTitle: "Review launch notes",
     activeRunIds: [runId],
   });
-  mockResourceDevice();
-  mockResourceHost();
   context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
     return respond(200, {
       concurrency: {
@@ -599,6 +621,119 @@ test("Computers separates workspace capacity from personal chats and opens a dev
       runningTasks: [],
     });
   });
+  return chat;
+}
+
+test("Devices keeps the device route and opens a matching device without showing workspace usage", async () => {
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
+  });
+  await screen.findByRole("heading", { name: "Remote devices" });
+  await expect(findFastControl("link", "Devices")).resolves.toHaveAttribute(
+    "href",
+    "/computers",
+  );
+  await findFastControl("button", "Connect device");
+  fireEvent.input(screen.getByRole("textbox", { name: "Search devices" }), {
+    target: { value: "Build" },
+  });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  await screen.findByRole("region", { name: "Build Mac" });
+  expect(location.pathname).toBe("/computers");
+  expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  expect(screen.queryByText("My active chats")).toBeNull();
+  expect(screen.queryByText("Okou computers")).toBeNull();
+});
+
+test("Mobile Devices keeps the current tab and a single connection action above the device list", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return query === "(display-mode: standalone)";
+  });
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
+  });
+  const tabs = await screen.findByRole("navigation", {
+    name: "Main navigation",
+  });
+  await expect(
+    findFastControl("link", "Devices", tabs),
+  ).resolves.toHaveAttribute("aria-current", "page");
+  await findFastControl("link", /Build Mac.*Online/);
+  expect(screen.getAllByText("Connect device")).toHaveLength(1);
+  click(await findFastControl("button", "Connect device"));
+  await expect(
+    screen.findByRole("dialog", { name: "Connect device" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("Workspace Computers shows personal chats separately from the workspace counts and opens a chat", async () => {
+  context.mocks.data.org({ role: "admin" });
+  mockPersonalComputerUsage();
+  await setupPage({
+    context,
+    path: "/computers?settings=general",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
+  });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Computers", settings));
+  const view = within(settings);
+  await view.findByText("3 of 10 in use");
+  expect(new URLSearchParams(location.search).get("settings")).toBe(
+    "computers",
+  );
+  const counts = view.getByText("Available").closest('[role="status"]');
+  expect(counts).toHaveTextContent(/You2/);
+  expect(counts).toHaveTextContent(/Other members1/);
+  expect(counts).toHaveTextContent(/Available7/);
+  expect(view.queryByText("Jules")).toBeNull();
+  await view.findByRole("heading", { name: "My active chats 1" });
+  expect(view.getByText(/Only recent active chats/)).toBeInTheDocument();
+  click(await findFastControl("link", "Review launch notes", settings));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + context.resourceId);
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+  });
+  expect(new URLSearchParams(location.search).has("settings")).toBeFalsy();
+});
+
+test("A member can open a personal active chat from usage without seeing billing actions or other names", async () => {
+  context.mocks.data.org({ role: "member" });
+  mockPersonalComputerUsage();
+  await setupPage({
+    context,
+    path: "/?pnl_type=queue",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
+  });
+  const drawer = await screen.findByRole("complementary", {
+    name: "Okou Computers",
+  });
+  const view = within(drawer);
+  await view.findByText("3 of 10 in use");
+  expect(view.queryByText("Manage computers")).toBeNull();
+  expect(view.queryByText("Add cloud computers")).toBeNull();
+  expect(view.queryByText("Jules")).toBeNull();
+  click(await findFastControl("link", "Review launch notes", drawer));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + context.resourceId);
+    expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
+  });
+});
+
+test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+  const chat = mockPersonalComputerUsage();
+  mockResourceDevice();
+  mockResourceHost();
   await setupPage({
     context,
     path: "/computers",

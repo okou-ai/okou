@@ -1105,8 +1105,8 @@
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
-      "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Tingkatkan ke {{plan}}",
+      "proDescription": "Lebih banyak kredit setiap bulan",
       "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
@@ -3113,26 +3113,33 @@
   },
   "computers": {
     "active": "Obrolan aktif saya",
+    "available": "Tersedia",
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
     "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "cloud": "Komputer Okou",
     "connect": "Hubungkan perangkat",
     "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di perangkat yang Anda hubungkan.",
+    "deviceDescription": "Hubungkan perangkat untuk menggunakan aplikasi dan filenya dalam obrolan.",
+    "devices": "Perangkat",
     "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
+    "firstDevice": "Hubungkan perangkat pertama Anda",
     "fullAdmin": "Minta admin ruang kerja untuk meningkatkan paket.",
     "fullRemove": "Anda dapat menghubungkan hingga {{limit}} perangkat. Hapus satu perangkat sebelum menghubungkan yang baru.",
     "fullTitle": "Batas perangkat tercapai",
     "fullUpgrade": "Batas Anda saat ini adalah {{limit}}. Tingkatkan ke {{plan}} agar setiap anggota dapat menghubungkan hingga {{next}} perangkat.",
     "increase": "Naikkan batas aktif",
+    "inUse": "{{active}} dari {{limit}} digunakan",
     "limit": "Batas komputer Okou aktif",
     "manage": "Kelola batas aktif",
+    "manageComputers": "Kelola komputer",
     "members": "Lihat penggunaan",
     "mine": "Perangkat saya",
     "myHint": "Mulai obrolan di perangkat terhubung untuk menggunakan aplikasi dan file lokal.",
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
+    "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "privacy": "Semua anggota organisasi Anda menggunakan Okou Cloud Computer bersama, tetapi data setiap pengguna sepenuhnya terpisah. Berbagi komputer cloud tidak memungkinkan anggota lain melihat data atau obrolan Anda.",
@@ -3143,9 +3150,12 @@
     "registered": "{{used}} dari {{limit}} terdaftar",
     "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
+    "settings": "Komputer",
+    "sharedPrivacy": "Komputer cloud digunakan bersama. Obrolan dan file Anda tetap pribadi.",
     "team": "Dibagikan kepada saya",
     "teamHint": "Gunakan perangkat yang dibagikan kepada Anda sesuai izin pemiliknya.",
     "title": "Komputer",
+    "unlimited": "{{active}} digunakan · Tanpa batas",
     "usage": "{{active}} / {{limit}} aktif di ruang kerja",
     "view": "Lihat komputer dan perangkat",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
@@ -5358,12 +5368,9 @@
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} kredit / bulan",
-        "emailSupport": "Dukungan email",
         "keepUsagePacks": "Pertahankan paket penggunaan anggota saat ini",
         "prioritySupport": "Dukungan prioritas"
       },
-      "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
     }

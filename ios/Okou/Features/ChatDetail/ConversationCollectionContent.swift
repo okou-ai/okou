@@ -181,7 +181,7 @@ final class ConversationCollectionContent<Content: View> {
   private func canRetainContent(for row: ConversationCollectionRow) -> Bool {
     guard let input = input() else { return false }
     let source = input.source
-    if case .work(let section, false, _, _) = row.content { return section.endTime != nil }
+    if case .work(let section, false, _) = row.content { return section.endTime != nil }
     guard case .message(let message, _, _, nil, false, false, _, let sources) = row.content,
       source.addsNoDeliverables(sources, below: message),
       message.attachments.isEmpty, message.text.utf8.count <= 8_192
@@ -311,7 +311,7 @@ final class ConversationCollectionContent<Content: View> {
     let plainIDs = Set(plain.prefix(6))
     // Prepare the expensive rows above the reader first so a quick follow-up swipe can use them.
     let headers = nearby.filter { id in
-      if case .work(let section, false, _, _) = displayedRows[id]?.content {
+      if case .work(let section, false, _) = displayedRows[id]?.content {
         return section.endTime != nil
       }
       return false

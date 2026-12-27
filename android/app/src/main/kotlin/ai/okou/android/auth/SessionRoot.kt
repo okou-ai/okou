@@ -450,6 +450,7 @@ internal fun SessionRoot(
                                     chatFormsEnabled = switches?.chatForms == true,
                                     mediaGalleryEnabled = switches?.chatMediaGallery == true,
                                     composerVoiceOnly = switches?.composerVoiceOnly == true,
+                                    showReplyAvatars = switches?.hideChatReplyAvatar == false,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     workspaceName = ready?.organization?.name ?: workspace?.name,

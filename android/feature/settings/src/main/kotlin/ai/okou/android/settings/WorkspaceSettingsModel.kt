@@ -89,6 +89,7 @@ data class ConversationSwitches(
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
     val composerVoiceOnly: Boolean = false,
+    val hideChatReplyAvatar: Boolean = false,
 )
 
 private val conversationSwitchKeys =
@@ -100,6 +101,7 @@ private val conversationSwitchKeys =
         "chatForms",
         "chatMediaGallery",
         "composerVoiceOnly",
+        "hideChatReplyAvatar",
     )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -111,6 +113,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
         composerVoiceOnly = "composerVoiceOnly" in enabled,
+        hideChatReplyAvatar = "hideChatReplyAvatar" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -198,10 +201,12 @@ class WorkspaceSettingsModel(
             ::reportSessionFailure,
             ::onAccountsChanged,
         )
+    // Do not flash a portrait before we restore the workspace's confirmed switches.
+    private val pendingSwitches = ConversationSwitches(hideChatReplyAvatar = true)
     val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
-            .map { it.conversationOptions.value ?: ConversationSwitches() }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, ConversationSwitches())
+            .map { it.conversationOptions.value ?: pendingSwitches }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, pendingSwitches)
     val emailSubscription =
         EmailSubscriptionSettings(
             viewModelScope,
@@ -472,6 +477,8 @@ class WorkspaceSettingsModel(
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
                                 composerVoiceOnly =
                                     switches["composerVoiceOnly"] ?: base.composerVoiceOnly,
+                                hideChatReplyAvatar =
+                                    switches["hideChatReplyAvatar"] ?: base.hideChatReplyAvatar,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect

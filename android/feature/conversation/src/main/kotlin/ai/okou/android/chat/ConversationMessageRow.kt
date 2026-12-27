@@ -515,16 +515,19 @@ internal fun ConversationReplyHeader(
     startInset: Dp = 0.dp,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val showAvatar = LocalShowReplyAvatars.current
+    if (!showAvatar && trailing == null) return
     Row(
         (if (inline) Modifier else Modifier.fillMaxWidth().padding(bottom = ReplyHeaderBodyGap))
-            .padding(start = startInset)
+            .padding(start = if (showAvatar) startInset else ReplyBodyInset)
             .heightIn(min = ReplyHeaderMinimumHeight)
             .testTag("conversation_reply_header"),
         horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The avatar names the speaker for TalkBack, as the visible "Okou" label used to.
-        ConversationReplyAvatar(phase, avatarPlayback, stringResource(UiR.string.app_name))
+        if (showAvatar) {
+            ConversationReplyAvatar(phase, avatarPlayback, stringResource(UiR.string.app_name))
+        }
         if (trailing != null) {
             Row(
                 Modifier.weight(1f, fill = false).onReplyLine(),

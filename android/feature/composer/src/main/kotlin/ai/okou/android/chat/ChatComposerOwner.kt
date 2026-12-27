@@ -399,15 +399,12 @@ internal class ChatComposerOwner(
                         is OpeningComposerAction.Edit -> {
                             val key = action.target.draftKey(value)
                             val draft = value.drafts[key] ?: EditableComposerDraft()
-                            if (draft.hasFeedback) value
-                            else {
-                                serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                                value.withEditedDraft(
-                                    key,
-                                    action.target.key,
-                                    draft.editedText(action.content),
-                                )
-                            }
+                            serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
+                            value.withEditedDraft(
+                                key,
+                                action.target.key,
+                                draft.withOpeningEdit(hydrated.drafts[key], action.content),
+                            )
                         }
                         is OpeningComposerAction.AddFeedback -> {
                             val key = action.target.draftKey(value)

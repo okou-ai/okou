@@ -213,7 +213,10 @@ import {
   ChatConversationLandingHighlight,
   ChatConversationLocator,
 } from "./chat-conversation-locator.tsx";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  chatReplyLayout$,
+  featureSwitches$,
+} from "../../signals/external/feature-switch.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
@@ -417,7 +420,6 @@ import {
   ChatUserMessageBubble,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS,
-  CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_GROUP_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS,
   CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS,
@@ -2675,16 +2677,14 @@ function RunSectionDividerRow({
   label: string;
   announce?: boolean;
 }) {
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   return (
     <div
       role={announce ? "status" : undefined}
       aria-live={announce ? "polite" : undefined}
-      className={nameLine ? undefined : RUN_SECTION_ROW_CLASS}
+      className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {nameLine ? null : <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden @[900px]:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -3457,9 +3457,7 @@ function ChatThreadComposer({ thread }: { readonly thread: ChatPanelSignals }) {
 // ---------------------------------------------------------------------------
 
 function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { nameLine, hideAvatar, avatarColumn } = useGet(chatReplyLayout$);
   return (
     <>
       {/* User bubble skeleton */}
@@ -3477,19 +3475,19 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
         data-chat-event-skeleton="assistant"
         aria-hidden
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
         {nameLine ? (
           <div className={CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS}>
-            <Skeleton className="size-7 shrink-0 rounded-lg" />
+            {!hideAvatar && <Skeleton className="size-7 shrink-0 rounded-lg" />}
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
-        ) : (
+        ) : avatarColumn ? (
           <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
-        )}
+        ) : null}
         <div className="flex flex-col gap-2">
           <Skeleton
             className={cn("h-4 rounded-lg", compact ? "w-[85%]" : "w-[90%]")}
@@ -5328,9 +5326,7 @@ function SharePickerGroup({
   const { t } = useTranslation();
   const selectedEventIds = useGet(thread.sharing.selectedEventIds$);
   const toggle = useSet(thread.sharing.toggle$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   const events = displayGroup.events.flatMap((event) => {
     const shareable = shareableEventFromChatEvent(event);
     return shareable ? [shareable] : [];
@@ -5409,9 +5405,9 @@ function SharePickerGroup({
           "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
           // Keep the checkbox outside the reading column only once the pane
           // has enough gutter for it and, in the avatar layout, the avatar.
-          nameLine
-            ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
-            : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
+          avatarColumn
+            ? "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3"
+            : "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3",
           // Sharing offers no per-message action, so a user message drops the
           // action row under its bubble. Every group then sits the same 16px
           // from the next, and the tint hugs the bubble.
@@ -5432,7 +5428,7 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", !nameLine && "@[900px]:pl-[46px]")}>
+        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
           {messages}
         </div>
       </div>
@@ -6577,7 +6573,7 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
-  const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
+  const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
   );
@@ -6605,12 +6601,12 @@ function WorkflowUserMessage({
       <ChatConversationLandingHighlight thread={thread} eventId={event.id} />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? null : (
+        {avatarColumn && (
           <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
@@ -6709,9 +6705,7 @@ function PagedUserMessage({
   const openPreview = useSet(openAttachmentLightbox$);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const nameLine =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
-    true;
+  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
@@ -6747,12 +6741,12 @@ function PagedUserMessage({
       <ChatConversationLandingHighlight thread={thread} eventId={event.id} />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_USER_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? null : (
+        {avatarColumn && (
           <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
@@ -6860,14 +6854,6 @@ function AssistantMessages({
       />
     );
   });
-}
-
-function useReplyPresentation() {
-  const switches = useLastResolved(featureSwitches$);
-  return {
-    avatarPending: switches === undefined,
-    nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
-  };
 }
 
 type RunWorkSectionProps = {
@@ -7030,7 +7016,7 @@ function AssistantGroupLayout({
 }) {
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, avatarPending } = useReplyPresentation();
+  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -7071,30 +7057,25 @@ function AssistantGroupLayout({
       />
       <div
         className={
-          nameLine
-            ? CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
-            : CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+          avatarColumn
+            ? CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS
+            : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
         {nameLine ? (
           <AssistantNameLine />
-        ) : avatarPending ? (
-          <span
-            aria-hidden
-            className={CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS}
-          />
-        ) : (
+        ) : avatarColumn ? (
           <MyOkouAvatarButton
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"
           />
-        )}
+        ) : null}
         <div
           className={cn(
             "relative",
             CHAT_THREAD_RESPONSE_STACK_CLASS,
-            !nameLine && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
+            avatarColumn && CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS,
           )}
         >
           {children}
@@ -7628,7 +7609,7 @@ function PagedGroupActions({
   const shareMessage = useSet(thread.sharing.shareMessage$);
   const copiedMessageEventId = useGet(thread.sharing.copiedMessageEventId$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const switches = useLastResolved(featureSwitches$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   if (sharingPhase !== "idle") {
     return null;
   }
@@ -7728,7 +7709,7 @@ function PagedGroupActions({
       />
     </div>
   );
-  if (embedded || switches?.[FeatureSwitchKey.ChatReplyNameLine]) {
+  if (embedded || !avatarColumn) {
     return actions;
   }
   return (

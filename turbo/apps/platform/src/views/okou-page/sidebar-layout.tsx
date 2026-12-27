@@ -1,3 +1,5 @@
+import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
+import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
@@ -262,6 +264,10 @@ function MobileChatThreadActions({ thread }: { thread: ChatPanelSignals }) {
 
 function MobileTopBarActions({ activeId }: { activeId: RouteKey | null }) {
   const thread = useCurrentThread();
+  const separate = useGet(workspaceComputers$);
+  if (activeId === "computers" && separate) {
+    return <DeviceDirectoryActions />;
+  }
   if (activeId === "chat" && thread) {
     return (
       <SettledChatThreadActions thread={thread}>
@@ -308,7 +314,10 @@ function MobileTopBar() {
               {breadcrumb.sectionPath ? (
                 <Link
                   pathname={breadcrumb.sectionPath}
-                  className="hover:opacity-70 no-underline text-inherit"
+                  className={cn(
+                    "hover:opacity-70 no-underline text-inherit",
+                    activeId === "computers" && "truncate",
+                  )}
                 >
                   {breadcrumb.section}
                 </Link>

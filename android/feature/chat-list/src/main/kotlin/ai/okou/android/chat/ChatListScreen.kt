@@ -366,9 +366,19 @@ fun ChatListScreen(
             swipeAnchor.markUserScrolled()
         }
     }
-    val swipingRows = findChatsByIds(state.threads, swipes.keys)
+    val hasLeavingSwipe = swipes.values.any { it.leavesFilter }
+    val currentGroupsByProjectId =
+        remember(currentGroups, hasLeavingSwipe) {
+            if (hasLeavingSwipe) currentGroups.groupsByProjectId() else emptyMap()
+        }
+    val swipingRows =
+        if (swipes.isEmpty()) emptyMap()
+        else
+            remember(state.threads, swipes, currentGroupsByProjectId) {
+                findSwipingChats(state.threads, swipes, currentGroupsByProjectId)
+            }
     fun ChatSwipeTransition.currentRow(): ConfirmedChat? =
-        swipingRows[thread.id]?.takeIf { row ->
+        swipingRows[thread.id]?.row?.takeIf { row ->
             row.hidden != true &&
                 row.projectId == thread.projectId &&
                 (!leavesFilter ||
@@ -384,11 +394,6 @@ fun ChatListScreen(
             else -> false
         }
 
-    val hasLeavingSwipe = swipes.values.any { it.leavesFilter }
-    val currentGroupsByProjectId =
-        remember(currentGroups, hasLeavingSwipe) {
-            if (hasLeavingSwipe) currentGroups.groupsByProjectId() else null
-        }
     var retained = swipes
     var exiting = swipes
     var hasReturningSwipe = false
@@ -397,7 +402,7 @@ fun ChatListScreen(
         val projectId = swipe.thread.projectId
         val projectGroup =
             if (swipe.leavesFilter && projectId != null)
-                currentGroupsByProjectId?.get(projectId)?.takeIf { it.project != null }
+                currentGroupsByProjectId[projectId]?.takeIf { it.project != null }
             else null
         // Archived includes every child if sync archives the Project during a restore.
         val canExit = swipe.leavesFilter && projectGroup?.project?.archived != true
@@ -465,39 +470,12 @@ fun ChatListScreen(
                     if (returning.isEmpty() || leaving.isEmpty()) emptyList()
                     else leaving + returning
                 }
-    // Keep the original filter membership for the moving slot, but use the latest row content.
-    val exitingUnreadIds =
-        if (exiting.isNotEmpty() && state.filter == ChatListFilter.Unread) {
-            exiting.values
-                .filter { it.action == ChatRowAction.MarkRead }
-                .mapTo(hashSetOf()) { it.thread.id }
-        } else emptySet()
-    val listThreads =
-        if (exiting.isEmpty() || exitingUnreadIds.size == exiting.size) state.threads
-        else
-            remember(state.threads, exiting) {
-                state.threads.map { row ->
-                    val swipe = exiting[row.id]
-                    if (swipe == null || swipe.action == ChatRowAction.MarkRead) row
-                    else row.copy(archived = swipe.thread.archived)
-                }
-            }
-    val listUnreadIds =
-        if (exitingUnreadIds.isEmpty()) projectUnreadChatIds
-        else
-            remember(projectUnreadChatIds, exitingUnreadIds) {
-                projectUnreadChatIds + exitingUnreadIds
-            }
     val groups =
-        if (listThreads === state.threads && listUnreadIds === projectUnreadChatIds) currentGroups
+        if (exiting.isEmpty()) currentGroups
         else
-            rememberChatListGroups(
-                listThreads,
-                state.projects,
-                state.filter,
-                listUnreadIds,
-                pendingByProject.keys,
-            )
+            remember(currentGroupsByProjectId, state.projects, swipingRows, exiting) {
+                groupsWithSwipeExits(currentGroupsByProjectId, state.projects, swipingRows, exiting)
+            }
     val knownProjects = remember(state.projects) { state.projects.mapTo(hashSetOf()) { it.id } }
     val inboxProjects = remember(state.projects) { state.projects.filter { it.archived != true } }
     val expansion = projectExpansion?.state?.collectAsStateWithLifecycle()?.value
@@ -1017,7 +995,7 @@ fun ChatListScreen(
                     if (!section.collapsed) {
                         val actionGroup =
                             if (groups === currentGroups) group
-                            else currentGroupsByProjectId?.get(group.projectId)
+                            else currentGroupsByProjectId[group.projectId]
                         val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size

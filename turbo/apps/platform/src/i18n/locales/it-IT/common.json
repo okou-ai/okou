@@ -1116,8 +1116,8 @@
       "title": "Ripristinare il piano {{plan}}?"
     },
     "sidebar": {
-      "description": "Più crediti e computer cloud",
       "getPlan": "Passa a {{plan}}",
+      "proDescription": "Più crediti ogni mese",
       "topUpFrom": "Ricarica da {{amount}}"
     },
     "toasts": {
@@ -3173,26 +3173,33 @@
   },
   "computers": {
     "active": "Le mie chat attive",
+    "available": "Disponibili",
     "busy": "Tutti i computer Okou sono occupati",
     "buy": "Aumenta limite · {{price}}/mese",
     "capacityDescription": "I computer Okou possono navigare sul web ed eseguire codice nel cloud. Solo le attività in corso occupano un computer. Al termine dell’attività, il computer si libera automaticamente.",
     "cloud": "Computer di Okou",
     "connect": "Collega dispositivo",
     "description": "Okou può lavorare nel cloud o usare le app e i file di un dispositivo connesso.",
+    "deviceDescription": "Collega un dispositivo per usarne le app e i file in chat.",
+    "devices": "Dispositivi",
     "empty": "Nessuna chat attiva. Avvia una chat per affidare un’attività a Okou.",
+    "firstDevice": "Collega il tuo primo dispositivo",
     "fullAdmin": "Chiedi a un amministratore dello spazio di lavoro di effettuare l’upgrade.",
     "fullRemove": "Puoi collegare fino a {{limit}} dispositivi. Rimuovine uno prima di collegarne un altro.",
     "fullTitle": "Limite di dispositivi raggiunto",
     "fullUpgrade": "Il tuo limite è {{limit}}. Passa a {{plan}} per collegare fino a {{next}} dispositivi a persona.",
     "increase": "Aumenta limite",
+    "inUse": "{{active}} su {{limit}} in uso",
     "limit": "Limite di computer Okou attivi",
     "manage": "Gestisci limite",
+    "manageComputers": "Gestisci computer",
     "members": "Vedi utilizzo",
     "mine": "I miei dispositivi",
     "myHint": "Avvia una chat su un dispositivo connesso per usare app e file locali.",
     "noneShared": "Nessun dispositivo condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
+    "other": "Altri",
     "others": "Altri membri",
     "plan": "Fino a {{slots}} computer Okou attivi",
     "privacy": "Tutti i membri della tua organizzazione condividono Okou Cloud Computer, ma i dati di ciascun utente sono completamente isolati. La condivisione dei computer cloud non permette agli altri membri di vedere i tuoi dati o le tue chat.",
@@ -3205,9 +3212,12 @@
     "registered": "{{used}} di {{limit}} registrati",
     "rule": "Ogni attività usa un computer cloud fino al completamento.",
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
+    "settings": "Computer",
+    "sharedPrivacy": "I computer cloud sono condivisi. Le tue chat e i tuoi file restano privati.",
     "team": "Condivisi con me",
     "teamHint": "Usa i dispositivi condivisi con te nei limiti delle autorizzazioni ricevute.",
     "title": "Computer",
+    "unlimited": "{{active}} in uso · Nessun limite",
     "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
     "view": "Vedi computer e dispositivi",
     "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
@@ -5437,12 +5447,9 @@
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} crediti/mese",
-        "emailSupport": "Supporto via e-mail",
         "keepUsagePacks": "Mantieni gli attuali pacchetti di utilizzo dei membri",
         "prioritySupport": "Supporto prioritario"
       },
-      "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
       "teamDescription": "Esegui più attività in parallelo con Team."
     }
