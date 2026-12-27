@@ -1800,6 +1800,115 @@ private suspend fun ChatCacheStore.seedStartupChat(
 
 class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
     @Test
+    fun membershipRemovalRetiresTheOpeningBeforeInvitationsOrLatePreferencesReturn() {
+        val memberships = gate()
+        val preferences = gate()
+        val invitations = gate()
+        val invitation = WorkspaceInvitation("inv-1", "org-c", "Workspace C", "org:member")
+        val auth = memberAuth()
+        val remaining = auth.available.filterNot { it.id == "org-a" }
+        var membershipReads = 0
+        var invitationReads = 0
+        auth.membershipsAction = {
+            membershipReads++
+            memberships.await()
+            remaining
+        }
+        auth.pendingInvitationsAction = {
+            invitationReads++
+            invitations.await()
+            listOf(invitation)
+        }
+        check(
+            auth,
+            configure = { resource ->
+                resource.loadPreferences = {
+                    withContext(NonCancellable) { preferences.await() }
+                    testPreferences()
+                }
+            },
+        ) { model, resources ->
+            try {
+                runCurrent()
+                assertTrue(model.state.opening is OpeningWorkspace.Authorized)
+                val lease = checkNotNull(model.workspaceCache)
+                open(memberships)
+                assertEquals(1, invitationReads)
+                assertTrue(resources.single().closed)
+                assertTrue(lease.retired)
+                val loading = model.assertRetired(Stage.LoadingWorkspace)
+                assertNull(loading.opening)
+                open(preferences)
+                assertSame(loading, model.state)
+
+                open(invitations)
+                val picker = model.assertRetired(Stage.ChooseWorkspace)
+                assertEquals(remaining, picker.memberships)
+                assertEquals(listOf(invitation), picker.invitations)
+                assertEachCount(1, membershipReads, invitationReads)
+            } finally {
+                preferences.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun lateInvitationsAfterMembershipRemovalCannotReplaceAnotherAccount() {
+        val invitations = gate()
+        val auth = memberAuth()
+        var invitationReads = 0
+        auth.available = auth.available.filterNot { it.id == "org-a" }
+        auth.pendingInvitationsAction = {
+            invitationReads++
+            withContext(NonCancellable) { invitations.await() }
+            listOf(WorkspaceInvitation("inv-1", "org-c", "Workspace C", "org:member"))
+        }
+        check(auth) { model, resources ->
+            try {
+                runCurrent()
+                assertTrue(resources.single().closed)
+                assertEquals(1, invitationReads)
+                step { auth.state.value = secondUserAuth() }
+                val replacement = model.readyWorkspace()
+                assertEquals("user-b", replacement.identity.userId)
+                open(invitations)
+                assertSame(replacement, model.state.ready)
+                assertTrue(model.state.invitations.isEmpty())
+            } finally {
+                invitations.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun chooserRefreshSupersedesALateStartupMembershipRemovalInTheSameSession() {
+        val startup = gate()
+        val auth = memberAuth()
+        var reads = 0
+        auth.membershipsAction = {
+            if (++reads == 1) {
+                withContext(NonCancellable) { startup.await() }
+                emptyList()
+            } else auth.available
+        }
+        check(auth) { model, resources ->
+            try {
+                runCurrent()
+                val workspace = model.readyWorkspace()
+                step { model.refreshWorkspaceChooser(model.state.generation) }
+                assertEquals(auth.available, model.state.memberships)
+                open(startup)
+                assertSame(workspace, model.state.ready)
+                assertEquals(auth.available, model.state.memberships)
+                assertFalse(resources.single().closed)
+                assertEquals(2, reads)
+            } finally {
+                startup.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun returningToForegroundRefreshesTheRetainedListWhileMetadataRetries() {
         val preferences = gate()
         var preferenceReads = 0

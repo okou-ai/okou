@@ -1512,50 +1512,29 @@ class SessionModel(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
+                            currentCoroutineContext().ensureActive()
                             workspaceFailure(ticket, snapshot, error)
                             return@launch
                         }
+                    currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
                     membershipsComplete = true
                     pruneNonMemberWorkspaces(session.userId, memberships)
-                    val canCreate = canCreateWorkspace(session)
-                    val missingActive = memberships.none { it.id == session.workspaceId }
-                    val invitations =
-                        if (includeInvitations || missingActive) {
-                            try {
-                                authentication.pendingInvitations(session)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                if (workspaceFailure(ticket, snapshot, error)) return@launch
-                                mutable.value.invitations
-                            }
-                        } else mutable.value.invitations
-                    requireCurrent(ticket, snapshot)
-                    if (missingActive) {
-                        session.workspaceIdentity()?.let {
-                            composerJournal.discardFirstInputs(it)
-                            instructionsDrafts.forgetWorkspace(it)
-                        }
-                        retire(retainWorkspaceMemory = false)
-                        publishSessionState(
-                            SessionUiState(
-                                generation,
-                                SessionStage.ChooseWorkspace,
-                                memberships = memberships,
-                                invitations = invitations,
-                                canCreateWorkspace = canCreate,
-                            ),
-                        )
-                    } else if (mutable.value.workspaceSwitch?.failed != false) {
-                        setUiState(
-                            mutable.value.copy(
-                                memberships = memberships,
-                                invitations = invitations,
-                                canCreateWorkspace = canCreate,
-                            ),
-                        )
+                    if (memberships.none { it.id == session.workspaceId }) {
+                        returnToPickerAfterRemoval(snapshot, memberships)
+                        return@launch
                     }
+                    val invitations =
+                        if (includeInvitations)
+                            refreshInvitations(ticket, snapshot) ?: return@launch
+                        else mutable.value.invitations
+                    setUiState(
+                        mutable.value.copy(
+                            memberships = memberships,
+                            invitations = invitations,
+                            canCreateWorkspace = canCreateWorkspace(session),
+                        ),
+                    )
                 } finally {
                     if (membershipLoad == currentCoroutineContext()[Job]) {
                         membershipLoad = null
@@ -1566,6 +1545,60 @@ class SessionModel(
         membershipLoad = request
         membershipLoadIncludesInvitations = includeInvitations
         request.start()
+    }
+
+    private fun returnToPickerAfterRemoval(
+        snapshot: AuthenticationState,
+        memberships: List<WorkspaceMembership>,
+    ) {
+        val session = checkNotNull(snapshot.session)
+        session.workspaceIdentity()?.let {
+            composerJournal.discardFirstInputs(it)
+            instructionsDrafts.forgetWorkspace(it)
+        }
+        // The workspace is already revoked. Only the picker needs the invitation request.
+        retire(retainWorkspaceMemory = false)
+        val loading =
+            SessionUiState(
+                generation,
+                SessionStage.LoadingWorkspace,
+                memberships = memberships,
+                invitations = mutable.value.invitations,
+                working = true,
+            )
+        publishSessionState(loading)
+        homeScreenSync?.update(this, HomeScreenSource.Clear)
+        launchOperation {
+            val invitations =
+                refreshInvitations(loading.generation, snapshot) ?: return@launchOperation
+            publishSessionState(
+                mutable.value.copy(
+                    stage = SessionStage.ChooseWorkspace,
+                    invitations = invitations,
+                    canCreateWorkspace = canCreateWorkspace(session),
+                    working = false,
+                ),
+            )
+        }
+    }
+
+    private suspend fun refreshInvitations(
+        ticket: Long,
+        snapshot: AuthenticationState,
+    ): List<WorkspaceInvitation>? {
+        val invitations =
+            try {
+                authentication.pendingInvitations(checkNotNull(snapshot.session))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (workspaceFailure(ticket, snapshot, error)) return null
+                mutable.value.invitations
+            }
+        currentCoroutineContext().ensureActive()
+        requireCurrent(ticket, snapshot)
+        return invitations
     }
 
     private fun observeOrganizationChanges(
