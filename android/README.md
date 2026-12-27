@@ -450,14 +450,20 @@ directory with an unchanged identity and change times can reuse a bounded
 sorted window for 15 seconds. Reads support a single byte range when the
 opened descriptor reports a length. Otherwise a full read streams to EOF
 and a range request returns `416`. Local regular files expose an opaque
-`ETag` based on the open descriptor. Provider streams without a local
-version omit it.
+`X-Okou-File-Version` based on the open descriptor. With `fileVersion`,
+use `expectedVersion` for later ranges and saves. Provider streams without
+a local version omit the header and reject version-bound reads. File
+metadata reports read-only access when either the selection or the
+document's write flag disallows editing.
 
 Read and write access allows atomic uploads, creating directories, moving
 entries between writable selections on the same filesystem, renaming and
 deleting. Creation of missing parents, recursive deletion and replacement
 of regular files on rename each require an explicit request. Tree operations
-can stop after partial progress. Recheck both grants before moves, and
+can stop after partial progress. A failure after a confirmed change
+includes `error.partial: true`. Recursive removal preserves reserved
+upload files and distinguishes a live transfer from a staging conflict.
+Recheck both grants before moves, and
 check each child's permissions during removal. Changes require a writable
 directory descriptor from Android local storage. Other locations display the
 read-only reason. The host has no shell. See the
@@ -466,8 +472,9 @@ read-only reason. The host has no shell. See the
 On hardware, verify the picker, persisted grants, removal from another
 workspace and renewal after revocation. On a writable local volume, check
 that cancelling a PUT preserves the previous file, and that a completed
-PUT creates or replaces it atomically. Save with the `ETag` from a read,
-then reuse the same `If-Match` value. The second PUT should return `412`
+PUT creates or replaces it atomically. Save with the version from a read
+and compare the returned version with the next read. Reuse the old
+`expectedVersion` for a range and another PUT. Both should return `412`
 and preserve the first save. Also check that `If-None-Match: *` never
 replaces an existing file. Change a file during a search.
 The search should finish without a permission error. A new search from

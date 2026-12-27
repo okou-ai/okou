@@ -14,6 +14,7 @@ internal class PhoneFileRulesTest {
     @Test
     fun rejectsPathsThatCouldEscapeTheTreeAndHidesUploadFiles() {
         assertEquals(listOf("a", "b"), phonePath("~/a/b"))
+        assertEquals(listOf("a", ".okou-upload-part"), phonePath("/a/.okou-upload-part"))
         for (path in
             listOf(
                 "content://a",
@@ -23,7 +24,7 @@ internal class PhoneFileRulesTest {
                 "/a/.",
                 "/a/\\b",
                 "/a/\u0000",
-                "/a/.okou-upload-part",
+                "/a/.okou-upload-90e06c40-a055-4ce4-a66c-82ab6956a56e",
             )) {
             assertThrows(IllegalArgumentException::class.java) { phonePath(path) }
         }

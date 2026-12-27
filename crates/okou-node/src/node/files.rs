@@ -30,6 +30,7 @@ pub(super) const FEATURES: &[&str] = &[
     "rename",
     "writeNoOverwrite",
     "writeConditional",
+    "fileVersion",
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
@@ -56,7 +57,12 @@ pub enum Mutation {
 pub enum WriteMode {
     Replace,
     Create,
-    IfMatch(String),
+    IfVersion(String),
+}
+
+pub struct DirectoryResult {
+    pub entry: Entry,
+    pub created: bool,
 }
 
 pub trait Backend: Send + Sized {
@@ -72,7 +78,10 @@ pub trait Backend: Send + Sized {
     ) -> impl Future<Output = Result<Value>> + Send;
     fn stat(self, path: String) -> impl Future<Output = Result<Entry>> + Send;
     fn entries(self, path: String, page: Page) -> impl Future<Output = Result<Value>> + Send;
-    fn mutate(self, change: Mutation) -> impl Future<Output = Result<Option<Entry>>> + Send;
+    fn mutate(
+        self,
+        change: Mutation,
+    ) -> impl Future<Output = Result<Option<DirectoryResult>>> + Send;
     fn open_read(self, path: String) -> impl Future<Output = Result<Self::Reader>> + Send;
     fn open_write(
         self,
@@ -84,7 +93,7 @@ pub trait Backend: Send + Sized {
 pub trait Reader: Send {
     /// Use the open file, since directory metadata may describe a different revision.
     fn size(&self) -> Option<u64>;
-    fn etag(&self) -> Option<String>;
+    fn version(&self) -> Option<String>;
     fn into_body(
         self,
         range: Option<ByteRange>,
@@ -99,7 +108,7 @@ pub struct ByteRange {
 /// Dropping an unfinished writer must discard its staging file.
 pub trait Writer: Send {
     fn append(&mut self, chunk: Bytes) -> impl Future<Output = Result<()>> + Send;
-    fn commit(self) -> impl Future<Output = Result<()>> + Send;
+    fn commit(self) -> impl Future<Output = Result<Option<String>>> + Send;
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -110,25 +119,20 @@ pub enum Conflict {
     AmbiguousName,
     StaleCursor,
     ActiveUpload,
+    StagingConflict,
     DirectoryChanged,
     InvalidReplacement,
     VersionMismatch,
 }
 
 impl Conflict {
-    fn response(self, status: StatusCode, code: &str) -> Response {
-        http::json_response(
-            status,
-            &serde_json::json!({"error": {"code": code, "message": self.message(), "reason": self}}),
-        )
-    }
-
     fn message(self) -> &'static str {
         match self {
             Self::AlreadyExists => "Destination already exists",
             Self::DirectoryNotEmpty => "Directory is not empty",
             Self::AmbiguousName => "Multiple entries have the same name",
             Self::StaleCursor => "Cursor does not match the current directory",
+            Self::StagingConflict => "Directory contains an unrecognized staging file",
             Self::ActiveUpload => "Directory contains an active upload",
             Self::DirectoryChanged => "Directory changed during the operation",
             Self::InvalidReplacement => {
@@ -142,6 +146,10 @@ impl Conflict {
 #[derive(Debug)]
 pub enum Error {
     BadRequest(&'static str),
+    NotDirectory,
+    IsDirectory,
+    InsufficientSpace,
+    Partial(Box<Error>),
     MethodNotAllowed,
     PermissionDenied,
     NotFound(&'static str),
@@ -152,9 +160,37 @@ pub enum Error {
 }
 
 impl Error {
-    fn response(self) -> Response {
-        let (status, code, message) = match &self {
+    pub fn with_partial(self, changed: bool) -> Self {
+        if changed {
+            Self::Partial(Box::new(self))
+        } else {
+            self
+        }
+    }
+
+    pub fn details(&self) -> (StatusCode, serde_json::Map<String, Value>) {
+        let (status, code, message) = match self {
+            Self::Partial(cause) => {
+                let (status, mut error) = cause.details();
+                error.insert("partial".into(), true.into());
+                return (status, error);
+            }
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
+            Self::NotDirectory => (
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Expected a directory",
+            ),
+            Self::IsDirectory => (
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "Path is a directory",
+            ),
+            Self::InsufficientSpace => (
+                StatusCode::INSUFFICIENT_STORAGE,
+                "insufficient_space",
+                "Insufficient storage space",
+            ),
             Self::MethodNotAllowed => (
                 StatusCode::METHOD_NOT_ALLOWED,
                 "bad_request",
@@ -166,10 +202,12 @@ impl Error {
                 "Permission denied",
             ),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
-            Self::Conflict(reason) => return reason.response(StatusCode::CONFLICT, "conflict"),
-            Self::PreconditionFailed(reason) => {
-                return reason.response(StatusCode::PRECONDITION_FAILED, "precondition_failed");
-            }
+            Self::Conflict(reason) => (StatusCode::CONFLICT, "conflict", reason.message()),
+            Self::PreconditionFailed(reason) => (
+                StatusCode::PRECONDITION_FAILED,
+                "precondition_failed",
+                reason.message(),
+            ),
             Self::Unsupported => (
                 StatusCode::NOT_IMPLEMENTED,
                 "unsupported",
@@ -181,7 +219,23 @@ impl Error {
                 message.as_str(),
             ),
         };
-        http::error_response(status, code, message)
+        let mut error = serde_json::Map::new();
+        error.insert("code".into(), code.into());
+        error.insert("message".into(), message.into());
+        let reason = match self {
+            Self::Conflict(reason) | Self::PreconditionFailed(reason) => serde_json::json!(reason),
+            Self::NotDirectory => "not_directory".into(),
+            Self::IsDirectory => "is_directory".into(),
+            Self::InsufficientSpace => "insufficient_space".into(),
+            _ => return (status, error),
+        };
+        error.insert("reason".into(), reason);
+        (status, error)
+    }
+
+    fn response(self) -> Response {
+        let (status, error) = self.details();
+        http::json_response(status, &serde_json::json!({"error": error}))
     }
 }
 
@@ -191,7 +245,18 @@ pub async fn handle(req: Request, backend: impl Backend) -> Response {
 
 async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
     let uri = req.uri();
+    let expected = validate_request(req.method(), uri, req.headers())?;
     let file_path = || address(path_parameter(uri, "path")?);
+    // A backend can detect a missing or occupied name at open or at commit.
+    let create = req.headers().contains_key(header::IF_NONE_MATCH);
+    let versioned = expected.is_some();
+    let conditional = |err| match err {
+        Error::NotFound(_) if versioned => Error::PreconditionFailed(Conflict::VersionMismatch),
+        Error::Conflict(Conflict::AlreadyExists) if create => {
+            Error::PreconditionFailed(Conflict::AlreadyExists)
+        }
+        other => other,
+    };
     match (req.method(), uri.path()) {
         (&Method::GET, "/v1/fs/list") => {
             let path = path_parameter(uri, "path")?;
@@ -223,7 +288,6 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             Ok(http::json_response(StatusCode::OK, &listing))
         }
         (&Method::POST, route @ ("/v1/fs/mkdir" | "/v1/fs/remove" | "/v1/fs/rename")) => {
-            reject_conditions(req.headers())?;
             let change = match route {
                 "/v1/fs/mkdir" => Mutation::Mkdir {
                     path: target(uri, "path")?,
@@ -240,31 +304,29 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
                 },
             };
             match backend.mutate(change).await? {
-                Some(entry) => Ok(http::json_response(
-                    StatusCode::CREATED,
+                Some(DirectoryResult { entry, created }) => Ok(http::json_response(
+                    if created {
+                        StatusCode::CREATED
+                    } else {
+                        StatusCode::OK
+                    },
                     &serde_json::json!(entry),
                 )),
                 None => Ok(http::empty_response(StatusCode::NO_CONTENT)),
             }
         }
         (&Method::GET, "/v1/fs/read") => {
-            let mut ranges = req.headers().get_all(header::RANGE).iter();
-            let range = ranges.next();
-            if ranges.next().is_some() {
-                return Ok(unsatisfiable(None));
-            }
-            read(backend.open_read(file_path()?).await?, range).await
+            let file = backend.open_read(file_path()?).await.map_err(conditional)?;
+            read(file, req.headers(), expected.as_deref()).await
         }
         (&Method::PUT, "/v1/fs/write") => {
-            let path = file_path()?;
-            let mode = write_mode(uri, req.headers())?;
-            let create = req.headers().contains_key(header::IF_NONE_MATCH);
-            // Some backends can reject an occupied name before receiving the body.
-            let conditional = |err| match err {
-                Error::Conflict(Conflict::AlreadyExists) if create => {
-                    Error::PreconditionFailed(Conflict::AlreadyExists)
-                }
-                other => other,
+            let path = target(uri, "path")?;
+            let mode = if let Some(version) = expected {
+                WriteMode::IfVersion(version)
+            } else if create || !flag(uri, "overwrite", true)? {
+                WriteMode::Create
+            } else {
+                WriteMode::Replace
             };
             let mut writer = backend.open_write(path, mode).await.map_err(conditional)?;
             let mut body = req.into_body();
@@ -275,52 +337,52 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
                     Err(err) => return Ok(http::body_error_response(err)),
                 }
             }
-            writer.commit().await.map_err(conditional)?;
-            Ok(http::empty_response(StatusCode::NO_CONTENT))
+            let version = writer.commit().await.map_err(conditional)?;
+            Ok(with_version(
+                http::empty_response(StatusCode::NO_CONTENT),
+                version,
+            ))
         }
         _ if uri.path().starts_with("/v1/fs/") => Err(Error::MethodNotAllowed),
         _ => Err(Error::NotFound("Route is not served by this target")),
     }
 }
 
-fn conditions(headers: &HeaderMap) -> impl Iterator<Item = (&header::HeaderName, &HeaderValue)> {
-    headers
+// Validate before dispatch and before opening a stream to a peer that could
+// silently ignore new options. Only legacy lookups accept repeated paths.
+fn validate_request(
+    method: &Method,
+    uri: &hyper::Uri,
+    headers: &HeaderMap,
+) -> Result<Option<String>> {
+    let write = method == Method::PUT && uri.path() == "/v1/fs/write";
+    let read = method == Method::GET && uri.path() == "/v1/fs/read";
+    if write || (method == Method::POST && matches!(uri.path(), "/v1/fs/mkdir" | "/v1/fs/remove")) {
+        option(uri, "path")?;
+    } else if method == Method::POST && uri.path() == "/v1/fs/rename" {
+        option(uri, "source")?;
+        option(uri, "destination")?;
+    }
+    let expected = option(uri, "expectedVersion")?;
+    let mut conditions = headers
         .iter()
-        .filter(|(name, _)| name.as_str().starts_with("if-"))
-}
-
-fn reject_conditions(headers: &HeaderMap) -> Result<()> {
-    if conditions(headers).next().is_some() {
-        return Err(Error::BadRequest("Conditions are only supported on PUT"));
-    }
-    Ok(())
-}
-
-fn write_mode(uri: &hyper::Uri, headers: &HeaderMap) -> Result<WriteMode> {
-    let mut conditions = conditions(headers);
-    let Some((name, value)) = conditions.next() else {
-        return Ok(if flag(uri, "overwrite", true)? {
-            WriteMode::Replace
-        } else {
-            WriteMode::Create
-        });
-    };
-    if conditions.next().is_some() || option(uri, "overwrite")?.is_some() {
-        return Err(Error::BadRequest("Supply only one write condition"));
-    }
-    if name == header::IF_NONE_MATCH && value == "*" {
-        return Ok(WriteMode::Create);
-    }
-    if name == header::IF_MATCH
-        && let Ok(tag) = value.to_str()
-        && let Some(opaque) = tag.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
-        && opaque.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+        .filter(|(name, _)| name.as_str().starts_with("if-"));
+    if let Some((name, value)) = conditions.next()
+        && (!write
+            || name != header::IF_NONE_MATCH
+            || value != "*"
+            || conditions.next().is_some()
+            || expected.is_some()
+            || option(uri, "overwrite")?.is_some())
     {
-        return Ok(WriteMode::IfMatch(tag.to_owned()));
+        return Err(Error::BadRequest("Unsupported file condition"));
     }
-    Err(Error::BadRequest(
-        "Expected If-None-Match: * or one strong If-Match tag",
-    ))
+    if let Some(version) = &expected
+        && (version.is_empty() || !(write || read) || option(uri, "overwrite")?.is_some())
+    {
+        return Err(Error::BadRequest("Invalid expectedVersion"));
+    }
+    Ok(expected)
 }
 
 fn option(uri: &hyper::Uri, name: &str) -> Result<Option<String>> {
@@ -334,7 +396,6 @@ fn option(uri: &hyper::Uri, name: &str) -> Result<Option<String>> {
 }
 
 fn target(uri: &hyper::Uri, name: &str) -> Result<String> {
-    option(uri, name)?;
     let path = address(path_parameter(uri, name)?)?;
     if matches!(path.as_str(), "/" | "~" | "~/") {
         return Err(Error::PermissionDenied);
@@ -363,23 +424,17 @@ pub(super) fn check_support(
     };
     let enabled =
         |name, default| flag(uri, name, default).map_err(|_| format!("Invalid {name} option"));
-    if method == Method::POST {
-        reject_conditions(headers).map_err(|_| "Unsupported file condition")?;
-    }
+    let expected = validate_request(method, uri, headers).map_err(|_| "Invalid file request")?;
     let feature = match route {
+        _ if expected.is_some() => "fileVersion",
         "mkdir" if enabled("parents", false)? => "mkdirParents",
         "remove" if enabled("recursive", false)? => "removeRecursive",
         "rename" if enabled("overwrite", false)? => "renameOverwrite",
         "stat" | "entries" | "mkdir" | "remove" | "rename" => route,
-        "write" if method == Method::PUT => {
-            match write_mode(uri, headers).map_err(|_| "Invalid write condition")? {
-                WriteMode::Replace => return Ok(()),
-                WriteMode::Create if !headers.contains_key(header::IF_NONE_MATCH) => {
-                    "writeNoOverwrite"
-                }
-                _ => "writeConditional",
-            }
+        "write" if method == Method::PUT && headers.contains_key(header::IF_NONE_MATCH) => {
+            "writeConditional"
         }
+        "write" if method == Method::PUT && !enabled("overwrite", true)? => "writeNoOverwrite",
         _ => return Ok(()),
     };
     if features.iter().any(|f| f == feature) {
@@ -431,9 +486,29 @@ fn address(path: String) -> Result<String> {
     }
 }
 
-async fn read(file: impl Reader, range: Option<&HeaderValue>) -> Result<Response> {
+fn with_version(mut response: Response, version: Option<String>) -> Response {
+    // A committed write must not become a failure if no version can be sent.
+    if let Some(token) = version
+        && let Ok(value) = HeaderValue::from_str(&token)
+    {
+        response.headers_mut().insert("x-okou-file-version", value);
+    }
+    response
+}
+
+async fn read(file: impl Reader, headers: &HeaderMap, expected: Option<&str>) -> Result<Response> {
+    let version = file.version();
+    if let Some(expected) = expected
+        && version.as_deref().ok_or(Error::Unsupported)? != expected
+    {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    let mut ranges = headers.get_all(header::RANGE).iter();
+    let range = ranges.next();
+    if ranges.next().is_some() {
+        return Ok(unsatisfiable(None));
+    }
     let size = file.size();
-    let etag = file.etag();
     let (status, selection, length, content_range) = match range {
         Some(header) => {
             let Some(size) = size else {
@@ -458,13 +533,6 @@ async fn read(file: impl Reader, range: Option<&HeaderValue>) -> Result<Response
     };
     let mut response = http::response_with_body(status, file.into_body(selection).await?);
     let headers = response.headers_mut();
-    if let Some(etag) = etag {
-        headers.insert(
-            header::ETAG,
-            HeaderValue::from_str(&etag)
-                .map_err(|_| Error::Internal("Invalid file version".into()))?,
-        );
-    }
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/octet-stream"),
@@ -478,7 +546,7 @@ async fn read(file: impl Reader, range: Option<&HeaderValue>) -> Result<Response
     {
         headers.insert(header::CONTENT_RANGE, value);
     }
-    Ok(response)
+    Ok(with_version(response, version))
 }
 
 fn unsatisfiable(size: Option<u64>) -> Response {
@@ -548,28 +616,39 @@ mod tests {
         use hyper::{HeaderMap, Method, header::*};
         let write = "/v1/fs/write?path=/a".parse().unwrap();
         let features = ["writeConditional".into()];
-        for (name, value) in [(IF_MATCH, "\"v1\""), (IF_NONE_MATCH, "*")] {
-            let mut headers = HeaderMap::new();
-            headers.append(name.clone(), HeaderValue::from_static(value));
-            for old in [vec![], vec!["writeNoOverwrite".into()]] {
-                assert!(check_support(&Method::PUT, &write, &headers, &old).is_err());
-            }
-            assert!(check_support(&Method::PUT, &write, &headers, &features).is_ok());
-            assert!(
-                check_support(
-                    &Method::POST,
-                    &"/v1/fs/remove?path=/a".parse().unwrap(),
-                    &headers,
-                    &["remove".into()]
-                )
-                .is_err()
-            );
-            for flag in ["true", "false"] {
-                let mixed = format!("{write}&overwrite={flag}").parse().unwrap();
-                assert!(check_support(&Method::PUT, &mixed, &headers, &features).is_err());
-            }
-            headers.append(name, HeaderValue::from_static(value));
-            assert!(check_support(&Method::PUT, &write, &headers, &features).is_err());
+        let mut headers = HeaderMap::new();
+        headers.append(IF_NONE_MATCH, HeaderValue::from_static("*"));
+        for old in [vec![], vec!["writeNoOverwrite".into()]] {
+            assert!(check_support(&Method::PUT, &write, &headers, &old).is_err());
+        }
+        assert!(check_support(&Method::PUT, &write, &headers, &features).is_ok());
+        for (method, route) in [(Method::PUT, "write"), (Method::GET, "read")] {
+            let uri = format!("/v1/fs/{route}?path=/a&expectedVersion=v1")
+                .parse()
+                .unwrap();
+            let versions = ["fileVersion".into()];
+            assert!(check_support(&method, &uri, &HeaderMap::new(), &features).is_err());
+            assert!(check_support(&method, &uri, &HeaderMap::new(), &versions).is_ok());
+            assert!(check_support(&method, &uri, &headers, &versions).is_err());
+        }
+        for query in ["overwrite=false", "overwrite=true", "expectedVersion=v1"] {
+            let uri = format!("{write}&{query}").parse().unwrap();
+            assert!(check_support(&Method::PUT, &uri, &headers, &features).is_err());
+        }
+        headers.append(IF_NONE_MATCH, HeaderValue::from_static("*"));
+        assert!(check_support(&Method::PUT, &write, &headers, &features).is_err());
+        for (method, route) in [
+            (Method::PUT, "write?path=/a&path=/b"),
+            (Method::POST, "remove?path=/a&path=/b"),
+            (Method::POST, "rename?source=/a&source=/b&destination=/c"),
+            (Method::POST, "mkdir?path=/a&expectedVersion=v1"),
+        ] {
+            let uri = format!("/v1/fs/{route}").parse().unwrap();
+            let features = super::FEATURES
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>();
+            assert!(check_support(&method, &uri, &HeaderMap::new(), &features).is_err());
         }
     }
 

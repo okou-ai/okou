@@ -3,20 +3,21 @@
 use bytes::Bytes;
 use serde_json::Value;
 use std::{
+    collections::BTreeSet,
     fs, io,
     os::{
         fd::AsFd,
         unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Backend, ByteRange, Conflict, Entry, Error, Kind, Mutation, Page, Reader, ResponseBody, Result,
-    Window, WriteMode, Writer, local,
+    Backend, ByteRange, Conflict, DirectoryResult, Entry, Error, Kind, Mutation, Page, Reader,
+    ResponseBody, Result, Window, WriteMode, Writer, local,
 };
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
@@ -30,9 +31,15 @@ pub(crate) struct Native<'a> {
     pub labels: ActivityLabels,
 }
 
+static ACTIVE_UPLOADS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn active_uploads() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    ACTIVE_UPLOADS.lock().unwrap_or_else(|err| err.into_inner())
+}
+
 pub(crate) fn staging(name: &str) -> bool {
     name.strip_prefix(".okou-tmp-")
-        .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+        .is_some_and(|id| id.len() == 36 && uuid::Uuid::try_parse(id).is_ok())
 }
 
 fn kind(file_type: fs::FileType) -> Kind {
@@ -79,7 +86,7 @@ fn scan(
 
     let meta = fs::symlink_metadata(root)?;
     if !meta.is_dir() {
-        return Err(Error::BadRequest("Expected a directory"));
+        return Err(Error::NotDirectory);
     }
     accessat(
         CWD,
@@ -109,10 +116,7 @@ fn scan(
             listing.incomplete = true;
             continue;
         };
-        if staging(&name) {
-            continue;
-        }
-        if prefix_len + name.len() >= libc::PATH_MAX as usize {
+        if staging(&name) || prefix_len + name.len() >= libc::PATH_MAX as usize {
             listing.incomplete = true;
             continue;
         }
@@ -154,7 +158,12 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
 
 // Walk relative to open directories. Check cancellation between deletions and
 // never descend into another volume, a link, or the node's home directory.
-fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken) -> Result<()> {
+fn remove_tree(
+    path: &Path,
+    home: Option<PathBuf>,
+    cancelled: &CancellationToken,
+    changed: &mut bool,
+) -> Result<()> {
     use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat};
     use std::ffi::OsStr;
     use std::os::{fd::BorrowedFd, unix::ffi::OsStrExt};
@@ -190,8 +199,12 @@ fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken
             if name == "." || name == ".." {
                 continue;
             }
-            if name.to_str().is_some_and(staging) {
-                return Err(Error::Conflict(Conflict::ActiveUpload));
+            if let Some(name) = name.to_str().filter(|n| staging(n)) {
+                return Err(Error::Conflict(if active_uploads().contains(name) {
+                    Conflict::ActiveUpload
+                } else {
+                    Conflict::StagingConflict
+                }));
             }
             let fd = dir.fd()?;
             let meta = statat(fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -200,7 +213,10 @@ fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken
                     let next = open(fd, name)?;
                     stack.push((next, name.to_owned()));
                 }
-                FileType::RegularFile | FileType::Symlink => unlinkat(fd, name, AtFlags::empty())?,
+                FileType::RegularFile | FileType::Symlink => {
+                    unlinkat(fd, name, AtFlags::empty())?;
+                    *changed = true;
+                }
                 _ => return Err(Error::Unsupported),
             }
         } else if let Some((finished, name)) = stack.pop() {
@@ -214,9 +230,88 @@ fn remove_tree(path: &Path, home: Option<PathBuf>, cancelled: &CancellationToken
                 return Err(Error::Conflict(Conflict::DirectoryChanged));
             }
             unlinkat(fd, &name, AtFlags::REMOVEDIR)?;
+            *changed = true;
         }
     }
     Ok(())
+}
+
+// Try the leaf first so existing ancestors need no extra lookups. Record
+// each successful mkdir, including parents left behind on a later failure.
+fn mkdir(path: &Path, parents: bool, changed: &mut bool) -> Result<bool> {
+    let mut pending = Vec::new();
+    let mut dir = path;
+    loop {
+        match fs::create_dir(dir) {
+            Ok(()) => *changed = true,
+            Err(e) if parents && e.kind() == io::ErrorKind::NotFound => {
+                pending.push(dir);
+                dir = dir.parent().ok_or(e)?;
+                continue;
+            }
+            Err(e) if parents && e.kind() == io::ErrorKind::AlreadyExists => {
+                if dir == path {
+                    return Ok(false);
+                }
+                if !fs::metadata(dir)?.is_dir() {
+                    return Err(Error::NotDirectory);
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+        let Some(child) = pending.pop() else {
+            return Ok(true);
+        };
+        dir = child;
+    }
+}
+
+fn apply_change(
+    directories: &DirectoryBrowser,
+    change: Mutation,
+    cancelled: &CancellationToken,
+    changed: &mut bool,
+) -> Result<Option<DirectoryResult>> {
+    let target = |address: &str| {
+        let path = resolve(directories, address)?;
+        if Some(&path) == directories.resolve_path("~").as_ref() {
+            return Err(Error::PermissionDenied);
+        }
+        Ok(path)
+    };
+    match change {
+        Mutation::Mkdir { path, parents } => {
+            let dir = target(&path)?;
+            let created = mkdir(&dir, parents, changed)?;
+            let entry = metadata(path, &dir)?;
+            if !matches!(entry.kind, Kind::Directory) {
+                return Err(Error::Conflict(Conflict::AlreadyExists));
+            }
+            return Ok(Some(DirectoryResult { entry, created }));
+        }
+        Mutation::Remove { path, recursive } => {
+            let path = target(&path)?;
+            let meta = fs::symlink_metadata(&path)?;
+            if recursive && meta.is_dir() {
+                remove_tree(&path, directories.resolve_path("~"), cancelled, changed)?;
+            } else if meta.is_dir() {
+                fs::remove_dir(path)?;
+            } else if meta.is_file() || meta.is_symlink() {
+                fs::remove_file(path)?;
+            } else {
+                return Err(Error::Unsupported);
+            }
+        }
+        Mutation::Rename {
+            source,
+            destination,
+            overwrite,
+        } => {
+            local::rename(&target(&source)?, &target(&destination)?, overwrite)?;
+        }
+    }
+    *changed = true;
+    Ok(None)
 }
 
 impl Backend for Native<'_> {
@@ -264,69 +359,20 @@ impl Backend for Native<'_> {
         .map_err(io::Error::from)?
     }
 
-    async fn mutate(self, change: Mutation) -> Result<Option<Entry>> {
+    async fn mutate(self, change: Mutation) -> Result<Option<DirectoryResult>> {
         let directories = self.ctx.directories.clone();
         let index = self.ctx.fs_index.clone();
         let pages = self.ctx.directory_pages.clone();
         let cancelled = CancellationToken::new();
         let _stop = cancelled.clone().drop_guard();
         tokio::task::spawn_blocking(move || {
-            let invalidate = || {
+            let mut changed = false;
+            let result = apply_change(&directories, change, &cancelled, &mut changed);
+            if changed {
                 index.invalidate();
                 pages.invalidate();
-            };
-            let target = |address: &str| {
-                let path = resolve(&directories, address)?;
-                if Some(&path) == directories.resolve_path("~").as_ref() {
-                    return Err(Error::PermissionDenied);
-                }
-                Ok(path)
-            };
-            match change {
-                Mutation::Mkdir { path, parents } => {
-                    let dir = target(&path)?;
-                    if parents {
-                        // A failure can still leave newly created ancestors behind.
-                        let created = fs::create_dir_all(&dir);
-                        invalidate();
-                        created?;
-                        if !fs::symlink_metadata(&dir)?.is_dir() {
-                            return Err(Error::Conflict(Conflict::AlreadyExists));
-                        }
-                    } else {
-                        fs::create_dir(&dir)?;
-                        invalidate();
-                    }
-                    return metadata(path, &dir).map(Some);
-                }
-                Mutation::Remove { path, recursive } => {
-                    let path = target(&path)?;
-                    let meta = fs::symlink_metadata(&path)?;
-                    if recursive && meta.is_dir() {
-                        let result = remove_tree(&path, directories.resolve_path("~"), &cancelled);
-                        invalidate();
-                        result?;
-                        return Ok(None);
-                    } else if meta.is_dir() {
-                        fs::remove_dir(path)?;
-                    } else if meta.is_file() || meta.is_symlink() {
-                        fs::remove_file(path)?;
-                    } else {
-                        return Err(Error::Unsupported);
-                    }
-                }
-                Mutation::Rename {
-                    source,
-                    destination,
-                    overwrite,
-                } => {
-                    let from = target(&source)?;
-                    let to = target(&destination)?;
-                    local::rename(&from, &to, overwrite)?;
-                }
             }
-            invalidate();
-            Ok(None)
+            result.map_err(|err| err.with_partial(changed))
         })
         .await
         .map_err(io::Error::from)?
@@ -350,6 +396,9 @@ impl Backend for Native<'_> {
         }
         let file = opened?;
         let meta = file.metadata().await?;
+        if meta.is_dir() {
+            return Err(Error::IsDirectory);
+        }
         if !meta.is_file() {
             return Err(Error::BadRequest("Path is not a file"));
         }
@@ -367,13 +416,14 @@ impl Backend for Native<'_> {
             .ok_or(Error::BadRequest("path must name a file"))?
             .to_owned();
         let started_at = now_iso8601();
-        let stage = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
+        let (stage, file) = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
             .await
             .map_err(io::Error::from)??;
         Ok(Upload {
             index: self.ctx.fs_index.clone(),
             pages: self.ctx.directory_pages.clone(),
             stage,
+            file,
             mode,
             path,
             started_at,
@@ -393,8 +443,8 @@ impl Reader for LocalFile {
         Some(self.meta.len())
     }
 
-    fn etag(&self) -> Option<String> {
-        Some(local::FileVersion::from(&self.meta).etag())
+    fn version(&self) -> Option<String> {
+        Some(local::FileVersion::from(&self.meta).token())
     }
 
     async fn into_body(mut self, range: Option<ByteRange>) -> Result<ResponseBody> {
@@ -415,38 +465,41 @@ impl Reader for LocalFile {
 struct StagedFile {
     directory: fs::File,
     name: String,
-    file: tokio::fs::File,
     published: bool,
 }
 
 impl StagedFile {
-    fn create(parent: &Path) -> io::Result<Self> {
+    fn create(parent: &Path) -> io::Result<(Self, tokio::fs::File)> {
         use rustix::fs::{Mode, OFlags, openat};
         let directory = pin_parent(parent)?;
         // The destination name may already use the entire component length.
         let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
+        active_uploads().insert(name.clone());
         let file = openat(
             &directory,
             &name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
-        )?;
-        Ok(Self {
-            directory,
-            name,
-            file: tokio::fs::File::from_std(file.into()),
-            published: false,
-        })
+        )
+        .inspect_err(|_| {
+            active_uploads().remove(&name);
+        })?;
+        Ok((
+            Self {
+                directory,
+                name,
+                published: false,
+            },
+            tokio::fs::File::from_std(file.into()),
+        ))
     }
 
-    async fn finish(&mut self) -> io::Result<()> {
-        // Tokio can defer the last write error until flush. sync_all alone can
-        // successfully sync the bytes that did make it to disk.
-        self.file.flush().await?;
-        self.file.sync_all().await
-    }
-
-    fn publish(mut self, target: &Path, mode: WriteMode) -> Result<()> {
+    fn publish(
+        mut self,
+        file: &fs::File,
+        target: &Path,
+        mode: WriteMode,
+    ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
         let parent = target
@@ -458,17 +511,15 @@ impl StagedFile {
             return Err(Error::Conflict(Conflict::DirectoryChanged));
         }
         // A restrictive umask can prevent reopening the staging name for writing.
-        local::publish_in(
-            Some(local::PinnedStage {
-                directory: self.directory.as_fd(),
-                file: self.file.as_fd(),
-            }),
+        let version = local::publish_in(
+            Some(self.directory.as_fd()),
             Path::new(&self.name),
+            file,
             target,
             mode,
         )?;
         self.published = true;
-        Ok(())
+        Ok(version)
     }
 }
 
@@ -477,6 +528,7 @@ impl Drop for StagedFile {
         if !self.published {
             let _ = rustix::fs::unlinkat(&self.directory, &self.name, rustix::fs::AtFlags::empty());
         }
+        active_uploads().remove(&self.name);
     }
 }
 
@@ -484,6 +536,7 @@ pub(crate) struct Upload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
     stage: StagedFile,
+    file: tokio::fs::File,
     mode: WriteMode,
     path: PathBuf,
     started_at: String,
@@ -493,17 +546,20 @@ pub(crate) struct Upload {
 
 impl Writer for Upload {
     async fn append(&mut self, chunk: Bytes) -> Result<()> {
-        self.stage.file.write_all(&chunk).await?;
+        self.file.write_all(&chunk).await?;
         self.written += chunk.len() as u64;
         Ok(())
     }
 
-    async fn commit(mut self) -> Result<()> {
-        self.stage.finish().await?;
+    async fn commit(mut self) -> Result<Option<String>> {
+        // Tokio may defer the final write error until flush.
+        self.file.flush().await?;
+        self.file.sync_all().await?;
+        let file = self.file.into_std().await;
         // Once rename succeeds, retire stale snapshots even if the peer
         // disconnects before this task can resume.
         tokio::task::spawn_blocking(move || {
-            self.stage.publish(&self.path, self.mode)?;
+            let version = self.stage.publish(&file, &self.path, self.mode)?;
             self.index.invalidate();
             self.pages.invalidate();
             append_activity_record(&PipeActivityRecord {
@@ -519,7 +575,7 @@ impl Writer for Upload {
                 finished_at: Some(now_iso8601()),
                 ..Default::default()
             });
-            Ok(())
+            Ok(version)
         })
         .await
         .map_err(io::Error::from)?
@@ -588,9 +644,14 @@ mod tests {
                 .await
                 .err()
                 .unwrap();
+            if status == 409 {
+                assert!(matches!(error, Error::Conflict(Conflict::ActiveUpload)));
+            }
             assert_eq!(error.response().status(), status);
         }
+        let stage = upload.stage.name.clone();
         upload.commit().await.unwrap();
+        assert!(!active_uploads().contains(&stage));
         assert_eq!(fs::read(work.join("note")).unwrap(), b"new");
     }
 
@@ -667,7 +728,6 @@ mod tests {
             .unwrap();
         // Model a 0222 umask without changing the mask of concurrent tests.
         upload
-            .stage
             .file
             .set_permissions(fs::Permissions::from_mode(0o400))
             .await
@@ -715,6 +775,38 @@ mod tests {
     }
 
     #[test]
+    fn storage_capacity_errors_have_a_distinct_reason() {
+        for code in [libc::ENOSPC, libc::EDQUOT] {
+            let err = Error::from(io::Error::from_raw_os_error(code));
+            let (status, error) = err.details();
+            assert_eq!(status, 507);
+            assert_eq!(error["reason"], "insufficient_space");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn mkdir_tracks_ancestors_created_before_the_leaf_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = context(tmp.path());
+        let path = format!("~/new/{}", "x".repeat(256));
+        for partial in [true, false] {
+            let err = native(&ctx)
+                .mutate(Mutation::Mkdir {
+                    path: path.clone(),
+                    parents: true,
+                })
+                .await
+                .err()
+                .unwrap();
+            let (status, error) = err.details();
+            assert_eq!(status, 400);
+            assert_eq!(error.get("partial").is_some(), partial);
+            assert!(tmp.path().join("new").is_dir());
+        }
+    }
+
+    #[test]
     fn read_only_filesystem_denies_writes() {
         let error = Error::from(io::Error::from_raw_os_error(libc::EROFS));
         assert_eq!(error.response().status(), hyper::StatusCode::FORBIDDEN);
@@ -727,10 +819,10 @@ mod tests {
         fs::write(&path, b"first").unwrap();
         let ctx = context(dir.path());
         let open = async || native(&ctx).open_read("~/note".into()).await.unwrap();
-        let original = open().await.etag().unwrap();
+        let original = open().await.version().unwrap();
         let stage = async |tag: String, data| {
             let mut upload = native(&ctx)
-                .open_write("~/note".into(), WriteMode::IfMatch(tag))
+                .open_write("~/note".into(), WriteMode::IfVersion(tag))
                 .await
                 .unwrap();
             upload.append(Bytes::from_static(data)).await.unwrap();
@@ -740,16 +832,16 @@ mod tests {
         let b = stage(original, b"right").await;
         let (left, right) = tokio::join!(a.commit(), b.commit());
         let expected = match (left, right) {
-            (Ok(()), Err(Error::PreconditionFailed(Conflict::VersionMismatch))) => b"left!",
-            (Err(Error::PreconditionFailed(Conflict::VersionMismatch)), Ok(())) => b"right",
+            (Ok(Some(_)), Err(Error::PreconditionFailed(Conflict::VersionMismatch))) => b"left!",
+            (Err(Error::PreconditionFailed(Conflict::VersionMismatch)), Ok(Some(_))) => b"right",
             result => panic!("Unexpected conditional commits: {result:?}"),
         };
         assert_eq!(fs::read(&path).unwrap(), expected);
 
         let saved = open().await;
-        let upload = stage(saved.etag().unwrap(), b"stale").await;
+        let upload = stage(saved.version().unwrap(), b"stale").await;
         fs::write(&path, b"changed locally").unwrap();
-        assert_ne!(saved.etag(), open().await.etag());
+        assert_ne!(saved.version(), open().await.version());
         assert!(matches!(
             upload.commit().await,
             Err(Error::PreconditionFailed(Conflict::VersionMismatch))
@@ -786,7 +878,7 @@ mod tests {
             .await
             .unwrap();
         // A read-only handle makes the OS fail the last asynchronous write.
-        upload.stage.file = tokio::fs::File::open(dir.path().join(&upload.stage.name))
+        upload.file = tokio::fs::File::open(dir.path().join(&upload.stage.name))
             .await
             .unwrap();
         let save = async {

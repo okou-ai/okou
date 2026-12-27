@@ -19,7 +19,8 @@ internal fun fileMetadata(
     put("kind", if (document?.directory == false) "file" else "directory")
     put("size", document?.size)
     put("modifiedAt", document?.modifiedAt)
-    put("readOnly", readOnly)
+    val fileReadOnly = document?.directory == false && !document.supportsWrite
+    put("readOnly", readOnly || fileReadOnly)
 }
 
 internal fun fileListing(

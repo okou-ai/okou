@@ -7,7 +7,7 @@ import {
 } from "../exec-codec";
 import { openNodeExec } from "../exec";
 import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
-import { nodeTunnelFetch } from "../http";
+import { nodeTunnelFetch, type NodeTunnelRequest } from "../http";
 import { NodeTunnelError, startTunnelSession } from "../session";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -308,45 +308,87 @@ describe("node tunnel session", () => {
     }
   });
 
-  it("requires conditional write support before opening a stream", async () => {
+  it("never opens a stream for ambiguous or unsupported file operations", async () => {
     const link = fakeNode(undefined, {
       ...WELCOME,
-      fsFeatures: ["writeNoOverwrite", "remove"],
+      fsFeatures: ["writeNoOverwrite", "writeConditional", "remove", "rename"],
     });
     const session = await start(link);
     const path = "/v1/fs/write?path=/note";
-    for (const name of ["If-Match", "if-NoNe-Match", "If-Unmodified-Since"]) {
+    const read = "/v1/fs/read?path=/note";
+    const create = { "if-NoNe-Match": "*" };
+    for (const request of [
+      {
+        method: "GET",
+        path: read + "&expectedVersion=v1",
+        headers: { Range: "bytes=4-" },
+      },
+      { method: "PUT", path: path + "&expected%56ersion=v1" },
+    ] as const) {
       await expect(
-        nodeTunnelFetch(session, "svc:fs", {
-          method: "PUT",
-          path,
-          headers: { [name]: name === "If-Match" ? '"v1"' : "*" },
-        }),
+        nodeTunnelFetch(session, "svc:fs", request),
       ).rejects.toMatchObject({ code: "unsupported" });
     }
-    const headers = { "If-Match": '"v1"' };
-    await expect(
-      nodeTunnelFetch(session, "svc:fs", {
+    const invalid: NodeTunnelRequest[] = [
+      { method: "PUT", path: path + "&%70ath=/other" },
+      { method: "POST", path: "/v1/fs/remove?path=/a&path=/b" },
+      {
         method: "POST",
-        path: "/v1/fs/remove?path=/note",
-        headers,
-      }),
-    ).rejects.toMatchObject({ code: "bad_request" });
-    await expect(
-      nodeTunnelFetch(session, "svc:fs", {
-        method: "PUT",
-        path: path + "&overwrite=true",
-        headers,
-      }),
-    ).rejects.toMatchObject({ code: "bad_request" });
+        path: "/v1/fs/rename?source=/a&destination=/b&destination=/c",
+      },
+      { method: "POST", path: "/v1/fs/remove?path=/a&expectedVersion=v1" },
+      { method: "PUT", path, headers: { "If-Match": '"v1"' } },
+      { method: "GET", path: read, headers: { "If-Range": '"v1"' } },
+      { method: "PUT", path, headers: { "If-Unmodified-Since": "*" } },
+      { method: "GET", path: read + "&expectedVersion=" },
+      { method: "PUT", path: path + "&expectedVersion=v1&expectedVersion=v1" },
+      { method: "PUT", path: path + "&overwrite=true", headers: create },
+      { method: "PUT", path: path + "&expectedVersion=v1", headers: create },
+      { method: "PUT", path: path + "&expectedVersion=v1&overwrite=false" },
+    ];
+    for (const request of invalid) {
+      await expect(
+        nodeTunnelFetch(session, "svc:fs", request),
+      ).rejects.toMatchObject({ code: "bad_request" });
+    }
     expect(link.opens).toHaveLength(0);
+    const old = fakeNode(
+      async (stream) => {
+        await stream.accept();
+        stream.send(httpResponse(206, "tail"));
+        stream.end();
+      },
+      { ...WELCOME, fsFeatures: ["fileVersion"] },
+    );
+    const peer = await start(old);
+    await expect(
+      nodeTunnelFetch(peer, "svc:fs", { method: "PUT", path, headers: create }),
+    ).rejects.toMatchObject({ code: "unsupported" });
+    expect(old.opens).toHaveLength(0);
+    const response = await nodeTunnelFetch(peer, "svc:fs", {
+      method: "GET",
+      path: read + "&expectedVersion=v1",
+      headers: { Range: "bytes=4-" },
+    });
+    await expect(response.text()).resolves.toBe("tail");
+    expect(old.opens).toHaveLength(1);
   });
 
   it("keeps ordinary PUT compatible and negotiates each write mode", async () => {
-    for (const feature of ["writeNoOverwrite", "writeConditional", ""]) {
+    for (const feature of [
+      "writeNoOverwrite",
+      "writeConditional",
+      "fileVersion",
+      "",
+    ]) {
       const createOnly = feature === "writeNoOverwrite";
       const path =
-        "/v1/fs/write?path=/note" + (createOnly ? "&overwrite=false" : "");
+        "/v1/fs/write?path=/note" +
+        (createOnly
+          ? "&overwrite=false"
+          : feature === "fileVersion"
+            ? "&expectedVersion=v1"
+            : "");
       let request = "";
       const link = fakeNode(
         async (stream) => {
@@ -363,13 +405,13 @@ describe("node tunnel session", () => {
       const response = await nodeTunnelFetch(session, "svc:fs", {
         method: "PUT",
         path,
-        headers: feature === "writeConditional" ? { "If-Match": '"v1"' } : {},
+        headers: feature === "writeConditional" ? { "If-None-Match": "*" } : {},
         body: encoder.encode("test"),
       });
       await expect(response.text()).resolves.toBe("ok");
       expect(request).toContain(`PUT ${path} HTTP/1.1`);
       if (feature === "writeConditional") {
-        expect(request).toContain('If-Match: "v1"\r\n');
+        expect(request).toContain("If-None-Match: *\r\n");
       }
       expect(request.endsWith("test")).toBe(true);
     }

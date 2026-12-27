@@ -43,7 +43,7 @@ impl From<&fs::Metadata> for FileVersion {
 }
 
 impl FileVersion {
-    pub fn etag(&self) -> String {
+    pub fn token(&self) -> String {
         let digest = Sha256::new()
             .chain_update(self.dev.to_le_bytes())
             .chain_update(self.ino.to_le_bytes())
@@ -53,7 +53,7 @@ impl FileVersion {
             .chain_update(self.ctime.to_le_bytes())
             .chain_update(self.ctime_ns.to_le_bytes())
             .finalize();
-        format!("\"{}\"", hex::encode(digest))
+        hex::encode(digest)
     }
 }
 
@@ -70,9 +70,9 @@ impl From<io::Error> for Error {
             io::ErrorKind::InvalidFilename | io::ErrorKind::InvalidInput => {
                 Self::BadRequest("Invalid file name or move")
             }
-            io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory => {
-                Self::BadRequest("Unexpected file type")
-            }
+            io::ErrorKind::NotADirectory => Self::NotDirectory,
+            io::ErrorKind::IsADirectory => Self::IsDirectory,
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::InsufficientSpace,
             _ => Self::Internal(err.to_string()),
         }
     }
@@ -101,6 +101,9 @@ pub fn rename(source: &Path, destination: &Path, overwrite: bool) -> Result<()> 
             return Err(Error::Unsupported);
         }
         return rename_exclusive(CWD, source, destination);
+    }
+    if from.is_dir() {
+        return Err(Error::IsDirectory);
     }
     if !from.is_file() {
         return Err(Error::BadRequest(
@@ -219,70 +222,69 @@ fn preserve_access(target: &Path, stage: BorrowedFd<'_>, old: &fs::Metadata) -> 
 }
 
 /// Both paths must already be resolved under the backend's live grant.
-pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<()> {
-    publish_in(None, source, target, mode)
-}
-
-pub(super) struct PinnedStage<'a> {
-    pub directory: BorrowedFd<'a>,
-    pub file: BorrowedFd<'a>,
+pub fn publish(source: &Path, target: &Path, mode: WriteMode) -> Result<Option<String>> {
+    use rustix::fs::{OFlags, openat};
+    let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let file = fs::File::from(openat(CWD, source, flags, Mode::empty())?);
+    publish_in(None, source, &file, target, mode)
 }
 
 /// Native uploads keep both handles open and pass a relative staging name.
 /// The full target path stays available for the existing file's access rules.
 pub(super) fn publish_in(
-    pinned: Option<PinnedStage<'_>>,
+    directory: Option<BorrowedFd<'_>>,
     source: &Path,
+    file: &fs::File,
     target: &Path,
     mode: WriteMode,
-) -> Result<()> {
-    use rustix::fs::{OFlags, openat};
-    let (dir, destination) = match &pinned {
-        Some(stage) => {
+) -> Result<Option<String>> {
+    let (dir, destination) = match directory {
+        Some(dir) => {
             let name = target
                 .file_name()
                 .ok_or(Error::BadRequest("Expected a file name"))?;
-            (stage.directory, Path::new(name))
+            (dir, Path::new(name))
         }
         None => (CWD, target),
     };
+    // Rename changes ctime. Always sample the published handle afterwards,
+    // even if a competing writer has already taken over the destination name.
+    let committed = || {
+        file.metadata()
+            .ok()
+            .map(|meta| FileVersion::from(&meta).token())
+    };
+    let create = || {
+        rename_exclusive(dir, source, destination)?;
+        Ok(committed())
+    };
     if matches!(mode, WriteMode::Create) {
-        return rename_exclusive(dir, source, destination);
+        return create();
     }
-    match fs::symlink_metadata(target) {
-        Ok(meta) if !meta.is_file() => Err(Error::BadRequest("Destination is not a regular file")),
-        Ok(meta) => {
-            let opened;
-            let file = match pinned {
-                Some(stage) => stage.file,
-                None => {
-                    let flags =
-                        OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-                    opened = openat(dir, source, flags, Mode::empty()).map_err(io::Error::from)?;
-                    opened.as_fd()
-                }
-            };
-            preserve_access(target, file, &meta)?;
-            let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
-            if let WriteMode::IfMatch(expected) = mode {
-                match fs::symlink_metadata(target) {
-                    Ok(current)
-                        if current.is_file() && FileVersion::from(&current).etag() == expected => {}
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-                    _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
-                }
-            }
-            renameat(dir, source, dir, destination).map_err(io::Error::from)?;
-            Ok(())
+    let meta = match fs::symlink_metadata(target) {
+        Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
+        Ok(meta) if !meta.is_file() => {
+            return Err(Error::BadRequest("Destination is not a regular file"));
         }
-        Err(err)
-            if err.kind() == io::ErrorKind::NotFound && matches!(mode, WriteMode::IfMatch(_)) =>
-        {
-            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
-        }
+        Ok(meta) => meta,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            rename_exclusive(dir, source, destination)
+            if matches!(mode, WriteMode::IfVersion(_)) {
+                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+            }
+            return create();
         }
-        Err(err) => Err(err.into()),
+        Err(err) => return Err(err.into()),
+    };
+    preserve_access(target, file.as_fd(), &meta)?;
+    let _guard = PUBLICATION.lock().unwrap_or_else(|err| err.into_inner());
+    if let WriteMode::IfVersion(expected) = mode {
+        match fs::symlink_metadata(target) {
+            Ok(current) if current.is_file() && FileVersion::from(&current).token() == expected => {
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => return Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
+        }
     }
+    renameat(dir, source, dir, destination)?;
+    Ok(committed())
 }

@@ -19,7 +19,7 @@ use jni::{
 use transport::{Resource, Viewer};
 
 macro_rules! export {
-    ($class:literal, $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ident) => {
+    ($class:literal, $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:tt) => {
         const _: NativeMethod = native_method! {
             java_type = $class,
             extern fn $name($($arg: $ty),*) -> $ret,
@@ -53,30 +53,31 @@ export!(
         destination: [jbyte],
         overwrite: jboolean,
         upload: jboolean,
-        if_match: [jbyte],
-    ) -> jint
+        expected_version: [jbyte],
+    ) -> [jbyte]
 );
-fn move_file(
-    env: &mut Env,
+fn move_file<'local>(
+    env: &mut Env<'local>,
     _: JObject,
     source: JByteArray,
     destination: JByteArray,
     overwrite: jboolean,
     upload: jboolean,
-    if_match: JByteArray,
-) -> Result<jint> {
-    use okou_node::node::files::{Error, WriteMode, local};
+    expected_version: JByteArray,
+) -> Result<JByteArray<'local>> {
+    use okou_node::node::files::{WriteMode, local};
+    use serde_json::json;
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
     let from = env.convert_byte_array(source)?;
     let to = env.convert_byte_array(destination)?;
     let from = Path::new(OsStr::from_bytes(&from));
     let to = Path::new(OsStr::from_bytes(&to));
     let result = if upload {
-        let mode = if !if_match.is_null() {
-            let Ok(tag) = String::from_utf8(env.convert_byte_array(if_match)?) else {
-                return Ok(400);
+        let mode = if !expected_version.is_null() {
+            let Ok(version) = String::from_utf8(env.convert_byte_array(expected_version)?) else {
+                return env.byte_array_from_slice(br#"{"status":400}"#);
             };
-            WriteMode::IfMatch(tag)
+            WriteMode::IfVersion(version)
         } else if overwrite {
             WriteMode::Replace
         } else {
@@ -84,18 +85,16 @@ fn move_file(
         };
         local::publish(from, to, mode)
     } else {
-        local::rename(from, to, overwrite)
+        local::rename(from, to, overwrite).map(|()| None)
     };
-    Ok(match result {
-        Ok(()) => 204,
-        Err(Error::BadRequest(_)) => 400,
-        Err(Error::PermissionDenied) => 403,
-        Err(Error::NotFound(_)) => 404,
-        Err(Error::Conflict(_)) => 409,
-        Err(Error::PreconditionFailed(_)) => 412,
-        Err(Error::Unsupported) => 501,
-        Err(_) => 500,
-    })
+    let response = match result {
+        Ok(version) => json!({"status": 204, "version": version}),
+        Err(err) => {
+            let (status, error) = err.details();
+            json!({"status": status.as_u16(), "reason": error.get("reason")})
+        }
+    };
+    env.byte_array_from_slice(response.to_string().as_bytes())
 }
 
 export!(

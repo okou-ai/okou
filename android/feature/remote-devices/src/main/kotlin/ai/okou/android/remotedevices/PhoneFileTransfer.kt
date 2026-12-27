@@ -66,8 +66,14 @@ private fun reply(
     body: JsonObject? = null,
     length: Long? = null,
     reason: String? = null,
+    partial: Boolean = false,
+    created: Boolean? = null,
+    version: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
+    if (partial) put("partial", true)
+    if (created != null) put("created", created)
+    if (version != null) put("version", version)
     if (reason != null) put("reason", reason)
     if (body != null) put("body", body)
     if (length != null) put("length", length)
@@ -83,19 +89,25 @@ private fun status(error: Exception) =
         is FileNotFoundException,
         is NoSuchFileException -> 404
         is UnsupportedOperationException -> 501
-        is ErrnoException ->
-            when (error.errno) {
+        is IllegalArgumentException -> 400
+        else -> {
+            val cause =
+                generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<ErrnoException>()
+                    .firstOrNull()
+            when (cause?.errno) {
                 OsConstants.ENOENT -> 404
                 OsConstants.EACCES,
                 OsConstants.EPERM,
                 OsConstants.EROFS -> 403
+                OsConstants.ENOSPC,
+                OsConstants.EDQUOT -> 507
                 else -> 500
             }
-        is IllegalArgumentException -> 400
-        else -> 500
+        }
     }
 
-// These fields stay on the JNI boundary. Only the opaque ETag leaves the node.
+// These fields stay on the JNI boundary. Only the opaque version leaves the node.
 internal fun fileVersion(stat: StructStat): JsonObject? {
     if (!OsConstants.S_ISREG(stat.st_mode)) return null
     return buildJsonObject {
@@ -143,6 +155,7 @@ internal class PhoneFileTransfer(
     private var remaining: Long? = null
     private var readBuffer: ByteArray? = null
     private var parent = emptyList<String>()
+    private var changed = false
 
     // An open descriptor can still be rejected by the host's range check.
     // Track its mount for revocation before publishing any transfer activity.
@@ -269,23 +282,25 @@ internal class PhoneFileTransfer(
                 else -> open(op, request)
             }
         } catch (error: Exception) {
-            when (error) {
-                is AmbiguousDocument -> reply(409, reason = "ambiguous_name")
-                is DirectoryNotEmptyException -> reply(409, reason = "directory_not_empty")
-                is FileAlreadyExistsException -> reply(409, reason = "already_exists")
-                is FileOperationFailure -> reply(error.status, reason = error.reason)
-                else -> reply(status(error))
-            }
+            val (code, reason) =
+                when (error) {
+                    is AmbiguousDocument -> 409 to "ambiguous_name"
+                    is DirectoryNotEmptyException -> 409 to "directory_not_empty"
+                    is FileAlreadyExistsException -> 409 to "already_exists"
+                    is FileOperationFailure -> error.status to error.reason
+                    else -> status(error) to null
+                }
+            reply(code, reason = reason, partial = changed)
         }
 
-    private fun commit(operation: () -> Unit) {
+    private fun <T> commit(operation: () -> T): T {
         checkGrant()
         destinationMount?.let { owner.grantedFolder(it, writing = true) }
-        owner.commit {
+        return owner.commit {
             checkSession()
             owner.selectedFolder(mount, writing = true)
             destinationMount?.let { owner.selectedFolder(it, writing = true) }
-            operation()
+            operation().also { changed = true }
         }
     }
 
@@ -333,7 +348,10 @@ internal class PhoneFileTransfer(
         if (immediateChange) {
             fun option(name: String) = request[name]?.jsonPrimitive?.boolean == true
             when (op) {
-                "mkdir" -> tree.mkdir(relative, option("parents"), ::commit)
+                "mkdir" -> {
+                    val created = tree.mkdir(relative, option("parents"), ::commit)
+                    return reply(200, fileMetadata(path, false), created = created)
+                }
                 "remove" -> tree.remove(relative, option("recursive"), ::commit)
                 "rename" -> {
                     val target = phonePath(request.getValue("destination").jsonPrimitive.content)
@@ -349,7 +367,7 @@ internal class PhoneFileTransfer(
             }
             // As with PUT, report a successful commit even if cancellation races
             // the response. Rust must retire the old search results.
-            return reply(200, if (op == "mkdir") fileMetadata(path, false) else null)
+            return reply(200)
         }
 
         if (op == "entries")
@@ -378,7 +396,7 @@ internal class PhoneFileTransfer(
                         relative.last(),
                         PhoneMove.Upload(
                             request.getValue("overwrite").jsonPrimitive.boolean,
-                            request["ifMatch"]?.jsonPrimitive?.content,
+                            request["expectedVersion"]?.jsonPrimitive?.content,
                         ),
                     )
                 synchronized(this) {
@@ -479,8 +497,7 @@ internal class PhoneFileTransfer(
         upload.write.finish()
         val tree = treeFor(folder)
         tree.verifyParent(tree.resolve(parent), upload)
-        commit(upload::commit)
-        return reply(200)
+        return reply(200, version = commit(upload::commit))
     }
 
     fun revoke() = close(revoked = true)

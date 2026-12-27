@@ -182,7 +182,7 @@ internal constructor(
         }
     }
 
-    internal fun commit(operation: () -> Unit) = synchronized(commitLock, operation)
+    internal fun <T> commit(operation: () -> T) = synchronized(commitLock, operation)
 
     @Volatile
     internal var session: PhoneFileSession? = null

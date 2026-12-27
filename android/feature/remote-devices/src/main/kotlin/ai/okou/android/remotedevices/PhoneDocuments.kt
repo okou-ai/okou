@@ -21,6 +21,12 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardOpenOption
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 internal data class PhoneDocument(
     val uri: Uri,
@@ -29,7 +35,10 @@ internal data class PhoneDocument(
     val flags: Int,
     val size: Long?,
     val modifiedAt: Long?,
-)
+) {
+    val supportsWrite: Boolean
+        get() = flags and Document.FLAG_SUPPORTS_WRITE != 0
+}
 
 internal data class PhoneChildren(
     val entries: List<PhoneDocument>,
@@ -47,12 +56,21 @@ internal class FileOperationFailure(val status: Int, val reason: String? = null)
 
 private const val LocalStorage = "com.android.externalstorage.documents"
 private const val UploadPrefix = ".okou-upload-"
+private val uploadId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+private val activeUploads = ConcurrentHashMap.newKeySet<String>()
+
+private fun isUploadName(name: String) =
+    name.startsWith(UploadPrefix) && uploadId.matches(name.removePrefix(UploadPrefix))
+
+private fun PhoneDocument.requireDirectory() {
+    if (!directory) throw FileOperationFailure(400, "not_directory")
+}
 
 internal fun validFileName(name: String) =
     name.isNotBlank() &&
         name != "." &&
         name != ".." &&
-        !name.startsWith(UploadPrefix) &&
+        !isUploadName(name) &&
         name.none { it == '/' || it == '\\' || it.isISOControl() }
 
 /** SAF document IDs are opaque. Never append caller input to a content URI. */
@@ -149,7 +167,7 @@ internal class DocumentTree(
     }
 
     private fun childrenUri(parent: PhoneDocument): Uri {
-        require(parent.directory)
+        parent.requireDirectory()
         return DocumentsContract.buildChildDocumentsUriUsingTree(
             tree,
             DocumentsContract.getDocumentId(parent.uri),
@@ -206,13 +224,12 @@ internal class DocumentTree(
                 fileListing(emptyList(), cursor.moveToNext())
             } else {
                 val rows = cursor.documents(256) { _, _ -> true }
-                val visible = rows.filterNot { it.name.startsWith(UploadPrefix) }
-                val entries = visible.mapNotNull {
+                val entries = rows.mapNotNull {
                     if (it.uri == root || it.uri == parent.uri) throw IncompleteDirectory()
                     if (validFileName(it.name)) fileMetadata("$path/${it.name}", readOnly, it)
                     else null
                 }
-                fileListing(entries, entries.size != visible.size, rows.size == 256, stamp)
+                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp)
             }
         }
     }
@@ -265,7 +282,7 @@ internal class DocumentTree(
         }
 
     fun open(file: PhoneDocument): ParcelFileDescriptor {
-        require(!file.directory)
+        if (file.directory) throw FileOperationFailure(400, "is_directory")
         return resolver.openFileDescriptor(file.uri, "r", signal)
             ?: throw IOException("Cannot open document")
     }
@@ -283,28 +300,30 @@ internal class DocumentTree(
         return pinDirectory(resolver, parent.uri, signal)
     }
 
-    private fun checkDestination(parent: PhoneDocument, target: File, overwrite: Boolean) {
+    private fun checkDestination(parent: PhoneDocument, target: File, mode: PhoneMove) {
         val existing = child(parent, target.name)
         val occupied = Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
-        if (!overwrite && (existing != null || occupied))
+        if (!mode.overwrite && (existing != null || occupied))
             throw FileAlreadyExistsException(target.name)
         if (occupied != (existing != null)) throw SecurityException()
-        require(existing?.directory != true)
+        if (existing?.directory == true) {
+            if (mode is PhoneMove.Rename) throw FileOperationFailure(409, "invalid_replacement")
+            throw FileOperationFailure(400, "is_directory")
+        }
         if (
             existing != null &&
-                (existing.flags and Document.FLAG_SUPPORTS_WRITE == 0 ||
-                    !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
+                (!existing.supportsWrite || !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
         )
             throw SecurityException()
     }
 
     fun upload(parent: PhoneDocument, name: String, mode: PhoneMove.Upload): PhoneUpload {
-        require(parent.directory)
+        parent.requireDirectory()
         if (!validFileName(name)) throw SecurityException()
         val directory = localDirectory(parent) ?: throw SecurityException()
         try {
             val target = File(directory.path, name)
-            checkDestination(parent, target, mode.overwrite)
+            checkDestination(parent, target, mode)
             return PhoneUpload(directory, AtomicPhoneWrite(target), mode)
         } catch (e: Exception) {
             directory.close()
@@ -319,14 +338,14 @@ internal class DocumentTree(
         if (parts.isEmpty()) throw SecurityException()
         val parentPath = parts.dropLast(1)
         val parent = resolve(parentPath)
-        require(parent.directory)
+        parent.requireDirectory()
         val directory = localDirectory(parent) ?: throw SecurityException()
         directory.use {
             action(parent, directory) { verifyDirectory(resolve(parentPath), directory) }
         }
     }
 
-    fun mkdir(parts: List<String>, parents: Boolean, commit: (() -> Unit) -> Unit) {
+    fun mkdir(parts: List<String>, parents: Boolean, commit: (() -> Unit) -> Unit): Boolean {
         val first = if (parents) 1 else parts.size
         for (depth in first..parts.size) {
             withParent(parts.take(depth)) { parent, dir, verify ->
@@ -336,6 +355,7 @@ internal class DocumentTree(
                     verify()
                     try {
                         commit { Files.createDirectory(target.toPath()) }
+                        if (depth == parts.size) return true
                         return@withParent
                     } catch (e: FileAlreadyExistsException) {
                         // A concurrent creator may have supplied this exact parent.
@@ -343,10 +363,12 @@ internal class DocumentTree(
                         entry = child(parent, target.name) ?: throw e
                     }
                 }
+                if (depth < parts.size) entry.requireDirectory()
                 if (!parents || !entry.directory) throw FileAlreadyExistsException(target.name)
                 checkType(entry, target)
             }
         }
+        return false
     }
 
     private fun checkedSource(parent: PhoneDocument, source: File): PhoneDocument {
@@ -398,8 +420,11 @@ internal class DocumentTree(
                 if (batch.isEmpty()) return
                 if (parts.size + 1 >= MaxPhonePathDepth) throw FileOperationFailure(501)
                 for (entry in batch) {
-                    if (entry.name.startsWith(UploadPrefix))
-                        throw FileOperationFailure(409, "active_upload")
+                    if (isUploadName(entry.name)) {
+                        val reason =
+                            if (entry.name in activeUploads) "active_upload" else "staging_conflict"
+                        throw FileOperationFailure(409, reason)
+                    }
                     if (
                         !validFileName(entry.name) ||
                             entry.flags and Document.FLAG_SUPPORTS_DELETE == 0 ||
@@ -429,7 +454,7 @@ internal class DocumentTree(
         withParent(parts) { parent, from, verifySource ->
             val source = File(from.path, parts.last())
             val entry = checkedSource(parent, source)
-            require(!overwrite || !entry.directory)
+            if (overwrite && entry.directory) throw FileOperationFailure(400, "is_directory")
             targetTree.withParent(destination) { other, to, verifyTarget ->
                 val target = File(to.path, destination.last())
                 if (
@@ -439,17 +464,18 @@ internal class DocumentTree(
                 )
                     throw SecurityException()
                 if (from.identity.first != to.identity.first) throw FileOperationFailure(501)
-                targetTree.checkDestination(other, target, overwrite)
+                val mode = PhoneMove.Rename(overwrite)
+                targetTree.checkDestination(other, target, mode)
                 // Resolving either path may block while the other parent moves.
                 verifyTarget()
                 verifySource()
-                commit { to.move(source, target, PhoneMove.Rename(overwrite)) }
+                commit { to.move(source, target, mode) }
             }
         }
     }
 
     fun verifyParent(parent: PhoneDocument, upload: PhoneUpload) {
-        checkDestination(parent, upload.write.target, upload.mode.overwrite)
+        checkDestination(parent, upload.write.target, upload.mode)
         verifyDirectory(parent, upload.directory)
     }
 
@@ -464,7 +490,7 @@ internal class DocumentTree(
 internal sealed class PhoneMove(val overwrite: Boolean) {
     class Rename(overwrite: Boolean) : PhoneMove(overwrite)
 
-    class Upload(overwrite: Boolean, val ifMatch: String?) : PhoneMove(overwrite)
+    class Upload(overwrite: Boolean, val expectedVersion: String?) : PhoneMove(overwrite)
 }
 
 // SAF renameDocument can silently choose a different name. Keep the local directory
@@ -474,7 +500,7 @@ internal class PhoneDirectory(
     val identity: Pair<Long, Long>,
     handle: AutoCloseable,
     val changeStamp: String? = null,
-    val move: (File, File, PhoneMove) -> Unit,
+    val move: (File, File, PhoneMove) -> String?,
 ) : AutoCloseable by handle
 
 internal fun pinPhoneDirectory(
@@ -517,22 +543,21 @@ internal fun pinPhoneDirectory(
     return null
 }
 
-private fun movePhoneFile(source: File, destination: File, mode: PhoneMove) {
+private fun movePhoneFile(source: File, destination: File, mode: PhoneMove): String? {
     val upload = mode as? PhoneMove.Upload
-    val status =
+    val bytes =
         NodeTransport.moveFile(
             source.path.encodeToByteArray(),
             destination.path.encodeToByteArray(),
             mode.overwrite,
             upload != null,
-            upload?.ifMatch?.encodeToByteArray(),
+            upload?.expectedVersion?.encodeToByteArray(),
         )
-    if (status == 409) {
-        if (mode.overwrite && mode is PhoneMove.Rename)
-            throw FileOperationFailure(status, "invalid_replacement")
-        throw FileAlreadyExistsException(destination.name)
-    }
-    if (status != 204) throw FileOperationFailure(status)
+    val response = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+    val status = response.getValue("status").jsonPrimitive.int
+    if (status != 204)
+        throw FileOperationFailure(status, response["reason"]?.jsonPrimitive?.contentOrNull)
+    return response["version"]?.jsonPrimitive?.contentOrNull
 }
 
 internal class PhoneUpload(
@@ -540,9 +565,7 @@ internal class PhoneUpload(
     val write: AtomicPhoneWrite,
     val mode: PhoneMove.Upload,
 ) : AutoCloseable {
-    fun commit() {
-        write.commit { source, target -> directory.move(source, target, mode) }
-    }
+    fun commit() = write.commit { source, target -> directory.move(source, target, mode) }
 
     override fun close() {
         directory.use { write.close() }
@@ -551,10 +574,20 @@ internal class PhoneUpload(
 
 /** Neither a cancelled body nor an unsupported atomic move can truncate the destination. */
 internal class AtomicPhoneWrite(val target: File) : AutoCloseable {
-    private val temp = File(target.parentFile, UploadPrefix + UUID.randomUUID()).toPath()
-    private val output =
-        FileChannel.open(temp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+    private val name = UploadPrefix + UUID.randomUUID()
+    private val temp = File(target.parentFile, name).toPath()
+    private val output: FileChannel
     private var committed = false
+
+    init {
+        activeUploads.add(name)
+        try {
+            output = FileChannel.open(temp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        } catch (e: Exception) {
+            activeUploads.remove(name)
+            throw e
+        }
+    }
 
     fun append(bytes: ByteArray) {
         val buffer = ByteBuffer.wrap(bytes)
@@ -566,16 +599,18 @@ internal class AtomicPhoneWrite(val target: File) : AutoCloseable {
         output.close()
     }
 
-    fun commit(publish: (File, File) -> Unit) {
-        publish(temp.toFile(), target)
+    fun <T> commit(publish: (File, File) -> T): T {
+        val result = publish(temp.toFile(), target)
         committed = true
+        activeUploads.remove(name)
+        return result
     }
 
     override fun close() {
         try {
-            output.close()
+            output.use { if (!committed) Files.deleteIfExists(temp) }
         } finally {
-            if (!committed) Files.deleteIfExists(temp)
+            activeUploads.remove(name)
         }
     }
 }

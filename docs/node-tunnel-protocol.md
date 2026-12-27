@@ -281,6 +281,7 @@ opening target streams. On failure the node sends `error` and closes the link.
     "rename",
     "writeNoOverwrite",
     "writeConditional",
+    "fileVersion",
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite"
@@ -696,8 +697,8 @@ folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
-`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `mkdirParents`,
-`removeRecursive` and `renameOverwrite` independently for sessions
+`mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
+`mkdirParents`, `removeRecursive` and `renameOverwrite` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -709,8 +710,12 @@ slash on a directory. Names retain their whitespace. Decoded paths must be
 valid UTF-8 and cannot contain NUL or the components `.` and `..`. A picker
 or search skips names it cannot represent as UTF-8 and marks the scan
 incomplete. Storage-specific name and depth constraints still apply.
-Invalid paths and wrong entry types return
-`400 bad_request`. Missing entries return `404 not_found`, denied access
+PUT and POST require a single value for each target (`path` or both
+`source` and `destination`). Duplicate targets, invalid paths and wrong
+entry types return `400 bad_request`. Inspect `error.reason` for `not_directory`
+or `is_directory`. A reported space or quota limit returns
+`507 insufficient_space` with the same reason. Missing entries normally
+return `404 not_found`, denied access
 `403 permission_denied` and ambiguous names, occupied destinations and
 nonempty directory removal `409 conflict`. Unknown routes or methods return
 `405 bad_request`. A recognized operation whose guarantees storage cannot
@@ -725,18 +730,26 @@ on `stale_cursor`. Recheck the directory on `directory_changed` or
 `active_upload`. A rename that cannot replace the target safely can return
 `invalid_replacement`. Clients must tolerate older peers omitting the reason.
 
+Hosts track active uploads until publication or cleanup. Recursive removal
+stops at a reserved upload name (`.okou-tmp-<UUID>` on native hosts,
+`.okou-upload-<UUID>` on Android). An active transfer returns `active_upload`.
+A file without a matching live transfer returns `staging_conflict`. Leave
+that file in place for local inspection. Its name and age cannot establish
+ownership.
+
 - `GET /v1/fs/stat?path=%2Fwork%2Fnote` → `200` with
   `{"path":"/work/note","name":"note","kind":"file","size":0,"modifiedAt":1767225600000,"readOnly":false}`.
   Kinds are `file`, `directory`, `symlink` and `other`. Size is in bytes
   and modification time in Unix milliseconds. Unknown values are `null`.
-  `readOnly` reports known restrictions. A false value never guarantees that
-  a particular mutation will succeed.
+  `readOnly` reports known restrictions. Android includes both folder access
+  and the provider's write flag for a regular file. A false value never
+  guarantees that a particular mutation will succeed.
 - `GET /v1/fs/entries?path=%2Fwork&limit=100` → `200` with
   `{"entries":[{"path":"/work/note","name":"note","kind":"file","size":null,"modifiedAt":null,"readOnly":false}],"nextCursor":null,"incomplete":false}`.
   Lists one level in wire-path order, including hidden and ignored files,
   empty folders and links. Stat and entries do not follow final links. Private
-  upload names are excluded. Listing metadata comes from the scan, without a
-  stat per child. Use each returned path verbatim, including for same-named
+  upload names are excluded and set `incomplete` to true. Listing metadata
+  comes from the scan, without a stat per child. Use each returned path verbatim, including for same-named
   Android mounts. On native hosts each page requires both read and search
   (execute) permission on the directory so the returned paths work with `stat`.
   - `limit` defaults to 100 and accepts 1 through 200. Pass an opaque
@@ -759,7 +772,7 @@ on `stale_cursor`. Recheck the directory on `directory_changed` or
 - `POST /v1/fs/mkdir?path=%2Fwork%2Fout` → `201` with directory metadata.
   The default creates exactly one new directory under an existing parent.
   `parents=true` requires `mkdirParents`, creates missing ancestors and
-  accepts an existing directory at the requested path.
+  returns `200` with the same metadata shape if the directory already exists.
 - `POST /v1/fs/remove?path=%2Fwork%2Fnote` → `204`. Remove one file or empty
   directory. Only `recursive=true` with `removeRecursive` requests removal
   of an entire directory tree. Never escalate a conflict to recursive
@@ -777,7 +790,9 @@ on `stale_cursor`. Recheck the directory on `directory_changed` or
   `false`. Check the specific extended feature before opening a stream
   with `true`. Do not retry as the basic operation. Creating ancestors and
   deleting trees can stop partway through on error or cancellation. Earlier
-  changes persist. Re-enumerate before deciding what remains.
+  changes persist. A failed operation reports `error.partial: true` when
+  the host has confirmed at least one change. The flag is omitted otherwise.
+  Re-enumerate after partial progress or a lost response.
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint. An omitted or empty path selects home. The picker
   omits dot directories and keeps explicitly shared mounts by ID. It sorts
@@ -833,33 +848,42 @@ on `stale_cursor`. Recheck the directory on `directory_changed` or
   `416`. If the opened file has no known length, a full read streams to EOF
   without `Accept-Ranges` and a range request returns `416` without
   `Content-Range`. Full and partial reads of a local regular file return
-  the same quoted `ETag` for that revision. The tag comes from the opened
-  file's identity, size, modification and change times. A provider stream
-  without a local file version omits the tag.
+  the same opaque `X-Okou-File-Version` for that revision. A stream without
+  a local version omits the header.
+- With `fileVersion`, pass one nonempty `expectedVersion` query parameter to
+  GET read or PUT write. Use the exact unquoted response token. Check the
+  feature before opening a stream, even if the peer supports `writeConditional`.
+  A changed or missing file returns `412 precondition_failed` with
+  `error.reason` set to `version_mismatch`. A read without a verifiable
+  local version returns `501 unsupported`.
+  - For segmented reads, send the first response's version on every
+    subsequent range. The host checks the opened descriptor before range
+    selection. On a mismatch, discard the earlier segments and restart.
+  - On save, the host checks the destination immediately before atomic
+    replacement and serializes this step with competing PUT replacements.
+    Read the current file before editing again after a mismatch.
+  - The version is derived from device, inode, size, modification and
+    change times on the open file. This provides optimistic concurrency
+    control. Coarse timestamps can hide a same-size edit. An external
+    writer can change the file during a read or between the final check
+    and rename. The token provides no content checksum or snapshot.
 - `PUT /v1/fs/write?path=&overwrite=false` requires `writeNoOverwrite`
   **before opening the upload**. It commits only if the destination is still
   absent. An occupied name returns `409`, even if it appeared mid-transfer.
-  Never probe by writing or retry as ordinary PUT. Without a conditional
-  header, an omitted `overwrite` or `overwrite=true` retains create-or-replace
-  behavior. Any other value or repeated option returns `400`.
-- Conditional PUT requires `writeConditional` **before opening the upload**.
-  Older peers may ignore the header even if they advertise `writeNoOverwrite`.
-  Choose one condition and omit the `overwrite` option.
-  - `If-None-Match: *` uses atomic create-only publication. An occupied name
-    returns `412 precondition_failed` with `error.reason` set to `already_exists`.
-  - `If-Match: "<tag>"` uses the exact quoted tag from a read. The host
-    rechecks the version immediately before replacement. A changed or
-    missing file returns `412 precondition_failed` with reason
-    `version_mismatch`. Read the current file before editing again.
-  - Unsupported or repeated conditions, weak tags, tag lists, combining
-    a condition with `overwrite` and conditional POSTs return `400`.
-  - A host serializes the final version check with competing PUT replacements.
-    This is optimistic concurrency control. Coarse timestamps can hide an
-    in-place edit of the same size. An external writer can still change the
-    file between the check and the atomic rename.
+  Never probe by writing or retry as ordinary PUT.
+- `If-None-Match: *` on PUT requires `writeConditional` before opening the
+  stream. It uses the same atomic create-only operation. An occupied name
+  returns `412 precondition_failed` with reason `already_exists`.
+- Choose at most one of `overwrite`, `expectedVersion` and `If-None-Match: *`
+  for PUT. Repeated or unsupported conditions return `400`. This includes
+  `If-Match`, `If-Range` and conditional requests to other routes.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
-  committed by atomic rename (`204`). Read-only folders reject writes.
+  committed by atomic rename (`204`). The default and `overwrite=true`
+  create or replace a file. Other boolean spellings are invalid. The host
+  returns `X-Okou-File-Version` when it can sample the committed descriptor
+  after rename. A missing header leaves the write successful. Read-only
+  folders reject writes.
   Desktop and standalone nodes allow links in parent directories. If the
   destination itself is a link or another non-regular entry, the upload
   fails with `400 bad_request` before rename.

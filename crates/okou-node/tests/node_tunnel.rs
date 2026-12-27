@@ -322,6 +322,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
                     "rename",
                     "writeNoOverwrite",
                     "writeConditional",
+                    "fileVersion",
                     "mkdirParents",
                     "removeRecursive",
                     "renameOverwrite",
@@ -1466,6 +1467,7 @@ async fn fs_entries_reject_changed_and_mismatched_cursors_and_do_not_follow_link
     assert_eq!(hits["items"], json!([]));
     let page = file_request(&mut client, "GET", &format!("entries?path={root}"), 200).await;
     let entries = page["entries"].as_array().unwrap();
+    assert_eq!(page["incomplete"], true);
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0]["name"], ".gitignore");
     assert_eq!(entries[1]["kind"], "symlink");
@@ -1530,7 +1532,7 @@ async fn fs_explicit_tree_changes_and_atomic_file_replacement() {
     std::fs::write(&target, b"old").unwrap();
     for (route, status) in [
         ("mkdir?path=ROOT/a/b&parents=true", 201),
-        ("mkdir?path=ROOT/a/b&parents=true", 201),
+        ("mkdir?path=ROOT/a/b&parents=true", 200),
         ("mkdir?path=ROOT/a/b&parents=false", 409),
         ("mkdir?path=ROOT/report&parents=true", 409),
         ("mkdir?path=ROOT/new&parents=1", 400),
@@ -1678,78 +1680,179 @@ async fn fs_create_only_and_replacement_preserve_competing_files_and_modes() {
 }
 
 #[tokio::test]
-async fn fs_conditional_writes_protect_the_read_version() {
+async fn fs_reports_only_confirmed_partial_changes_and_preserves_unknown_stages() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
     let dir = tempfile::tempdir().unwrap();
-    let note = dir.path().join("note");
-    let path = encoded_path(&note);
-    let put = |headers: &str, body: &str| {
-        format!(
-            "PUT /v1/fs/write?path={path} HTTP/1.1\r\n{headers}\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-    };
-    let create = "If-None-Match: *";
-    let response = client.http("svc:fs", put(create, "first")).await;
-    assert!(response.starts_with("HTTP/1.1 204 "), "{response}");
-    for malformed in [
-        "If-Match: W/\"old\"",
-        "If-Match: *",
-        "If-Match: \"one\", \"two\"",
-        "If-None-Match: \"one\"",
-        "If-Match: \"one\"\r\nIf-None-Match: *",
-        "If-None-Match: *\r\nIf-None-Match: *",
-        "If-Unmodified-Since: Mon, 01 Jun 2026 12:00:00 GMT",
-    ] {
-        let result = client.http("svc:fs", put(malformed, "lost")).await;
-        assert!(result.starts_with("HTTP/1.1 400 "), "{result}");
+    let root = encoded_path(dir.path());
+    let folder = dir.path().join("folder");
+    for name in ["one", "two"] {
+        std::fs::create_dir_all(folder.join(name)).unwrap();
     }
-    for (header, reason) in [
-        (create, "already_exists"),
-        ("If-Match: \"old\"", "version_mismatch"),
-    ] {
-        let response = client.http("svc:fs", put(header, "lost")).await;
-        assert!(response.starts_with("HTTP/1.1 412 "), "{response}");
-        let body: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
-        assert_eq!(body["error"]["reason"], reason);
-        assert_eq!(std::fs::read_to_string(&note).unwrap(), "first");
+    // Put the blocker in the last subtree, independent of filesystem sort order.
+    let last = std::fs::read_dir(&folder)
+        .unwrap()
+        .last()
+        .unwrap()
+        .unwrap()
+        .path();
+    let stage = last.join(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
+    std::fs::write(&stage, "unknown").unwrap();
+    let remove = format!("remove?path={root}/folder&recursive=true");
+    for partial in [Some(true), None] {
+        let reply = file_request(&mut client, "POST", &remove, 409).await;
+        assert_eq!(reply["error"]["reason"], "staging_conflict");
+        assert_eq!(
+            reply["error"].get("partial").and_then(Value::as_bool),
+            partial
+        );
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        assert_eq!(std::fs::read_to_string(&stage).unwrap(), "unknown");
     }
+}
 
-    let mut tag = String::new();
-    for optional in ["", "Range: bytes=1-3\r\n"] {
-        let response = client
-            .http(
-                "svc:fs",
-                format!("GET /v1/fs/read?path={path} HTTP/1.1\r\n{optional}\r\n"),
-            )
-            .await;
-        let version = response
+#[tokio::test]
+async fn fs_classifies_directory_type_errors() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    std::fs::write(dir.path().join("file"), "file").unwrap();
+    for (method, route, reason) in [
+        ("GET", "read?path=ROOT", "is_directory"),
+        ("PUT", "write?path=ROOT", "is_directory"),
+        ("GET", "entries?path=ROOT/file", "not_directory"),
+        (
+            "POST",
+            "mkdir?path=ROOT/file/sub&parents=true",
+            "not_directory",
+        ),
+    ] {
+        let result = file_request(&mut client, method, &route.replace("ROOT", &root), 400).await;
+        assert_eq!(result["error"]["reason"], reason);
+        assert!(result["error"].get("partial").is_none());
+    }
+}
+
+#[tokio::test]
+async fn fs_writes_reject_duplicate_targets_before_publishing() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let note = dir.path().join("note");
+    std::fs::write(&note, "kept").unwrap();
+    file_request(
+        &mut client,
+        "PUT",
+        &format!("write?path={root}/a&%70ath={root}/note"),
+        400,
+    )
+    .await;
+    assert_eq!(std::fs::read_to_string(note).unwrap(), "kept");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn fs_read_and_write_share_the_committed_file_version() {
+    fn version(response: &str) -> &str {
+        assert!(!response.to_ascii_lowercase().contains("\r\netag:"));
+        response
             .lines()
             .find_map(|line| {
                 let (name, value) = line.split_once(": ")?;
-                name.eq_ignore_ascii_case("etag").then_some(value)
+                name.eq_ignore_ascii_case("x-okou-file-version")
+                    .then_some(value)
             })
-            .unwrap();
-        assert!(version.starts_with('"') && version.ends_with('"'));
-        if !tag.is_empty() {
-            assert_eq!(tag, version);
+            .unwrap()
+    }
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("sub");
+    std::fs::create_dir(&parent).unwrap();
+    let note = parent.join("note");
+    let path = encoded_path(&note);
+    let put = |query: &str, headers: &str, body: &str| {
+        format!(
+            "PUT /v1/fs/write?path={path}{query} HTTP/1.1\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        )
+    };
+    let get = |query: &str, headers: &str| {
+        format!("GET /v1/fs/read?path={path}{query} HTTP/1.1\r\n{headers}\r\n")
+    };
+    let create = "If-None-Match: *\r\n";
+    let first = client.http("svc:fs", put("", create, "ABCDEFGH")).await;
+    assert!(first.starts_with("HTTP/1.1 204 "), "{first}");
+    let token = version(&first);
+    let condition = format!("&expectedVersion={token}");
+    let full = client.http("svc:fs", get("", "")).await;
+    assert_eq!(version(&full), token);
+    let head = client
+        .http("svc:fs", get(&condition, "Range: bytes=0-3\r\n"))
+        .await;
+    assert!(
+        head.starts_with("HTTP/1.1 206 ") && head.ends_with("ABCD"),
+        "{head}"
+    );
+    assert_eq!(version(&head), token);
+    for invalid in [
+        put("", "If-Match: \"old\"\r\n", "lost"),
+        put("", "If-None-Match: \"one\"\r\n", "lost"),
+        put("", &create.repeat(2), "lost"),
+        put(
+            "",
+            "If-Unmodified-Since: Mon, 01 Jun 2026 12:00:00 GMT\r\n",
+            "lost",
+        ),
+        put(&condition, create, "lost"),
+        put(&format!("{condition}&overwrite=false"), "", "lost"),
+        put(&condition.repeat(2), "", "lost"),
+        get("&expectedVersion=", ""),
+        get(&condition.repeat(2), ""),
+        get("", "If-Range: \"old\"\r\nRange: bytes=4-\r\n"),
+        get("", "If-Match: \"old\"\r\n"),
+    ] {
+        let response = client.http("svc:fs", invalid).await;
+        assert!(response.starts_with("HTTP/1.1 400 "), "{response}");
+    }
+    let conflict = client.http("svc:fs", put("", create, "lost")).await;
+    assert!(
+        conflict.starts_with("HTTP/1.1 412 ") && conflict.contains("already_exists"),
+        "{conflict}"
+    );
+    let saved = client.http("svc:fs", put(&condition, "", "12345678")).await;
+    assert!(saved.starts_with("HTTP/1.1 204 "), "{saved}");
+    assert_ne!(version(&saved), token);
+    assert_eq!(
+        version(&client.http("svc:fs", get("", "")).await),
+        version(&saved)
+    );
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "12345678");
+    for state in ["replaced", "removed", "parent removed"] {
+        match state {
+            "removed" => std::fs::remove_file(&note).unwrap(),
+            "parent removed" => std::fs::remove_dir(&parent).unwrap(),
+            _ => {}
         }
-        tag = version.to_owned();
+        for request in [
+            put(&condition, "", "stale"),
+            get(&condition, ""),
+            get(&condition, "Range: bytes=4-\r\n"),
+            get(&condition, "Range: bytes=99-\r\n"),
+        ] {
+            let response = client.http("svc:fs", request).await;
+            assert!(
+                response.starts_with("HTTP/1.1 412 ") && response.contains("version_mismatch"),
+                "{response}"
+            );
+        }
     }
-    let condition = format!("If-Match: {tag}");
-    for (body, status) in [("saved", 204), ("stale", 412)] {
-        let response = client.http("svc:fs", put(&condition, body)).await;
-        assert!(
-            response.starts_with(&format!("HTTP/1.1 {status} ")),
-            "{response}"
-        );
-        assert_eq!(std::fs::read_to_string(&note).unwrap(), "saved");
-    }
-    std::fs::remove_file(&note).unwrap();
-    let response = client.http("svc:fs", put(&condition, "stale")).await;
-    assert!(response.starts_with("HTTP/1.1 412 "), "{response}");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 

@@ -46,7 +46,7 @@ impl Operation for Documents {
                         body: Some(
                             json!({"name":"junction","path":path,"kind":"symlink","readOnly":false}),
                         ),
-                        length: None,
+                        ..Default::default()
                     });
                 }
                 Some("mkdir" | "rename" | "remove") => {
@@ -67,10 +67,10 @@ impl Operation for Documents {
                         200
                     };
                     return Ok(Opened {
-                        reason: (status == 409).then_some(Conflict::AlreadyExists),
+                        reason: (status == 409).then_some(json!(Conflict::AlreadyExists)),
                         status,
                         body: None,
-                        length: None,
+                        ..Default::default()
                     });
                 }
                 _ => {}
@@ -94,6 +94,14 @@ impl Operation for Documents {
             Some("mkdir") => {
                 Some(json!({"name":"sub","path":path,"kind":"directory","readOnly":false}))
             }
+            Some("remove") if path == "/f1/interrupted" => {
+                return Ok(Opened {
+                    status: 409,
+                    partial: true,
+                    reason: Some(json!("staging_conflict")),
+                    ..Default::default()
+                });
+            }
             Some("remove") if path == "/f1/added.txt" => {
                 *self.committed.lock().unwrap() = false;
                 None
@@ -102,13 +110,17 @@ impl Operation for Documents {
                 if let Some((status, reason)) = self.commit_error {
                     return Ok(Opened {
                         status,
-                        reason: Some(reason),
+                        reason: Some(json!(reason)),
                         body: None,
-                        length: None,
+                        ..Default::default()
                     });
                 }
                 *self.committed.lock().unwrap() = true;
-                None
+                return Ok(Opened {
+                    status: 200,
+                    version: Some("saved".into()),
+                    ..Default::default()
+                });
             }
             Some("list") => {
                 let (path, directories) = match req["path"].as_str().unwrap() {
@@ -138,11 +150,12 @@ impl Operation for Documents {
                     reason: None,
                     status: 403,
                     body: None,
-                    length: None,
+                    ..Default::default()
                 });
             }
             _ => None,
         };
+        let created = path != "/f1/existing";
         if !matches!(
             req["op"].as_str(),
             Some("checkSearch" | "directory" | "commit")
@@ -150,10 +163,12 @@ impl Operation for Documents {
             *self.request.lock().unwrap() = Some(req);
         }
         Ok(Opened {
-            reason: (self.status == StatusCode::CONFLICT).then_some(Conflict::AlreadyExists),
+            reason: (self.status == StatusCode::CONFLICT).then_some(json!(Conflict::AlreadyExists)),
             status: self.status.as_u16(),
             body,
             length: self.length,
+            created,
+            ..Default::default()
         })
     }
     fn select_range(&self, range: ByteRange) -> io::Result<i32> {
@@ -314,7 +329,15 @@ async fn unknown_length_reads_stream_to_eof_without_advertising_ranges() {
     assert!(!result.contains("Accept-Ranges:"));
     assert!(result.ends_with("\r\n\r\n5\r\nhello\r\n0\r\n\r\n"));
 
+    assert!(!result.to_ascii_lowercase().contains("x-okou-file-version:"));
     let unsupported = Arc::new(Documents::default());
+    let conditional = exchange(
+        &unsupported,
+        "GET /v1/fs/read?path=/f1/note&expectedVersion=v1 HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(conditional.starts_with("HTTP/1.1 501"), "{conditional}");
     let result = exchange(
         &unsupported,
         "GET /v1/fs/read?path=/f1/note HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
@@ -382,31 +405,45 @@ async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
         u64::MAX,
     )
     .await;
-    let tag = read
+    let token = read
         .lines()
         .find_map(|line| {
             let (name, value) = line.split_once(": ")?;
-            name.eq_ignore_ascii_case("etag").then_some(value)
+            name.eq_ignore_ascii_case("x-okou-file-version")
+                .then_some(value)
         })
         .unwrap();
-    assert!(tag.starts_with('"') && tag.ends_with('"'));
-    for (condition, status, reason, expected, wire) in [
+    assert!(!token.is_empty());
+    let request = format!(
+        "PUT /v1/fs/write?path=/f1/a&expectedVersion={token} HTTP/1.1\r\nContent-Length: 0\r\n\r\n"
+    );
+    let saved = exchange(&docs, &request, u64::MAX).await;
+    assert!(saved.starts_with("HTTP/1.1 204 "), "{saved}");
+    assert!(
+        saved
+            .to_ascii_lowercase()
+            .contains("x-okou-file-version: saved\r\n")
+    );
+    for (query, header, status, reason, expected, wire) in [
         (
-            format!("If-Match: {tag}"),
+            format!("&expectedVersion={token}"),
+            "",
             412,
             Conflict::VersionMismatch,
             412,
-            json!({"op":"write","path":"/f1/a","overwrite":true,"ifMatch":tag}),
+            json!({"op":"write","path":"/f1/a","overwrite":true,"expectedVersion":token}),
         ),
         (
-            "If-None-Match: *".into(),
+            String::new(),
+            "If-None-Match: *\r\n",
             409,
             Conflict::AlreadyExists,
             412,
             json!({"op":"write","path":"/f1/a","overwrite":false}),
         ),
         (
-            "If-None-Match: *".into(),
+            String::new(),
+            "If-None-Match: *\r\n",
             409,
             Conflict::AmbiguousName,
             409,
@@ -418,7 +455,7 @@ async fn local_read_versions_reach_the_commit_and_preserve_conflict_reasons() {
             ..Default::default()
         });
         let req = format!(
-            "PUT /v1/fs/write?path=/f1/a HTTP/1.1\r\n{condition}\r\nContent-Length: 3\r\n\r\nnew"
+            "PUT /v1/fs/write?path=/f1/a{query} HTTP/1.1\r\n{header}Content-Length: 3\r\n\r\nnew"
         );
         let reply = exchange(&docs, &req, u64::MAX).await;
         assert!(
@@ -645,6 +682,16 @@ async fn provider_pages_validate_all_batches_and_only_reject_structural_changes(
 }
 
 #[tokio::test]
+async fn provider_failure_keeps_both_the_reason_and_partial_progress() {
+    let docs = Arc::new(Documents::default());
+    let result = exchange(&docs,"POST /v1/fs/remove?path=/f1/interrupted&recursive=true HTTP/1.1\r\nContent-Length: 0\r\n\r\n",u64::MAX).await;
+    assert!(result.starts_with("HTTP/1.1 409"), "{result}");
+    let body: Value = serde_json::from_str(result.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["error"]["reason"], "staging_conflict");
+    assert_eq!(body["error"]["partial"], true);
+}
+
+#[tokio::test]
 async fn mutations_forward_both_paths_and_keep_provider_status() {
     for (route, op, expected) in [
         (
@@ -668,6 +715,11 @@ async fn mutations_forward_both_paths_and_keep_provider_status() {
             204,
         ),
         (
+            "POST /v1/fs/mkdir?path=/f1/existing&parents=true",
+            json!({"op":"mkdir","path":"/f1/existing","parents":true}),
+            200,
+        ),
+        (
             "POST /v1/fs/mkdir?path=/f1/sub&parents=true",
             json!({"op":"mkdir","path":"/f1/sub","parents":true}),
             201,
@@ -683,7 +735,7 @@ async fn mutations_forward_both_paths_and_keep_provider_status() {
             204,
         ),
     ] {
-        for status in [200, 403, 404, 409, 501] {
+        for status in [200, 403, 404, 409, 501, 507] {
             let docs = Arc::new(Documents {
                 status: StatusCode::from_u16(status).unwrap(),
                 ..Default::default()

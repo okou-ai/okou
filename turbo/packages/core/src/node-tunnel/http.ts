@@ -223,43 +223,61 @@ async function writeBody(
 function requiredFileFeature({ method, path, headers }: NodeTunnelRequest) {
   // The node routes both origin-form and absolute-form targets by pathname.
   const { pathname, searchParams } = new URL(path, `http://${NODE_HOST}`);
-  function flag(name: string, defaultValue = false) {
+  function option(name: string) {
     const values = searchParams.getAll(name);
-    if (
-      values.length > 1 ||
-      values.some((value) => {
-        return value !== "true" && value !== "false";
-      })
-    ) {
+    if (values.length > 1) {
+      throw new NodeTunnelError("bad_request", `Duplicate ${name} option`);
+    }
+    return values[0];
+  }
+  function flag(name: string, defaultValue = false) {
+    const value = option(name);
+    if (value === undefined) return defaultValue;
+    if (value !== "true" && value !== "false") {
       throw new NodeTunnelError("bad_request", `Invalid ${name} option`);
     }
-    return values.length === 0 ? defaultValue : values[0] === "true";
+    return value === "true";
   }
-  // All conditional PUTs need a peer that understands or explicitly rejects
-  // the condition. Older peers silently ignore these headers.
-  const conditional = Object.keys(headers ?? {}).some((name) => {
+  const write = method === "PUT" && pathname === "/v1/fs/write";
+  const read = method === "GET" && pathname === "/v1/fs/read";
+  if (
+    write ||
+    (method === "POST" &&
+      (pathname === "/v1/fs/mkdir" || pathname === "/v1/fs/remove"))
+  ) {
+    option("path");
+  } else if (method === "POST" && pathname === "/v1/fs/rename") {
+    option("source");
+    option("destination");
+  }
+  // Older peers ignore conditions they don't understand.
+  const expected = option("expectedVersion");
+  const conditions = Object.entries(headers ?? {}).filter(([name]) => {
     return name.toLowerCase().startsWith("if-");
   });
-  if (conditional && method === "POST") {
-    throw new NodeTunnelError(
-      "bad_request",
-      "Conditions are only supported on PUT",
-    );
+  const condition = conditions[0];
+  if (condition) {
+    if (
+      !write ||
+      conditions.length !== 1 ||
+      condition[0].toLowerCase() !== "if-none-match" ||
+      condition[1].trim() !== "*" ||
+      expected !== undefined ||
+      searchParams.has("overwrite")
+    ) {
+      throw new NodeTunnelError("bad_request", "Unsupported file condition");
+    }
+    return "writeConditional";
+  }
+  if (expected !== undefined) {
+    if (!expected || (!read && !write) || searchParams.has("overwrite")) {
+      throw new NodeTunnelError("bad_request", "Invalid expectedVersion");
+    }
+    return "fileVersion";
   }
   switch (pathname) {
     case "/v1/fs/write":
-      if (conditional && method === "PUT") {
-        if (searchParams.has("overwrite")) {
-          throw new NodeTunnelError(
-            "bad_request",
-            "Supply only one write condition",
-          );
-        }
-        return "writeConditional";
-      }
-      return method === "PUT" && !flag("overwrite", true)
-        ? "writeNoOverwrite"
-        : undefined;
+      return write && !flag("overwrite", true) ? "writeNoOverwrite" : undefined;
     case "/v1/fs/mkdir":
       return flag("parents") ? "mkdirParents" : "mkdir";
     case "/v1/fs/remove":

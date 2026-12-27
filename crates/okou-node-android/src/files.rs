@@ -18,8 +18,8 @@ use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
     files::{
-        self, Backend, ByteRange, Conflict, DirectoryPages, Entry, Error, Mutation, Page, Reader,
-        WriteMode, Writer, local::FileVersion,
+        self, Backend, ByteRange, Conflict, DirectoryPages, DirectoryResult, Entry, Error,
+        Mutation, Page, Reader, WriteMode, Writer, local::FileVersion,
     },
     fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
@@ -106,10 +106,15 @@ impl Drop for CancelOnDrop {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Opened {
     status: u16,
-    reason: Option<Conflict>,
+    reason: Option<Value>,
+    #[serde(default)]
+    partial: bool,
+    #[serde(default)]
+    created: bool,
+    version: Option<String>,
     body: Option<Value>,
     length: Option<u64>,
 }
@@ -220,16 +225,26 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
         404 => Err(Error::NotFound("File does not exist")),
         412 => Err(Error::PreconditionFailed(Conflict::VersionMismatch)),
         501 => Err(Error::Unsupported),
+        507 => Err(Error::InsufficientSpace),
         _ => Err(unavailable()),
     }
 }
 
 fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
-    let opened = file.begin(request).map_err(|_| unavailable())?;
-    if opened.status == 409 {
-        return Err(Error::Conflict(opened.reason.ok_or_else(unavailable)?));
-    }
-    check_status(i32::from(opened.status), 200)?;
+    let mut opened = file.begin(request).map_err(|_| unavailable())?;
+    let status = match (
+        opened.status,
+        opened.reason.as_ref().and_then(Value::as_str),
+    ) {
+        (400, Some("not_directory")) => Err(Error::NotDirectory),
+        (400, Some("is_directory")) => Err(Error::IsDirectory),
+        (409, _) => Err(Error::Conflict(
+            serde_json::from_value(opened.reason.take().ok_or_else(unavailable)?)
+                .map_err(|_| unavailable())?,
+        )),
+        _ => check_status(i32::from(opened.status), 200),
+    };
+    status.map_err(|err| err.with_partial(opened.partial))?;
     Ok(opened)
 }
 
@@ -327,7 +342,7 @@ impl<T: Operation> Backend for Saf<T> {
         .await
     }
 
-    async fn mutate(self, change: Mutation) -> files::Result<Option<Entry>> {
+    async fn mutate(self, change: Mutation) -> files::Result<Option<DirectoryResult>> {
         self.call(move |file| {
             let opened = open(file, json!(change));
             // Even a rejected final step can leave earlier children changed.
@@ -347,9 +362,14 @@ impl<T: Operation> Backend for Saf<T> {
             let opened = opened?;
             opened
                 .body
-                .map(serde_json::from_value)
+                .map(|body| {
+                    let entry = serde_json::from_value(body).map_err(|_| unavailable())?;
+                    Ok(DirectoryResult {
+                        entry,
+                        created: opened.created,
+                    })
+                })
                 .transpose()
-                .map_err(|_| unavailable())
         })
         .await
     }
@@ -372,8 +392,8 @@ impl<T: Operation> Backend for Saf<T> {
     async fn open_write(self, path: String, mode: WriteMode) -> files::Result<Self> {
         self.call(move |file| {
             let request = match mode {
-                WriteMode::IfMatch(tag) => {
-                    json!({"op":"write","path":path,"overwrite":true,"ifMatch":tag})
+                WriteMode::IfVersion(version) => {
+                    json!({"op":"write","path":path,"overwrite":true,"expectedVersion":version})
                 }
                 _ => {
                     json!({"op":"write","path":path,"overwrite":matches!(mode, WriteMode::Replace)})
@@ -392,13 +412,13 @@ impl<T: Operation> Writer for Saf<T> {
             .await
     }
 
-    async fn commit(self) -> files::Result<()> {
+    async fn commit(self) -> files::Result<Option<String>> {
         self.call(|file| {
             // A final grant or destination check can return a structured conflict.
-            open(file, json!({"op": "commit"}))?;
+            let committed = open(file, json!({"op": "commit"}))?;
             file.index().invalidate();
             file.pages().invalidate();
-            Ok(())
+            Ok(committed.version)
         })
         .await
     }
@@ -415,8 +435,8 @@ impl<T: Operation> Reader for Document<T> {
         self.length
     }
 
-    fn etag(&self) -> Option<String> {
-        self.version.as_ref().map(FileVersion::etag)
+    fn version(&self) -> Option<String> {
+        self.version.as_ref().map(FileVersion::token)
     }
 
     async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {
