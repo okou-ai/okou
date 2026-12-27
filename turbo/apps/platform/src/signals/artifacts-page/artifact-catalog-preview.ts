@@ -1,10 +1,12 @@
 import type { ArtifactDetail } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { command, computed } from "ccstate";
 import type { ArtifactCatalogSelection } from "./create-artifact-catalog-signals.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { createMarkdownPreviewTree } from "../markdown-preview-tree.ts";
-import { fetchPreviewText, type TextPreviewContent } from "../text-preview.ts";
+import { fetchPreviewText } from "../text-preview.ts";
 
+import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client.ts";
 import { panelSession$ } from "../chat-page/panel-location.ts";
 import { resolveCatalogPreview } from "../attachment-resource-url.ts";
@@ -27,11 +29,9 @@ interface ArtifactDetailPreview {
   readonly artifactKind?: "hosted-site" | "presentation-html";
 }
 
-/** Opening and publication notifications select the same preview-owned session. */
-export function createCatalogPreviewSessionsRefresh$(
-  catalog: ArtifactCatalogSelection,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
+/** Both sidebars subscribe to the selected artifact for the life of the panel. */
+export function createCatalogPreviewSetup$(catalog: ArtifactCatalogSelection) {
+  const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
     const ownerSignal = get(panelSession$)?.signal;
     if (!ownerSignal || ownerSignal.aborted) {
       return;
@@ -56,6 +56,28 @@ export function createCatalogPreviewSessionsRefresh$(
       },
       ownerSignal,
     );
+    return detail;
+  });
+  const onArtifactChanged$ = command(
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (set(catalog.invalidateDetail$, payload)) {
+        await set(refresh$, signal);
+      }
+      return false;
+    },
+  );
+  return command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: onArtifactChanged$,
+      },
+      signal,
+    );
+    return set(refresh$, signal);
   });
 }
 
@@ -90,28 +112,12 @@ export function createCatalogArtifactPreviewSignals(
   const shareUrl$ = computed(async (get) => {
     return (await get(preview$))?.shareUrl ?? null;
   });
-  // Metadata notifications may rename a file without changing its bytes.
-  // Scope the text read to this visit, and replace it on a new file revision.
-  const readText$ = computed((get) => {
-    get(panelSession$);
-    let body: { fileId: string; text: Promise<TextPreviewContent> } | undefined;
-    return (fileId: string, url: string) => {
-      if (body?.fileId !== fileId) {
-        body = { fileId, text: fetchPreviewText(url) };
-      }
-      return body.text;
-    };
-  });
   const text$ = computed(async (get) => {
-    const readText = get(readText$);
-    const [detail, url] = await Promise.all([
-      get(artifactCatalog.selectedArtifactDetail$),
-      get(resourceUrl$),
-    ]);
-    if (!url || !detail || !("file" in detail)) {
+    const url = await get(resourceUrl$);
+    if (!url) {
       throw new Error("Selected artifact preview is unavailable");
     }
-    return readText(detail.file.id, url);
+    return fetchPreviewText(url);
   });
   return {
     resourceUrl$,

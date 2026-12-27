@@ -1,3 +1,4 @@
+import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -105,7 +106,7 @@ export interface ArtifactCatalogQuery {
 }
 
 export interface ArtifactCatalogSelection {
-  readonly reloadSelectedArtifactDetail$: Command<void, []>;
+  readonly invalidateDetail$: Command<boolean, [unknown]>;
   readonly selectedArtifactDetail$: Computed<
     Promise<CatalogArtifactDetail | null>
   >;
@@ -332,10 +333,15 @@ export function createCatalogSelectionSignals(
   },
 ): ArtifactCatalogSelection {
   const detailVersion$ = state(0);
-  const reloadSelectedArtifactDetail$ = command(({ set }) => {
+  const invalidateDetail$ = command(({ get, set }, payload: unknown) => {
+    const change = artifactChangedPayloadSchema.safeParse(payload);
+    if (!change.success || change.data.artifactId !== get(selectedId$)) {
+      return false;
+    }
     set(detailVersion$, (version) => {
       return version + 1;
     });
+    return true;
   });
   const selectedArtifactDetail$ = computed(
     async (get): Promise<CatalogArtifactDetail | null> => {
@@ -369,7 +375,7 @@ export function createCatalogSelectionSignals(
 
   return {
     selectedArtifactDetail$,
-    reloadSelectedArtifactDetail$,
+    invalidateDetail$,
   };
 }
 
@@ -524,7 +530,6 @@ function threadCatalog(
     loadMore$,
     reload$: command(({ set }) => {
       set(clearPages$);
-      set(selection.reloadSelectedArtifactDetail$);
       set(reloadVersion$, (version) => {
         return version + 1;
       });

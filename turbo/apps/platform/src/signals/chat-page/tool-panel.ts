@@ -5,7 +5,7 @@ import { createArtifactFeedback } from "./chat-thread-feedback.ts";
 import { command, computed, state } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import { setAblyInvalidationLoop$, setAblyLoop$ } from "../realtime.ts";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { createThreadGallery } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import { createThreadPanelSignals } from "./thread-panel.ts";
@@ -68,17 +68,11 @@ function createToolPanel(threadId: string) {
       return request;
     },
   );
-  const reload$ = command(async ({ set }, signal: AbortSignal) => {
-    set(catalog.reload$);
-    await set(panel.refreshPreviewSessions$, signal);
-    return false;
-  });
   const feedback = createArtifactFeedback(threadId);
   return {
     threadId,
     panel,
     headerAutomations,
-    reload$,
     feedback,
     loadAttachment$,
     attachment$: computed((get) => {
@@ -109,27 +103,13 @@ export const setupToolPanel$ = command(
     if (!owner) {
       return;
     }
-    const { panel, threadId, headerAutomations, reload$ } = owner;
+    const { panel, threadId, headerAutomations } = owner;
     const params = get(panelSearchParams$);
     const kind = params.get("pnl_type");
     if (kind === "attachment") {
       const id = get(attachmentId$);
       if (!id) {
         return;
-      }
-      for (const topic of [
-        artifactChangedTopic,
-        chatArtifactCatalogChangedEvent(threadId),
-      ]) {
-        set(
-          setAblyInvalidationLoop$,
-          {
-            scope: "member",
-            topic,
-            invalidations: [panel.refreshAttachmentPreviews$],
-          },
-          signal,
-        );
       }
       await set(owner.loadAttachment$, id, signal);
       return;
@@ -146,21 +126,22 @@ export const setupToolPanel$ = command(
         signal,
       );
     }
-    if (kind === "artifacts" || kind === "artifact") {
-      const topics = threadId
-        ? [artifactChangedTopic, chatArtifactCatalogChangedEvent(threadId)]
-        : [artifactChangedTopic];
-      for (const topic of topics) {
-        set(
-          setAblyLoop$,
-          { scope: "member", topic, loopCommand$: reload$ },
-          signal,
-        );
-      }
-      if (kind === "artifact" && params.has("pnl_artifactId")) {
-        await set(panel.openCatalogArtifact$, signal);
-        signal.throwIfAborted();
-      }
+    if (kind === "artifacts") {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          scope: "member",
+          topic: threadId
+            ? chatArtifactCatalogChangedEvent(threadId)
+            : artifactChangedTopic,
+          invalidations: [panel.artifactCatalog.reload$],
+        },
+        signal,
+      );
+    }
+    if (kind === "artifact" && params.has("pnl_artifactId")) {
+      await set(panel.openCatalogArtifact$, signal);
+      signal.throwIfAborted();
     }
   },
 );

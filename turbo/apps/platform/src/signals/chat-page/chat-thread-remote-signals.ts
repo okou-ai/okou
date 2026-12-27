@@ -65,10 +65,7 @@ interface ChatThreadRealtimeHandlers {
     Promise<boolean> | boolean,
     [AbortSignal]
   >;
-  readonly onArtifactsChanged$: Command<
-    Promise<boolean> | boolean,
-    [AbortSignal]
-  >;
+  readonly onArtifactsChanged$: Command<boolean, [unknown]>;
   readonly onWorkflowsChanged$: Command<
     Promise<boolean> | boolean,
     [AbortSignal]
@@ -192,11 +189,6 @@ export const subscribeChatThreadRealtime$ = command(
         loopCommand$: handlers.onArtifactCatalogChanged$,
       },
       {
-        kind: "command",
-        topic: artifactChangedTopic,
-        loopCommand$: handlers.onArtifactsChanged$,
-      },
-      {
         kind: "invalidate",
         scope: "credential",
         topic: `chatThreadUsageChanged:${threadId}`,
@@ -214,6 +206,16 @@ export const subscribeChatThreadRealtime$ = command(
         L.warn("chat thread realtime subscriptions failed", error);
       },
     };
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: handlers.onArtifactsChanged$,
+        options,
+      },
+      signal,
+    );
     for (const subscription of subscriptions) {
       if (subscription.kind === "invalidate") {
         set(

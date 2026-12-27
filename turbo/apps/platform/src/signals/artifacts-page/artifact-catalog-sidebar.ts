@@ -5,7 +5,7 @@ import { detach, Reason, resetSignal } from "../utils.ts";
 import { refreshWorkspaceLayout$ } from "../chat-page/workspace-layout.ts";
 import {
   createCatalogArtifactPreviewSignals,
-  createCatalogPreviewSessionsRefresh$,
+  createCatalogPreviewSetup$,
 } from "./artifact-catalog-preview.ts";
 import { createCatalogSelectionSignals } from "./create-artifact-catalog-signals.ts";
 
@@ -21,7 +21,7 @@ export function createArtifactCatalogSidebarSignals() {
     favoritePreview$,
   });
   const preview = createCatalogArtifactPreviewSignals(catalog, diagram.open$);
-  const refreshPreviewSessions$ = createCatalogPreviewSessionsRefresh$(catalog);
+  const setupPreview$ = createCatalogPreviewSetup$(catalog);
 
   const close$ = command(({ set }, signal: AbortSignal) => {
     // Reopening replaces a pending dismissal before its paint can commit.
@@ -41,11 +41,10 @@ export function createArtifactCatalogSidebarSignals() {
   });
 
   return {
-    reload$: catalog.reloadSelectedArtifactDetail$,
     open$: computed((get) => {
       return get(libraryArtifactId$) !== null;
     }),
-    openArtifact$: command(async ({ get, set }, signal: AbortSignal) => {
+    openArtifact$: command(async ({ set }, signal: AbortSignal) => {
       signal.throwIfAborted();
       const openSignal = set(resetOpenSignal$, signal);
       set(diagram.dispose$);
@@ -58,7 +57,7 @@ export function createArtifactCatalogSidebarSignals() {
       );
       set(imageCanvas.reset$);
 
-      const detail = await get(catalog.selectedArtifactDetail$);
+      const detail = await set(setupPreview$, openSignal);
       signal.throwIfAborted();
       openSignal.throwIfAborted();
       if (!detail) {
@@ -70,13 +69,9 @@ export function createArtifactCatalogSidebarSignals() {
         );
         return;
       }
-      await set(refreshPreviewSessions$, openSignal);
-      signal.throwIfAborted();
-      openSignal.throwIfAborted();
       await set(refreshWorkspaceLayout$, openSignal);
     }),
     close$,
-    refreshPreviewSessions$,
     fullscreen$: computed((get) => {
       return get(internalFullscreen$);
     }),

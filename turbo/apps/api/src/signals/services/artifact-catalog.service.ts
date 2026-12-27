@@ -9,6 +9,10 @@ import {
   artifactReferencePath,
   parseArtifactReference,
 } from "@okouai/api-contracts/contracts/artifact-references";
+import {
+  artifactChangedTopic,
+  type ArtifactChangedPayload,
+} from "@okouai/api-contracts/contracts/realtime";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import {
   and,
@@ -358,19 +362,25 @@ export function ownedChatThreadJoin(viewer: {
   );
 }
 
+/** The Library and open previews follow the artifact even without a source chat. */
 export const notifyArtifactCatalogChanged$ = command(
   async (
     { set },
     args: {
+      readonly id: string;
       readonly orgId: string;
       readonly authorUserId: string;
       readonly chatThreadId: string | null;
     },
   ): Promise<void> => {
+    const member = { userId: args.authorUserId, orgId: args.orgId };
+    await set(publishMemberSignal$, member, artifactChangedTopic, {
+      artifactId: args.id,
+    } satisfies ArtifactChangedPayload);
     if (args.chatThreadId) {
       await set(
         publishMemberSignal$,
-        { userId: args.authorUserId, orgId: args.orgId },
+        member,
         chatArtifactCatalogChangedEvent(args.chatThreadId),
       );
     }

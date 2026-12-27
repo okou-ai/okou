@@ -1,3 +1,8 @@
+import { setAblyPayloadLoop$ } from "../realtime.ts";
+import {
+  artifactChangedPayloadSchema,
+  artifactChangedTopic,
+} from "@okouai/api-contracts/validators/realtime";
 import { panelSession$ } from "./panel-location.ts";
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
@@ -11,7 +16,7 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import {
   createCatalogArtifactPreviewSignals,
-  createCatalogPreviewSessionsRefresh$,
+  createCatalogPreviewSetup$,
 } from "../artifacts-page/artifact-catalog-preview.ts";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import {
@@ -100,10 +105,7 @@ export type ArtifactMetadataRef = {
 export type ArtifactRefInput = ArtifactFileRef | ArtifactMetadataRef;
 
 type AttachmentArtifactRef = ArtifactRef &
-  Pick<
-    AttachmentPreviewSignals,
-    "refreshOnArtifactChange$" | "artifactShareIdentity$"
-  >;
+  Pick<AttachmentPreviewSignals, "refresh$" | "artifactShareIdentity$">;
 
 interface ThreadArtifactPreviewContext {
   readonly openDiagram$: MermaidDiagramPreviewCommand;
@@ -156,8 +158,6 @@ export interface ThreadPanelSignals {
   readonly target$: Computed<ThreadPanelTarget | null>;
   readonly openCatalogArtifact$: Command<Promise<void>, [AbortSignal]>;
   readonly openAttachment$: Command<void, [ArtifactMetadataRef, AbortSignal]>;
-  readonly refreshAttachmentPreviews$: Command<void, []>;
-  readonly refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>;
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
@@ -197,7 +197,7 @@ const refreshClosedLayout$ = command(
 
 function createOpenAttachmentCommand(
   openPreview$: Command<void, [AbortSignal]>,
-  setAttachment$: Command<void, [AttachmentArtifactRef]>,
+  setAttachment$: Command<void, [AttachmentArtifactRef, AbortSignal]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
@@ -207,7 +207,6 @@ function createOpenAttachmentCommand(
       const kind = classifyChatAttachment(input);
       const preview = createAttachmentPreviewSignals(input.url, {
         contentType: input.contentType,
-        refreshOnArtifactChange: shouldRefreshArtifactPreview(kind),
       });
       const source = withTextPreview(
         {
@@ -224,7 +223,7 @@ function createOpenAttachmentCommand(
         ...source,
         artifactReads: set(artifactDetails.register$, source.url),
       };
-      set(setAttachment$, ref);
+      set(setAttachment$, ref, signal);
       set(
         selectArtifactPreviewSessions$,
         "sidebar",
@@ -311,7 +310,10 @@ function createThreadPanelPreviewSignals(
   };
 }
 
-function createThreadTool(threadId: string) {
+function createThreadTool(
+  threadId: string,
+  artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
+) {
   // Only message attachments need a resolved handle from the thread.
   const attachment$ = state<AttachmentArtifactRef | null>(null);
   const tool$ = computed((get): ThreadPanelTarget | null => {
@@ -345,9 +347,38 @@ function createThreadTool(threadId: string) {
       }
     }
   });
-  const setAttachment$ = command(({ set }, ref: AttachmentArtifactRef) => {
-    set(attachment$, ref);
-  });
+  const onAttachmentChanged$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const ref = get(attachment$);
+      const change = artifactChangedPayloadSchema.safeParse(payload);
+      if (!ref?.artifactReads || !change.success) {
+        return false;
+      }
+      const detail = await get(ref.artifactReads.detail$);
+      signal.throwIfAborted();
+      if (detail?.owner?.artifactId === change.data.artifactId) {
+        set(artifactDetails.reload$);
+        set(ref.refresh$);
+      }
+      return false;
+    },
+  );
+  const setAttachment$ = command(
+    ({ set }, ref: AttachmentArtifactRef, signal: AbortSignal) => {
+      set(attachment$, ref);
+      if (shouldRefreshArtifactPreview(ref.kind)) {
+        set(
+          setAblyPayloadLoop$,
+          {
+            scope: "member",
+            topic: artifactChangedTopic,
+            loopCommand$: onAttachmentChanged$,
+          },
+          signal,
+        );
+      }
+    },
+  );
   return { tool$, setAttachment$ };
 }
 
@@ -356,9 +387,8 @@ export function createThreadPanelSignals(
   artifactCatalog: ArtifactCatalogViewSignals,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ): ThreadPanelSignals {
-  const { tool$, setAttachment$ } = createThreadTool(threadId);
-  const refreshPreviewSessions$ =
-    createCatalogPreviewSessionsRefresh$(artifactCatalog);
+  const { tool$, setAttachment$ } = createThreadTool(threadId, artifactDetails);
+  const setupCatalogPreview$ = createCatalogPreviewSetup$(artifactCatalog);
   const internalFullscreen$ = state(false);
   const automationEditor = createThreadAutomationEditorSignals();
   const imageCanvas = createZoomableImageCanvasSignals();
@@ -408,16 +438,9 @@ export function createThreadPanelSignals(
     artifactDetails,
     openCatalogArtifact$: command(async ({ set }, signal: AbortSignal) => {
       set(openPreview$, signal);
-      await set(refreshPreviewSessions$, signal);
+      await set(setupCatalogPreview$, signal);
     }),
     openAttachment$,
-    refreshAttachmentPreviews$: command(({ get, set }) => {
-      const target = get(tool$);
-      if (target?.type === "artifact" && target.source.kind === "attachment") {
-        set(target.source.ref.refreshOnArtifactChange$);
-      }
-    }),
-    refreshPreviewSessions$,
     close$,
     ...automationEditor,
     fullscreen$: computed((get) => {

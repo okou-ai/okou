@@ -5,6 +5,7 @@ import {
   artifactCatalogContract,
   chatArtifactCatalogChangedEvent,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactChangedTopic } from "@okouai/api-contracts/contracts/realtime";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -241,19 +242,26 @@ describe("Artifact candidates and catalog notifications", () => {
     );
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
-    function expectSourceChatNotification() {
-      const catalogChanges = publications.splice(0).filter(({ name }) => {
-        return name.startsWith(chatArtifactCatalogChangedEvent(""));
+    function expectNotifications(artifactId: string) {
+      const changes = publications.splice(0).filter(({ name }) => {
+        return (
+          name.startsWith(chatArtifactCatalogChangedEvent("")) ||
+          name === artifactChangedTopic
+        );
       });
-      expect(catalogChanges).toStrictEqual([
-        {
-          channel: `user-org:${actor.userId}:${actor.orgId}:member`,
-          name: chatArtifactCatalogChangedEvent(original.threadId),
-        },
-      ]);
+      const channel = `user-org:${actor.userId}:${actor.orgId}:member`;
+      expect(changes).toHaveLength(2);
+      expect(changes).toContainEqual({
+        channel,
+        name: chatArtifactCatalogChangedEvent(original.threadId),
+      });
+      expect(changes).toContainEqual({
+        channel,
+        name: artifactChangedTopic,
+        data: { artifactId },
+      });
     }
     const published = await publish(original.token, "Original title", site);
-    expectSourceChatNotification();
     const legacy = await accept(
       candidates(actor, later.threadId, { keyword: "Original" }),
       [200],
@@ -277,6 +285,7 @@ describe("Artifact candidates and catalog notifications", () => {
     if (!initial) {
       throw new Error("Expected a published artifact");
     }
+    expectNotifications(initial.id);
     await accept(
       client()(hostContract).updateSiteTitle({
         headers: fixture.sessionHeaders(actor),
@@ -285,13 +294,13 @@ describe("Artifact candidates and catalog notifications", () => {
       }),
       [200],
     );
-    expectSourceChatNotification();
+    expectNotifications(initial.id);
     await expect(sourceArtifacts()).resolves.toMatchObject([
       { id: initial.id, title: "Renamed title" },
     ]);
 
     await publish(later.token, "Attempted replacement title", site);
-    expectSourceChatNotification();
+    expectNotifications(initial.id);
     const reused = await sourceArtifacts();
     expect(reused).toMatchObject([
       {
@@ -307,7 +316,7 @@ describe("Artifact candidates and catalog notifications", () => {
       }),
       [200],
     );
-    expectSourceChatNotification();
+    expectNotifications(initial.id);
     await expect(sourceArtifacts()).resolves.toStrictEqual([]);
     await expect(search(actor)).resolves.toStrictEqual([]);
   });

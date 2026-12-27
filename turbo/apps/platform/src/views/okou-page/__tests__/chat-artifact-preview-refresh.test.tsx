@@ -4,7 +4,7 @@ import {
   artifactReferencesContract,
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -17,6 +17,7 @@ import {
   NAVIGATION_ARTIFACT_THREAD_ID,
   openResourceArtifact,
 } from "./chat-navigation-artifact-test-helpers.ts";
+import { openResources } from "./chat-resources-test-helpers.ts";
 
 const context = testContext();
 const ARTIFACT_ID = "e0000000-0000-4000-a000-000000000950";
@@ -42,9 +43,10 @@ async function setupPublication(
         ? `https://dpl-${FILE_ID}.okou.app/`
         : artifactReferencePath(FILE_ID, FILENAME);
   const summary = artifactSummary(ARTIFACT_ID, "hosted-site", TITLE);
+  const catalog = [summary];
   context.mocks.browser.matchMedia(true);
   mockArtifactConversation(context, {
-    catalog: [summary],
+    catalog,
     getDetail: () => {
       if (source === "reference" || source === "snapshot") {
         return {
@@ -133,16 +135,19 @@ async function setupPublication(
     expect(context.mocks.ably.hasSubscription(TOPIC)).toBeTruthy();
   });
   return {
+    catalog,
     publish: async (
       nextVersion: number,
-      delivery: "catalog" | "artifact" = "catalog",
+      delivery: "publication" | "artifact" = "publication",
     ) => {
       version = nextVersion;
       await act(() => {
-        context.mocks.ably.trigger(
-          delivery === "catalog" ? TOPIC : "artifact:changed",
-          { artifactId: ARTIFACT_ID },
-        );
+        context.mocks.ably.trigger("artifact:changed", {
+          artifactId: ARTIFACT_ID,
+        });
+        if (delivery === "publication") {
+          context.mocks.ably.trigger(TOPIC, null);
+        }
       });
     },
   };
@@ -174,10 +179,31 @@ async function closePreview() {
   });
 }
 
+test("Publishing another file keeps the open message website on its current preview URL", async () => {
+  let grant = 0;
+  const { catalog } = await setupPublication("site", () => {
+    return previewUrl(++grant);
+  });
+  await openPreview("message");
+  const frame = await screen.findByTestId("artifact-sidebar-body-html");
+  const url = frame.getAttribute("src");
+  const resources = await openResources();
+  await within(resources).findByText(TITLE);
+  const other = artifactSummary(crypto.randomUUID(), "file", "Appendix.pdf");
+  catalog.push(other);
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: other.id });
+    context.mocks.ably.trigger(TOPIC, null);
+  });
+  await within(resources).findByText(other.title);
+  expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
+  expect(frame).toHaveAttribute("src", url);
+});
+
 test.each([
-  { entry: "message", source: "site", delivery: "catalog" },
-  { entry: "catalog", source: "site", delivery: "catalog" },
-  { entry: "message", source: "reference", delivery: "catalog" },
+  { entry: "message", source: "site", delivery: "publication" },
+  { entry: "catalog", source: "site", delivery: "publication" },
+  { entry: "message", source: "reference", delivery: "publication" },
   { entry: "message", source: "reference", delivery: "artifact" },
   { entry: "catalog", source: "site", delivery: "artifact" },
 ] as const)(

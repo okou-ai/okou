@@ -8,7 +8,7 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
 import { artifactFavoritesEnabled$ } from "../artifact-favorites.ts";
-import { setAblyLoop$ } from "../realtime.ts";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { closeLightboxImmediately$ } from "../okou-page/attachment-chips.ts";
 import { historyState$, searchParams$ } from "../route.ts";
@@ -21,12 +21,6 @@ import {
 } from "./artifact-catalog-signals.ts";
 
 import { libraryArtifactId$ } from "./artifact-location.ts";
-
-const onArtifactsChanged$ = command(({ set }, signal: AbortSignal) => {
-  signal.throwIfAborted();
-  set(reloadArtifactCatalog$);
-  return Promise.resolve(false);
-});
 
 export const setupArtifactsPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -55,13 +49,13 @@ export const setupArtifactsPage$ = command(
       favoritesEnabled,
       signal,
     );
-    // A synced artifact shows its Google Drive state on its catalog row.
+    // The Library spans all chats, so every member artifact change affects its list.
     set(
-      setAblyLoop$,
+      setAblyInvalidationLoop$,
       {
         scope: "member",
         topic: artifactChangedTopic,
-        loopCommand$: onArtifactsChanged$,
+        invalidations: [reloadArtifactCatalog$],
       },
       signal,
     );

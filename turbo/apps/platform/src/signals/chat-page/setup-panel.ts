@@ -17,8 +17,6 @@ import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
-import { setAblyLoop$ } from "../realtime.ts";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -94,12 +92,6 @@ const currentPanel$ = computed((get) => {
 });
 
 const resetPanelSignal$ = resetSignal();
-const refreshLibraryPanel$ = command(async ({ set }, signal: AbortSignal) => {
-  signal.throwIfAborted();
-  set(artifactCatalogSidebar.reload$);
-  await set(artifactCatalogSidebar.refreshPreviewSessions$, signal);
-  return false;
-});
 export const stopPanel$ = command(({ get, set }) => {
   if (get(panelSession$)) {
     set(resetPanelSignal$);
@@ -140,17 +132,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return;
   }
-  const libraryId = get(libraryArtifactId$);
-  if (libraryId) {
-    set(
-      setAblyLoop$,
-      {
-        scope: "member",
-        topic: artifactChangedTopic,
-        loopCommand$: refreshLibraryPanel$,
-      },
-      signal,
-    );
+  if (get(libraryArtifactId$)) {
     await set(artifactCatalogSidebar.openArtifact$, signal);
     return;
   }

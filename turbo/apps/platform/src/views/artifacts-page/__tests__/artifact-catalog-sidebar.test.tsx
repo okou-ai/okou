@@ -99,6 +99,73 @@ test("An editor previews the original from the catalog and can return to the lis
   expect(getButtonByName("Preview launch-plan.txt")).toBeEnabled();
 });
 
+test("A different artifact refreshes the Library list without reloading the open file", async () => {
+  const item = artifact({ title: "Field-notes.txt" });
+  const added = artifact({
+    id: "a0000000-0000-4000-a000-000000000e12",
+    title: "Appendix.txt",
+  });
+  const { detail, url } = storedFile(item, item.title, "text/plain");
+  const items = [item];
+  let reads = 0;
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [...items], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    reads++;
+    return respond(200, detail);
+  });
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Field observations");
+  });
+  await openCatalog();
+  click(await findArtifactAction(item.title));
+  const panel = await screen.findByTestId("artifact-sidebar");
+  await within(panel).findByText("Field observations");
+  items.push(added);
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: added.id });
+  });
+  await expect(findArtifactAction(added.title)).resolves.toBeVisible();
+  expect(within(panel).getByText("Field observations")).toBeVisible();
+  expect(reads).toBe(1);
+});
+
+test("Deleting the open file elsewhere leaves its Library URL open with an unavailable preview", async () => {
+  const item = artifact({ title: "Draft.txt" });
+  const { detail, url } = storedFile(item, item.title, "text/plain");
+  let deleted = false;
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: deleted ? [] : [item], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return deleted
+      ? respond(404, {
+          error: { code: "NOT_FOUND", message: "Artifact not found" },
+        })
+      : respond(200, detail);
+  });
+  context.mocks.http.get(url, () => {
+    return HttpResponse.text("Review copy");
+  });
+  await openCatalog();
+  click(await findArtifactAction(item.title));
+  await within(await screen.findByTestId("artifact-sidebar")).findByText(
+    "Review copy",
+  );
+  const location = window.location.href;
+
+  deleted = true;
+  await act(() => {
+    context.mocks.ably.trigger("artifact:changed", { artifactId: item.id });
+  });
+  await expect(
+    screen.findByText("This artifact is no longer available."),
+  ).resolves.toBeVisible();
+  expect(screen.queryByText("Review copy")).toBeNull();
+  expect(window.location.href).toBe(location);
+});
+
 test("An open preview loses Delete when its owner becomes an editor", async () => {
   const item = artifact({ title: "Draft.txt" });
   const { detail, url } = storedFile(item, item.title, "text/plain");

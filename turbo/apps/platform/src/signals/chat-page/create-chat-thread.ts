@@ -2608,10 +2608,9 @@ function createArtifactRealtimeHandlers(messages: RunTrackingDeps["messages"]) {
     set(messages.refreshArtifactPreviews$);
     return Promise.resolve(false);
   });
-  const onArtifactsChanged$ = command(({ set }) => {
-    set(messages.resourceCatalog.reloadSelectedArtifactDetail$);
-    set(messages.refreshArtifactPreviews$);
-    return Promise.resolve(false);
+  const onArtifactsChanged$ = command(({ set }, payload: unknown) => {
+    set(messages.resourceCatalog.invalidateDetail$, payload);
+    return false;
   });
   return { onArtifactCatalogChanged$, onArtifactsChanged$ };
 }
