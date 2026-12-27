@@ -710,9 +710,17 @@ test("A voice message counts down its last minute in place of the clock", async 
   expect(within(tray).queryByText(/^\d+:\d{2}$/u)).toBeNull();
 });
 
-function mockVoiceUploads(uploadedIds: readonly string[]) {
+function mockVoiceUploads(
+  uploadedIds: readonly string[],
+  unavailable?: () => boolean,
+) {
   let uploadIndex = 0;
   context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
+    if (unavailable?.()) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Upload failed." },
+      });
+    }
     const id = uploadedIds[uploadIndex]!;
     uploadIndex += 1;
     return respond(200, {
@@ -841,7 +849,7 @@ test("voice-only recording queues during an active run and ignores the shortcut 
     ctrlKey: true,
     shiftKey: true,
   });
-  expect(queued).toHaveLength(0);
+  expect(queryAction("button", "Send recording")).toBeNull();
   upload.resolve();
   await waitFor(() => {
     expect(queued).toStrictEqual([
@@ -859,22 +867,12 @@ test("voice-only recording keeps the send action after an upload failure and ret
     events: completedConversation("Ready to send audio."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  const transcriptions: string[] = [];
-  context.mocks.http.post(
-    "*" + voiceIoTranscribeContract.segment.path,
-    ({ request }) => {
-      transcriptions.push(request.url);
-      return HttpResponse.json({ transcript: "Unexpected", language: "en" });
-    },
-  );
-  const uploads: string[] = [];
-  context.mocks.http.post(
-    "*" + uploadsContract.preparePrivate.path,
-    ({ request }) => {
-      uploads.push(request.url);
-      return new HttpResponse(null, { status: 500 });
-    },
-  );
+  // Leave transcription unhandled so sending audio to it fails the test.
+  const fileId = "b0000000-0000-4000-a000-000000000623";
+  let uploadUnavailable = true;
+  mockVoiceUploads([fileId], () => {
+    return uploadUnavailable;
+  });
   await setupPage({
     context,
     path: RUN_PATH,
@@ -895,21 +893,19 @@ test("voice-only recording keeps the send action after an upload failure and ret
     ctrlKey: true,
     shiftKey: true,
   });
-  await screen.findByText("Your recording is saved.");
-  expect(uploads).toHaveLength(1);
+  await expect(
+    screen.findByText("Your recording is saved."),
+  ).resolves.toBeInTheDocument();
   expect(queryAction("button", "Transcribe")).toBeNull();
-  expect(submitted).toHaveLength(0);
-  const fileId = "b0000000-0000-4000-a000-000000000623";
-  mockVoiceUploads([fileId]);
   const retry = await findEnabledButton("Send recording");
   expect(retry.textContent).toBe("");
+  uploadUnavailable = false;
   click(retry);
   await waitFor(() => {
     expect(submitted).toStrictEqual([
       { version: 1, parts: [{ type: "voice", clips: [{ fileId }] }] },
     ]);
   });
-  expect(transcriptions).toHaveLength(0);
 });
 
 test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after an Attach audio upload failure", async () => {
