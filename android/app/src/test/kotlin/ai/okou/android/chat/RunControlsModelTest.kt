@@ -410,10 +410,17 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 
     @Test
-    fun aSkipSubmittedDuringAStopCheckNeedsEvidenceAfterItsOwnWrite() =
-        controlsTest(initial = runWithQueue) { f ->
+    fun aSkipSubmittedDuringAStopCheckNeedsEvidenceAfterItsOwnWrite() = runTest {
+        for (readFails in listOf(false, true)) withControls(initial = runWithQueue) { f ->
             val stop = f.retryableStop()
-            f.withHeldEventRows { gate ->
+            val held = AtomicReference<RecordedRequest>()
+            val rows = f.api.historyRows
+            f.api.historyRows = { request ->
+                if (readFails && request === held.get())
+                    errorResponse("UNAVAILABLE", "Old read failed", 503)
+                else rows(request)
+            }
+            f.withHeldEventRows(onHold = held::set) { gate ->
                 f.controls.checkStop(stop.id)
                 gate.awaitEntered()
                 val skip = f.acceptSkip()
@@ -435,6 +442,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             assertTrue(checked.actionFailures.isEmpty())
             f.assertPosts(2)
         }
+    }
 
     @Test
     fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =

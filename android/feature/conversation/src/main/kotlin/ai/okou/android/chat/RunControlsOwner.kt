@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -40,7 +41,7 @@ class RunControlsOwner {
     private class Read(val connection: Connection) {
         val checkedIds = mutableSetOf<String>()
         val newerWrites = mutableSetOf<String>()
-        var refreshUnchanged = false
+        val refreshIds = mutableSetOf<String>()
         var job: Job? = null
     }
 
@@ -340,7 +341,7 @@ class RunControlsOwner {
         val active = reads[threadId]
         val reading = active ?: Read(connection).also { reads[threadId] = it }
         reading.checkedIds += checking.keys
-        if (refreshUnchanged) reading.refreshUnchanged = true
+        if (refreshUnchanged) reading.refreshIds += checking.keys
         val state = mutable.value
         mutable.value = state.copy(phases = state.phases + checking)
         if (active != null) return
@@ -371,13 +372,25 @@ class RunControlsOwner {
             reading.newerWrites += writes.keys
             val before = connection.history.checkpoint(threadId)
             val checkpoint =
-                connection.history.readBackgroundHistory(threadId, connection.sync, before)
+                try {
+                    connection.history.readBackgroundHistory(threadId, connection.sync, before)
+                } catch (error: Exception) {
+                    if (error is CancellationException || error.isAuthorizationLostOrNotFound())
+                        throw error
+                    null
+                }
             currentCoroutineContext().ensureActive()
             if (!current(connection) || reads[threadId] !== reading) return
-            reconcile(connection, checkpoint, reading.checkedIds - reading.newerWrites)
+            val checked = reading.checkedIds - reading.newerWrites
+            if (checkpoint == null) {
+                // Only these checks failed. Checks for newer writes still need their first read.
+                markInterrupted(checked)
+                reading.refreshIds.removeAll(checked)
+            } else reconcile(connection, checkpoint, checked)
             reading.checkedIds.retainAll(reading.newerWrites)
             reading.checkedIds.retainAll(mutable.value.phases.keys)
-            if (checkpoint !== before || reading.refreshUnchanged && reading.checkedIds.isEmpty())
+            val refreshUnchanged = reading.refreshIds.isNotEmpty() && reading.checkedIds.isEmpty()
+            if (checkpoint != null && (checkpoint !== before || refreshUnchanged))
                 invalidate(threadId)
         }
     }
