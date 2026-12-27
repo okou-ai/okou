@@ -194,10 +194,9 @@ function parseWelcome(
     chromeTabGroupTitle: value.chromeTabGroupTitle === true,
     streamGrants: value.streamGrants === true,
     fsFeatures: Array.isArray(value.fsFeatures)
-      ? value.fsFeatures.filter(
-          (feature): feature is string =>
-            typeof feature === "string" && fsFeatures.has(feature),
-        )
+      ? value.fsFeatures.filter((feature): feature is string => {
+          return typeof feature === "string" && fsFeatures.has(feature);
+        })
       : [],
     screenFeatures: Array.isArray(value.screenFeatures)
       ? value.screenFeatures.filter((feature): feature is string => {

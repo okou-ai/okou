@@ -228,7 +228,9 @@ function requiredFileFeature({ method, path }: NodeTunnelRequest) {
     );
     if (
       values.length > 1 ||
-      values.some((v) => v !== "true" && v !== "false")
+      values.some((value) => {
+        return value !== "true" && value !== "false";
+      })
     ) {
       throw new NodeTunnelError("bad_request", "Invalid overwrite option");
     }
