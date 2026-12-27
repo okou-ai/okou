@@ -7,6 +7,7 @@ import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import java.io.File
+import java.util.EnumSet
 import java.util.Locale
 import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
@@ -1386,7 +1387,7 @@ class MailDraftModel(
         copy(summary = null, recheck = null, failed = !unavailable, error = error)
 
     private fun acceptBatch(id: String, batch: MailDraftBatch, read: BatchRead) {
-        val previous = batchEntries.value[id]?.batch
+        val previous = batchIndex(id)
         var reconciled = false
         val drafts =
             batch.drafts.map { member ->
@@ -1454,8 +1455,13 @@ class MailDraftModel(
             // A stored DRAFT alone cannot verify an Outlook deletion or a reviewed revision.
             val draft = mutable.value[member.mailDraftId]?.draft
             val status = member.status
-            if (status != null && status != MailDraftStatus.DRAFT) {
-                acceptBatchStatus(id, member.mailDraftId, status)
+            if (status != null) {
+                draftReads[member.mailDraftId]?.observeBatchStatus(
+                    previous?.memberOf(member.mailDraftId)?.status,
+                    status,
+                )
+                if (status != MailDraftStatus.DRAFT)
+                    acceptBatchStatus(id, member.mailDraftId, status)
             }
             // Compare against the loaded detail before publishing the card's status.
             if (draft == null) continue
@@ -1470,9 +1476,8 @@ class MailDraftModel(
     }
 
     private fun acceptBatchStatus(batchId: String, id: String, status: MailDraftStatus) {
-        // Neither an older stream nor a shared detail read can undo an observed send.
+        // An older stream cannot undo an observed send.
         batchReviewStreams[batchId]?.writesAcknowledgedDuringStream?.add(id)
-        draftReads[id]?.predatesWrite = true
         if (reconcileBatchWrite(batchId, id, status) || !status.isInFlight) return
 
         // A rollback to DRAFT only verifies status. Keep the subject visible, but wait
@@ -1746,15 +1751,13 @@ class MailDraftModel(
                 (predatesWrite || existing.summary?.status?.isTerminal == true)
         )
             return
+        val member = currentBatchMember(batchId, memberId)
         val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
-                ?: currentBatchMember(batchId, memberId)?.status?.takeIf { it.isTerminal }
-                ?: if (predatesWrite)
-                    currentBatchMember(batchId, memberId).effectiveReviewStatus(incoming)
-                else null
+                ?: member?.status?.takeIf { it.isTerminal }
+                ?: if (predatesWrite) member.effectiveReviewStatus(incoming) else null
         // A first header can display a locked row but cannot reopen a rolled-back send.
         if (predatesWrite && knownStatus == MailDraftStatus.DRAFT && !overlapsDelete) return
-        if (incoming.status != MailDraftStatus.DRAFT) draftReads[memberId]?.predatesWrite = true
         val knownReview =
             if (knownStatus == MailDraftStatus.DELETED) {
                 mutable.value[memberId]?.draft?.gmailReview?.takeIf {
@@ -1769,6 +1772,7 @@ class MailDraftModel(
             } else {
                 incoming
             }
+        draftReads[memberId]?.observeBatchStatus(member?.status, summary.status)
         // A cancelled preflight still holds its reservation. Keep the row busy, but let a
         // fresh stream update it on resume. Only a submitted write needs its result protected.
         val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
@@ -1782,7 +1786,7 @@ class MailDraftModel(
                     memberId in stream.verifiedDetails &&
                         existing?.summary?.status == MailDraftStatus.DRAFT &&
                         existing.summary != summary &&
-                        currentBatchMember(batchId, memberId)?.status == MailDraftStatus.DRAFT
+                        member?.status == MailDraftStatus.DRAFT
             }
         if (
             reconcileBatchWrite(
@@ -2060,13 +2064,13 @@ class MailDraftModel(
 
     private inner class DraftRead(private val id: String) {
         val changedConnectorSlugs = mutableSetOf<String>()
-        var predatesWrite = false
+        private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
                 read = {
                     changedConnectorSlugs.clear()
-                    predatesWrite = false
+                    batchStatuses.clear()
                     service.get(id)
                 },
                 onSuccess = ::accept,
@@ -2087,23 +2091,25 @@ class MailDraftModel(
                 },
             )
 
+        fun observeBatchStatus(previous: MailDraftStatus?, status: MailDraftStatus) {
+            // Only a transition back from send progress is evidence of a rollback.
+            // An unchanged DRAFT header must not hide a send discovered by this GET.
+            if (status != MailDraftStatus.DRAFT || previous?.isInFlight == true) {
+                batchStatuses.add(status)
+            }
+        }
+
         private fun accept(draft: MailDraft) {
-            // A sibling's notification can reveal a send during the very first GET.
-            // There may be no loaded detail or queued refresh for this member yet.
-            if (predatesWrite && draft.status == MailDraftStatus.DRAFT) {
+            // A send can start and roll back between two DRAFT snapshots. Conversely,
+            // a late SENDING response can predate a rollback or a confirmed send.
+            if (!draft.status.isTerminal && batchStatuses.any { it != draft.status }) {
                 request.refresh()
                 return
             }
             // Applying the draft releases the batch observer. Queue a matching change first.
             if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
-            // A send can retire the batch check while a card still observes this read.
-            // Only the follow-up can restore a draft that conflicts with the batch.
-            if (
-                draft.status == MailDraftStatus.DRAFT &&
-                    request.pending &&
-                    conflictsWithBatch(draft)
-            )
-                return
+            // Neither a draft nor temporary progress can settle a superseded check.
+            if (!draft.status.isTerminal && request.pending && conflictsWithBatch(draft)) return
             applyDraft(id, draft)
         }
 
