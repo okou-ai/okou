@@ -11,21 +11,23 @@ drills into a provider-grouped **Model list** (`Chat models`). Lists eligible
 models for the workspace member: plan-restricted models appear disabled with
 `Plan restricted`; models whose linked subscription needs repair remain
 selectable with `Reconnect required`. Built-in `Okou` appears first without a
-provider header; subscription-backed models group under provider headings
-(`ChatGPT / Codex`, `Claude Code`, `Google AI`) led by monochrome provider
-marks (`OpenAI`, `Anthropic`, `Google`; `16dp` on Android, `20pt` on iOS).
+provider header. Each subscription group shows the sandbox CLI name and
+version from the model catalog (for example, `Codex 1.4.0`, `Claude Code 2.1.6`,
+or `Antigravity 1.6.2`). If the catalog omits CLI details for a group, keep
+its provider heading. Monochrome provider marks (`OpenAI`, `Anthropic`,
+`Google`) lead the headings at `16dp` on Android and `20pt` on iOS.
 
 Keep available models and the member's confirmed default synchronized across
 surfaces so stale or superseded responses never overwrite a newer selection or
 restore unavailable choices, while keeping explicit draft and conversation
 overrides independent of the member default.
 
-| Area            | Shared specification                                                                                                                                                                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                                                              |
-| Model list      | Second page of the panel. One grouped card per provider under its monochrome mark (`ChatGPT / Codex`, `Claude Code`, `Google AI`), with `Okou` first and without a header; single-choice rows with a trailing checkmark and no selected fill. Choosing a model returns to the form. |
-| Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                                                              |
-| Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier, paired with the allowance cost explanation (`Fast mode uses X× your ChatGPT subscription allowance.`).                                                     |
+| Area            | Shared specification                                                                                                                                                                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model form      | One inset grouped card: a `Model` row that opens the model list, followed by `Thinking effort` and `Speed` value pickers when the chosen model supports them. Built-in `Okou` shows the `Model` row alone.                              |
+| Model list      | Second page of the panel. One grouped card per provider under its mark and CLI heading. `Okou` comes first without a header. A trailing checkmark indicates the selection, with no selected fill. Choosing a model returns to the form. |
+| Thinking effort | Value picker over the server-supported effort values for the chosen model.                                                                                                                                                              |
+| Speed           | `Standard` or `Fast`, shown only for eligible subscription-backed models with a positive server multiplier, paired with the allowance cost explanation (`Fast mode uses X× your ChatGPT subscription allowance.`).                      |
 
 Switching models resets `Speed` to `Standard` and restores the prior supported
 `Thinking effort` when returning to a previously chosen model.

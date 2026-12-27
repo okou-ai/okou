@@ -37,6 +37,7 @@ data class DefaultModelChoice(
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
     val provider: ModelProvider = ModelProvider.BUILT_IN,
+    val providerLabel: String? = null,
 )
 
 data class DefaultModelOptions(
@@ -70,6 +71,7 @@ private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
                 supportsUltrafast = ModelTier.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
                 provider = model.provider,
+                providerLabel = response.providerLabels[model.provider.key],
             )
         }
     return DefaultModelOptions(choices)
