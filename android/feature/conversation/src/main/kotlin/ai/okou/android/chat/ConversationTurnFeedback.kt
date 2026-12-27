@@ -1,17 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberShortDateTime
 import android.content.res.Resources
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,9 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -165,22 +160,7 @@ private fun ReplySummaryLabel(
             style = MaterialTheme.typography.bodyMedium,
         )
         if (expanded != null) {
-            val reduced = rememberReducedMotion()
-            val turn by
-                animateFloatAsState(
-                    if (expanded) 1f else 0f,
-                    if (reduced) snap() else OkouMotion.disclosure(),
-                    label = "work-disclosure",
-                )
-            val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
-            Icon(
-                painterResource(UiR.drawable.okou_ic_chevron_right),
-                null,
-                Modifier.size(OkouIconSize.inline).graphicsLayer {
-                    rotationZ = 90f * turn * direction
-                },
-                tint = foreground,
-            )
+            OkouRowChevron(Modifier.okouFoldTurn(expanded), color = foreground)
         }
     }
 }

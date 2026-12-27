@@ -68,10 +68,6 @@ internal enum class SearchRoute {
         get() = this == Open || this == OpenBeforeLink
 }
 
-@Composable
-internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
-    rememberSaveableStateHolder()
-
 internal sealed interface ComposerDestinationPanel {
     data object Picker : ComposerDestinationPanel
 
@@ -756,7 +752,7 @@ internal fun rememberHubArtifactNavigation(
         ) {
             mutableStateOf<HubArtifactDetour?>(null)
         }
-    val workspaceVisit = rememberSaveable { mutableStateOf(false) }
+    val workspaceVisit = rememberSavedBoolean()
     val first = rememberHubArtifactVisit(resolvedPreviewKind)
     val second = rememberHubArtifactVisit(resolvedPreviewKind)
     return remember(detour, workspaceVisit, first, second) {

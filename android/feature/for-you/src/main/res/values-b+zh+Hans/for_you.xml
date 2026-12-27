@@ -15,6 +15,7 @@
     <string name="for_you_loading">正在加载推荐</string>
     <string name="for_you_empty">全部处理完了</string>
     <string name="for_you_read_failed">暂时无法加载推荐内容</string>
+    <string name="for_you_refresh_failed">无法刷新“为你推荐”。正在显示上次加载的卡片。</string>
     <string name="for_you_chat_failed">暂时无法打开此聊天</string>
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">请重试上一次操作以确认结果</string>

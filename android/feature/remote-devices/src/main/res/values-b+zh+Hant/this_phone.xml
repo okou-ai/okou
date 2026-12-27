@@ -54,6 +54,7 @@
     <string name="phone_files_overlap">與已新增的資料夾存在包含關係，請先移除已新增的資料夾。</string>
     <string name="phone_files_different">請重新選擇原資料夾以恢復存取。</string>
     <string name="phone_files_error">無法存取資料夾，請再試一次。</string>
+    <string name="phone_files_read_failed">無法載入資料夾</string>
     <string name="phone_slot">裝置仍佔用 1 個名額。%1$s即可釋出名額。</string>
     <string name="phone_unlink">解除連結</string>
     <string name="phone_unlink_title">解除與「%1$s」的連結？</string>

@@ -6,6 +6,8 @@ import ai.okou.android.designsystem.components.actions.OkouButtonFrame
 import ai.okou.android.designsystem.components.actions.OkouButtonKind
 import ai.okou.android.designsystem.components.content.ChatCardButtonDefaults
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
+import ai.okou.android.designsystem.components.selectionandinput.OkouCheckboxDefaults
+import ai.okou.android.designsystem.components.selectionandinput.OkouRadioButtonDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -879,7 +881,14 @@ private fun OkouFieldChoiceRow(
             enabled = enabled,
             shapes = shapes,
             colors = rowColors,
-            leadingContent = { Checkbox(selected, onCheckedChange = null, enabled = enabled) },
+            leadingContent = {
+                Checkbox(
+                    selected,
+                    onCheckedChange = null,
+                    enabled = enabled,
+                    colors = OkouCheckboxDefaults.colors(),
+                )
+            },
             supportingContent = supportingText?.let { { Text(it) } },
         ) {
             Text(label)
@@ -892,7 +901,14 @@ private fun OkouFieldChoiceRow(
             enabled = enabled,
             shapes = shapes,
             colors = rowColors,
-            leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
+            leadingContent = {
+                RadioButton(
+                    selected,
+                    onClick = null,
+                    enabled = enabled,
+                    colors = OkouRadioButtonDefaults.colors(),
+                )
+            },
             supportingContent = supportingText?.let { { Text(it) } },
         ) {
             Text(label)

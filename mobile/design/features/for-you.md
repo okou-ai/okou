@@ -252,7 +252,9 @@ stands in the card's exact place and height, drawn as the card it stands for:
 two title lines, four reason lines, and two direction boxes at the foot,
 shimmering as one (TalkBack `Loading suggestions`). A failed first read keeps
 the header and shows an error card with `Try again` (`Couldn’t load For you`
-on Android). The confirmed empty feed is the caught-up rest on the bare ground:
+on Android). If an Android refresh fails with cached cards, keep the selection
+and show `Couldn’t refresh For you. Showing the last loaded cards.` in the
+page Snackbar. The confirmed empty feed is the caught-up rest on the bare ground:
 the rest picture (`104` tall), `All caught up`,
 `Okou will bring the next thing here when there is something worth your time.`,
 and a compact secondary `Back to chats` (tonal on Android phones, outline on
@@ -262,6 +264,8 @@ Isolate cards, read state, and unread counts per workspace.
 
 ## Verification
 
+- On Android, fail the first read and retry, then fail a refresh on reentry.
+  Check that only the first failure replaces the deck with a retry action.
 - Verify the warm ground with its brush corners, card, deck layers, dock,
   caught-up panel, and `System update` (`workflow`) chip on paused automation
   cards in light and dark themes, the card filling the room on small and large

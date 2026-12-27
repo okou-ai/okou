@@ -309,7 +309,10 @@ class ForYouModel(
                 mutable.value =
                     if (state.cards == null)
                         state.copy(readFailed = true, initialReadStartedAt = null)
-                    else state.copy(refreshFailure = FeedbackReceipt(R.string.for_you_read_failed))
+                    else
+                        state.copy(
+                            refreshFailure = FeedbackReceipt(R.string.for_you_refresh_failed),
+                        )
             }
             return
         }

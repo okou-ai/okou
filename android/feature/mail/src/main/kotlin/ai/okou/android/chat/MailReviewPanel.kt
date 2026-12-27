@@ -24,6 +24,7 @@ import ai.okou.android.designsystem.components.content.OkouApprovalLinkRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.components.selectionandinput.OkouCheckboxDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -1133,6 +1134,7 @@ fun MailReviewPanel(
                                     state = selectAllState,
                                     onClick = null,
                                     enabled = selectAllEnabled,
+                                    colors = OkouCheckboxDefaults.colors(),
                                 )
                             }
                             FlowRow(
@@ -1259,6 +1261,7 @@ fun MailReviewPanel(
                                                 )
                                             },
                                             enabled = ready && !bulkBusy,
+                                            colors = OkouCheckboxDefaults.colors(),
                                             modifier =
                                                 Modifier.testTag(
                                                         "mail-review-batch-checkbox-$mailId",

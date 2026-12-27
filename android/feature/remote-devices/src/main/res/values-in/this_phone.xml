@@ -54,6 +54,7 @@
     <string name="phone_files_overlap">Folder ini bertumpang tindih dengan folder lain. Hapus akses ke folder lain terlebih dahulu.</string>
     <string name="phone_files_different">Pilih folder asli untuk memulihkan akses.</string>
     <string name="phone_files_error">Tidak dapat mengakses folder. Coba lagi.</string>
+    <string name="phone_files_read_failed">Folder tidak dapat dimuat</string>
     <string name="phone_slot">Perangkat masih menggunakan 1 slot. Ketuk “%1$s” untuk mengosongkannya.</string>
     <string name="phone_unlink">Lepas tautan</string>
     <string name="phone_unlink_title">Lepas tautan %1$s?</string>

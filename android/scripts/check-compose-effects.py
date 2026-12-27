@@ -218,7 +218,7 @@ INFINITE_ANIMATION_NAME = (
 )
 CALL_ALIAS = re.compile(
     r"(?P<head>\bimport\s+(?:\w+\s*\.\s*)+"
-    rf"(?P<name>{BUTTON_NAME}|{INFINITE_ANIMATION_NAME}|WebView|Json|DateUtils|Instant|runCatching|println|TODO))"
+    rf"(?P<name>{BUTTON_NAME}|{INFINITE_ANIMATION_NAME}|CoroutineScope|WebView|Json|DateUtils|Instant|runCatching|println|TODO))"
     r"(?P<tail>\s+as\s+(?P<alias>\w+))"
 )
 JSON_RETURN_TYPE = re.compile(

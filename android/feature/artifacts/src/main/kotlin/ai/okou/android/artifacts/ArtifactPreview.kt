@@ -22,7 +22,7 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
 import ai.okou.android.state.rememberSavedLong
@@ -363,7 +363,7 @@ private fun ReadingViewport.PreviewContent(
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     // A page can briefly show a placeholder while leaving or reentering the pager's
     // prepared range. Keep document blocks and archive scroll positions across that gap.
-    val pageState = rememberArtifactPageHolder()
+    val pageState = rememberPageStateHolder()
     if (content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported) {
         val archiveName =
             preview.item?.title?.takeIf { it.isNotBlank() }

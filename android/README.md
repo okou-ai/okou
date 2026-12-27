@@ -690,7 +690,7 @@ for shared bounded scalar/enum/key primitives (`rememberSavedBoolean`,
 and directory return focus (`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
-`rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
+`rememberArtifactPageState`, `ArtifactPreviewPageHistory`,
 `restoreArtifactPreviewMode`),
 `feature/composer/src/main/kotlin/ai/okou/android/state/ComposerSavedState.kt` for composer
 metadata and journal text-field restoration (`UploadedAttachmentReturn`,

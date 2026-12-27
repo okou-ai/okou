@@ -30,11 +30,11 @@ internal fun BrowserDateTimeActions(
         secure = secure,
         clear = if (!field.isRequired && current.isNotEmpty()) ({ update("") }) else null,
         pickDate = { date ->
-            val time = currentTime.takeIf { browserLocalTime(it) != null }.orEmpty()
+            val time = currentTime.takeIf { isoLocalTime(it) != null }.orEmpty()
             update(if (combined) date + "T" + time else date)
         },
         pickTime = { time ->
-            val date = currentDate.takeIf { browserDateMillis(it) != null }.orEmpty()
+            val date = currentDate.takeIf { isoDateMillis(it) != null }.orEmpty()
             update(if (combined) date + "T" + time else time)
         },
     )

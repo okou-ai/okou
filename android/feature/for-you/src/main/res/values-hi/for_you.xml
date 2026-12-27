@@ -10,6 +10,7 @@
     <string name="for_you_enable">चालू करें</string>
     <string name="for_you_empty">सब निपट गया</string>
     <string name="for_you_read_failed">आपके लिए सुझाव लोड नहीं हो सके</string>
+    <string name="for_you_refresh_failed">“आपके लिए” रीफ़्रेश नहीं हो सका। पिछली बार लोड किए गए कार्ड दिखाए जा रहे हैं।</string>
     <string name="for_you_chat_failed">यह चैट नहीं खुल सकी</string>
     <string name="for_you_action_failed">यह कार्रवाई पूरी नहीं हो सकी</string>
     <string name="for_you_pending_action">नतीजे की पुष्टि करने के लिए पिछली कार्रवाई फिर से आज़माएँ</string>

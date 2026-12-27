@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouSurfaceCard
 import android.app.Dialog
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -683,6 +684,23 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         text("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.bounds())
         assertEquals(cancelBounds, cancel.bounds())
+    }
+
+    @Test
+    fun surfaceCardStacksDetailsBelow312DpEvenOnAWideScreen() {
+        var width by mutableStateOf(311.dp)
+        compose.setOkouContent {
+            OkouSurfaceCard(Modifier.width(width)) {
+                SettingsDetailRow("Total", "42")
+                SettingsDetailRow("Remaining", "20")
+            }
+        }
+        fun bounds(label: String) = compose.onNodeWithText(label, useUnmergedTree = true).bounds()
+        assertTrue(bounds("42").top >= bounds("Total").bottom)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
+        compose.runOnIdle { width = 312.dp }
+        assertEquals(bounds("Total").top, bounds("42").top)
+        assertTrue(bounds("Remaining").top >= bounds("42").bottom)
     }
 
     @Test

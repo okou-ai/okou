@@ -10,6 +10,7 @@
     <string name="for_you_enable">Aktivieren</string>
     <string name="for_you_empty">Alles erledigt</string>
     <string name="for_you_read_failed">Für dich konnte nicht geladen werden</string>
+    <string name="for_you_refresh_failed">„Für dich“ konnte nicht aktualisiert werden. Die zuletzt geladenen Karten werden angezeigt.</string>
     <string name="for_you_chat_failed">Dieser Chat konnte nicht geöffnet werden</string>
     <string name="for_you_action_failed">Die Aktion konnte nicht abgeschlossen werden</string>
     <string name="for_you_pending_action">Wiederhole die letzte Aktion, um das Ergebnis zu bestätigen</string>
