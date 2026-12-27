@@ -290,7 +290,8 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    host.conversationDebugVisibility(session.visibleConversationId != null)
+    // The first queued reply can appear before the new chat has a confirmed thread ID.
+    host.conversationDebugVisibility(session.modelVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(
