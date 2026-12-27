@@ -318,6 +318,77 @@ class AndroidPushRegistrarTest {
     }
 
     @Test
+    fun tokenCallbackWaitsForPlayDecisionRestoredSessionAndRegistration() = runTest {
+        val required = MutableStateFlow<Boolean?>(null)
+        val auth = FakePushAuthentication(AuthenticationState())
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        val (entered, release) = service.holdRegister()
+        registrar.start()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(callback.isActive)
+        assertEquals(0L, store.read().revision)
+
+        required.value = false
+        runCurrent()
+        assertTrue(callback.isActive)
+        assertTrue(service.registered.isEmpty())
+
+        auth.state.value = testPushAuthState()
+        runCurrent()
+        assertTrue(entered.isCompleted)
+        assertTrue(callback.isActive)
+        assertEquals("rotated", service.registered.single().second.fcmToken)
+        release.complete(Unit)
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        assertEquals("rotated", store.read().confirmed?.fcmToken)
+    }
+
+    @Test
+    fun tokenCallbackWaitsForTheReplacementRegistrationOnAccountSwitch() = runTest {
+        val auth = defaultAuth()
+        val (store, registrar) = createRegistrar(auth, service)
+        registrar.start()
+        runCurrent()
+        val (entered, release) = service.holdRegister()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(entered.isCompleted)
+
+        auth.state.value = testPushAuthState("user-b", "sess-b")
+        runCurrent()
+        assertEquals("user-b", service.registered.last().first.userId)
+        assertTrue(callback.isActive)
+        release.complete(Unit)
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        val confirmed = checkNotNull(store.read().confirmed)
+        assertEquals("user-b", confirmed.userId)
+        assertEquals("rotated", confirmed.fcmToken)
+    }
+
+    @Test
+    fun requiredUpdateEndsTokenCallbackWhileAuthenticationIsPending() = runTest {
+        val required = MutableStateFlow(false)
+        val auth = FakePushAuthentication(AuthenticationState())
+        val (store, registrar) = createRegistrar(auth, service, updatesRequired = required)
+        registrar.start()
+        runCurrent()
+        val callback = backgroundScope.launch { registrar.onNewToken("rotated") }
+        runCurrent()
+        assertTrue(callback.isActive)
+
+        required.value = true
+        runCurrent()
+        assertTrue(callback.isCompleted)
+        auth.state.value = testPushAuthState()
+        runCurrent()
+        assertTrue(service.registered.isEmpty())
+        assertEquals(0L, store.read().revision)
+    }
+
+    @Test
     fun requiredUpdateCancelsRegistrationAndDiscardsPendingAndNewSyncs() = runTest {
         val required = MutableStateFlow<Boolean?>(null)
         val auth = defaultAuth()

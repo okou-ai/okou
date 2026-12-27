@@ -11,12 +11,16 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -136,10 +140,24 @@ class AndroidPushRegistrar(
         requestSync(cancelInFlight = false)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun onNewToken(token: String) {
         if (token.isBlank() || updatesRequired.value == true) return
         latestToken.set(token)
-        requestSync(cancelInFlight = true, awaitAuthentication = true)?.join()
+        // FCM keeps the process alive for this callback. Wait here so restoring the session
+        // cannot cancel the wait by replacing the registration worker.
+        withTimeoutOrNull(authWaitTimeoutMillis) {
+            updatesRequired
+                .filterNotNull()
+                .mapLatest { required -> if (required) null else authentication.awaitInitialized() }
+                .first()
+        }
+        var worker = requestSync(cancelInFlight = true)
+        while (worker != null) {
+            worker.join()
+            if (!worker.isCancelled) return
+            worker = synchronized(jobLock) { syncJob?.takeIf { it.isActive } }
+        }
     }
 
     private fun cancelPendingSync(signingOut: NativeSession? = null) {
@@ -180,7 +198,7 @@ class AndroidPushRegistrar(
         if (cleared) requestSync(cancelInFlight = false)
     }
 
-    private fun requestSync(cancelInFlight: Boolean, awaitAuthentication: Boolean = false): Job? {
+    private fun requestSync(cancelInFlight: Boolean): Job? {
         val previous: Job?
         val active: Job
         synchronized(jobLock) {
@@ -192,7 +210,7 @@ class AndroidPushRegistrar(
             }
             resyncRequested = false
             previous = current
-            active = createSyncLoop(awaitAuthentication)
+            active = createSyncLoop()
             syncJob = active
             active.start()
         }
@@ -200,16 +218,11 @@ class AndroidPushRegistrar(
         return active
     }
 
-    private fun createSyncLoop(awaitAuthentication: Boolean): Job {
+    private fun createSyncLoop(): Job {
         lateinit var launched: Job
         launched =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    if (awaitAuthentication) {
-                        withTimeoutOrNull(authWaitTimeoutMillis) {
-                            authentication.awaitInitialized()
-                        }
-                    }
                     while (true) {
                         syncNow()
                         val repeat =
