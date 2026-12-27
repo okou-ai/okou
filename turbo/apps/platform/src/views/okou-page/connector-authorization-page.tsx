@@ -73,7 +73,7 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
         </p>
         <p>{adding ? account.displayName : account.connectionId}</p>
         {scopes.length > 0 && (
-          <ul className="max-h-40 overflow-y-auto text-xs text-muted-foreground">
+          <ul className="text-xs text-muted-foreground">
             {scopes.map((scope) => {
               return <li key={scope}>{scope}</li>;
             })}
