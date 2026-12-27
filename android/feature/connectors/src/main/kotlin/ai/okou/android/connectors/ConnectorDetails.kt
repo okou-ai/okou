@@ -51,6 +51,7 @@ import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberSingleChoiceSharingDraft
+import ai.okou.android.restoreDetailFocusAfterModal
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
@@ -90,7 +91,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -355,16 +355,6 @@ fun ConnectorDetails(
         restoreMoreFocus = false
         if (showsMoreCustom) moreFocus.restoreFocusIfKeyboard(inputMode)
     }
-    LaunchedWhenInteractive(
-        restoreAddFocus,
-        panel,
-        showsAddAccount,
-        canModify,
-        enabled = restoreAddFocus && panel == null && LocalWindowInfo.current.isWindowFocused,
-    ) {
-        restoreAddFocus = false
-        if (showsAddAccount && canModify) addFocus.restoreFocusIfKeyboard(inputMode)
-    }
     LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
         if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
             if (!busy) model.dismissAction()
@@ -471,7 +461,17 @@ fun ConnectorDetails(
     if (paneSnackbar != null && entry != null) {
         PaneReadFeedback(paneSnackbar, announcements, serviceNotices, policyFailureErrors)
     }
-    Column(Modifier.fillMaxSize().pageGround(MaterialTheme.colorScheme.background)) {
+    Column(
+        Modifier.fillMaxSize()
+            .pageGround(MaterialTheme.colorScheme.background)
+            .restoreDetailFocusAfterModal(
+                pending = restoreAddFocus,
+                target = addFocus.takeIf { panel == null && showsAddAccount },
+                targetEnabled = canModify,
+            ) {
+                restoreAddFocus = false
+            },
+    ) {
         if (!wide && onBack != null) {
             WorkspaceDetailTopBar(
                 title = stringResource(R.string.connector_title),

@@ -6,7 +6,6 @@ import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalListPaneFocus
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -57,7 +56,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
-import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.restoreDetailFocusAfterModal
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workspaceDetailHorizontalInset
@@ -99,8 +98,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -144,7 +141,6 @@ fun ComputerDetailHost(
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -262,33 +258,15 @@ fun ComputerDetailHost(
                 hasUpdate &&
                 !updating
         val canFocusSharing = device != null && device.canShare && device.sharing != null
-        val canFocusAccess =
-            restoreFocus == DetailFocusTarget.Access &&
-                device?.controlPolicy(now) != null &&
-                LocalListPaneFocus.current?.value != true
         val policyPending = device != null && device.id in displayedState.pendingPolicyDeviceIds
-        val waitingForAccess = canFocusAccess && policyPending
-        LaunchedWhenInteractive(
-            restoreFocus,
-            canFocusUpdate,
-            canFocusSharing,
-            canFocusAccess,
-            enabled =
-                restoreFocus != null &&
-                    !modalVisible &&
-                    !waitingForAccess &&
-                    LocalWindowInfo.current.isWindowFocused,
-        ) {
-            val target = restoreFocus ?: return@LaunchedWhenInteractive
-            val requester =
-                when (target) {
-                    DetailFocusTarget.Update -> updateFocus.takeIf { canFocusUpdate }
-                    DetailFocusTarget.Sharing -> sharingFocus.takeIf { canFocusSharing }
-                    DetailFocusTarget.Access -> accessFocus.takeIf { canFocusAccess }
-                }
-            requester?.restoreFocusIfKeyboard(inputMode)
-            restoreFocus = null
-        }
+        val returnTarget =
+            when (restoreFocus) {
+                DetailFocusTarget.Update -> updateFocus.takeIf { canFocusUpdate }
+                DetailFocusTarget.Sharing -> sharingFocus.takeIf { canFocusSharing }
+                DetailFocusTarget.Access ->
+                    accessFocus.takeIf { device?.controlPolicy(now) != null }
+                null -> null
+            }
 
         val refreshNotices =
             listOfNotNull(
@@ -337,9 +315,12 @@ fun ComputerDetailHost(
         // in the bar's menu.
         val ground = LocalOkouColors.current.groupedBackground
         Column(
-            modifier.fillMaxSize().pageGround(ground).onFocusChanged {
-                // A keyboard user may move on while the policy write disables the access row.
-                if (waitingForAccess && it.hasFocus) restoreFocus = null
+            modifier.fillMaxSize().pageGround(ground).restoreDetailFocusAfterModal(
+                pending = restoreFocus != null && !modalVisible,
+                target = returnTarget,
+                targetEnabled = restoreFocus != DetailFocusTarget.Access || !policyPending,
+            ) {
+                restoreFocus = null
             },
         ) {
             WorkspaceDetailTopBar(

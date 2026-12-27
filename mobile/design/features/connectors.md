@@ -333,6 +333,9 @@ cancel, or exit.
     directly. Preserve step breaks and inline emphasis. Only absolute HTTP(S)
     links without credentials open via
     [External links](../shared/layout-and-navigation.md#external-links).
+  - If the authorization panel closes while account verification continues,
+    return keyboard focus to `Connect` or `Add account` when it becomes
+    available again, unless the user has moved to another control.
   - Browser OAuth uses Chrome Custom Tabs and dismisses the Custom Tab on
     verified App Link (or custom-scheme) return.
   - Surface failures (including browser launch failures and specific MCP
@@ -420,6 +423,9 @@ closing and reopening a modal:
   preset chips, exclusions, concurrent readbacks), and Firewall Permissions
   read-only vs. editable modes, `Ask every time` default, category batch menus,
   `Reset`, exit/discard state, Back while saving, and `320dp` / `200%` wrapping.
+- On Android, close the panel during a pending account check. Verify that
+  focus returns when the action becomes available and stays in Search if
+  the user has moved there.
 - On iOS: verify Settings → Connections → `Connectors` (`Connected` /
   `Discover`, `Needs attention` split, `36pt` short category chips, direct `+`
   connect vs. card detail), Composer `+` → `Connectors` sheet (built-in +

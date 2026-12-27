@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
@@ -55,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -89,6 +91,27 @@ fun rememberModalOpener(
         pending = true
         open()
     }
+}
+
+/** Wait for a disabled detail action, yielding if it disappears or focus moves to either pane. */
+@Composable
+fun Modifier.restoreDetailFocusAfterModal(
+    pending: Boolean,
+    target: FocusRequester?,
+    targetEnabled: Boolean,
+    onConsumed: () -> Unit,
+): Modifier {
+    if (!pending) return this
+    val input = LocalInputModeManager.current
+    val requester = if (LocalListPaneFocus.current?.value == true) null else target
+    LaunchedWhenInteractive(
+        requester,
+        enabled = requester == null || (targetEnabled && LocalWindowInfo.current.isWindowFocused),
+    ) {
+        requester?.restoreFocusIfKeyboard(input)
+        onConsumed()
+    }
+    return onFocusChanged { if (!targetEnabled && it.hasFocus) onConsumed() }
 }
 
 /**
