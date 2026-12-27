@@ -5,6 +5,8 @@ import android.provider.Settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -42,6 +44,30 @@ class OkouOutlinedTextFieldTest {
     private val wrappedError =
         "This validation error is long enough to wrap across multiple supporting lines inside " +
             "the shared outlined text field."
+
+    @Test
+    fun bodyAndFieldSelectionUseTheWorkspaceAccentAcrossAppearanceChanges() {
+        val dark = mutableStateOf(false)
+        lateinit var body: TextSelectionColors
+        lateinit var field: TextSelectionColors
+        compose.setContent {
+            OkouTheme(dark = dark.value, palette = OkouColorPalette.CITRUS_SPARK) {
+                body = LocalTextSelectionColors.current
+                field = OkouTextFieldDefaults.colors().textSelectionColors
+            }
+        }
+
+        fun assertSelection(alpha: Float) = compose.runOnIdle {
+            val accent = resolvePalette(OkouColorPalette.CITRUS_SPARK, dark.value).primary
+            assertEquals(accent, body.handleColor)
+            assertEquals(accent.copy(alpha = alpha), body.backgroundColor)
+            assertEquals(body, field)
+        }
+
+        assertSelection(0.40f)
+        compose.runOnIdle { dark.value = true }
+        assertSelection(0.16f)
+    }
 
     @Test
     fun okouOutlinedTextFieldsCompensateLabelAndSupportingHeightAcrossFontScales() {

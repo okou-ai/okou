@@ -22,6 +22,7 @@ import android.os.Build
 import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -239,6 +240,7 @@ fun OkouTheme(
                 LocalOkouPalette provides palette,
                 LocalOkouColors provides okou,
                 LocalContentColor provides colors.onSurface,
+                LocalTextSelectionColors provides okou.textSelection,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
                 LocalOkouAnimationClock provides animationClock,
             ) {

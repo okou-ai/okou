@@ -147,6 +147,10 @@ roles and constructs the Material `ColorScheme`:
   covers both the label and the menu background. If that 10% layer over
   `surfaceContainer` would put the accent below 4.5:1, use Web `brand-text-hover`
   throughout the interaction. Keep tonal labels and standalone keyboard outlines neutral.
+- `OkouTheme` provides the same `LocalTextSelectionColors` to text, fields and inline
+  references. The handles use `primary`. The highlight keeps Material's 40% opacity in
+  light mode and uses 16% in dark mode so selected text stays readable over the
+  field fill on a dialog.
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press

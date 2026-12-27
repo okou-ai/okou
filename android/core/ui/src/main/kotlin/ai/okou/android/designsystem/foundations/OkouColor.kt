@@ -1,6 +1,7 @@
 package ai.okou.android.designsystem.foundations
 
 import ai.okou.android.OkouColorPalette
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -127,6 +128,13 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
 
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
+
+    /** Material's 40% highlight obscures selected text on dark fields, especially in dialogs. */
+    val textSelection =
+        TextSelectionColors(
+            handleColor = scheme.primary,
+            backgroundColor = scheme.primary.copy(alpha = if (dark) 0.16f else 0.40f),
+        )
 
     /** Text buttons tint their own ripple. Menu actions share the whole row's neutral ripple. */
     val textAction: Color = actionTextColor(scheme.primary)

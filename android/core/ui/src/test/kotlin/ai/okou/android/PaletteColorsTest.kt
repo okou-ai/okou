@@ -60,6 +60,40 @@ class PaletteColorsTest {
                     assertEquals(okou.tokens.background, colors.onPrimary)
                     assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
                     check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
+                    val highlight = okou.textSelection.backgroundColor
+                    for (ground in
+                        listOf(
+                            colors.surface,
+                            colors.surfaceContainerLow,
+                            colors.surfaceContainerHigh,
+                            colors.surfaceContainer,
+                        )) {
+                        check(
+                            "selected text on $ground",
+                            colors.onSurface,
+                            highlight.compositeOver(ground),
+                            4.5f,
+                        )
+                        val field = okou.fieldFill.compositeOver(ground)
+                        check(
+                            "selected input on $ground",
+                            colors.onSurface,
+                            highlight.compositeOver(field),
+                            4.5f,
+                        )
+                    }
+                    check(
+                        "selected composer text",
+                        colors.onSurface,
+                        highlight.compositeOver(okou.composerFill),
+                        4.5f,
+                    )
+                    check(
+                        "selected reference",
+                        colors.onPrimaryContainer,
+                        highlight.compositeOver(colors.primaryContainer),
+                        4.5f,
+                    )
                     check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
                     val actionRipple = okou.primaryActionRipple.copy(alpha = 0.10f)
                     check(
