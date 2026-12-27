@@ -178,7 +178,7 @@ export function GmailEnableCard({
 }) {
   const selected = useGet(gmailEnableTarget$);
   const google = useGoogleRemediation();
-  return google && selected === automationId ? (
+  return google && selected?.automationId === automationId ? (
     <EnableGmailTrigger automationId={automationId} />
   ) : null;
 }

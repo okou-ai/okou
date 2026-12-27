@@ -9,7 +9,6 @@ import { workflowAutomationsContract } from "@okouai/api-contracts/client/workfl
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
-import { resetSignal } from "../utils.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
   connectBuiltinConnectorOAuthAuthCode$,
@@ -42,13 +41,15 @@ export interface GmailSelection {
   readonly oauth: ReturnType<typeof oauthDetails>;
 }
 
-const target$ = state<string | null>(null);
+const target$ = state<{ readonly automationId: string } | null>(null);
 export const gmailEnableTarget$ = computed((get) => {
   return get(target$);
 });
 export const selectGmailEnable$ = command(({ set }, id: string | null) => {
-  set(enableGmailTrigger.reset$);
-  set(target$, id);
+  if (id !== null) {
+    set(enableGmailTrigger.open$);
+  }
+  set(target$, id === null ? null : { automationId: id });
 });
 
 export interface GmailOptions {
@@ -82,12 +83,9 @@ function mailboxForm() {
     return { mailboxes, oauth };
   });
   const selectedId$ = state<string | null>(null);
-  const resetAuthorization$ = resetSignal();
-  const authorize$ = gmailAuthorization(resetAuthorization$);
   return {
     options$,
-    reset$: command(({ set }) => {
-      set(resetAuthorization$);
+    open$: command(({ set }) => {
       set(selectedId$, null);
       set(reload$, (n) => {
         return n + 1;
@@ -99,53 +97,49 @@ function mailboxForm() {
     selectMailbox$: command(({ set }, id: string) => {
       set(selectedId$, id);
     }),
-    authorize$,
   };
 }
 
 export const newGmailTrigger = mailboxForm();
 export const enableGmailTrigger = mailboxForm();
 
-export function gmailAuthorization(reset$ = resetSignal()) {
-  return command(
-    async (
-      { set },
-      selection: GmailSelection,
-      page: AbortSignal,
-    ): Promise<GmailTriggerQuery | null> => {
-      const { mailbox, oauth } = selection;
-      if (mailbox?.action === "use") {
-        return { gmailSourceId: mailbox.id, gmailConnectionId: mailbox.id };
-      }
-      if (!oauth) {
-        return null;
-      }
-      const signal = set(reset$, page);
-      const connected = await set(
-        connectBuiltinConnectorOAuthAuthCode$,
-        {
-          connectorSlug: "gmail",
-          method: oauth.method,
-          options: {
-            connectorIcon: oauth.connectorIcon,
-            connectorLabel: oauth.connectorLabel,
-            account:
-              mailbox?.action === "reconnect"
-                ? { intent: "reconnect", connectionId: mailbox.id }
-                : { intent: "add" },
-          },
+export const authorizeGmail$ = command(
+  async (
+    { set },
+    selection: GmailSelection,
+    signal: AbortSignal,
+  ): Promise<GmailTriggerQuery | null> => {
+    const { mailbox, oauth } = selection;
+    if (mailbox?.action === "use") {
+      return { gmailSourceId: mailbox.id, gmailConnectionId: mailbox.id };
+    }
+    if (!oauth) {
+      return null;
+    }
+    const connected = await set(
+      connectBuiltinConnectorOAuthAuthCode$,
+      {
+        connectorSlug: "gmail",
+        method: oauth.method,
+        options: {
+          connectorIcon: oauth.connectorIcon,
+          connectorLabel: oauth.connectorLabel,
+          account:
+            mailbox?.action === "reconnect"
+              ? { intent: "reconnect", connectionId: mailbox.id }
+              : { intent: "add" },
         },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!connected) {
-        return null;
-      }
-      connected.attemptSignal.throwIfAborted();
-      return {
-        gmailSourceId: mailbox?.id,
-        gmailConnectionId: connected.connectionId,
-      };
-    },
-  );
-}
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!connected) {
+      return null;
+    }
+    connected.attemptSignal.throwIfAborted();
+    return {
+      gmailSourceId: mailbox?.id,
+      gmailConnectionId: connected.connectionId,
+    };
+  },
+);

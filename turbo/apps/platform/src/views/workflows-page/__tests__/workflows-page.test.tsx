@@ -417,9 +417,8 @@ function openReviewedAutomations(base: string) {
   });
 }
 
-test("enabling a Gmail trigger keeps its inbox separate from new rules and resets on cancel", async () => {
-  const { sales, base } = directory();
-  const mail: WorkflowAutomationSummary = {
+function disabledGmailRule(): WorkflowAutomationSummary {
+  return {
     ...weekday(),
     kind: "event",
     enabled: false,
@@ -428,12 +427,22 @@ test("enabling a Gmail trigger keeps its inbox separate from new rules and reset
     schedule: null,
     scheduleSummary: null,
   };
+}
+
+test("Gmail forms keep independent inboxes and refresh only when opened", async () => {
+  const { sales, base } = directory();
+  const mail = disabledGmailRule();
   sales.automations = [mail];
   const first = crypto.randomUUID(),
     second = crypto.randomUUID();
+  let available = true;
+  const failure = "Gmail inboxes are unavailable";
   context.mocks.api(
     workflowAutomationsContract.gmailMailboxes,
     ({ respond }) => {
+      if (!available) {
+        return respond(403, { error: { code: "FORBIDDEN", message: failure } });
+      }
       return respond(200, {
         mailboxes: [
           { id: first, email: "personal@example.com", action: "use" },
@@ -468,6 +477,7 @@ test("enabling a Gmail trigger keeps its inbox separate from new rules and reset
   expect(add).toBeDisabled();
   click(work);
   expect(add).toBeEnabled();
+  available = false;
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
@@ -480,10 +490,12 @@ test("enabling a Gmail trigger keeps its inbox separate from new rules and reset
     expect(choice).not.toBeInTheDocument();
   });
 
+  available = true;
   await chooseAutomation("Email", "Gmail new message");
   await expect(
     screen.findByLabelText("work@example.com"),
   ).resolves.not.toBeChecked();
+  expect(screen.queryAllByText(failure)).toHaveLength(0);
   await userEvent.keyboard("{Escape}");
 
   click(
@@ -553,8 +565,7 @@ test("a late inbox response from a closed Gmail rule leaves the next choice inta
   expect(add).toBeEnabled();
 });
 
-async function startGmailAuthorization(scenario: "add" | "reconnect") {
-  const { sales, base } = directory();
+function mockGmailAuthorization(scenario: "add" | "reconnect") {
   const connectionId = crypto.randomUUID();
   const reconnect = scenario === "reconnect";
   const sourceId = reconnect ? connectionId : crypto.randomUUID();
@@ -564,10 +575,12 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
   const opened = context.mocks.browser.open(popup);
   const attempt = crypto.randomUUID();
   const completions = mockOAuthCompletions(context);
+  const connected = context.mocks.deferred<void>();
   context.mocks.api(
     connectorAccountsContract.connection,
     ({ params, respond }) => {
       expect(params.connectionId).toBe(connectionId);
+      connected.resolve();
       return respond(
         200,
         connectorAccountFixture(
@@ -612,6 +625,25 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
       return respond(200, { authorizationUrl, oauthAttemptId: attempt });
     },
   );
+  return {
+    popup,
+    opened,
+    authorizationUrl,
+    connectionId,
+    sourceId,
+    async complete() {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+      await connected.promise;
+    },
+  };
+}
+
+async function startGmailAuthorization(scenario: "add" | "reconnect") {
+  const { sales, base } = directory();
+  const oauth = mockGmailAuthorization(scenario);
   const calls: unknown[] = [];
   context.mocks.api(
     workflowAutomationsContract.create,
@@ -637,22 +669,73 @@ async function startGmailAuthorization(scenario: "add" | "reconnect") {
   await fill(await screen.findByLabelText("From contains"), "@acme.com");
   await screen.findByText("work@example.com");
   const authorize = await findAction("button", "Allow and continue");
-  expect(opened.calls).toHaveLength(0);
+  expect(oauth.opened.calls).toHaveLength(0);
   click(authorize);
   await waitFor(() => {
-    return expect(popup.location.href).toBe(authorizationUrl);
+    return expect(oauth.popup.location.href).toBe(oauth.authorizationUrl);
   });
   expect(calls).toStrictEqual([]);
-  return {
-    calls,
-    authorize,
-    popup,
-    completions,
-    attempt,
-    connectionId,
-    sourceId,
-  };
+  return { ...oauth, calls, authorize };
 }
+
+test("closing a Gmail rule leaves OAuth open without submitting a reopened rule", async () => {
+  const { calls, popup, complete } = await startGmailAuthorization("add");
+  await userEvent.keyboard("{Escape}");
+  expect(popup.closed).toBeFalsy();
+  await chooseAutomation("Email", "Gmail new message");
+  const authorize = await findAction("button", "Allow and continue");
+  expect(authorize).toBeDisabled();
+  await complete();
+  await waitFor(() => {
+    expect(authorize).toBeEnabled();
+  });
+  expect(screen.getByLabelText("From contains")).toHaveValue("");
+  expect(calls).toStrictEqual([]);
+});
+
+test("reopening the same Gmail rule requires a new enable confirmation after OAuth", async () => {
+  const { sales, base } = directory();
+  const mail = disabledGmailRule();
+  sales.automations = [mail];
+  const oauth = mockGmailAuthorization("add");
+  const other = crypto.randomUUID();
+  const inboxes: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.enable,
+    ({ query, respond }) => {
+      inboxes.push(query);
+      mail.enabled = true;
+      return respond(200, mail);
+    },
+  );
+  await openReviewedAutomations(base);
+  const toggle = await screen.findByRole("switch", {
+    name: "Enable Gmail new message",
+  });
+  click(toggle);
+  click(await findAction("button", "Allow and continue"));
+  await waitFor(() => {
+    expect(oauth.popup.location.href).toBe(oauth.authorizationUrl);
+  });
+  click(await findAction("button", "Cancel"));
+  expect(oauth.popup.closed).toBeFalsy();
+  context.mocks.api(
+    workflowAutomationsContract.gmailMailboxes,
+    ({ respond }) => {
+      return respond(200, {
+        mailboxes: [{ id: other, email: "other@example.com", action: "use" }],
+      });
+    },
+  );
+  click(toggle);
+  await screen.findByText("other@example.com");
+  await oauth.complete();
+  await userEvent.click(await findAction("button", "Enable for this inbox"));
+  await screen.findByRole("switch", { name: "Disable Gmail new message" });
+  expect(inboxes).toStrictEqual([
+    { gmailSourceId: other, gmailConnectionId: other },
+  ]);
+});
 
 test("cancelling Gmail authorization keeps the rule editable without creating it", async () => {
   const { calls, authorize, popup } = await startGmailAuthorization("add");
@@ -666,10 +749,9 @@ test("cancelling Gmail authorization keeps the rule editable without creating it
 test.each(["add", "reconnect"] as const)(
   "Gmail rule keeps the filter and only submits after OAuth (%s)",
   async (scenario) => {
-    const { calls, completions, attempt, connectionId, sourceId } =
+    const { calls, complete, connectionId, sourceId } =
       await startGmailAuthorization(scenario);
-    completions.set(attempt, connectionId);
-    context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+    await complete();
     await screen.findByRole("group", { name: "Gmail new message" });
     expect(calls).toStrictEqual([
       {

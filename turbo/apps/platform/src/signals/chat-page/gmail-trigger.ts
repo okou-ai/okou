@@ -6,7 +6,7 @@ import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
-  gmailAuthorization,
+  authorizeGmail$,
   gmailOAuth$,
   type GmailSelection,
 } from "../workflows-page/gmail-trigger.ts";
@@ -94,7 +94,6 @@ function createGmailTriggerSignals(
   const { threadId, sourceEventId, originalUrl: sourceUrl, id } = card;
   const params = { threadId, sourceEventId };
   const receipt = createCardReceipt(threadId, id, receipts$);
-  const authorize$ = gmailAuthorization();
   const busy$ = state(false);
   const selectedId$ = state<string | null>(null);
   const created$ = state<GmailTriggerSummary | null>(null);
@@ -127,7 +126,7 @@ function createGmailTriggerSignals(
           if (!selection) {
             return;
           }
-          const choice = await set(authorize$, selection, signal);
+          const choice = await set(authorizeGmail$, selection, signal);
           signal.throwIfAborted();
           if (!choice?.gmailConnectionId || get(receipt.status$)) {
             return;
