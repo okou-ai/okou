@@ -51,12 +51,16 @@ export async function exchangeGitHubCode(
   clientSecret: string,
   code: string,
   redirectUri?: string,
+  codeVerifier?: string,
 ): Promise<{ accessToken: string; scopes: string[] }> {
   const body = new URLSearchParams({
     client_id: clientId,
     client_secret: clientSecret,
     code,
   });
+  if (codeVerifier) {
+    body.set("code_verifier", codeVerifier);
+  }
   if (redirectUri) {
     body.set("redirect_uri", redirectUri);
   }

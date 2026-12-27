@@ -29,6 +29,7 @@ export const googleContactsProvider: AuthCodeConnectorAuthProvider<"google-conta
           clientSecret,
           args.code,
           args.redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

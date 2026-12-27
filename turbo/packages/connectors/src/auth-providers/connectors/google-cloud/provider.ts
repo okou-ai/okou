@@ -33,6 +33,7 @@ export const googleCloudProvider: AuthCodeConnectorAuthProvider<"google-cloud"> 
           clientSecret,
           code,
           redirectUri,
+          args.codeVerifier,
         );
         return {
           outputs: {

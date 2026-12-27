@@ -1,3 +1,4 @@
+import { isConnectorOAuthTelemetryUrl } from "../connector-oauth-telemetry";
 import { describe, expect, it } from "vitest";
 import {
   containsCredentialPathUrl,
@@ -30,5 +31,21 @@ describe("outbound telemetry", () => {
     expect(
       isCredentialPathUrl("https://dashboard.stripe.com/stripecli/auth"),
     ).toBeFalsy();
+  });
+});
+
+describe("Connector OAuth telemetry", () => {
+  it("excludes return tickets, SDK proofs and callback grants while retaining ordinary account reads", () => {
+    for (const url of [
+      "/api/connector-oauth/returns",
+      "https://api.okou.ai/api/connector-oauth/%63omplete/",
+      "/api/connectors/automatic/callback?code=private",
+      "/api/custom-connectors/oauth2/callback",
+      "/api/connectors/github/callback",
+      "/connectors/oauth/return#ticket=private",
+    ]) {
+      expect(isConnectorOAuthTelemetryUrl(url)).toBeTruthy();
+    }
+    expect(isConnectorOAuthTelemetryUrl("/api/connector-accounts")).toBeFalsy();
   });
 });

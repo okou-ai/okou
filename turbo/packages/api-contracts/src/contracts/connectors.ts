@@ -1,3 +1,4 @@
+import { connectorOAuthBindingRequestSchema } from "./connector-oauth-completion";
 import { contentBundleDownloadSchema } from "./content-bundle";
 import { customConnectorSlugSchema } from "../validators/custom-connectors";
 import {
@@ -74,6 +75,7 @@ export const builtinConnectorOauthStartContract = c.router({
       nativeAppAuthorization: connectorNativePlatformSchema.optional(),
       nativeAppClientId: string().optional(),
       account: connectorAccountMutationIntentSchema,
+      completion: connectorOAuthBindingRequestSchema.optional(),
     }),
     responses: {
       200: builtinConnectorOauthStartResponseSchema,
@@ -98,6 +100,7 @@ export const builtinConnectorAutomaticContract = c.router({
       authMethod: connectorAuthMethodIdSchema,
       account: connectorAccountMutationIntentSchema,
       nativeCallback: connectorNativeCallbackSchema.optional(),
+      completion: connectorOAuthBindingRequestSchema.optional(),
     }),
     responses: {
       200: builtinConnectorAutomaticResponseSchema,
@@ -140,6 +143,7 @@ export const builtinConnectorOpenIdStartContract = c.router({
       authMethod: connectorAuthMethodIdSchema,
       account: connectorAccountMutationIntentSchema,
       nativeCallback: connectorNativeCallbackSchema.optional(),
+      completion: connectorOAuthBindingRequestSchema.optional(),
     }),
     responses: {
       200: builtinConnectorOauthStartResponseSchema,

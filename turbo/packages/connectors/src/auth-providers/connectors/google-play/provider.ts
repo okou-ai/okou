@@ -32,6 +32,7 @@ export const googlePlayProvider: AuthCodeConnectorAuthProvider<"google-play"> =
           clientSecret,
           args.code,
           args.redirectUri,
+          args.codeVerifier,
         );
         const grantedScopes = new Set(result.scopes);
         if (!grantedScopes.has(ANDROID_PUBLISHER_SCOPE)) {

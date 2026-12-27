@@ -740,16 +740,16 @@
 },
 {
   "operations": [
-    {"method":"POST","path":"/api/connectors/:connectorSlug/automatic/start","pathParams":1,"body":12},
-    {"method":"GET","path":"/api/connectors/:connectorSlug/callback","pathParams":1,"query":15},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/external-code/sessions","pathParams":1,"body":16},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/external-code/sessions/:sessionId/complete","pathParams":17,"body":19},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/manual-grant","pathParams":1,"body":21},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/no-auth","pathParams":1,"body":16},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/device/sessions","pathParams":1,"body":22},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/device/sessions/:sessionId/poll","pathParams":17,"body":23},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/start","pathParams":1,"body":26},
-    {"method":"POST","path":"/api/connectors/:connectorSlug/openid/start","pathParams":1,"body":12},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/automatic/start","pathParams":1,"body":18},
+    {"method":"GET","path":"/api/connectors/:connectorSlug/callback","pathParams":1,"query":21},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/external-code/sessions","pathParams":1,"body":22},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/external-code/sessions/:sessionId/complete","pathParams":23,"body":25},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/manual-grant","pathParams":1,"body":27},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/no-auth","pathParams":1,"body":22},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/device/sessions","pathParams":1,"body":28},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/device/sessions/:sessionId/poll","pathParams":23,"body":29},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/oauth/start","pathParams":1,"body":32},
+    {"method":"POST","path":"/api/connectors/:connectorSlug/openid/start","pathParams":1,"body":18},
     {"method":"GET","path":"/api/connectors/connected"}
   ],
   "rules": [
@@ -765,29 +765,35 @@
     {"additionalProperties":3,"properties":{"intent":7,"connectionId":8},"required":["intent","connectionId"],"types":["object"]},
     {"oneOf":[6,9]},
     {"literals":["ios-https","android-https"],"types":["string"]},
-    {"properties":{"authMethod":2,"account":10,"nativeCallback":11},"required":["authMethod","account"],"types":["object"]},
+    {"literals":["web"],"types":["string"]},
+    {"additionalProperties":3,"properties":{"mode":12},"required":["mode"],"types":["object"]},
+    {"literals":["native"],"types":["string"]},
+    {"pattern":"^[0-9a-f]{64}$","types":["string"]},
+    {"additionalProperties":3,"properties":{"mode":14,"proofHash":15},"required":["mode","proofHash"],"types":["object"]},
+    {"oneOf":[13,16]},
+    {"properties":{"authMethod":2,"account":10,"nativeCallback":11,"completion":17},"required":["authMethod","account"],"types":["object"]},
     {"types":["string"]},
     {"literals":["json"],"types":["string"]},
-    {"additionalProperties":13,"properties":{"code":13,"auth_code":13,"state":13,"realmId":13,"error":13,"error_description":13,"responseMode":14,"openid.mode":13,"openid.ns":13,"openid.op_endpoint":13,"openid.claimed_id":13,"openid.identity":13,"openid.return_to":13,"openid.response_nonce":13,"openid.assoc_handle":13,"openid.signed":13,"openid.sig":13,"openid.realm":13},"types":["object"]},
+    {"additionalProperties":19,"properties":{"code":19,"auth_code":19,"state":19,"realmId":19,"error":19,"error_description":19,"responseMode":20,"openid.mode":19,"openid.ns":19,"openid.op_endpoint":19,"openid.claimed_id":19,"openid.identity":19,"openid.return_to":19,"openid.response_nonce":19,"openid.assoc_handle":19,"openid.signed":19,"openid.sig":19,"openid.realm":19},"types":["object"]},
     {"properties":{"authMethod":2,"account":10},"required":["authMethod","account"],"types":["object"]},
     {"properties":{"connectorSlug":0,"sessionId":8},"required":["connectorSlug","sessionId"],"types":["object"]},
     {"maxLength":4096,"minLength":1,"trim":true,"types":["string"]},
-    {"properties":{"sessionToken":13,"code":18},"required":["sessionToken","code"],"types":["object"]},
-    {"additionalProperties":13,"propertyNames":13,"types":["object"]},
-    {"properties":{"authMethod":2,"account":10,"values":20},"required":["authMethod","account","values"],"types":["object"]},
-    {"properties":{"authMethod":2,"account":10,"options":20},"required":["authMethod","account"],"types":["object"]},
-    {"properties":{"sessionToken":13},"required":["sessionToken"],"types":["object"]},
+    {"properties":{"sessionToken":19,"code":24},"required":["sessionToken","code"],"types":["object"]},
+    {"additionalProperties":19,"propertyNames":19,"types":["object"]},
+    {"properties":{"authMethod":2,"account":10,"values":26},"required":["authMethod","account","values"],"types":["object"]},
+    {"properties":{"authMethod":2,"account":10,"options":26},"required":["authMethod","account"],"types":["object"]},
+    {"properties":{"sessionToken":19},"required":["sessionToken"],"types":["object"]},
     {"literals":["app"],"types":["string"]},
     {"literals":["ios","android"],"types":["string"]},
-    {"properties":{"authMethod":2,"callbackTarget":24,"nativeCallback":11,"nativeAppAuthorization":25,"nativeAppClientId":13,"account":10},"required":["authMethod","account"],"types":["object"]}
+    {"properties":{"authMethod":2,"callbackTarget":30,"nativeCallback":11,"nativeAppAuthorization":31,"nativeAppClientId":19,"account":10,"completion":17},"required":["authMethod","account"],"types":["object"]}
   ]
 },
 {
   "operations": [
     {"method":"GET","path":"/api/custom-connectors"},
     {"method":"GET","path":"/api/custom-connectors/:id","pathParams":1},
-    {"method":"POST","path":"/api/custom-connectors/:id/oauth2/start","pathParams":1,"body":9},
-    {"method":"PUT","path":"/api/custom-connectors/:id/values","pathParams":1,"body":15}
+    {"method":"POST","path":"/api/custom-connectors/:id/oauth2/start","pathParams":1,"body":15},
+    {"method":"PUT","path":"/api/custom-connectors/:id/values","pathParams":1,"body":21}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
@@ -799,13 +805,19 @@
     {"literals":["reconnect"],"types":["string"]},
     {"additionalProperties":2,"properties":{"intent":6,"connectionId":0},"required":["intent","connectionId"],"types":["object"]},
     {"oneOf":[5,7]},
-    {"additionalProperties":2,"properties":{"account":8},"required":["account"],"types":["object"]},
+    {"literals":["web"],"types":["string"]},
+    {"additionalProperties":2,"properties":{"mode":9},"required":["mode"],"types":["object"]},
+    {"literals":["native"],"types":["string"]},
+    {"pattern":"^[0-9a-f]{64}$","types":["string"]},
+    {"additionalProperties":2,"properties":{"mode":11,"proofHash":12},"required":["mode","proofHash"],"types":["object"]},
+    {"oneOf":[10,13]},
+    {"additionalProperties":2,"properties":{"account":8,"completion":14},"required":["account"],"types":["object"]},
     {"maxLength":64,"minLength":1,"types":["string"]},
     {"literals":["secret","variable"],"types":["string"]},
     {"minLength":1,"types":["string"]},
-    {"properties":{"key":10,"kind":11,"value":12},"required":["key","kind","value"],"types":["object"]},
-    {"items":13,"types":["array"]},
-    {"properties":{"values":14,"account":8},"required":["values","account"],"types":["object"]}
+    {"properties":{"key":16,"kind":17,"value":18},"required":["key","kind","value"],"types":["object"]},
+    {"items":19,"types":["array"]},
+    {"properties":{"values":20,"account":8},"required":["values","account"],"types":["object"]}
   ]
 },
 {

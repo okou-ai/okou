@@ -16,6 +16,7 @@ import {
   redactHttpUrls,
   redactSentryErrorUrls,
 } from "./lib/outbound-telemetry";
+import { isConnectorOAuthTelemetryUrl } from "./lib/connector-oauth-telemetry";
 import { isTelegramAuthTelemetryUrl } from "./lib/telegram-auth-telemetry";
 import { safeSync } from "./signals/utils";
 
@@ -65,6 +66,7 @@ function setupSentry() {
         ignoreRequestBody: (url) => {
           return (
             isDiscordOauthTelemetryUrl(url) ||
+            isConnectorOAuthTelemetryUrl(url) ||
             isTelegramAuthTelemetryUrl(url) ||
             isCredentialBearingInteraction(url)
           );
@@ -93,7 +95,9 @@ function setupSentry() {
     beforeSend: (event) => {
       const url = event.request?.url;
       if (
-        (url && isTelegramAuthTelemetryUrl(url)) ||
+        (url &&
+          (isConnectorOAuthTelemetryUrl(url) ||
+            isTelegramAuthTelemetryUrl(url))) ||
         containsCredentialPathUrl(event)
       ) {
         return null;
@@ -111,7 +115,9 @@ function setupSentry() {
         Object.values(breadcrumb.data).some((value) => {
           return (
             typeof value === "string" &&
-            (isTelegramAuthTelemetryUrl(value) || isCredentialPathUrl(value))
+            (isConnectorOAuthTelemetryUrl(value) ||
+              isTelegramAuthTelemetryUrl(value) ||
+              isCredentialPathUrl(value))
           );
         })
       ) {

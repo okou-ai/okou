@@ -26,6 +26,7 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { builtinConnectorDcrRegistrations } from "@okouai/db/schema/connector-dcr-registration";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
+import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { secrets } from "@okouai/db/schema/secret";
 import { command } from "ccstate";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -440,6 +441,7 @@ const prepareBuiltinAutomaticAuthorization$ = command(
 );
 
 interface StartBuiltinAutomaticArgs {
+  readonly completionBinding?: ConnectorOAuthBinding;
   readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
@@ -560,6 +562,7 @@ export const startBuiltinConnectorAutomatic$ = command(
     const oauthAttemptId = await set(
       insertConnectorOAuthState$,
       {
+        completionBinding: args.completionBinding,
         state,
         connectorSlug: contract.connectorSlug,
         authMethod: contract.authMethodId,
@@ -730,18 +733,8 @@ type CompletedBuiltinAutomaticOAuth =
       readonly oauthAttemptId: string;
     };
 
-export const completeBuiltinConnectorAutomatic$ = command(
-  async (
-    { set },
-    args: {
-      readonly state: string;
-      readonly code?: string;
-      readonly error?: string;
-      readonly issuer?: string;
-      readonly redirectUri: string;
-    },
-    signal: AbortSignal,
-  ): Promise<CompletedBuiltinAutomaticOAuth> => {
+const claimLegacyAutomatic$ = command(
+  async ({ set }, state: string, signal: AbortSignal) => {
     const db = set(writeDb$);
     const [candidate] = await db
       .select({
@@ -751,7 +744,7 @@ export const completeBuiltinConnectorAutomatic$ = command(
       .from(connectorOauthStates)
       .where(
         and(
-          eq(connectorOauthStates.state, args.state),
+          eq(connectorOauthStates.state, state),
           isNull(connectorOauthStates.customConnectorId),
         ),
       )
@@ -764,31 +757,88 @@ export const completeBuiltinConnectorAutomatic$ = command(
         safeJsonParse(candidate.oauthContext),
       ).success
     ) {
-      return { kind: "error", reason: "invalid-state" };
+      return null;
     }
     const claimed = await set(
       claimBuiltinConnectorOAuthState$,
       {
-        state: args.state,
+        state,
         connectorSlug: candidate.connectorSlug,
       },
       signal,
     );
     if (claimed.kind !== "usable") {
+      return null;
+    }
+    return claimed.state;
+  },
+);
+
+function automaticReturnContext(
+  stored: StoredBuiltinOAuthState,
+  redirectUri: string,
+) {
+  const parsed = builtinAutomaticContextSchema.safeParse(
+    stored.oauthContext === null ? null : safeJsonParse(stored.oauthContext),
+  );
+  if (
+    !parsed.success ||
+    parsed.data.connectorSlug !== stored.connectorSlug ||
+    parsed.data.authMethodId !== stored.authMethod ||
+    !stored.codeVerifier ||
+    stored.redirectUri !== redirectUri
+  ) {
+    return null;
+  }
+  return { context: parsed.data, codeVerifier: stored.codeVerifier };
+}
+
+function automaticIssuerMatches(
+  context: zInfer<typeof builtinAutomaticContextSchema>,
+  issuer: string | undefined,
+) {
+  const validation = safeSync(() => {
+    validateMcpAutomaticOAuthCallbackIssuer(context, issuer);
+  });
+  if ("ok" in validation) {
+    return true;
+  }
+  if (!(validation.error instanceof IssuerMismatchError)) {
+    throw validation.error;
+  }
+  return false;
+}
+
+export function validBoundAutomaticReturn(
+  stored: StoredBuiltinOAuthState,
+  redirectUri: string,
+  issuer: string | undefined,
+) {
+  const checked = automaticReturnContext(stored, redirectUri);
+  return !!checked && automaticIssuerMatches(checked.context, issuer);
+}
+
+export const completeBuiltinConnectorAutomatic$ = command(
+  async (
+    { set },
+    args: {
+      readonly state: string;
+      readonly code?: string;
+      readonly error?: string;
+      readonly issuer?: string;
+      readonly boundState?: StoredBuiltinOAuthState;
+      readonly redirectUri: string;
+    },
+    signal: AbortSignal,
+  ): Promise<CompletedBuiltinAutomaticOAuth> => {
+    const stored =
+      args.boundState ?? (await set(claimLegacyAutomatic$, args.state, signal));
+    if (!stored) {
       return { kind: "error", reason: "invalid-state" };
     }
-    const stored = claimed.state;
     const nativeAppReturn = connectorHttpsReturn(stored);
-    const parsed = builtinAutomaticContextSchema.safeParse(
-      stored.oauthContext === null ? null : safeJsonParse(stored.oauthContext),
-    );
-    if (
-      !parsed.success ||
-      parsed.data.connectorSlug !== stored.connectorSlug ||
-      parsed.data.authMethodId !== stored.authMethod ||
-      stored.redirectUri !== args.redirectUri ||
-      !stored.codeVerifier
-    ) {
+    const checked = automaticReturnContext(stored, args.redirectUri);
+    if (!checked) {
       return {
         kind: "error",
         reason: "invalid-state",
@@ -796,8 +846,11 @@ export const completeBuiltinConnectorAutomatic$ = command(
         nativeAppReturn,
       };
     }
-    const context = parsed.data;
-    if (args.error || !args.code) {
+    if (
+      args.error ||
+      !args.code ||
+      !automaticIssuerMatches(checked.context, args.issuer)
+    ) {
       return {
         kind: "error",
         reason: "oauth-failed",
@@ -806,21 +859,7 @@ export const completeBuiltinConnectorAutomatic$ = command(
       };
     }
     const code = args.code;
-    const codeVerifier = stored.codeVerifier;
-    const issuerValidation = safeSync(() => {
-      validateMcpAutomaticOAuthCallbackIssuer(context, args.issuer);
-    });
-    if (!("ok" in issuerValidation)) {
-      if (!(issuerValidation.error instanceof IssuerMismatchError)) {
-        throw issuerValidation.error;
-      }
-      return {
-        kind: "error",
-        reason: "oauth-failed",
-        connectorSlug: stored.connectorSlug,
-        nativeAppReturn,
-      };
-    }
+    const { context, codeVerifier } = checked;
     // COMMIT may finish after cancellation; publish its wakeup before the
     // route observes the cancelled request.
     const contract = await set(

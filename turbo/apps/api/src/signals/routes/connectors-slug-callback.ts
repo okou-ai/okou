@@ -1,3 +1,4 @@
+import { boundConnectorRedirect$ } from "../services/connector-oauth-return.service";
 import { requestIO } from "../context/request-io";
 import { connectorSlugCallbackIosTransforms } from "@okouai/api-contracts/client-transforms/connector-slug-callback";
 import {
@@ -676,19 +677,22 @@ const completeClaimedConnectorCallback$ = command(
       readonly snapshot: ConnectorRuntimeSelection;
       readonly state: string;
       readonly grantKind: "auth-code" | "openid-auth";
+      readonly boundState?: StoredBuiltinOAuthState;
       readonly code?: string;
     },
     signal: AbortSignal,
   ): Promise<Response> => {
-    const claimedState = await set(
-      claimStoredOAuthStateForCallback$,
-      {
-        connectorSlug: args.connectorSlug,
-        origin: args.origin,
-        state: args.state,
-      },
-      signal,
-    );
+    const claimedState = args.boundState
+      ? { ok: true as const, storedState: args.boundState }
+      : await set(
+          claimStoredOAuthStateForCallback$,
+          {
+            connectorSlug: args.connectorSlug,
+            origin: args.origin,
+            state: args.state,
+          },
+          signal,
+        );
     signal.throwIfAborted();
     if (!claimedState.ok) {
       return claimedState.response;
@@ -773,6 +777,7 @@ const handleConnectorCallback$ = command(
       readonly origin: string;
       readonly snapshot: ConnectorRuntimeSelection;
       readonly grantKind: "auth-code" | "openid-auth";
+      readonly boundState?: StoredBuiltinOAuthState;
     },
     signal: AbortSignal,
   ): Promise<Response> => {
@@ -791,8 +796,8 @@ const handleConnectorCallback$ = command(
     const state = args.query.state;
     if (args.grantKind === "auth-code") {
       if (args.query.error) {
-        let storedState: StoredBuiltinOAuthState | undefined;
-        if (state) {
+        let storedState = args.boundState;
+        if (state && !storedState) {
           const claimedState = await set(
             claimStoredOAuthStateForCallback$,
             { connectorSlug: args.connectorSlug, origin: args.origin, state },
@@ -872,12 +877,20 @@ const handleConnectorCallback$ = command(
   },
 );
 
-const callbackBuiltinConnectorInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { connectorSlug } = get(
-      pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
-    );
-    const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
+const runBuiltinCallback$ = command(
+  async (
+    { get, set },
+    {
+      connectorSlug,
+      query,
+      boundState,
+    }: {
+      readonly connectorSlug: ConnectorSlug;
+      readonly query: ConnectorCallbackQuery;
+      readonly boundState?: StoredBuiltinOAuthState;
+    },
+    signal: AbortSignal,
+  ) => {
     const origin = appCallbackOrigin();
     const catalogDb = get(db$);
     const catalogPlan = connectorRuntimeSlugSelectionReadPlan({
@@ -898,6 +911,7 @@ const callbackBuiltinConnectorInner$ = command(
       {
         connectorSlug,
         query,
+        boundState,
         origin,
         snapshot,
         grantKind: hasOpenIdCallbackFields(query) ? "openid-auth" : "auth-code",
@@ -906,6 +920,45 @@ const callbackBuiltinConnectorInner$ = command(
     );
     signal.throwIfAborted();
 
+    return response;
+  },
+);
+
+export const finishBoundBuiltin$ = command(
+  async (
+    { set },
+    boundState: StoredBuiltinOAuthState,
+    query: ConnectorCallbackQuery,
+    signal: AbortSignal,
+  ) => {
+    const response = await set(
+      runBuiltinCallback$,
+      { connectorSlug: boundState.connectorSlug, query, boundState },
+      signal,
+    );
+    return callbackResultFromRedirect(response);
+  },
+);
+
+const callbackBuiltinConnectorInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { connectorSlug } = get(
+      pathParamsOf(builtinConnectorsSlugCallbackContract.callback),
+    );
+    const query = get(queryOf(builtinConnectorsSlugCallbackContract.callback));
+    const redirect = await set(
+      boundConnectorRedirect$,
+      { target: { kind: "builtin", connectorSlug }, query },
+      signal,
+    );
+    if (redirect) {
+      return redirect;
+    }
+    const response = await set(
+      runBuiltinCallback$,
+      { connectorSlug, query },
+      signal,
+    );
     if (query.responseMode !== "json") {
       const callbackResult = callbackResultFromRedirect(response);
       const resultUrl =

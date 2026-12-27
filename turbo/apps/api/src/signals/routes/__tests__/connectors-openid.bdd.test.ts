@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
   type ConnectorAccountMutationIntent,
@@ -12,6 +12,8 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
+import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
@@ -53,6 +55,7 @@ function startRequest(
   actor: ApiTestUser,
   account: ConnectorAccountMutationIntent,
   nativeCallback?: "ios-https" | "android-https",
+  proofHash?: string,
 ) {
   return setupApp({ context, routes: builtinConnectorsRoutes })(
     builtinConnectorOpenIdStartContract,
@@ -61,6 +64,7 @@ function startRequest(
     headers: signIn(actor),
     body: {
       authMethod: "openid",
+      completion: proofHash ? { mode: "native", proofHash } : undefined,
       account,
       ...(nativeCallback ? { nativeCallback } : {}),
     },
@@ -139,6 +143,70 @@ async function connectSteam(actor: ApiTestUser) {
 }
 
 describe("Steam OpenID connector", () => {
+  it("checks the bound OpenID purpose and return URL before consuming the Steam attempt", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    steamVerifies();
+    const actor = bdd.user();
+    const proof = randomBytes(32).toString("base64url");
+    const startResponse = await accept(
+      startRequest(
+        actor,
+        { intent: "add" },
+        "ios-https",
+        createHash("sha256").update(proof).digest("hex"),
+      ),
+      [200],
+    );
+    const query = steamAssertion(startResponse.body.authorizationUrl);
+    const client = setupApp({
+      context,
+      routes: connectorOAuthCompletionRoutes,
+    })(connectorOAuthCompletionContract);
+    const headers = signIn(actor);
+    await accept(
+      client.submitReturn({
+        body: {
+          target: STEAM_TARGET,
+          query: { state: query.state, code: "wrong-purpose" },
+        },
+      }),
+      [400],
+    );
+    const invalid = await accept(
+      client.submitReturn({
+        body: {
+          target: STEAM_TARGET,
+          query: { ...query, "openid.return_to": "https://other.example" },
+        },
+      }),
+      [200],
+    );
+    const body = {
+      kind: "return",
+      attemptId: startResponse.body.oauthAttemptId,
+      proof,
+    } as const;
+    await accept(
+      client.complete({
+        headers,
+        body: { ...body, ticket: invalid.body.ticket },
+      }),
+      [400],
+    );
+    const staged = await accept(
+      client.submitReturn({ body: { target: STEAM_TARGET, query } }),
+      [200],
+    );
+    const verified = await accept(
+      client.complete({
+        headers,
+        body: { ...body, ticket: staged.body.ticket },
+      }),
+      [200],
+    );
+    expect(verified.body.status).toBe("success");
+  });
+
   it("connectors-openid.bdd-001 returns the native attempt after Steam verifies the assertion", async () => {
     mockEnv("APP_URL", "https://app.okou.ai");
     steamVerifies();
