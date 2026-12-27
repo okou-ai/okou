@@ -36,13 +36,7 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
-import {
-  debounceCommand,
-  detach,
-  onRef,
-  Reason,
-  resetSignal,
-} from "../utils.ts";
+import { detach, onRef, Reason } from "../utils.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 import {
   prepareRecentWorkflowUse$,
@@ -151,7 +145,7 @@ type ComposerSuggestionSignals = Pick<
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
-  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>;
+  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>["rows$"];
   readonly computers$: ReturnType<typeof createComputerSuggestions>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
@@ -413,41 +407,27 @@ function composerWorkflowSignals(
 
 function createComposerMentionSources(localProject$: Computed<Project | null>) {
   const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
-  const resetKeyword$ = resetSignal();
-  const artifactKeyword$ = state<string | null>(null);
-  const settleKeyword$ = debounceCommand(
-    command(({ set }, keyword: string, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      set(artifactKeyword$, keyword);
-    }),
-    180,
-  );
+  const artifacts = createArtifactSuggestions();
   const onMentionQueryChange$ = command(
     async (
       { set },
       range: ChatThreadSuggestionRange | null,
       signal: AbortSignal,
     ) => {
-      const keyword = range?.query.trim() ?? null;
-      if (keyword === null) {
-        set(resetKeyword$);
-        set(artifactKeyword$, null);
-        return set(workspaceFiles.onRangeChange$, range, signal);
-      }
       await Promise.all([
-        set(settleKeyword$, keyword, set(resetKeyword$, signal)),
+        set(artifacts.onRangeChange$, range, signal),
         set(workspaceFiles.onRangeChange$, range, signal),
       ]);
     },
   );
-  return { workspaceFiles, artifactKeyword$, onMentionQueryChange$ };
+  return { workspaceFiles, artifacts, onMentionQueryChange$ };
 }
 
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   {
     workspaceFiles,
-    artifactKeyword$,
+    artifacts,
   }: ReturnType<typeof createComposerMentionSources>,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
@@ -496,10 +476,7 @@ function composerSuggestionSignals(
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
     computers$,
-    artifacts$: createArtifactSuggestions(
-      composer.activeChatThreadSuggestionRange$,
-      artifactKeyword$,
-    ),
+    artifacts$: artifacts.rows$,
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,

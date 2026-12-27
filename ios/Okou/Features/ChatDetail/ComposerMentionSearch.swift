@@ -37,20 +37,27 @@ final class ComposerMentionSearch {
     let signal = options.signal
     let task = Task<ArtifactMatches, Error> { @MainActor [catalog] in
       guard let query else { return ArtifactMatches(keyword: nil, values: []) }
-      try await Task.sleep(for: .milliseconds(180))
-      try Task.checkCancellation()
-      let results = try await catalog.mentions(keyword: query)
+      let values = try await Self.searchArtifacts(query, catalog: catalog)
       try Task.checkCancellation()
       try signal.checkCancellation()
-      let values = results.map {
-        ComposerMentionSuggestion(
-          referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)
-      }
       return ArtifactMatches(keyword: query, values: values)
     }
     artifactTask = task
     signal.onCancel { task.cancel() }
     return task
+  }
+
+  private static func searchArtifacts(_ query: String, catalog: ChatArtifacts) async throws
+    -> [ComposerMentionSuggestion]
+  {
+    try await Task.sleep(for: .milliseconds(180))
+    try Task.checkCancellation()
+    let results = try await catalog.mentions(keyword: query)
+    try Task.checkCancellation()
+    return results.map {
+      ComposerMentionSuggestion(
+        referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)
+    }
   }
 
   lazy var files = Computed<Task<Matches, Error>> { [weak self] get, options in

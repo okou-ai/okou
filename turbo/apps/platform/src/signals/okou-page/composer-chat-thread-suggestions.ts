@@ -4,7 +4,8 @@ import { artifactMentionCandidatesContract } from "@okouai/api-contracts/client/
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { projects$ } from "../projects/projects.ts";
-import { computed, type Computed, type State } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
+import { debounceCommand } from "../utils.ts";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   SUGGESTIONS_PER_SOURCE,
@@ -28,14 +29,37 @@ function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
   }
 }
 
-export function createArtifactSuggestions(
-  range$: Computed<ChatThreadSuggestionRange | null>,
-  settledKeyword$: State<string | null>,
-) {
-  const keyword$ = computed((get) => {
-    return get(range$)?.query.trim() ?? null;
-  });
-  return computed(
+export function createArtifactSuggestions() {
+  const keyword$ = state<string | null>(null);
+  const settledKeyword$ = state<string | null>(null);
+  const settle$ = debounceCommand(
+    command(({ get, set }, keyword: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      if (get(keyword$) === keyword) {
+        set(settledKeyword$, keyword);
+      }
+    }),
+    180,
+  );
+  const onRangeChange$ = command(
+    async (
+      { get, set },
+      range: ChatThreadSuggestionRange | null,
+      signal: AbortSignal,
+    ) => {
+      const keyword = range?.query.trim() ?? null;
+      if (get(keyword$) === keyword) {
+        return;
+      }
+      set(keyword$, keyword);
+      set(settledKeyword$, null);
+      if (keyword !== null) {
+        await set(settle$, keyword, signal);
+      }
+    },
+  );
+
+  const rows$ = computed(
     async (get): Promise<ComposerChatThreadSuggestion[] | null> => {
       const keyword = get(keyword$);
       if (keyword === null || keyword.length > 500) {
@@ -58,6 +82,7 @@ export function createArtifactSuggestions(
       });
     },
   );
+  return { onRangeChange$, rows$ };
 }
 
 // Device discovery runs independently of chat and artifact suggestions.

@@ -616,9 +616,10 @@ same text stays unbound; reference-only messages are sendable.
     when the draft changed underneath, shows non-retryable `The draft changed.
     Reopen Add to chat.`. Saved profile names appear after the computer name
     separated by middle dots as one selection/deletion unit.
-  - **Popup & ranking:** Shares the flat `FloatingControl` popup (titled
-    `Insert a reference`, falling back to full-screen picker when tight, with a
-    `20dp` symbol, localized type and up to two lines of `bodyLarge` title).
+  - **Popup & ranking:** Shares the flat `FloatingControl` popup. The title is
+    `Mention an item` when paths are included and `Insert a reference` otherwise.
+    Tight spaces use a full-screen picker. Rows have a `20dp` symbol, a
+    localized type and up to two lines of `bodyLarge` title.
     Ranks prefixes before substrings. Chats and artifacts share 6 slots, with
     up to 3 artifacts. Also shows up to 3 computers
     and 8 connected-folder file/folder matches in the computer's search order
