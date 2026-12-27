@@ -360,7 +360,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(mentionPopup).assertDoesNotExist()
         input.replaceTextAndExpect("@pers") { waitExists(mentionPersonal, 8_000) }
         tag(POPUP_TAG).assertDoesNotExist()
-        text("No messages yet").performTouchInput { click() }
+        awaitLabel("No messages yet").performTouchInput { click() }
         node(mentionPopup).assertDoesNotExist()
         input.assertTextContains("@pers")
     }

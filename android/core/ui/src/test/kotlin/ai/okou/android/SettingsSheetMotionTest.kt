@@ -672,7 +672,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
 
     private fun pressBackTo(page: Int) {
         pressBack()
-        body(page).assertIsDisplayed()
+        awaitPage(page)
     }
 
     private fun openNextPage() {
