@@ -66,8 +66,9 @@ final class ComposerMentionSearch {
   }
 
   func close() {
-    update(nil)
     closed = true
+    fileTask?.cancel()
+    fileTask = nil
   }
 
   isolated deinit {

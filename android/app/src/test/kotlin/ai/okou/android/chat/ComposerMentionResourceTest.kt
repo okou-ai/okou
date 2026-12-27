@@ -412,7 +412,7 @@ internal class ComposerMentionResourceTest {
     fun workspaceMentionInvalidationsOnlyForwardDeviceAndResyncSignals() = runTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
         val received = mutableListOf<Unit>()
-        whileCollecting(received, { changes.composerMentionInvalidations() }) {
+        whileCollecting(received, { changes.composerDeviceInvalidations() }) {
             changes.tryEmit(ChatChanges(billing = true, runModels = true, wallet = true))
             changes.tryEmit(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
             assertTrue(received.isEmpty())

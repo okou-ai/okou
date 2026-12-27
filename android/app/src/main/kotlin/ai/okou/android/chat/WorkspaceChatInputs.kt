@@ -51,7 +51,7 @@ internal fun composerChromeProfiles(
     sessionFailure: (Exception) -> Unit,
     now: () -> Instant = Clock.System::now,
 ): ComposerChromeProfiles {
-    val deviceInvalidations = invalidations.filter { it.resync || it.remoteDevices }
+    val deviceInvalidations = invalidations.composerDeviceInvalidations()
     return object : ComposerChromeProfiles {
         override val enabled: Flow<Boolean> =
             switches.snapshot
@@ -475,10 +475,10 @@ internal fun StateFlow<ChatListUiState>.composerSkillWorkspaces(): ComposerSkill
             value.skillWorkspace(destination)?.skillProject()
     }
 
-internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<Unit> = filter {
+internal fun Flow<ChatChanges>.composerDeviceInvalidations(): Flow<Unit> = filter {
     it.resync || it.remoteDevices
 }
-    .map { Unit }
+    .map {}
 
 internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
@@ -499,7 +499,7 @@ internal fun composerMentions(
                     }
                 }
             },
-        invalidations = invalidations.composerMentionInvalidations(),
+        invalidations = invalidations.composerDeviceInvalidations(),
         authorized = authorized,
         sessionFailure = sessionFailure,
         chromeProfiles = chromeProfiles,
@@ -524,7 +524,7 @@ internal fun composerWorkspaceFiles(
             } else null
         },
         search = search,
-        invalidations = changes.filter { it.remoteDevices || it.resync }.map { Unit },
+        invalidations = changes.composerDeviceInvalidations(),
         authorized = authorized,
         onFailure = onFailure,
     )
