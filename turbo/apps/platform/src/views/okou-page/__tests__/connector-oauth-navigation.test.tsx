@@ -2,6 +2,7 @@ import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contract
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
@@ -334,17 +335,49 @@ test("connector-callbacks-007 a completed Mercury connection identifies its bank
   );
 });
 
+test.each([
+  ["code", "wallet-code", "success", "Link connected"],
+  ["error", "access_denied", "error", "Couldn’t connect Link"],
+] as const)(
+  "the Link wallet handles its own %s callback",
+  async (key, value, status, heading) => {
+    const state = "w".repeat(43);
+    context.mocks.api(
+      walletCallbackContract.callback,
+      ({ request, query, respond }) => {
+        expect(request.headers.get("authorization")).toBe("Bearer test-token");
+        expect(query).toStrictEqual({
+          state,
+          [key]: value,
+          responseMode: "json",
+        });
+        return status === "success"
+          ? respond(200, { status, username: null })
+          : respond(200, {
+              status,
+              message: "Link wallet authorization was not completed",
+            });
+      },
+    );
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: `/connectors/link/callback?state=${state}&${key}=${value}`,
+    });
+    await screen.findByRole("heading", { name: heading });
+    expect(location.pathname).toBe(`/connectors/link/callback/${status}`);
+    expect(location.search).not.toContain(state);
+    expect(location.search).not.toContain(value);
+  },
+);
+
 test("connector-callbacks-005 a refreshed Link receipt identifies the wallet while services are pending", async () => {
   context.mocks.api(connectorCatalogContract.get, ({ never }) => {
     return never();
   });
-  legacyAttempt();
-  context.mocks.api(
-    builtinConnectorsSlugCallbackContract.callback,
-    ({ never }) => {
-      return never();
-    },
-  );
+  context.mocks.api(walletCallbackContract.callback, ({ never }) => {
+    return never();
+  });
   const page = await startPage({
     context,
     auth: null,

@@ -467,7 +467,8 @@ export const setupConnectorCallbackPage$ = command(
     }
 
     const query = Object.fromEntries(searchParams);
-    if (query.state) {
+    // Link's authenticated wallet callback owns its state in a separate table.
+    if (query.state && callbackConnectorSlug !== "link") {
       const status = await set(
         stageConnectorReturn$,
         callbackConnectorSlug === "custom"
