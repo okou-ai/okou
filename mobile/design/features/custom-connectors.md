@@ -99,20 +99,25 @@ discard on Back and hub navigation; saving locks exit.
   Material 3 `Card` with `CardFill`, `16dp` corners, `12dp` padding, and `12dp`
   between fields. The pinned `Cancel` / `Save` bar has no rule above it.
   Breaking edits to existing OAuth connectors confirm disconnecting existing
-  workspace OAuth accounts before submitting. If a refresh changes the
-  definition or revokes access, dismiss any open confirmation and cancel
-  any update still waiting for credentials, including a rename. A connector
+  workspace OAuth accounts before submitting. On Android, compare the server's
+  `updatedAt` across directory, detail and save responses for each connector.
+  A late response must not roll back a newer route or restore edit access.
+  If definitions differ at the same timestamp, keep the draft read-only
+  until a fresh detail read confirms the configuration. A directory refresh
+  does not extend the lifetime of a cached detail.
+  If a refresh changes the definition or revokes access, dismiss any open
+  confirmation and cancel any update still waiting for credentials, including
+  a rename. A connector
   missing from a successful refresh of the full directory is unavailable.
   Cancel any earlier detail read and clear the current and cached details.
   Keep the draft read-only until a new detail read restores access.
-  Ask again if saving would still disconnect
-  accounts. An identical refresh leaves the save in progress.
+  Ask again if saving would still disconnect accounts. An identical refresh
+  leaves the save in progress.
   Once the update has been sent, wait for its response even if a refresh
-  already shows the new values. A
-  successful response closes the editor. If a refresh changed the route
-  or permissions in the meantime, keep the refreshed configuration for
-  the next edit while the normal post-save refresh runs. If access was
-  lost, a failed response keeps the draft read-only until access returns.
+  already shows the new values. A successful response closes the editor.
+  Keep the newest confirmed route and permissions for the next edit while
+  the normal post-save refresh runs. If access was lost, a failed response
+  keeps the draft read-only until access returns.
   When the directory refreshes, use the updated route and access settings
   when reopening the editor from the current or a cached detail screen.
   If the detail request reports that the connector is unavailable, keep
@@ -174,6 +179,10 @@ that the signed-in member can edit (creators and workspace editors), expose a
   neither sends a PUT. Repeat after dispatch and verify that the editor waits
   for the response. Cancel Discard with
   `Keep editing` and verify the previous field, selection and keyboard.
+- On Android, deliver an older directory after a newer detail and repeat in
+  reverse. Check that renaming preserves the new OAuth route and that a
+  viewer cannot edit. For different routes with the same timestamp, verify
+  that the draft survives and saving waits for fresh detail and a new confirmation.
 - On Android: verify catalog `+ New` reachability across empty/populated
   states, icon normalization and recovery after a rejected image,
   inline invalid-prefix auto-focus, on-blur validation, and dirty Back /

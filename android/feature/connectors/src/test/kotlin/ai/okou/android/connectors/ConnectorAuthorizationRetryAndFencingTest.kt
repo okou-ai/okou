@@ -771,6 +771,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 },
             integrationManaged = false,
             managedStatus = null,
+            updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
         )
 
     private fun customValuesJson(): String =

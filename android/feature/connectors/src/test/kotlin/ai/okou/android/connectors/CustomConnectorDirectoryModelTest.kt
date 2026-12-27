@@ -559,6 +559,113 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
     }
 
     @Test
+    fun lateDirectoryOrDetailCannotRollBackTheOAuthRouteUsedByARename() {
+        val route = "https://shared.example.com/v3"
+        withOutOfOrderReads({ it.copy(prefixTemplates = listOf(route)) }) { fixture, model ->
+            // The existing draft still contains v1. Saving it needs a new disconnect review.
+            assertTrue(model.requestCustomEditorSave())
+            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+            model.closeCustomEditor()
+
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            assertEquals(route, session.prefixesRaw.text.toString())
+            session.displayName.setTextAndPlaceCursorAtEnd("Billing")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor == null }
+            val write = fixture.customUpdateWrites.single().second
+            assertEquals(route, write["prefixTemplates"]!!.jsonArray.single().jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun lateDirectoryOrDetailCannotRestoreEditorAccess() {
+        withOutOfOrderReads({ it.copy(accessMode = "viewer") }) { fixture, model ->
+            assertFalse(model.requestCustomEditorSave())
+            model.closeCustomEditor()
+            assertFalse(model.openCustomEdit(CUSTOM_HTTP_ID))
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+        }
+    }
+
+    private fun withOutOfOrderReads(
+        change: (FixtureCustomConnector) -> FixtureCustomConnector,
+        verify: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
+        for (lateDirectory in listOf(false, true)) {
+            withCustomModel(oauthHttpConnector()) { fixture, model ->
+                val (target, initial) = model.selectCustom(CUSTOM_HTTP_ID)
+                val original = checkNotNull(initial.detail.data?.customDefinition)
+                model.select(null)
+                val reply = LatchGate()
+                fun readDirectory() = model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+                releaseLatches(reply.release) {
+                    if (lateDirectory) {
+                        fixture.onCustomDirectoryReply = { reply.hold(10) }
+                        readDirectory()
+                    } else {
+                        fixture.onCustomDetailReply = { reply.hold(10) }
+                        model.select(target)
+                    }
+                    reply.started.awaitReady()
+                    fixture.onCustomDirectoryReply = null
+                    fixture.onCustomDetailReply = null
+                    fixture.updateCustomConnector(target.id, change)
+                    if (lateDirectory) model.select(target)
+                    val draft = model.openEditSession(target.id)
+                    draft.displayName.setTextAndPlaceCursorAtEnd("Unpublished")
+                    if (!lateDirectory) readDirectory()
+                    model.await {
+                        val latest =
+                            if (lateDirectory) it.detail.data?.customDefinition
+                            else it.userCustomByTarget?.get(target)
+                        latest != null && latest.updatedAt > original.updatedAt
+                    }
+                }
+                val settled = model.await {
+                    it.detail.startedAt == null && it.customConnectors.startedAt == null
+                }
+                val latest = checkNotNull(settled.detail.data?.customDefinition)
+                assertTrue(latest.updatedAt > original.updatedAt)
+                assertEquals(latest, settled.userCustomByTarget?.get(target))
+                assertEquals(latest, settled.customEditor?.session?.baseline)
+                verify(fixture, model)
+            }
+        }
+    }
+
+    @Test
+    fun conflictingDefinitionsAtTheSameTimeKeepTheDraftUntilFreshDetail() =
+        withCustomModel(oauthHttpConnector()) { fixture, model ->
+            val (target, _) = model.selectCustom(CUSTOM_HTTP_ID)
+            val session = model.openEditSession(CUSTOM_HTTP_ID)
+            val edited = "https://shared.example.com/edited"
+            session.prefixesRaw.setTextAndPlaceCursorAtEnd(edited)
+            assertTrue(model.requestCustomEditorSave())
+            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
+
+            val changed = oauthHttpConnector(prefix = "https://shared.example.com/new")
+            fixture.addCustomConnector(changed)
+            model.enterDirectoryTab(ConnectorDirectoryScope.Custom)
+            val conflict = model.await { it.customEditor?.problem == SaveProblem.Unavailable }
+            assertFalse(conflict.customEditor!!.oauthConfirmPending)
+            assertFalse(model.confirmCustomEditorOAuthSave())
+            assertFalse(model.requestCustomEditorSave())
+            assertFalse(model.openCustomEdit(target.id))
+            assertEquals(edited, session.prefixesRaw.text.toString())
+
+            model.invalidateTarget(target)
+            model.await {
+                it.detail.data?.customDefinition?.prefixTemplates == changed.prefixTemplates &&
+                    it.customEditor?.problem == null
+            }
+            assertEquals(edited, session.prefixesRaw.text.toString())
+            assertTrue(model.requestCustomEditorSave())
+            assertTrue(model.uiState.value.customEditor!!.oauthConfirmPending)
+            assertTrue(fixture.customUpdateWrites.isEmpty())
+        }
+
+    @Test
     fun directoryRemovalRetiresAnOlderDetailBeforeAccessReturns() {
         for (oldDetailVisible in listOf(true, false)) {
             withCustomModel(httpConnector()) { fixture, model ->

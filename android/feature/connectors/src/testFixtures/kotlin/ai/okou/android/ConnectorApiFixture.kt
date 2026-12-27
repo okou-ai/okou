@@ -10,6 +10,7 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.*
@@ -100,11 +101,13 @@ data class FixtureCustomConnector(
     val oauthConfig: OAuthConfig? = providerAdapter?.let { OAuthConfig(providerAdapter = it) },
     val managedConnected: Boolean = false,
     val managedAccountId: String? = null,
+    val updatedAt: Instant = Instant.parse("2026-12-14T00:00:00Z"),
 ) {
     fun toJson(
         extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
     ): JsonObject = buildJsonObject {
         put("id", id)
+        put("updatedAt", updatedAt.toString())
         put("slug", slug)
         put("displayName", displayName)
         put("kind", kind)
@@ -202,6 +205,7 @@ class ConnectorApiFixture(
     @Volatile var customUpdateStatus: Int? = null
     @Volatile var onCustomUpdateReply: (() -> Unit)? = null
     @Volatile var onCustomDetailReply: (() -> Unit)? = null
+    @Volatile var onCustomDirectoryReply: (() -> Unit)? = null
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
@@ -541,6 +545,9 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (path == "/api/custom-connectors" && request.method == "GET") {
+                        onCustomDirectoryReply?.invoke()
+                    }
                     if (parts.size == 3 && parts[1] == "custom-connectors") {
                         when (request.method) {
                             "PUT" -> onCustomUpdateReply?.invoke()
@@ -742,7 +749,11 @@ class ConnectorApiFixture(
         synchronized(accounts) { customConnectors[connector.id] = connector }
 
     fun updateCustomConnector(id: String, update: (Connector) -> Connector): Unit =
-        synchronized(accounts) { customConnectors[id]?.let { customConnectors[id] = update(it) } }
+        synchronized(accounts) {
+            customConnectors[id]?.let {
+                customConnectors[id] = update(it).copy(updatedAt = it.updatedAt + 1.seconds)
+            }
+        }
 
     fun removeCustomConnector(id: String): Unit =
         synchronized(accounts) {
@@ -846,6 +857,7 @@ class ConnectorApiFixture(
                 }
         val updated =
             base.copy(
+                updatedAt = base.updatedAt + 1.seconds,
                 displayName = displayName,
                 kind = kind,
                 endpoint = requestBody.textOrNull("endpoint"),
@@ -943,7 +955,7 @@ class ConnectorApiFixture(
                 val connector = customConnectors[id] ?: return rejected(404)
                 if (connector.providerAdapter == "feishu" || !connector.accessOwner)
                     return rejected(403)
-                customConnectors[id] = connector.copy(accessMode = mode)
+                updateCustomConnector(id) { it.copy(accessMode = mode) }
                 MockResponse().setResponseCode(204)
             }
             customPath && parts.size == 3 && request.method == "DELETE" -> {

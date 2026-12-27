@@ -18,6 +18,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -225,7 +226,8 @@ class ConnectorModel(
             },
             read = service::customConnectors,
             onSuccess = { list ->
-                if (!customConnectorsRead.pending) applyCustomDirectory(list)
+                if (!customConnectorsRead.pending)
+                    applyCustomDefinitions(CustomConnectorSource.Directory, list)
             },
             onFailure = { error, denied ->
                 val read = error.toConnectorRead<List<CustomConnectorDefinition>>(snapshotClock)
@@ -415,28 +417,26 @@ class ConnectorModel(
             onSuccess = { data ->
                 if (detailRead.pending) return@CoalescedRead
                 val target = mutableState.value.target ?: return@CoalescedRead
+                if (data.customDefinition != null) {
+                    applyCustomDefinitions(
+                        CustomConnectorSource.Detail,
+                        listOf(data.customDefinition),
+                    )
+                    return@CoalescedRead
+                }
                 val confirmedAt = snapshotClock.markNow()
                 val read = ConnectorRead(data, confirmedAt = confirmedAt)
                 val deniedPermissions =
-                    if (!data.hasPermissions)
-                        ConnectorRead<ConnectorPermissionCatalog>(
-                            failure = ConnectorReadFailure.Unavailable,
-                            confirmedAt = confirmedAt,
-                        )
-                    else null
+                    if (!data.hasPermissions) denyPermissions(target, confirmedAt) else null
                 if (deniedPermissions != null) {
-                    permissions.cancelCatalog()
-                    permissions.forgetGrants(target)
                     updateRecentService(target) { cached ->
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val editor = reconcileCustomEditorAfterRead(target, data.customDefinition)
                 mutableState.update { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
-                        customEditor = editor,
                     )
                 }
             },
@@ -444,16 +444,9 @@ class ConnectorModel(
                 val target = mutableState.value.target ?: return@CoalescedRead
                 val read = error.toConnectorRead<ConnectorServiceDetail>(snapshotClock)
                 val deniedPermissions =
-                    if (denied)
-                        ConnectorRead<ConnectorPermissionCatalog>(
-                            failure = ConnectorReadFailure.Unavailable,
-                            confirmedAt = read.confirmedAt,
-                        )
-                    else null
-                if (denied) invalidateRename(target)
+                    if (denied) denyPermissions(target, read.confirmedAt) else null
                 if (deniedPermissions != null) {
-                    permissions.cancelCatalog()
-                    permissions.forgetGrants(target)
+                    invalidateRename(target)
                     updateRecentService(target) { cached ->
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
@@ -479,6 +472,15 @@ class ConnectorModel(
             onSessionFailure = ::reportSessionFailure,
             isAccessDenied = Exception::isConnectorUnavailable,
         )
+
+    private fun denyPermissions(
+        target: ConnectorTarget,
+        confirmedAt: TimeMark?,
+    ): ConnectorRead<ConnectorPermissionCatalog> {
+        permissions.cancelCatalog()
+        permissions.forgetGrants(target)
+        return ConnectorRead(failure = ConnectorReadFailure.Unavailable, confirmedAt = confirmedAt)
+    }
 
     private val accountsRead: CoalescedRead<List<ConnectorSavedAccount>> =
         CoalescedRead(
@@ -1323,7 +1325,6 @@ class ConnectorModel(
         input: CustomConnectorWriteInput,
     ) {
         val callerJob = currentCoroutineContext().job
-        val submittedBaseline = session.baseline
         try {
             val saved =
                 if (session.isCreate) {
@@ -1340,25 +1341,14 @@ class ConnectorModel(
             if (!authorized()) return
             session.clearSensitiveInput()
             invalidateConnectionReads()
-            if (session.isCreate) {
-                applyCreatedCustomConnector(saved)
-                if (canLoad()) {
-                    refreshDirectory(browse = false, accounts = false, custom = true)
-                }
-            } else {
-                // The PUT confirms this save. A refresh may already show a different route
-                // or permission. Keep that read until the normal post-save refresh settles.
-                val current = session.baseline
-                if (
-                    mutableState.value.customEditor?.editAccessLost == true ||
-                        (current != submittedBaseline && current != saved)
-                ) {
-                    mutableState.update { it.copy(customEditor = null) }
-                } else applyUpdatedCustomConnector(saved)
-                if (canLoad()) {
-                    refreshDirectory(browse = false, accounts = true, custom = true)
-                    refreshDetail()
-                }
+            applyCustomDefinitions(
+                if (session.isCreate) CustomConnectorSource.Create
+                else CustomConnectorSource.Update,
+                listOf(saved),
+            )
+            if (canLoad()) {
+                refreshDirectory(browse = false, accounts = session.isEditing, custom = true)
+                if (session.isEditing) refreshDetail()
             }
         } catch (error: CancellationException) {
             throw error
@@ -1406,20 +1396,78 @@ class ConnectorModel(
         }
     }
 
-    private fun applyCreatedCustomConnector(saved: CustomConnectorDefinition) {
+    private fun applyCustomDefinitions(
+        source: CustomConnectorSource,
+        received: List<CustomConnectorDefinition>,
+    ) {
+        val current = mutableState.value
+        if (
+            source == CustomConnectorSource.Update && current.customEditor?.editAccessLost == true
+        ) {
+            // A successful PUT acknowledges the write, but cannot restore revoked access.
+            mutableState.update { it.copy(customEditor = null) }
+            return
+        }
         val now = snapshotClock.markNow()
-        val entry = saved.toConnectorEntry()
-        val detail =
-            ConnectorServiceDetail(
-                entry = entry,
-                methods = emptyList(),
-                hasPermissions = false,
-                customDefinition = saved,
+        val recent =
+            recentServices.keys.toList().mapNotNull { target ->
+                recentServices.getFresh(target)?.detail?.forEntry()?.data?.customDefinition
+            }
+        val refresh = CustomConnectorRefresh(source, received, now, current, recent)
+        val selected = current.target as? ConnectorTarget.Custom
+        if (selected != null && refresh.covers(selected) && refresh[selected] == null) {
+            // An in-flight detail cannot prove access after removal or a version conflict.
+            if (source == CustomConnectorSource.Directory) detailRead.cancel()
+            invalidateRename(selected)
+        }
+        val deniedPermissions =
+            if (source == CustomConnectorSource.Detail)
+                denyPermissions(received.single().target, now)
+            else null
+        recentServices.updateValues { target, cached ->
+            if (!refresh.covers(target)) cached
+            else
+                cached.copy(
+                    detail = refresh.detail(target, cached.detail),
+                    permissions = deniedPermissions ?: cached.permissions,
+                )
+        }
+        val editing = current.customEditor?.session?.baseline?.target
+        val editor =
+            when {
+                source == CustomConnectorSource.Create || source == CustomConnectorSource.Update ->
+                    null
+                editing == null || !refresh.covers(editing) -> current.customEditor
+                source == CustomConnectorSource.Directory &&
+                    current.customEditor.problem == CustomConnectorSaveProblem.Unavailable ->
+                    current.customEditor
+                else -> reconcileCustomEditorAfterRead(editing, refresh[editing])
+            }
+        val created = refresh.created
+        mutableState.update { state ->
+            val detail = refresh.detail(state.target, state.detail)
+            state.copy(
+                customConnectors = refresh.directory(),
+                detail = detail,
+                selectedPreview =
+                    state.selectedPreview?.let { preview ->
+                        if (!refresh.covers(preview.target)) preview
+                        else if (detail.failure == ConnectorReadFailure.Unavailable) null
+                        else detail.data?.entry ?: preview
+                    },
+                permissions = deniedPermissions ?: state.permissions,
+                customEditor = editor,
+                createdCustomConnector = created ?: state.createdCustomConnector,
             )
+        }
+        if (created != null) selectCreatedCustomConnector(created, now)
+    }
+
+    private fun selectCreatedCustomConnector(created: CustomConnectorDefinition, now: TimeMark) {
         putRecentService(
-            saved.target,
+            created.target,
             ServiceReadSnapshot(
-                detail = ConnectorRead(detail, confirmedAt = now),
+                detail = ConnectorRead(created.toServiceDetail(), confirmedAt = now),
                 accounts = ConnectorRead(emptyList(), confirmedAt = now),
                 permissions =
                     ConnectorRead(failure = ConnectorReadFailure.Unavailable, confirmedAt = now),
@@ -1427,117 +1475,7 @@ class ConnectorModel(
                     ConnectorRead(failure = ConnectorReadFailure.Unavailable, confirmedAt = now),
             ),
         )
-        mutableState.update { state ->
-            val updatedList =
-                state.customConnectors.data?.filterNot { it.target == saved.target }?.plus(saved)
-                    ?: listOf(saved)
-            state.copy(
-                customConnectors =
-                    state.customConnectors.copy(data = updatedList, confirmedAt = now),
-                customEditor = null,
-                createdCustomConnector = saved,
-            )
-        }
-        select(saved.target, entry)
-    }
-
-    private fun applyUpdatedCustomConnector(saved: CustomConnectorDefinition) {
-        val now = snapshotClock.markNow()
-        val entry = saved.toConnectorEntry()
-        val detail =
-            ConnectorServiceDetail(
-                entry = entry,
-                methods = emptyList(),
-                hasPermissions = false,
-                customDefinition = saved,
-            )
-        updateRecentService(saved.target) { cached ->
-            cached.copy(detail = ConnectorRead(detail, confirmedAt = now))
-        }
-        mutableState.update { state ->
-            val updatedList =
-                state.customConnectors.data?.map { existing ->
-                    if (existing.target == saved.target) saved else existing
-                }
-            val updatedConnected =
-                state.connected.data?.let { overview ->
-                    val existing = overview[saved.target]
-                    if (existing == null) overview
-                    else overview + (saved.target to existing.copy(entry = entry))
-                }
-            state.copy(
-                customConnectors = state.customConnectors.copy(data = updatedList),
-                connected = state.connected.copy(data = updatedConnected),
-                detail =
-                    if (state.target == saved.target) ConnectorRead(detail, confirmedAt = now)
-                    else state.detail,
-                selectedPreview =
-                    if (state.selectedPreview?.target == saved.target) entry
-                    else state.selectedPreview,
-                customEditor = null,
-            )
-        }
-    }
-
-    private fun applyCustomDirectory(list: List<CustomConnectorDefinition>) {
-        val confirmedAt = snapshotClock.markNow()
-        fun definition(id: String) = list.firstOrNull {
-            !it.integrationManaged && it.id.equals(id, ignoreCase = true)
-        }
-
-        // A directory refresh can finish without a detail read. Reopening the editor must
-        // use the same definition without extending the lifetime of the detail snapshot.
-        fun ConnectorRead<ConnectorServiceDetail>.refreshed(
-            target: ConnectorTarget?,
-        ): ConnectorRead<ConnectorServiceDetail> {
-            if (target !is ConnectorTarget.Custom || failure == ConnectorReadFailure.Unavailable)
-                return this
-            // The full directory omits a shared connector when its owner makes it private.
-            val latest =
-                definition(target.id)
-                    ?: return ConnectorRead(
-                        failure = ConnectorReadFailure.Unavailable,
-                        confirmedAt = confirmedAt,
-                    )
-            val detail = data ?: return this
-            if (latest == detail.customDefinition) return this
-            return copy(
-                data = detail.copy(entry = latest.toConnectorEntry(), customDefinition = latest),
-            )
-        }
-
-        val selected = mutableState.value.target as? ConnectorTarget.Custom
-        if (selected != null && definition(selected.id) == null) {
-            // An older detail could restore stale access or drop the next refresh on a late 404.
-            detailRead.cancel()
-            invalidateRename(selected)
-        }
-        recentServices.updateValues { target, cached ->
-            val detail = cached.detail.refreshed(target)
-            if (detail === cached.detail) cached else cached.copy(detail = detail)
-        }
-        val current = mutableState.value
-        val editing = current.customEditor?.session?.baseline
-        val editor =
-            if (
-                editing == null ||
-                    (editing.target == current.target &&
-                        current.detail.failure == ConnectorReadFailure.Unavailable)
-            )
-                current.customEditor
-            else reconcileCustomEditorAfterRead(editing.target, definition(editing.id))
-        mutableState.update { state ->
-            val detail = state.detail.refreshed(state.target)
-            state.copy(
-                customConnectors = ConnectorRead(list, confirmedAt = confirmedAt),
-                detail = detail,
-                selectedPreview =
-                    state.selectedPreview.takeUnless {
-                        detail.failure == ConnectorReadFailure.Unavailable
-                    },
-                customEditor = editor,
-            )
-        }
+        select(created.target, created.toConnectorEntry())
     }
 
     private fun reconcileCustomEditorAfterRead(

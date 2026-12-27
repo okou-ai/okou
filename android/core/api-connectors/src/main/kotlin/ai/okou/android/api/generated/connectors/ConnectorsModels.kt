@@ -106,6 +106,7 @@ data class CustomConnectorOauthConfig(
 @Serializable
 data class CustomConnector(
     val `id`: String,
+    val `updatedAt`: String,
     val `slug`: String,
     val `displayName`: String,
     val `kind`: CustomConnectorKind,
@@ -874,6 +875,7 @@ data class CustomConnectorValuesRequest(
 @Serializable
 data class CustomConnectorValues(
     val `id`: String,
+    val `updatedAt`: String,
     val `slug`: String,
     val `displayName`: String,
     val `kind`: CustomConnectorKind,

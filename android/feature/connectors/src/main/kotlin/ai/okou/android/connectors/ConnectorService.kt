@@ -475,6 +475,7 @@ data class CustomConnectorDefinition(
     val fields: List<CustomConnectorField>,
     val integrationManaged: Boolean,
     val managedStatus: CustomConnectorManagedStatus?,
+    val updatedAt: Instant,
     val kind: CustomConnectorKind = CustomConnectorKind.Http,
     val endpoint: String? = null,
     val prefixTemplates: List<String> = emptyList(),
@@ -759,12 +760,7 @@ class ConnectorService(
         if (definition.integrationManaged) {
             throw ApiFailure.Http(404, null, null, null)
         }
-        return ConnectorServiceDetail(
-            entry = definition.toConnectorEntry(),
-            methods = emptyList(),
-            hasPermissions = false,
-            customDefinition = definition,
-        )
+        return definition.toServiceDetail()
     }
 
     suspend fun accounts(
@@ -1722,6 +1718,14 @@ private fun ConnectorOverviewItem.customDirectoryEntry(id: String) =
         target = ConnectorTarget.Custom(id),
     )
 
+internal fun CustomConnectorDefinition.toServiceDetail() =
+    ConnectorServiceDetail(
+        entry = toConnectorEntry(),
+        methods = emptyList(),
+        hasPermissions = false,
+        customDefinition = this,
+    )
+
 fun CustomConnectorDefinition.toConnectorEntry(): ConnectorEntry =
     ConnectorEntry(
         slug = slug,
@@ -1934,6 +1938,7 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
             },
         integrationManaged = integrationManaged,
         managedStatus = managedStatus,
+        updatedAt = Instant.parse(updatedAt),
         kind =
             when (kind) {
                 WireCustomConnectorKind.HTTP -> CustomConnectorKind.Http
