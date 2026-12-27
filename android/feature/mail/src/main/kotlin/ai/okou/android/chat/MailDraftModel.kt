@@ -1666,20 +1666,26 @@ class MailDraftModel(
         // A policy check or preflight reserves the draft before dispatch. Retiring that
         // approval must not publish the conflicting header as the next reviewed draft.
         if (!resolved && recheckDetail) {
-            updateBatchMemberReview(batchId, id) {
-                it.copy(recheck = Recheck.Detail, failed = false)
-            }
-            // An in-flight header may predate a rollback. Show the progress immediately
-            // without copying its recipients or account state over the verified detail.
-            if (status.isInFlight) syncBatchMemberStatus(id, status)
-            else pruneBatchReviewSelectionsForDraft(id)
-            refresh(id)
+            recheckBatchDetail(batchId, id, status)
             return true
         }
         if (!resolved && (!retired || hasDispatchedWrite(id))) return false
         if (summary == null) publishBatchMemberStatus(id, status, error = null)
         else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
         return true
+    }
+
+    private fun recheckBatchDetail(batchId: String, id: String, status: MailDraftStatus) {
+        // A shared card read can finish after the batch paused. Only an active batch
+        // can keep a row loading until the next result.
+        val active = batchId in reviewingBatches && canReadBatch(batchId)
+        updateBatchMemberReview(batchId, id) {
+            it.copy(recheck = Recheck.Detail.takeIf { active }, failed = !active)
+        }
+        // Show progress without replacing the verified recipients or account state.
+        if (status.isInFlight) syncBatchMemberStatus(id, status)
+        else pruneBatchReviewSelectionsForDraft(id)
+        refresh(id)
     }
 
     private inline fun MailReviewDraft.retainedError(
@@ -1800,6 +1806,9 @@ class MailDraftModel(
         )
             return
         if (dispatched) return
+        if (summary.status == MailDraftStatus.DRAFT) {
+            draftReads[memberId]?.batchesWithDraftHeaders?.add(batchId)
+        }
         putBatchMemberReview(
             batchId,
             memberId,
@@ -2064,12 +2073,14 @@ class MailDraftModel(
 
     private inner class DraftRead(private val id: String) {
         val changedConnectorSlugs = mutableSetOf<String>()
+        val batchesWithDraftHeaders = mutableSetOf<String>()
         private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
         val request =
             mailRead(
                 canRead = { observesDraft(id) && !mutable.value[id].defersRefresh },
                 read = {
                     changedConnectorSlugs.clear()
+                    batchesWithDraftHeaders.clear()
                     batchStatuses.clear()
                     service.get(id)
                 },
@@ -2110,7 +2121,24 @@ class MailDraftModel(
             if (draft.provider.connectorSlug in changedConnectorSlugs) request.refresh()
             // Neither a draft nor temporary progress can settle a superseded check.
             if (!draft.status.isTerminal && request.pending && conflictsWithBatch(draft)) return
+            if (recheckConflictingHeaders(draft)) return
             applyDraft(id, draft)
+        }
+
+        // A header delivered during this GET can have newer recipients or account access
+        // even when both reads report DRAFT. Verify once more before enabling either one.
+        private fun recheckConflictingHeaders(draft: MailDraft): Boolean {
+            if (draft.status != MailDraftStatus.DRAFT || batchesWithDraftHeaders.isEmpty())
+                return false
+            val summary = draft.toReviewDraft()
+            val conflicts = batchesWithDraftHeaders.filter { batchId ->
+                val row = mutableBatchMemberReviews.value[batchId]?.get(id)?.summary
+                row?.status == MailDraftStatus.DRAFT && row != summary
+            }
+            if (conflicts.isEmpty()) return false
+            retireApproval(id, summary, draft)
+            for (batchId in conflicts) recheckBatchDetail(batchId, id, draft.status)
+            return true
         }
 
         private fun conflictsWithBatch(draft: MailDraft): Boolean =

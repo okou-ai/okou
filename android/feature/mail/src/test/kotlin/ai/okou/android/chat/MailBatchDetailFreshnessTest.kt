@@ -20,12 +20,61 @@ class MailBatchDetailFreshnessTest {
     fun aNewBatchConfirmationUsesTheRecipientsAndSubjectVerifiedInDetail() {
         val edited = mailDraft("Updated").copy(to = listOf("updated@example.com"))
         for (arrival in SummaryArrival.entries) verifyBatchAfterDetail(arrival, edited)
+        verifyOverlappingDetail(edited)
+        verifyOverlappingDetail(edited, afterBack = true)
+        verifyOverlappingDetail(edited, captured = edited)
     }
 
     @Test
     fun aHealthySummaryCannotMakeAReconnectRequiredDetailSelectable() {
         val disconnected = mailDraft().asReconnect()
         for (arrival in SummaryArrival.entries) verifyBatchAfterDetail(arrival, disconnected)
+        verifyOverlappingDetail(disconnected)
+        verifyOverlappingDetail(disconnected, afterBack = true)
+    }
+
+    private fun verifyOverlappingDetail(
+        latest: MailDraft,
+        afterBack: Boolean = false,
+        captured: MailDraft = mailDraft(),
+    ) = mailTest {
+        fixture[firstMailId] = captured
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        if (afterBack) {
+            activate(firstMailId)
+            visitDetail(captured)
+        } else model.selectBatchDraft(mailBatchId, firstMailId)
+        val old = SuspendGate()
+        completeOnExit(old.release) {
+            fixture.beforeRead = { old.hold() }
+            step {
+                if (afterBack) model.refresh(firstMailId)
+                else model.activate(listOf(firstMailId), reviewing = true)
+            }
+            old.started.await()
+            // A sibling refresh delivers the new header without requesting this detail.
+            fixture[firstMailId] = latest
+            step { fixture.emitDraftChange(secondMailId) }
+            assertEquals(latest.toReviewDraft(), row().summary)
+            val (started, release) = fixture.holdReadGate()
+            completeOnExit(release) {
+                step { old.release.complete(Unit) }
+                assertEquals(latest.toReviewDraft(), row().summary)
+                if (captured == latest) {
+                    assertEquals(listOf(firstMailId), fixture.reads)
+                } else {
+                    assertTrue(started.isCompleted)
+                    assertFalse(row().canSend)
+                    assertTrue(row(secondMailId).canSend)
+                }
+                if (!afterBack) {
+                    model.selectBatchDraft(mailBatchId, null)
+                    deactivate(firstMailId)
+                }
+                idle { release.complete(Unit) }
+            }
+        }
+        assertNextConfirmation(latest, SummaryArrival.AfterBack)
     }
 
     private fun verifyBatchAfterDetail(arrival: SummaryArrival, detail: MailDraft) =
@@ -624,7 +673,7 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
-    fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() =
+    fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() {
         withDelayedSummary { release ->
             val seen = visitDetail()
             fixture[firstMailId] = mailDraft("During recheck")
@@ -638,6 +687,22 @@ class MailBatchDetailFreshnessTest {
             assertTrue(row().canSend)
             assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
         }
+
+        // A card can outlive the batch and discover the conflict only after the pause.
+        mailTest {
+            withHeldRead({ model.activate(listOf(firstMailId)) }) {
+                fixture[firstMailId] = mailDraft("Changed")
+                step { model.activateBatch(mailBatchId, reviewing = true) }
+                model.pauseBatch(mailBatchId)
+                fixture.onGet = { throw httpError(503) }
+            }
+            fixture.beforeBatch = { throw httpError(503) }
+            idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+            assertFalse(row().rechecking)
+            assertTrue(row().failed)
+            assertFalse(row().canSend)
+        }
+    }
 
     private fun MailTestScope.review() = model.batchReviews.value.getValue(mailBatchId)
 
