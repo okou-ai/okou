@@ -37,8 +37,9 @@ Both Android and iOS surface artifact search inside the `Artifacts` category of
   - Group artifacts newest-first by local generation day (`Today`, `Yesterday`,
     localized month/day, year when different; omitting weekdays and empty
     groups), displaying local clock time per row. Initial loading shows a day
-    heading placeholder above four segmented rows. Pagination appends a
-    trailing placeholder (`2dp` segmented gap).
+    heading placeholder above four segmented rows. Each row reserves the
+    overflow button's touch target without exposing an action. Pagination
+    appends a trailing placeholder (`2dp` segmented gap).
   - File-kind photos, videos, and PDFs returned under `All` or `Files` keep
     their file row type/icon and open in the image, video, or PDF viewer based
     on resolved media type. Audio remains reachable in `All`, search, and mixed
@@ -402,7 +403,8 @@ conversation's [composer draft](composer.md#quoted-passages).
 ## Verification
 
 - On Android, check that the first artifact starts at the same height before
-  and after its date arrives. Check that pagination adds no extra heading.
+  and after its date arrives. Verify that the menu button occupies the space
+  reserved for it during loading and that pagination adds no extra heading.
 - Verify shared artifact URL recognition (canonical, authenticated uploads, CDN,
   hosted sites, official templates), `Search` placeholder in Workspace Search
   `Artifacts` on both platforms, shared collapsed-work `Deliverables (N)` +

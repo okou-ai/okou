@@ -18,6 +18,7 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
@@ -38,6 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -242,7 +244,10 @@ fun ArtifactCatalogBody(
                     }
                     val count = 4
                     items(count) { index ->
-                        ArtifactRowPlaceholder(segmented = SegmentedRowPosition(index, count))
+                        ArtifactRowPlaceholder(
+                            segmented = SegmentedRowPosition(index, count),
+                            trailingSize = OkouControl.minimumTarget,
+                        )
                     }
                 }
                 if (empty) {
@@ -484,6 +489,7 @@ fun ArtifactRowPlaceholder(
     hasSubtitle: Boolean = true,
     pageFailed: Boolean = false,
     topOffset: Dp = 0.dp,
+    trailingSize: Dp = OkouIconSize.inline,
 ) {
     val minimumHeight = if (hasSubtitle) 72.dp else 56.dp
     val titleLineHeight = MaterialTheme.typography.bodyLarge.lineHeight
@@ -521,6 +527,9 @@ fun ArtifactRowPlaceholder(
         segmented = segmented,
         topOffset = topOffset,
         supportingContent = subtitle.takeIf { !chatResources || hasSubtitle },
+        trailingContent = {
+            Spacer(Modifier.size(trailingSize).testTag("artifact_row_trailing"))
+        },
         content = title,
     )
 }
