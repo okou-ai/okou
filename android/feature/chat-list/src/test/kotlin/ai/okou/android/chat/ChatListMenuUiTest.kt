@@ -613,8 +613,13 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             )
         val computers =
             ProjectComputers(listOf(computer), false, false, {}) { _, path ->
-                if (path == null) FolderRead.Listing("/home", "/", "/home", emptyList(), true)
-                else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+                when (path) {
+                    null -> FolderRead.Listing("/home", "/", "/home", emptyList(), true)
+                    "~/Atlas ",
+                    "~/Atlas/" ->
+                        FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+                    else -> FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+                }
             }
         compose.setOkouContent {
             CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
@@ -624,6 +629,15 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Some folders may be missing. Enter a path to open another folder.")
             .assertIsDisplayed()
         text("No subfolders").assertDoesNotExist()
+        desc("Folder path").performClick()
+        desc("Folder path").performTextReplacement("~/Atlas ")
+        text("Open folder").performClick()
+        desc("Folder path").assertTextContains("~/Atlas ")
+        text("Select “Atlas”").assertDoesNotExist()
+        text("This path can’t be used for a project. Choose another folder.").assertIsDisplayed()
+        desc("Folder path").performTextReplacement("~/Atlas/")
+        text("Open folder").performClick()
+        text("Select “Atlas”").assertIsEnabled()
         desc("Folder path").performClick()
         desc("Folder path").performTextReplacement("/home/Atlas ")
         text("Open folder").performClick()

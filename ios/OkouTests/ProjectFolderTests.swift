@@ -42,6 +42,32 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(folder.path, "/home/Atlas")
   }
 
+  func testAListingForATrimmedSiblingCannotReplaceTheRequestedFolder() throws {
+    let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: nil)
+    var browser = ProjectFolderBrowser(target: target)
+    let home = ComputerFolderListing(
+      path: "/home", parentPath: "/", homePath: "/home",
+      directories: [.init(name: "Atlas ", path: "/home/Atlas ")], truncated: false)
+    let sibling = ComputerFolderListing(
+      path: "/home/Atlas", parentPath: "/home", homePath: "/home", directories: [],
+      truncated: false)
+    browser.complete(try XCTUnwrap(browser.request), with: .success(home))
+    browser.open(home.directories[0].path)
+    browser.complete(try XCTUnwrap(browser.request), with: .success(sibling))
+    XCTAssertNil(browser.selection)
+    XCTAssertEqual(browser.listing?.path, "/home")
+    browser.edit()
+    browser.address = "~/Atlas "
+    browser.open(browser.address)
+    browser.complete(try XCTUnwrap(browser.request), with: .success(sibling))
+    XCTAssertNil(browser.selection)
+    XCTAssertEqual(browser.address, "~/Atlas ")
+    browser.address = "~/Atlas/"
+    browser.open(browser.address)
+    browser.complete(try XCTUnwrap(browser.request), with: .success(sibling))
+    XCTAssertEqual(browser.selection?.path, "/home/Atlas")
+  }
+
   func testEditingAFailedPathRemovesItsErrorAndRetryTarget() throws {
     let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: "/saved")
     var browser = ProjectFolderBrowser(target: target)

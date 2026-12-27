@@ -218,9 +218,11 @@ struct ProjectFolderBrowser {
   mutating func complete(_ current: Request, with result: Result<ComputerFolderListing, Error>) {
     guard request == current else { return }
     switch result {
-    case .success(let value):
+    case .success(let value) where value.matches(current.path):
       browse = .loaded(value)
       editor = nil
+    case .success:
+      update(.failed(path: current.path, error: FolderReadError.invalidPath, previous: listing))
     case .failure(let error) where accessLost(error):
       revoke()
     case .failure(let error):
@@ -230,6 +232,21 @@ struct ProjectFolderBrowser {
 }
 
 extension ComputerFolderListing {
+  static func abbreviatedPath(_ path: String, home: String) -> String {
+    if path.utf8.elementsEqual(home.utf8) { return "~" }
+    if home == "/" { return "~" + path }
+    guard path.utf8.starts(with: (home + "/").utf8) else { return path }
+    return "~" + String(path.unicodeScalars.dropFirst(home.unicodeScalars.count))
+  }
+
+  // Some hosts trim the requested name and return a different directory.
+  fileprivate func matches(_ requested: String?) -> Bool {
+    guard let requested else { return true }
+    let address = requested.hasPrefix("~") ? Self.abbreviatedPath(path, home: homePath) : path
+    return requested.utf8.elementsEqual(address.utf8)
+      || (address != "/" && requested.utf8.elementsEqual((address + "/").utf8))
+  }
+
   // A combining mark can join a slash into one Swift Character. Split at the slash scalar.
   static func name(of path: String) -> String? {
     path.unicodeScalars.split(separator: "/").last.map(String.init)

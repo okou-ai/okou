@@ -7,12 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 internal val ProjectFolder.displayPath: String
-    get() =
-        when {
-            path == home -> "~"
-            path.startsWith("$home/") -> "~" + path.removePrefix(home)
-            else -> path
-        }
+    get() = path.abbreviatingHome(home)
+
+private fun String.abbreviatingHome(home: String): String =
+    when {
+        this == home -> "~"
+        home == "/" -> "~$this"
+        startsWith("$home/") -> "~" + removePrefix(home)
+        else -> this
+    }
 
 data class ProjectComputer(
     val connectionId: String,
@@ -50,6 +53,13 @@ sealed interface FolderRead {
         Denied,
         Missing,
     }
+}
+
+// Some hosts trim the requested name and return a different directory.
+private fun FolderRead.Listing.matches(requested: String?): Boolean {
+    if (requested == null) return true
+    val address = if (requested.startsWith('~')) path.abbreviatingHome(home) else path
+    return requested == address || (address != "/" && requested == "$address/")
 }
 
 internal fun String.validProjectPath(): Boolean =
@@ -134,13 +144,18 @@ internal class ProjectFolderBrowser(initial: ProjectFolder?) {
 
         fun complete(request: Read.Loading, result: FolderRead) {
             if (read !== request) return
+            fun fail(reason: FolderRead.Failure) {
+                update(Read.Failed(request.path, reason, request.listing))
+            }
             when (result) {
                 is FolderRead.Listing -> {
-                    browse = Read.Loaded(result)
-                    editor = null
+                    if (result.matches(request.path)) {
+                        browse = Read.Loaded(result)
+                        editor = null
+                    } else fail(FolderRead.Failure.InvalidPath)
                 }
                 FolderRead.Failure.Access -> revoke()
-                is FolderRead.Failure -> update(Read.Failed(request.path, result, request.listing))
+                is FolderRead.Failure -> fail(result)
             }
         }
     }
