@@ -234,7 +234,9 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 
 - **Android:**
   - Keep the search field above the scope row and segmented permission
-    placeholders during the first read. Once editing access is known, reserve
+    placeholders during the first read. Once account access is known, reserve
+    the full height of the localized scope note, including any lines that
+    wrap beside the reset button. For editable permissions, reserve
     the row menu chevrons, reset action and footer with inert placeholders
     in the same positions as the actions. Omit them for read-only access.
     If the read fails, keep the field disabled above the failure message.
@@ -413,6 +415,8 @@ closing and reopening a modal:
   in place and no placeholder can change permissions or connect an account.
   Delay the account response and then the grants. Check that the rows stay
   visible while the editor waits and that the pinned footer keeps its position.
+  On a narrow screen with large text, check that the first group stays in
+  place when the scope note appears.
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
   secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),

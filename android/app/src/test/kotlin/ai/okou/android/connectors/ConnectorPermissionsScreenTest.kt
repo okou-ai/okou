@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -33,6 +34,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
     fun permissionSearchEnablesInPlaceWhenTheCatalogArrives() {
         val release = CountDownLatch(1)
         releaseLatches(release) {
@@ -44,9 +46,14 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 val before = search.assertIsNotEnabled().bounds()
                 val footer = compose.awaitNode(hasTestTag("connector-permissions-footer"))
                 val footerBefore = footer.assertIsDisplayed().bounds()
-                assertMissing("Reset", "Cancel", "Apply")
+                val scope = unmergedTag("connector-permissions-scope")
+                val scopeBefore = scope.displayedBounds()
+                val note = "Applies to all accounts and chats for this connector in this workspace."
+                assertMissing(note, "Reset", "Cancel", "Apply")
                 release.signalAndAwait { compose.waitText("Calendar") }
                 assertEquals(before, search.assertIsEnabled().bounds())
+                assertTrue(text(note).displayedBounds().height > 48.dp)
+                assertEquals(scopeBefore, scope.displayedBounds())
                 assertEquals(footerBefore, footer.bounds())
                 text("Apply").assertIsDisplayed().assertIsNotEnabled()
                 assertTrue(fixture.firewallWrites.isEmpty())
