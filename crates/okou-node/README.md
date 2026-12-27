@@ -306,11 +306,10 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 
 ## Local agent tools
 
-Trusted releases build the pinned kantutani revision and verify the Herdr
-Core archive for each target in `desktop/scripts/agent_tools.py`. Set the
-Actions secret `KANTUTANI_READ_TOKEN` to a read-only token scoped to the
-kantutani repository (Contents read). Without it the workflows warn and
-build without the optional Agent capability. Ordinary PRs need no token.
+Desktop and standalone releases build a pinned commit of
+[kantutani](https://github.com/okou-ai/kantutani) and verify the Herdr
+Core archive for each target in `desktop/scripts/agent_tools.py`. Both
+sources are public. A failed fetch, build or checksum check stops packaging.
 
 For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
 `kantutani`, `herdr-core`, `LICENSE`, `THIRD-PARTY-NOTICES`, and

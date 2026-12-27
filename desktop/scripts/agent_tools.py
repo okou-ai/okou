@@ -1,8 +1,8 @@
 """Prepare both native agent helpers for a trusted release, or stage them in a Mac app.
 
-Run from the repository root with one Rust target triple. CI supplies GH_TOKEN
-(contents:read for kantutani), RUNNER_TEMP and GITHUB_ENV. Local builds can
-point OKOU_AGENT_TOOLS at an already prepared directory instead.
+Run from the repository root with one Rust target triple. CI supplies
+RUNNER_TEMP and GITHUB_ENV. Local builds can point OKOU_AGENT_TOOLS at
+an already prepared directory instead.
 """
 import hashlib
 import os
@@ -45,15 +45,17 @@ def prepare(target, output):
     expected = DIGESTS[platform]
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        source = work / "source.tar.gz"
-        with source.open("wb") as archive:
-            subprocess.run(
-                ["gh", "api", f"repos/okou-ai/kantutani/tarball/{KANTUTANI}"],
-                stdout=archive, check=True, timeout=90,
-            )
-        with tarfile.open(source) as archive:
-            archive.extractall(work, filter="data")
-        repo = next(work.glob("*/Cargo.toml")).parent
+        repo = work / "kantutani"
+        subprocess.run(["git", "init", "--quiet", repo], check=True, timeout=30)
+        subprocess.run(
+            ["git", "fetch", "--no-tags", "--depth=1",
+             "https://github.com/okou-ai/kantutani.git", KANTUTANI],
+            cwd=repo, check=True, timeout=90,
+        )
+        subprocess.run(
+            ["git", "checkout", "--quiet", "--detach", KANTUTANI],
+            cwd=repo, check=True, timeout=30,
+        )
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "--target", target],
             cwd=repo, check=True, timeout=600,
@@ -75,10 +77,7 @@ def prepare(target, output):
 
 
 if __name__ == "__main__":
-    if not os.environ.get("GH_TOKEN"):
-        print("::warning::Agent tools disabled. Configure KANTUTANI_READ_TOKEN for release builds.")
-    else:
-        directory = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"]))
-        prepare(sys.argv[1], directory)
-        with open(os.environ["GITHUB_ENV"], "a") as env:
-            print(f"OKOU_AGENT_TOOLS={directory}", file=env)
+    directory = Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"]))
+    prepare(sys.argv[1], directory)
+    with open(os.environ["GITHUB_ENV"], "a") as env:
+        print(f"OKOU_AGENT_TOOLS={directory}", file=env)
