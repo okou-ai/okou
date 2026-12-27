@@ -6,7 +6,11 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.assertTextColor
 import ai.okou.android.connectors.ConnectorTarget as Target
 import android.view.WindowManager
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.*
@@ -63,6 +67,53 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 compose.popupItem("Delete"),
             )
         }
+
+    @Test
+    @KeyboardInput
+    fun closingAccountAndDeleteWaitsForTheDetailWindowBeforeReturningFocus() {
+        var hostFocused by mutableStateOf(true)
+        compose.withConnectorHub(
+            configure = ::seedOwnerPairFixture,
+            container = { content ->
+                val window = LocalWindowInfo.current
+                CompositionLocalProvider(
+                    LocalWindowInfo provides
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = hostFocused
+                        },
+                    content = content,
+                )
+            },
+        ) { fixture, _ ->
+            openCustomRow(MGMT_OWNER_HTTP_ID)
+            val account = compose.awaitNode(hasTestTag("connector-account-$MGMT_OWNER_ACCOUNT_ID"))
+            val more = tag("connector-more-actions")
+            // Open each modal while the other control has keyboard focus.
+            more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            account.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitTag("connector-sheet")
+            onIdle { hostFocused = false }
+            account.assertIsNotFocused()
+            pressDialogBack()
+            compose.waitGoneTag("connector-sheet")
+            account.assertIsNotFocused()
+            onIdle { hostFocused = true }
+            account.assertIsFocused()
+
+            more.assertIsNotFocused().performSemanticsAction(SemanticsActions.OnClick)
+            compose.popupItem("Delete").performClick()
+            val cancel = compose.dialogButton("Cancel").assertIsDisplayed()
+            onIdle { hostFocused = false }
+            more.assertIsNotFocused()
+            cancel.performClick()
+            cancel.assertDoesNotExist()
+            more.assertIsNotFocused()
+            onIdle { hostFocused = true }
+            more.assertIsFocused()
+            assertTrue(fixture.customDeleteRequests.isEmpty())
+        }
+    }
 
     @Test
     @KeyboardInput

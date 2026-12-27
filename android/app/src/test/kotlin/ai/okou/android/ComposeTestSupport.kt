@@ -174,6 +174,12 @@ internal interface ComposeRuleFixture {
         dialog.onBackPressedDispatcher.onBackPressed()
     }
 
+    fun SemanticsNodeInteraction.assertFocusedWhenDialogGainsFocus() {
+        assertIsNotFocused()
+        onIdle(::dispatchDialogWindowFocus)
+        assertIsFocused()
+    }
+
     fun assertDestructiveDialogColors(confirm: String, dark: Boolean) {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))

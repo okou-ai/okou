@@ -16,13 +16,13 @@ import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.feature.settings.R
+import ai.okou.android.rememberModalOpener
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +51,20 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun ConnectAccountPicker(
     state: WorkspaceSettingsState,
     enabled: Boolean,
+    holdFocusReturn: Boolean,
     connect: (ModelAccountProvider) -> Unit,
 ) {
     val title = stringResource(R.string.settings_account_connect)
-    SettingsTrigger(
+    SettingsMenuTrigger(
         enabled = enabled,
-        content = { dismiss ->
+        holdFocusReturn = holdFocusReturn,
+        menu = { expanded, dismiss ->
+            if (!expanded) return@SettingsMenuTrigger
             SettingsSheet(title, dismiss) {
                 SettingsGroup {
                     ModelAccountProvider.entries.filter(state::canAdd).forEachIndexed {
@@ -102,8 +103,10 @@ internal fun ConnectModelAccountRow(
     provider: String,
     atLimit: Boolean,
     enabled: Boolean,
+    holdFocusReturn: Boolean,
     connect: () -> Unit,
 ) {
+    val focus = remember(provider) { FocusRequester() }
     val label = stringResource(R.string.settings_account_connect)
     val description = stringResource(UiR.string.okou_metadata, label, provider)
     val limitMessage =
@@ -117,11 +120,11 @@ internal fun ConnectModelAccountRow(
         title = label,
         leading = { SettingsIcon(UiR.drawable.okou_ic_add) },
         modifier =
-            Modifier.semantics {
+            Modifier.focusRequester(focus).semantics {
                 contentDescription = description
                 if (limitMessage != null) stateDescription = limitMessage
             },
-        onClick = connect,
+        onClick = rememberModalOpener(focus, holdFocusReturn, connect),
         enabled = enabled && !atLimit,
         showChevron = false,
         supportingText = limitMessage,
@@ -133,12 +136,14 @@ internal fun AccountMenu(
     provider: String,
     name: String,
     enabled: Boolean,
+    holdFocusReturn: Boolean,
     reconnect: () -> Unit,
     disconnect: () -> Unit,
 ) {
     Box {
         SettingsMenuTrigger(
             enabled = enabled,
+            holdFocusReturn = holdFocusReturn,
             menu = { expanded, dismiss ->
                 WorkspaceMenu(
                     expanded = expanded,
@@ -181,10 +186,8 @@ internal fun AccountMenu(
 }
 
 @Composable
-internal fun ModelAccountDialogs(access: ModelAccountAccess) {
-    val prompt by access.prompt.collectAsStateWithLifecycle()
-    when (val current = prompt) {
-        null -> Unit
+internal fun ModelAccountDialogs(access: ModelAccountAccess, current: AccountPrompt) {
+    when (current) {
         is AccountPrompt.Link -> LinkAccountSheet(current, access)
         is AccountPrompt.Disconnect -> {
             val provider = current.account.provider ?: return

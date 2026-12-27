@@ -20,6 +20,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.HttpUrl
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+
+/** Robolectric sends window focus to the activity only. Call on the UI thread for a dialog. */
+fun dispatchDialogWindowFocus() {
+    val dialog = ShadowDialog.getShownDialogs().single { it.isShowing }
+    val decor = checkNotNull(dialog.window).decorView
+    Shadow.extract<ShadowViewRootImpl>(decor.parent).callWindowFocusChanged(true)
+}
 
 @RequiresApi(33)
 inline fun withTouchMode(enabled: Boolean, block: () -> Unit) {

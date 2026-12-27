@@ -281,9 +281,14 @@ and restores focus while active write locks hold the panel open.
   - **Nested adaptive panels:** In multi-level adaptive panels (such as
     `Add to chat` and batch mail review), Back returns one level within the panel and
     restores originating focus (after dismissing IME and honoring any discard
-    guard). At the panel root, Back dismisses the modal natively (including
-    Android 14+ predictive sheet dismiss); active write locks hold the panel
-    open.
+    guard). At the panel root, header Back follows the same discard and write
+    guards as system Back, dragging the sheet down, or tapping outside it.
+    Keep native Back (including Android 14+ predictive sheet dismissal) when
+    unguarded. Return keyboard focus to the trigger once the last modal
+    closes and the original window regains focus. Focus already behind
+    the modal does not cancel that return. If the trigger is still disabled,
+    wait until it is available. Cancel the return if the user moves focus
+    to another control while waiting, including within either pane.
 - **iOS:**
   - Uses native navigation Back (`chevron-left`), interactive right-swipe pop
     from Chat or For You back to the Sidebar (restricted to the leading edge on

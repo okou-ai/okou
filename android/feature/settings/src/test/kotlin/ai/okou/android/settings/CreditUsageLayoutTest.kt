@@ -7,6 +7,10 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
@@ -15,6 +19,66 @@ import org.junit.Test
 import org.robolectric.annotation.*
 
 internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
+
+    @Test
+    fun breakdownReturnsToTheThreadOrMemberInTheModeWhenTheWindowRegainsFocus() =
+        withTouchMode(false) {
+            compose.activityRule.scenario.recreate()
+            val member = TeamMemberUsageItem("user-1", "alex@okou.ai", 120.5, listOf(sonnet(120.5)))
+            val period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z")
+            var state by mutableStateOf(sampleMineState())
+            var focused by mutableStateOf(true)
+            var mode by mutableStateOf(InputMode.Touch)
+            val input = testInputModeManager({ mode })
+            compose.setScaledContent {
+                val window = LocalWindowInfo.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalWindowInfo provides
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = focused
+                        },
+                ) {
+                    CreditUsageContent(
+                        workspaceName = "Acme",
+                        state = state,
+                        showTeamTab = true,
+                        orgMembers =
+                            listOf(
+                                WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen"),
+                            ),
+                        onSelectTab = {
+                            state = teamState(TeamUsageSnapshot(period, listOf(member)))
+                        },
+                        onSelectRange = {},
+                        onOpenChat = {},
+                    )
+                }
+            }
+
+            fun checkReturn(title: String, returnMode: InputMode) {
+                val row = text(title)
+                row.assertIsNotFocused().performScrollTo().performClick()
+                compose.runOnIdle { focused = false }
+                text("Close").performClick()
+                row.assertIsNotFocused()
+                compose.runOnIdle {
+                    mode = returnMode
+                    focused = true
+                }
+                if (returnMode == InputMode.Keyboard) row.assertIsFocused()
+                else {
+                    row.assertIsNotFocused()
+                    compose.runOnIdle { mode = InputMode.Keyboard }
+                    row.assertIsNotFocused()
+                }
+            }
+            checkReturn("Quarterly forecast", InputMode.Keyboard)
+            text("Team usage").performClick()
+            checkReturn("Alex Chen", InputMode.Touch)
+            checkReturn("Alex Chen", InputMode.Keyboard)
+        }
 
     @Test
     fun memberViewOmitsTabsOpensBreakdownSheetAndShowsLoadMoreTailFailure() {

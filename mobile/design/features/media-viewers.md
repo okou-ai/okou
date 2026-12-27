@@ -192,10 +192,11 @@ without overlaying `Preview only` on PDF pages.
     displaying a PDF dialog.
   - **Passwords & links:** Prompt for locked PDFs via the shared confirmation
     dialog with masked input and visibility toggle
-    (`Incorrect password. Try again.` inline; cancelling shows the preview empty
-    state with the `lock` glyph and a tonal `Unlock` action; devices without
-    platform support show
-    `Password-protected PDFs aren’t supported on this device`). Confirm
+    and show `Incorrect password. Try again.` inline. Allow cancellation
+    even while checking the password. Keep the preview locked with the
+    `lock` glyph and a tonal `Unlock` action after cancellation. Devices
+    without platform support show
+    `Password-protected PDFs aren’t supported on this device`. Confirm
     validated web/email links behind an `Open link?` dialog before handing off
     externally.
   - Supports unified in-preview [Find](artifacts.md#find-and-filter-in-previews)
@@ -278,6 +279,8 @@ user-activated external links off to the system browser.
   - Verify a staged read failure before the first frame and during playback.
     The stream continues with one active player and stays paused after Pause,
     a swipe, or backgrounding.
+  - Cancel a pending PDF password check and verify that a late success
+    leaves the preview locked. Retry with `Unlock`.
   - Verify PDF password unlocking, link confirmation, pager locking, and
     restricted `Preview only` status kept inside `Details` without overlaying
     PDF pages; verify hosted website and presentation WebView isolation,

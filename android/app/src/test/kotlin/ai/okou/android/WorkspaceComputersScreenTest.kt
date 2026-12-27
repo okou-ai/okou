@@ -8,6 +8,7 @@ import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInf
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -144,7 +145,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         assertDisplayedWithout("Allow agent access?", "Block access")
         assertTrue(service.accessCalls.isEmpty())
         // Another duration returns to the choices with nothing granted.
-        clickThrough("Choose a different duration", "Allow for 24 hours")
+        text("Choose a different duration").performClick()
+        text("Allow for 1 hour").assertIsNotFocused()
+        text("Allow for 24 hours").performClick()
         assertTrue(service.accessCalls.isEmpty())
         tag("computer-access-confirm").clickAndSettle()
         assertTrue(service.accessCalls.single() is RemoteDevicePolicyChoice.Allow)
@@ -703,6 +706,148 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         dialogText("Update").assertIsNotEnabled()
         onIdle { actionsEnabled.value = true }
         dialogText("Cancel").clickAndExpect { tag("computer-update-button").assertIsFocused() }
+    }
+
+    @Test
+    @KeyboardInput
+    fun cancellingWhileUpdateIsDisabledWaitsForTheButtonUnlessFocusMoves() {
+        var enabled by mutableStateOf(true)
+        val sharing = CompletableDeferred<Unit>()
+        val model =
+            buildModel(
+                screenDirectoryService(
+                    listOf(ownedDevice()),
+                    setSharingHandler = { _, _ -> sharing.await() },
+                ),
+            )
+        mountHub(computers = model, initialComputerId = "dev-owned", actionsEnabled = { enabled })
+        val update = tag("computer-update-button")
+        fun cancelWhileDisabled(disable: () -> Unit) {
+            update.assertEnabledAndClick()
+            dialogText("Update").assertIsEnabled()
+            onIdle(disable)
+            dialogText("Update").assertIsNotEnabled()
+            dialogText("Cancel").assertEnabledAndClick()
+            dialogText("Cancel").assertDoesNotExist()
+            update.assertIsNotEnabled().assert(!isFocused())
+        }
+
+        cancelWhileDisabled { enabled = false }
+        onIdle { enabled = true }
+        update.assertIsEnabled().assertIsFocused()
+
+        // A sharing write disables Update but leaves Access available. Back can already have
+        // focus when the dialog closes, so move from Access to Back explicitly.
+        completeOnExit(sharing) {
+            cancelWhileDisabled {
+                model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization)
+            }
+            tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
+            val back = desc("Back").assertIsNotFocused().focus().assertIsFocused()
+            sharing.signalAndAwait { update.assertIsEnabled().assertIsNotFocused() }
+            back.assertIsFocused()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun cancellingUpdateRespectsFocusMovesWithinTheScrollingDetails() {
+        val sharing = CompletableDeferred<Unit>()
+        val model =
+            buildModel(
+                screenDirectoryService(
+                    listOf(ownedDevice()),
+                    setSharingHandler = { _, _ -> sharing.await() },
+                ),
+            )
+        mountHub(computers = model, initialComputerId = "dev-owned")
+        val update = tag("computer-update-button")
+        val access = tag("computer-agent-access-row").performScrollTo().focus().assertIsFocused()
+        // Open the dialog without moving keyboard focus away from Access.
+        update.performSemanticsAction(SemanticsActions.OnClick)
+        dialogText("Update").assertIsEnabled()
+        completeOnExit(sharing) {
+            onIdle { model.saveSharing("dev-owned", RemoteDeviceSharingAudience.Organization) }
+            dialogText("Update").assertIsNotEnabled()
+            dialogText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+            dialogText("Cancel").assertDoesNotExist()
+            update.assertIsNotEnabled()
+            access.assertIsFocused()
+            val stop = tag("computer-stop-network").performScrollTo().focus().assertIsFocused()
+            sharing.signalAndAwait { update.assertIsEnabled() }
+            stop.assertIsFocused()
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun returningFromAccessReviewWaitsForTheChosenDurationToBeEnabled() {
+        var enabled by mutableStateOf(true)
+        val service = screenDirectoryService(listOf(ownedDevice()))
+        mountHub(
+            computers = buildModel(service),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { enabled },
+        )
+        tag("computer-agent-access-row").scrollAndClick()
+        val duration = text("Allow for 24 hours")
+        duration.performClick()
+        tag("computer-access-confirm").assertIsEnabled()
+        onIdle { enabled = false }
+        tag("computer-access-confirm").assertIsNotEnabled()
+        pressDialogBack()
+        tag("computer-access-confirm").assertDoesNotExist()
+        duration.assertIsNotEnabled().assert(!isFocused())
+        onIdle { enabled = true }
+        duration.assertIsEnabled().assertIsFocused()
+        assertTrue(service.accessCalls.isEmpty())
+    }
+
+    @Test
+    @KeyboardInput
+    fun withdrawingTheReviewedDurationDisablesConfirmationAndReturnsFocusToAsk() {
+        var device = ownedDevice()
+        val service = screenDirectoryService(listHandler = { listOf(device) })
+        mountHub(buildModel(service, invalidations), initialComputerId = device.id)
+        tag("computer-agent-access-row").scrollAndClick()
+        text("Allow for 24 hours").performClick()
+        val confirm = tag("computer-access-confirm").assertIsEnabled()
+
+        onIdle {
+            device = device.copy(accessDurations = listOf("1h"))
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        confirm.assertIsNotEnabled()
+        pressDialogBack()
+        text("Allow for 24 hours").assertDoesNotExist()
+        text("Allow for 1 hour").assertIsEnabled()
+        node(hasText("Ask every time") and inTag("computer-access-sheet")).assertIsFocused()
+        assertEquals(0, service.reverifyCalls)
+        assertTrue(service.accessCalls.isEmpty())
+    }
+
+    @Test
+    @KeyboardInput
+    fun dismissedAccessAndSharingSheetsWaitForTheirRowsToBeEnabled() {
+        var enabled by mutableStateOf(true)
+        mountHub(
+            computers = buildModel(screenDirectoryService(listOf(ownedDevice()))),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { enabled },
+        )
+        fun checkReturn(row: SemanticsNodeInteraction, sheet: SemanticsNodeInteraction) {
+            row.scrollAndClick()
+            sheet.assertIsDisplayed()
+            onIdle { enabled = false }
+            pressDialogBack()
+            sheet.assertDoesNotExist()
+            row.assertIsNotEnabled().assert(!isFocused())
+            onIdle { enabled = true }
+            row.assertIsEnabled().assertIsFocused()
+        }
+
+        checkReturn(tag("computer-agent-access-row"), tag("computer-access-sheet"))
+        checkReturn(tag("computer-sharing-row"), tag("computer-sharing-sheet"))
     }
 
     @Test

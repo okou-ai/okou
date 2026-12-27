@@ -9,6 +9,7 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalActivityDates
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
@@ -1260,7 +1261,7 @@ private fun ComputerCard(
         shape = MaterialTheme.shapes.large,
     ) {
         Column(
-            Modifier.padding(OkouSpace.md),
+            Modifier.padding(OkouSpace.md).then(LocalListPaneFocusObserver.current),
             verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
             Row(

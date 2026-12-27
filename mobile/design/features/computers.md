@@ -105,9 +105,13 @@ shared row never gets local controls. The active workspace is implicit.
   change access as a result of visiting settings.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
-  confirmation as the overflow menu. Keep a failed removal retryable. Remove
-  the entry only after confirmed deletion. If the phone then fails to clear
-  its saved link, keep the detail open and retry only local cleanup.
+  confirmation as the overflow menu. On cancellation, return keyboard focus
+  to the entry that opened the dialog once it is available again. Cancel the
+  return if the phone is no longer linked or the user focuses another control
+  in the list or detail pane while waiting.
+  Keep a failed removal retryable. Remove the entry only after confirmed
+  deletion. If the phone then fails to clear its saved link, keep the detail
+  open and retry only local cleanup.
   Switching workspaces, signing out and expiry end the session. Opening the
   page never restarts it.
 
@@ -345,6 +349,10 @@ probes.
     `Running` spinner with `Updating…` in flight).
   - `Sharing` in `Connection details` opens the editable
     [Sharing panel](#sharing-rename-and-delete) when the member may change it.
+  - When returning to `Update`, `Sharing`, or the access row, wait until the
+    original control is enabled before restoring keyboard focus. Cancel the
+    return if the action disappears or the user focuses another control in
+    either pane.
   - `Manage computer` menu lists `New chat` and `System usage`, a separator,
     then `Rename computer` and destructive `Delete computer` for owned
     computers.
@@ -414,7 +422,10 @@ probes.
 - Choosing a duration first advances the sheet/panel to `Allow agent access?`:
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
-  the choices.
+  the choices. On Android, restore keyboard focus to the selected duration
+  if it is still offered. If the choices are temporarily disabled, wait
+  until they are enabled again. After applying a choice, return keyboard focus
+  to the access row once the save finishes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
@@ -508,6 +519,21 @@ iOS, outdated computers surface the Help card message
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, go back from the duration review with both Back and
+  `Choose a different duration`. Check the originating row with a keyboard
+  and verify that touch leaves it unfocused. Neither action grants access.
+- In a two-pane layout, open access with search still focused behind the
+  dialog. Cancel and verify that focus returns to the access row. Then move
+  focus to search while access is being saved and verify it stays there when
+  the write finishes. Repeat with search already focused behind the dialog.
+  Move to a category tab during the save and verify the tab keeps focus.
+  With no matching computers, repeat the move to the empty state's
+  `Clear search` button and verify it keeps focus when the save finishes.
+- On Android, cancel an update while the action is temporarily disabled.
+  Check that focus returns when `Update` becomes available again. Repeat
+  after moving focus to Back and verify that Back keeps focus. With sharing
+  still saving, move from `Computer access` to `Stop network access` within
+  the detail page. Check that focus stays on the latter when the save finishes.
 - On Android, check empty, populated and unavailable folder states on a narrow
   screen with large text. Retry a failed list read. Cancel at the picker and at
   confirmation. Rename a shared folder without losing permission, return and

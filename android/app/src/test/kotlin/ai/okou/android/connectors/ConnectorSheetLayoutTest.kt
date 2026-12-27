@@ -25,11 +25,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
-internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
-    private val sheetTag = "connector-sheet"
-    private val inputTag = "connector-input"
+internal class ConnectorDirectoryLayoutTest : ActivityComposeFixture() {
     private val skeletonTag = "connector-directory-skeleton-row"
-    private val refreshFeedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
 
     @Test
     @KeyboardInput
@@ -244,6 +241,20 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         }
     }
 
+    private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
+        val filter = node(hasContentDescription("Filter connectors"))
+        clickThrough(filter, text("Connected only"))
+        filter.performClick()
+        return filter
+    }
+}
+
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
+internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
+    private val sheetTag = "connector-sheet"
+    private val inputTag = "connector-input"
+    private val refreshFeedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
+
     @Test
     fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() =
         compose.withConnectorHub(
@@ -440,12 +451,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             restoration = restoration,
             clock = clock,
         ) { fixture, _ ->
-            openExternalCodeForm()
-            fixture.failAccountReads = true
-            fixture.accountRetryAfterSeconds = 30
-            tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
-            text("Confirm code").clickAndExpect { compose.waitText("Check authorization") }
-            text("Cancel").assertIsEnabled().clickAndExpect { compose.waitGoneTag(sheetTag) }
+            dismissPendingReceipt(fixture)
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
@@ -455,6 +461,27 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             compose.waitText("Verified account")
             assertMissing(tag(sheetTag))
             assertEquals(1, fixture.externalCodeRequests.get())
+        }
+    }
+
+    @Test
+    @KeyboardInput
+    fun dismissedAuthorizationReturnsFocusWhenTheAccountIsVerified() {
+        verifyDismissedReceipt { text("Add account").assertIsFocused() }
+    }
+
+    @Test
+    @KeyboardInput
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun verificationKeepsFocusInSearchAfterLeavingTheConnectorDetail() {
+        verifyDismissedReceipt(
+            listWidth = 344,
+            whilePending = {
+                tag("chat_search_query").assertIsNotFocused().focus().assertIsFocused()
+            },
+        ) {
+            tag("chat_search_query").assertIsFocused()
+            text("Add account").assertIsNotFocused()
         }
     }
 
@@ -688,7 +715,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun openServiceConnect(query: String, service: String) {
         tag("chat_search_query").replaceTextAndExpect(query) { waitAndClick(service) }
-        waitAndClick("Connect")
+        compose
+            .awaitNode(hasText("Connect") and isEnabled())
+            .focus(assertSuccess = false)
+            .performClick()
     }
 
     private fun openExternalCodeForm() {
@@ -696,11 +726,37 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         text("Continue to provider").clickAndExpect { compose.waitTag(inputTag) }
     }
 
-    private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
-        val filter = node(hasContentDescription("Filter connectors"))
-        clickThrough(filter, text("Connected only"))
-        filter.performClick()
-        return filter
+    private fun dismissPendingReceipt(fixture: ConnectorApiFixture) {
+        openExternalCodeForm()
+        fixture.failAccountReads = true
+        fixture.accountRetryAfterSeconds = 30
+        tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
+        text("Confirm code").clickAndExpect { compose.waitText("Check authorization") }
+        text("Cancel").assertIsEnabled().clickAndExpect { compose.waitGoneTag(sheetTag) }
+    }
+
+    private fun verifyDismissedReceipt(
+        listWidth: Int? = null,
+        whilePending: () -> Unit = {},
+        afterVerification: () -> Unit,
+    ) {
+        val clock = TestTimeSource()
+        compose.withConnectorHub(
+            includeGrantExamples = true,
+            listWidth = listWidth,
+            clock = clock,
+        ) { fixture, model ->
+            dismissPendingReceipt(fixture)
+            text("Connect").assertIsNotEnabled().assert(!isFocused())
+            whilePending()
+            fixture.failAccountReads = false
+            clock += 30.seconds
+            compose.pauseAndResume(model)
+            compose.waitText("Verified account")
+            compose.awaitNode(hasText("Add account") and isEnabled())
+            assertMissing(tag(sheetTag))
+            afterVerification()
+        }
     }
 
     private fun waitAndClick(label: String) {

@@ -14,10 +14,15 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -122,7 +127,7 @@ internal class ComputerToolsUiTest {
         var deleted: String? = null
 
         @Composable
-        fun Detail(id: String?) {
+        fun Detail(id: String?, actionsEnabled: Boolean = true) {
             ComputerDetailHost(
                 model,
                 model.uiState.collectAsState().value,
@@ -132,15 +137,16 @@ internal class ComputerToolsUiTest {
                 announcements,
                 {},
                 { deleted = it },
+                actionsEnabled = actionsEnabled,
             )
         }
 
-        fun openPhone() {
+        fun openPhone(content: @Composable () -> Unit = { Detail(ThisPhoneId) }) {
             compose.runOnUiThread {
                 model.setOpen(true, catalogOpen = false)
                 model.select(ThisPhoneId)
             }
-            compose.setOkouContent { Detail(ThisPhoneId) }
+            compose.setOkouContent(content = content)
         }
 
         fun revokeAccess() {
@@ -327,6 +333,87 @@ internal class ComputerToolsUiTest {
                 assertTrue(service.deleteCalls.isEmpty())
                 assertEquals(ThisPhoneId, deleted)
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp-mdpi")
+    fun cancellingUnlinkReturnsToItsOpenerUnlessFocusMovesInEitherPane() {
+        val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "unlink-focus")
+        val id = "linked-phone"
+        store.updateHostId(store.getOrCreateInstallationId().installationId, id)
+        withPhoneDetail(testPhone(store)) {
+            service.listDevicesHandler = { listOf(phoneRow(id)) }
+            var enabled by mutableStateOf(true)
+            lateinit var input: InputModeManager
+            openPhone {
+                input = LocalInputModeManager.current
+                val listFocus = remember { PaneFocus() }
+                Row {
+                    BasicTextField(
+                        state = rememberTextFieldState(),
+                        modifier =
+                            Modifier.width(344.dp).testTag("search").then(listFocus.observer),
+                    )
+                    CompositionLocalProvider(LocalPaneFocus provides listFocus) {
+                        Detail(ThisPhoneId, actionsEnabled = enabled)
+                    }
+                }
+            }
+            val slot =
+                compose.onNodeWithText(
+                    "This device still uses 1 slot.",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+            compose.runOnIdle { assertTrue(input.requestInputMode(InputMode.Keyboard)) }
+            val menu = compose.onNodeWithTag("computer-manage")
+            val search = compose.onNodeWithTag("search")
+            fun openLink() {
+                slot.performScrollTo().performFirstLinkClick()
+            }
+            fun openMenu() {
+                menu.performClick()
+                compose.onNodeWithText("Unlink").performClick()
+            }
+            fun cancelWhileDisabled(open: () -> Unit, behind: SemanticsNodeInteraction) {
+                behind.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                open()
+                compose.onNodeWithText("Unlink").assertIsEnabled()
+                compose.runOnIdle { enabled = false }
+                compose.onNodeWithText("Unlink").assertIsNotEnabled()
+                compose.onNodeWithText("Cancel").performClick()
+                slot.assert(!hasAnyDescendant(isFocused()))
+                behind.assertIsFocused()
+            }
+
+            cancelWhileDisabled(::openLink, search)
+            compose.runOnIdle { enabled = true }
+            slot.assert(hasAnyDescendant(isFocused()))
+
+            cancelWhileDisabled(::openMenu, search)
+            compose.runOnIdle { enabled = true }
+            menu.assertIsFocused()
+
+            fun moveWhileDisabled(
+                open: () -> Unit,
+                from: SemanticsNodeInteraction,
+                to: SemanticsNodeInteraction,
+            ) {
+                cancelWhileDisabled(open, from)
+                to.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus)
+                to.assertIsFocused()
+                compose.runOnIdle { enabled = true }
+                menu.assertIsEnabled().assertIsNotFocused()
+                slot.assert(!hasAnyDescendant(isFocused()))
+                to.assertIsFocused()
+            }
+            val back = compose.onNodeWithContentDescription("Back")
+            for (open in listOf(::openLink, ::openMenu)) {
+                moveWhileDisabled(open, back, search)
+                moveWhileDisabled(open, search, back)
+            }
+            compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
         }
     }
 

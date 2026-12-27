@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalListPaneFocusObserver
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -1530,7 +1531,7 @@ private fun SearchResult(
     // iOS `ChatSearchView` rows: plain rows on the page, a hairline between a section's rows.
     OkouSearchResultRow(
         onClick = onOpen,
-        modifier = Modifier.focusRequester(rowFocus),
+        modifier = LocalListPaneFocusObserver.current.focusRequester(rowFocus),
         separator = separator,
         leading = { OkouSearchResultDefaults.Icon(icon) },
         overline =

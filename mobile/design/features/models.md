@@ -271,6 +271,9 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
   states, and cross-surface default synchronization (including Android immediate
   save + focus fallback and iOS drafted sheet `Done` / `Set as default for new
   chats` / `✕` discard).
+- On Android, reset an unavailable default to `Okou` when it is the only
+  option. If the `Default model` row disappears, close the picker and check
+  that keyboard focus moves to `Subscriptions` once Settings regains focus.
 - Verify Subscriptions provider order, limit meters at `80%`, `20%`, and `0%` in
   light and dark themes, live reset countdowns, weekly-limit propagation,
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
