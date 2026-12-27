@@ -162,7 +162,7 @@ function createVoiceDraftData(draftTarget: string) {
 type VoiceDraftData = ReturnType<typeof createVoiceDraftData>;
 type VoiceDraftCommand = Command<Promise<void>, [AbortSignal]>;
 type DeliverVoiceDraftCommand = Command<
-  Promise<void>,
+  Promise<string | undefined>,
   [ComposerVoiceDeliveryMode, AbortSignal]
 >;
 
@@ -193,6 +193,7 @@ function createVoiceDraftDelivery(
       }
       const key = await get(storageKey$);
       signal.throwIfAborted();
+      let clipId: string | undefined;
       if (mode === "voice") {
         await set(transcription.cancel$, signal);
         signal.throwIfAborted();
@@ -210,6 +211,7 @@ function createVoiceDraftDelivery(
         );
         signal.throwIfAborted();
         await set(deliverClip$, uploaded.id, signal);
+        clipId = uploaded.id;
       } else {
         if (get(composerVoiceOnly$)) {
           return;
@@ -266,6 +268,7 @@ function createVoiceDraftDelivery(
           }),
         );
       }
+      return clipId;
     },
   );
   return {
@@ -357,7 +360,7 @@ function createVoiceDraftMutations(
         signal,
       );
       signal.throwIfAborted();
-      await set(deliver$, mode, signal);
+      return await set(deliver$, mode, signal);
     },
   );
   return { start$, finish$, discard$ };
@@ -421,17 +424,23 @@ function createVoiceActionBindings(
               ? "transcribing"
               : "starting";
       set(pendingAction$, pending);
+      let clipId: string | undefined;
       if (pending === "discarding") {
         await set(discard$, signal);
       } else if (pending === "starting") {
         await set(start$, signal);
       } else {
-        await set(finish$, pending === "uploading" ? "voice" : "text", signal);
+        clipId = await set(
+          finish$,
+          pending === "uploading" ? "voice" : "text",
+          signal,
+        );
       }
       signal.throwIfAborted();
       if (get(pendingAction$) === pending) {
         set(pendingAction$, null);
       }
+      return clipId;
     },
   );
   const root$ = state<{ readonly element: HTMLElement } | null>(null);

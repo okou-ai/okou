@@ -2891,6 +2891,8 @@
       "recordingSaved": "Rekaman Anda telah disimpan.",
       "removeDraft": "Hapus draf suara",
       "restoreFailed": "Draf suara Anda tidak dapat dimuat.",
+      "sendingRecording": "Mengirim rekaman…",
+      "sendRecording": "Kirim rekaman",
       "starting": "Memulai input suara",
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",

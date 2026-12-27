@@ -2413,7 +2413,7 @@ function VoiceDraftActionButtons({
   const { t } = useTranslation();
   const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLabel = t(($) => {
-    return $.chat.voice.voiceOption;
+    return voiceOnly ? $.chat.voice.sendRecording : $.chat.voice.voiceOption;
   });
   return (
     <TooltipProvider delay={300}>
@@ -2465,7 +2465,7 @@ function VoiceDraftActionButtons({
               onClick={voiceOnly ? onVoice : onText}
             >
               {voiceOnly ? (
-                <AudioLines aria-hidden="true" />
+                <ArrowUp aria-hidden="true" />
               ) : (
                 t(($) => {
                   return $.chat.voice.textOption;
@@ -2475,11 +2475,11 @@ function VoiceDraftActionButtons({
           }
         >
           <span>
-            {t(($) => {
-              return voiceOnly
-                ? $.chat.voice.insertVoiceRecording
-                : $.chat.voice.transcribeToText;
-            })}
+            {voiceOnly
+              ? voiceLabel
+              : t(($) => {
+                  return $.chat.voice.transcribeToText;
+                })}
           </span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
@@ -2553,7 +2553,12 @@ function VoiceDraftRecordedTray({
 }
 
 type VoiceDraftLivePhase =
-  "starting" | "recording" | "transcribing" | "uploading" | "discarding";
+  | "starting"
+  | "recording"
+  | "transcribing"
+  | "uploading"
+  | "sending"
+  | "discarding";
 
 function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
   switch (phase) {
@@ -2565,6 +2570,11 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
     case "transcribing": {
       return i18n.t(($) => {
         return $.chat.voice.transcribing;
+      });
+    }
+    case "sending": {
+      return i18n.t(($) => {
+        return $.chat.voice.sendingRecording;
       });
     }
     case "uploading": {
@@ -2748,10 +2758,26 @@ function VoiceDraftFooter({
   const capture = useGet(signals.voice.capture$);
   const pendingAction = useGet(signals.voice.pendingAction$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const status = operation.state === "loading" ? "transcribing" : draftStatus;
-
+  const [sendOperation, sendRecording] = useLoadableSet(
+    signals.submission.sendRecording$,
+  );
+  const status =
+    sendOperation.state === "loading"
+      ? "sending"
+      : operation.state === "loading"
+        ? "transcribing"
+        : draftStatus;
+  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
+  const finishVoice = () => {
+    if (voiceOnly) {
+      detach(sendRecording(signal, rootSignal), Reason.DomCallback);
+    } else {
+      detach(runVoice("finish-voice", signal), Reason.DomCallback);
+    }
+  };
 
   if (status === undefined || status === "idle") {
     return children;
@@ -2767,9 +2793,7 @@ function VoiceDraftFooter({
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
         }}
-        onFinishVoice={() => {
-          detach(runVoice("finish-voice", signal), Reason.DomCallback);
-        }}
+        onFinishVoice={finishVoice}
         onFinishText={() => {
           detach(runVoice("finish-text", signal), Reason.DomCallback);
         }}
@@ -2779,16 +2803,18 @@ function VoiceDraftFooter({
 
   return (
     <VoiceDraftLiveTray
-      phase={voiceDraftLivePhase(status, capture !== null, pendingAction)}
+      phase={
+        status === "sending"
+          ? "sending"
+          : voiceDraftLivePhase(status, capture !== null, pendingAction)
+      }
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
       onDiscard={() => {
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
-      onFinishVoice={() => {
-        detach(runVoice("finish-voice", signal), Reason.DomCallback);
-      }}
+      onFinishVoice={finishVoice}
       onFinishText={() => {
         detach(runVoice("finish-text", signal), Reason.DomCallback);
       }}

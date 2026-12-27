@@ -28,7 +28,11 @@ import {
 } from "./connector-integrations-test-helpers.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { mockNow, now } from "../../../lib/time.ts";
-import { findEnabledButton } from "./chat-run-test-fixtures.ts";
+import {
+  createChatRunFixtures,
+  findEnabledButton,
+  promptEvent,
+} from "./chat-run-test-fixtures.ts";
 import { voiceIoPolishSegmentsContract } from "@okouai/api-contracts/contracts/voice-io-polish";
 import {
   createChatCapabilityHelpers,
@@ -706,9 +710,153 @@ test("A voice message counts down its last minute in place of the clock", async 
   expect(within(tray).queryByText(/^\d+:\d{2}$/u)).toBeNull();
 });
 
-test("voice-only recording attaches with the shortcut and offers only audio after an upload failure", async () => {
+function mockVoiceUploads(uploadedIds: readonly string[]) {
+  let uploadIndex = 0;
+  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
+    const id = uploadedIds[uploadIndex]!;
+    uploadIndex += 1;
+    return respond(200, {
+      id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: body.contentType,
+      size: body.size,
+      uploadUrl: `https://storage.example.test/${id}`,
+      uploadHeaders: {},
+    });
+  });
+  for (const id of uploadedIds) {
+    context.mocks.http.put(`https://storage.example.test/${id}`, () => {
+      return new HttpResponse(null, { status: 200 });
+    });
+  }
+  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
+    return respond(200, {
+      id: body.id,
+      filename: "Voice recording.wav",
+      url: new URL(
+        artifactReferencePath(body.id, "Voice recording.wav"),
+        location.origin,
+      ).href,
+      contentType: "audio/wav",
+      size: 54,
+    });
+  });
+  mockPrivateUrlSequence(
+    context,
+    Object.fromEntries(
+      uploadedIds.map((id) => {
+        return [id, [`https://private-files.example/${id}.wav`]];
+      }),
+    ),
+  );
+}
+
+test.each(["click", "shortcut"] as const)(
+  "voice-only %s sends a single message with the recording and any typed text",
+  async (trigger) => {
+    const fileId = "b0000000-0000-4000-a000-000000000622";
+    const submitted: unknown[] = [];
+    createChatCapabilityHelpers(context).installCapabilityChat({
+      events: completedConversation("Ready for voice messages."),
+      onSend: (body) => {
+        submitted.push(body.userMessage);
+      },
+    });
+    context.mocks.browser.voiceInput({ rms: 0.2 });
+    mockVoiceUploads([fileId]);
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+    });
+    await screen.findByText("Ready for voice messages.");
+    const text = "Please review the recording.";
+    if (trigger === "shortcut") {
+      await fill(await screen.findByRole("textbox", { name: "Message" }), text);
+    }
+    click(await findEnabledButton("Voice input"));
+    const send = await findEnabledButton("Send recording");
+    expect(send.textContent).toBe("");
+    expect(queryAction("button", "Attach audio")).toBeNull();
+    expect(queryAction("button", "Transcribe")).toBeNull();
+    if (trigger === "click") {
+      click(send);
+    } else {
+      fireEvent.keyDown(document, {
+        key: "E",
+        code: "KeyE",
+        ctrlKey: true,
+        shiftKey: true,
+      });
+    }
+    const voice = { type: "voice", clips: [{ fileId }] };
+    await waitFor(() => {
+      expect(submitted).toStrictEqual([
+        {
+          version: 1,
+          parts:
+            trigger === "click" ? [voice] : [voice, { type: "text", text }],
+        },
+      ]);
+    });
+  },
+);
+
+test("voice-only recording queues during an active run and ignores the shortcut while sending", async () => {
+  const runId = crypto.randomUUID();
+  const fileId = "b0000000-0000-4000-a000-000000000624";
+  const queued: unknown[] = [];
+  createChatRunFixtures(context).installRunChat({
+    activeRunIds: [runId],
+    chatEvents: [
+      promptEvent({ id: runId, runId, seqId: 1, text: "Review the plan" }),
+    ],
+    onQueuedEventAppend: ({ userMessage }) => {
+      queued.push(userMessage);
+    },
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  mockVoiceUploads([fileId]);
+  const upload = context.mocks.deferred<void>();
+  context.mocks.http.put(`https://storage.example.test/${fileId}`, async () => {
+    await upload.promise;
+    return new HttpResponse(null, { status: 200 });
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+  });
+  await findEnabledButton("Stop");
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Send recording"));
+  await screen.findByText("Sending recording…");
+  fireEvent.keyDown(document, {
+    key: "E",
+    code: "KeyE",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  expect(queued).toHaveLength(0);
+  upload.resolve();
+  await waitFor(() => {
+    expect(queued).toStrictEqual([
+      { version: 1, parts: [{ type: "voice", clips: [{ fileId }] }] },
+    ]);
+  });
+});
+
+test("voice-only recording keeps the send action after an upload failure and retries without dictation", async () => {
+  const submitted: unknown[] = [];
   createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation("Ready to attach audio."),
+    onSend: (body) => {
+      submitted.push(body.userMessage);
+    },
+    events: completedConversation("Ready to send audio."),
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
   const transcriptions: string[] = [];
@@ -732,11 +880,11 @@ test("voice-only recording attaches with the shortcut and offers only audio afte
     path: RUN_PATH,
     featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
   });
-  await screen.findByText("Ready to attach audio.");
+  await screen.findByText("Ready to send audio.");
   click(await findEnabledButton("Voice input"));
-  const attach = await findEnabledButton("Attach audio");
-  expect(attach).not.toHaveTextContent("Attach audio");
-  expect(attach).toHaveAttribute(
+  const send = await findEnabledButton("Send recording");
+  expect(send.textContent).toBe("");
+  expect(send).toHaveAttribute(
     "aria-keyshortcuts",
     "Meta+Shift+E Control+Shift+E",
   );
@@ -750,14 +898,17 @@ test("voice-only recording attaches with the shortcut and offers only audio afte
   await screen.findByText("Your recording is saved.");
   expect(uploads).toHaveLength(1);
   expect(queryAction("button", "Transcribe")).toBeNull();
-  const retry = await findEnabledButton("Attach audio");
-  expect(retry).not.toHaveTextContent("Attach audio");
+  expect(submitted).toHaveLength(0);
+  const fileId = "b0000000-0000-4000-a000-000000000623";
+  mockVoiceUploads([fileId]);
+  const retry = await findEnabledButton("Send recording");
+  expect(retry.textContent).toBe("");
   click(retry);
   await waitFor(() => {
-    expect(uploads).toHaveLength(2);
+    expect(submitted).toStrictEqual([
+      { version: 1, parts: [{ type: "voice", clips: [{ fileId }] }] },
+    ]);
   });
-  click(await findEnabledButton("Remove voice draft"));
-  await findEnabledButton("Voice input");
   expect(transcriptions).toHaveLength(0);
 });
 
@@ -903,8 +1054,6 @@ test("restores legacy interleaved voice clips into one composer voice slot and r
 test("aggregates consecutive recordings into one voice slot and submits them in recording order", async () => {
   const firstFileId = "b0000000-0000-4000-a000-000000000631";
   const secondFileId = "b0000000-0000-4000-a000-000000000632";
-  const uploadedIds = [firstFileId, secondFileId];
-  let uploadIndex = 0;
   const submitted: unknown[] = [];
 
   createChatCapabilityHelpers(context).installCapabilityChat({
@@ -914,43 +1063,7 @@ test("aggregates consecutive recordings into one voice slot and submits them in 
     },
   });
   context.mocks.browser.voiceInput({ rms: 0.2 });
-  context.mocks.api(uploadsContract.preparePrivate, ({ body, respond }) => {
-    const id = uploadedIds[uploadIndex]!;
-    uploadIndex += 1;
-    return respond(200, {
-      id,
-      filename: "Voice recording.wav",
-      url: new URL(
-        artifactReferencePath(id, "Voice recording.wav"),
-        location.origin,
-      ).href,
-      contentType: body.contentType,
-      size: body.size,
-      uploadUrl: `https://storage.example.test/${id}`,
-      uploadHeaders: {},
-    });
-  });
-  for (const id of uploadedIds) {
-    context.mocks.http.put(`https://storage.example.test/${id}`, () => {
-      return new HttpResponse(null, { status: 200 });
-    });
-  }
-  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
-    return respond(200, {
-      id: body.id,
-      filename: "Voice recording.wav",
-      url: new URL(
-        artifactReferencePath(body.id, "Voice recording.wav"),
-        location.origin,
-      ).href,
-      contentType: "audio/wav",
-      size: 54,
-    });
-  });
-  mockPrivateUrlSequence(context, {
-    [firstFileId]: ["https://private-files.example/recording-a.wav"],
-    [secondFileId]: ["https://private-files.example/recording-b.wav"],
-  });
+  mockVoiceUploads([firstFileId, secondFileId]);
 
   await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready for multi-clip voice.");
