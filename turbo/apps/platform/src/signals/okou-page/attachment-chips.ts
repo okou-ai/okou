@@ -11,13 +11,17 @@ import {
   setImagePreviewMode$,
   type ImagePreviewMode,
 } from "../image-preview-mode.ts";
-import { openArtifactSidebar$ } from "../chat-page/panel-coordinator.ts";
+import {
+  openArtifactSidebar$,
+  openThreadCatalogArtifact$,
+} from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
 } from "../markdown-preview-tree.ts";
-import type { ArtifactRefInput } from "../chat-page/thread-panel.ts";
-import { previewAttachmentFromUrl } from "../chat-page/parse-body-blocks.ts";
+import { isPlatformFileUrl } from "../chat-page/parse-body-blocks.ts";
+import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
+import { panelSession$ } from "../chat-page/panel-location.ts";
 import {
   createTextPreviewComputed,
   isTextPreviewKind,
@@ -168,24 +172,28 @@ export const lightboxUrl$ = computed((get) => {
   return get(internalLightboxState$);
 });
 
+const messageArtifactReads$ = command(
+  ({ get, set }, threadId: string | undefined, url: string) => {
+    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+      (pane) => {
+        return pane?.threadId === threadId;
+      },
+    );
+    return thread ? set(thread.cardArtifactDetails.register$, url) : undefined;
+  },
+);
+
 // Register against the viewing thread before publishing: no observer sees
 // an intermediate preview without the selected thread's ownership reads.
 const publishLightbox$ = command(
   (
-    { get, set },
+    { set },
     input: AttachmentLightboxInput,
     preview: AttachmentPreviewSignals,
     ownerSignal: AbortSignal,
   ) => {
     const entry = { ...input, preview, ...preview, ownerSignal };
-    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-      (pane) => {
-        return pane?.threadId === entry.threadId;
-      },
-    );
-    const artifactReads = thread
-      ? set(thread.cardArtifactDetails.register$, entry.url)
-      : undefined;
+    const artifactReads = set(messageArtifactReads$, entry.threadId, entry.url);
     set(internalLightboxState$, { ...entry, artifactReads });
     set(
       selectArtifactPreviewSessions$,
@@ -234,9 +242,7 @@ export const closeLightboxWithDialogExit$ = command(
 
 export const openLightboxInSplitView$ = command(
   ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
-    if (
-      set(openArtifactSidebar$, attachmentSidebarRef(preview), preview.threadId)
-    ) {
+    if (set(openArtifactSidebar$, preview)) {
       if (preview.kind === "image") {
         set(setImagePreviewMode$, "sidebar");
       }
@@ -244,42 +250,6 @@ export const openLightboxInSplitView$ = command(
     }
   },
 );
-
-/**
- * File-backed previews let each destination own its object URL lifetime.
- * Pending uploads and standalone previews can opt out of the thread sidebar.
- */
-type AttachmentSidebarPreviewInput = AttachmentPreviewSource & {
-  readonly groupId?: string;
-  readonly threadId?: string;
-  readonly filename?: string;
-  readonly contentType?: string;
-  readonly shareAvailable?: boolean;
-  readonly splitViewAvailable?: boolean;
-  readonly text$?: TextPreviewComputed;
-  readonly preview?: AttachmentPreviewSignals;
-};
-
-function attachmentSidebarRef(
-  value: AttachmentSidebarPreviewInput,
-): ArtifactRefInput {
-  const share =
-    value.shareAvailable === undefined
-      ? {}
-      : { shareAvailable: value.shareAvailable };
-  if (value.file) {
-    return { file: value.file, ...share };
-  }
-  const attachment = previewAttachmentFromUrl(value.url, value.filename);
-  const contentType = value.contentType ?? attachment.contentType;
-  return {
-    url: value.url,
-    groupId: value.groupId,
-    filename: value.filename ?? attachment.filename,
-    ...(contentType ? { contentType } : {}),
-    ...share,
-  };
-}
 
 function imageLightboxState(
   input: AttachmentImageLightboxInput,
@@ -330,8 +300,60 @@ function withTextPreview(
   };
 }
 
+const openAttachmentDialog$ = command(({ set }, input: AttachmentOpenInput) => {
+  if (input.kind === "image") {
+    set(attachmentLightboxImageCanvasSignals.reset$);
+  }
+  const owner = set(resetLightboxPreviewSignal$);
+  set(attachmentDiagramPreview.dispose$);
+  const source =
+    input.kind === "image" ? imageLightboxState(input, owner) : input;
+  set(internalLightboxDialogVisible$, true);
+  set(internalLightboxDialogFullscreen$, false);
+  const preview = attachmentPreviewSignalsFor(source);
+  const ready = isTextDocument(source)
+    ? withTextPreview(source, preview)
+    : source;
+  set(publishLightbox$, ready, preview, owner);
+});
+
+// Ordinary message links may have no catalog entry for this viewer.
+// They can still be viewed locally, without a restorable panel URL.
+const resetLink$ = resetSignal();
+const openMessageLink$ = command(
+  async ({ get, set }, input: AttachmentOpenInput, signal: AbortSignal) => {
+    const { threadId, url } = input;
+    const reads = url && set(messageArtifactReads$, threadId, url);
+    if (reads && threadId && url) {
+      const panel = get(panelSession$);
+      const detail = await get(reads.detail$);
+      signal.throwIfAborted();
+      if (get(panelSession$) !== panel) {
+        return;
+      }
+      // A file URL identifies an exact version, even when its catalog entry
+      // has since been republished. Only a site follows the live artifact.
+      if (
+        detail?.owner &&
+        isPlatformFileUrl(url) &&
+        set(openArtifactSidebar$, {
+          threadId,
+          url: canonicalUserMessageFileUrl(detail.owner.fileId),
+        })
+      ) {
+        return;
+      }
+      if (detail?.owner?.artifactId) {
+        set(openThreadCatalogArtifact$, threadId, detail.owner.artifactId);
+        return;
+      }
+    }
+    set(openAttachmentDialog$, { ...input, splitViewAvailable: false });
+  },
+);
+
 export const openAttachmentLightbox$ = command(
-  ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
+  async ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
     const input =
       value.kind === "image"
         ? {
@@ -351,27 +373,12 @@ export const openAttachmentLightbox$ = command(
     if (input.kind === "image" && input.imagePreviewMode) {
       set(setImagePreviewMode$, input.imagePreviewMode);
     }
-    // Drafts and standalone previews can opt out of the thread sidebar.
-    if (
-      input.splitViewAvailable !== false &&
-      set(openArtifactSidebar$, attachmentSidebarRef(input), input.threadId)
-    ) {
-      return;
+    const current = set(resetLink$, signal);
+    if (input.splitViewAvailable === false || ("file" in input && input.file)) {
+      set(openAttachmentDialog$, input);
+    } else if (!set(openArtifactSidebar$, input)) {
+      await set(openMessageLink$, input, current);
     }
-    if (input.kind === "image") {
-      set(attachmentLightboxImageCanvasSignals.reset$);
-    }
-    const owner = set(resetLightboxPreviewSignal$);
-    set(attachmentDiagramPreview.dispose$);
-    const source =
-      input.kind === "image" ? imageLightboxState(input, owner) : input;
-    set(internalLightboxDialogVisible$, true);
-    set(internalLightboxDialogFullscreen$, false);
-    const preview = attachmentPreviewSignalsFor(source);
-    const ready = isTextDocument(source)
-      ? withTextPreview(source, preview)
-      : source;
-    set(publishLightbox$, ready, preview, owner);
   },
 );
 
@@ -381,11 +388,9 @@ export const openAttachmentLightbox$ = command(
  */
 export const openDiagramLightbox$ = command(
   ({ set }, file: File, _trigger: HTMLElement, signal: AbortSignal) => {
-    set(
-      openAttachmentLightbox$,
-      { kind: "image", file, shareAvailable: false },
-      signal,
-    );
+    signal.throwIfAborted();
+    set(resetLink$);
+    set(openAttachmentDialog$, { kind: "image", file, shareAvailable: false });
   },
 );
 

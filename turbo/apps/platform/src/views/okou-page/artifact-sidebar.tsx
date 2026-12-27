@@ -201,7 +201,12 @@ export function ArtifactSidebarContent({
   const { url, kind } = artifactRef;
   const file = item?.file;
   const filename = file ? file.filename : artifactRef.filename;
-  const { title, subtitle, titleLink } = useArtifactTitle(kind, filename, file);
+  const { title, subtitle, titleLink } = useArtifactTitle(
+    kind,
+    filename,
+    file,
+    catalogDetail,
+  );
   const displayKind = artifactKind ?? file?.artifactKind;
   const target =
     providedSyncTarget ??

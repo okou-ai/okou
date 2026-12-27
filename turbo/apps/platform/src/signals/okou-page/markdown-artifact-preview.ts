@@ -54,7 +54,7 @@ export const openMarkdownArtifact$ = command(
       url,
       preview: signals,
     };
-    set(
+    await set(
       openAttachmentLightbox$,
       kind === "image"
         ? {
@@ -66,7 +66,7 @@ export const openMarkdownArtifact$ = command(
         : isTextPreviewKind(kind)
           ? { ...input, kind, text$: signals.text$ }
           : { ...input, kind },
-      signal,
+      current,
     );
   },
 );

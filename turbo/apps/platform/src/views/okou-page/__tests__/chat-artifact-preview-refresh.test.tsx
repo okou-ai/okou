@@ -200,6 +200,11 @@ test("Publishing another file keeps the open message website on its current prev
   await openPreview("message");
   const frame = await screen.findByTestId("artifact-sidebar-body-html");
   const url = frame.getAttribute("src");
+  const params = new URL(location.href).searchParams;
+  expect(params.get("pnl_type")).toBe("artifact");
+  expect(params.get("pnl_artifactId")).toBe(ARTIFACT_ID);
+  expect(params.has("pnl_attachmentId")).toBeFalsy();
+  expect(params.toString()).not.toContain("release-report");
   const resources = await openResources();
   await within(resources).findByText(TITLE);
   const before = { ...reads, grant };

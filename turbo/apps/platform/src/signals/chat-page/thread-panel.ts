@@ -62,21 +62,6 @@ export type ArtifactRef = {
   readonly markdownTree$?: MarkdownPreviewTreeComputed;
 };
 
-export type ArtifactFileRef = {
-  readonly file: File;
-  readonly shareAvailable?: boolean;
-};
-
-export type ArtifactMetadataRef = {
-  readonly groupId?: string;
-  readonly url: string;
-  readonly filename: string;
-  readonly contentType?: string;
-  readonly shareAvailable?: boolean;
-};
-
-export type ArtifactRefInput = ArtifactFileRef | ArtifactMetadataRef;
-
 export type ThreadPanelTarget =
   | { readonly type: "artifacts" }
   | { readonly type: "artifact"; readonly source: "catalog" | "attachment" }

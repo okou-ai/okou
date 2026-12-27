@@ -1,7 +1,10 @@
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
-import { useAttachmentLink } from "./attachment-link.ts";
+import {
+  useAttachmentLink,
+  useOpenAttachmentPreview,
+} from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
@@ -267,7 +270,6 @@ import {
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
-import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -6702,7 +6704,7 @@ function PagedUserMessage({
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
-  const openPreview = useSet(openAttachmentLightbox$);
+  const openPreview = useOpenAttachmentPreview();
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -6773,7 +6775,6 @@ function PagedUserMessage({
                     kind === "image"
                       ? { ...input, kind, sourceEventId: event.id }
                       : { ...input, kind },
-                    viewSignal,
                   );
                 }}
                 leading={<UserMessageDelivery eventId={event.id} />}

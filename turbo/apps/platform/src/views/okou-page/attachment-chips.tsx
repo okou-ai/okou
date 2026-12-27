@@ -1,4 +1,7 @@
-import { useAttachmentLink } from "./attachment-link.ts";
+import {
+  useAttachmentLink,
+  useOpenAttachmentPreview,
+} from "./attachment-link.ts";
 import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import { attachmentOpenLabel } from "./attachment-preview.tsx";
@@ -48,7 +51,6 @@ import {
   attachmentLightboxImageCanvasSignals,
   lightboxUrl$,
   lightboxDialogFullscreen$,
-  openAttachmentLightbox$,
   openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
   type AttachmentLightboxState,
@@ -572,7 +574,7 @@ export function FileAttachmentChip({
 }) {
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
-  const open = useSet(openAttachmentLightbox$);
+  const open = useOpenAttachmentPreview();
   const viewSignal = useViewSignal();
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
@@ -617,7 +619,6 @@ export function FileAttachmentChip({
     };
     open(
       isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
-      viewSignal,
     );
   }
   const link = useAttachmentLink(
@@ -849,14 +850,13 @@ function AttachmentChip({
   attachment: ChatAttachment;
   onRemove: () => void;
 }) {
-  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const infoLoadable = useLoadable(attachment.fileInfo$);
   const uploadPercent = useGet(attachment.uploadPercent$);
   const preview = useLastResolved(attachment.preview$) ?? null;
   const uploading = infoLoadable.state === "loading";
   const url = preview?.url;
-  const openAttachmentPreview = useSet(openAttachmentLightbox$);
+  const openAttachmentPreview = useOpenAttachmentPreview();
   const isImage = attachment.contentType.startsWith("image/");
   const isVideo = attachment.contentType.startsWith("video/");
   if (
@@ -888,7 +888,6 @@ function AttachmentChip({
               isVideo
                 ? { ...input, kind: "video" }
                 : { ...input, kind: "image" },
-              viewSignal,
             );
           }}
           url={url}

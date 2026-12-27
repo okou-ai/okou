@@ -22,7 +22,7 @@ export const emptyPreviewItem$ = computed(() => {
 /** One URL read for metadata, ownership, quotes and the optional Drive toolbar. */
 export function createMessageArtifactReads(
   threadId: string,
-  source: string | Computed<string | undefined>,
+  url: string | undefined,
   beginOpen$ = resetSignal(),
 ) {
   const revision$ = state(0);
@@ -33,7 +33,6 @@ export function createMessageArtifactReads(
     return {};
   });
   const detail$: MessageArtifactRead = computed(async (get) => {
-    const url = typeof source === "string" ? source : get(source);
     if (!url || !isPreviewableChatUrl(url)) {
       return null;
     }

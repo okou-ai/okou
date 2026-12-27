@@ -97,8 +97,10 @@ export function createCatalogArtifactPreviewSignals(
       return null;
     }
     const source = artifactDetailPreview(detail);
+    // Library previews follow the public address. A chat keeps the running
+    // iframe and updates its title link and share URL on rename.
     const url =
-      "file" in detail
+      threadId || "file" in detail
         ? source.url
         : currentHostedSiteUrl(source.url, get(hostedSiteUrlChanges$));
     return resolveSidebarPreview(get(apiClient$), url, source.contentType);
@@ -129,7 +131,8 @@ export function createSidebarPreview(
     return (await get(preview$))?.imageUrl ?? null;
   });
   const shareUrl$ = computed(async (get) => {
-    return (await get(preview$))?.shareUrl ?? null;
+    const url = (await get(preview$))?.shareUrl;
+    return url ? currentHostedSiteUrl(url, get(hostedSiteUrlChanges$)) : null;
   });
   const text$ = computed(async (get) => {
     const url = await get(resourceUrl$);
