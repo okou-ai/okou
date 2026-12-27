@@ -6,7 +6,9 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.preferences.MemberTheme
 import android.content.Intent
+import android.util.TypedValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
@@ -23,6 +25,7 @@ import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowDialog
 
 class InstructionsApplication : TestOkouApplication() {
     lateinit var fixture: InstructionsApiFixture
@@ -135,6 +138,45 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         if (!save.isDisplayed()) save.performScrollTo()
         save.assertIsDisplayed().clickAndExpect { awaitState(editor) { it.draft == null } }
         assertEquals("Short window draft", app.fixture.saved.content)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun returningToSystemRestoresTheDarkEditorAndKeepsItsDraftAndSelection() {
+        openInstructionsSettings()
+        val model = currentModel()
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
+        val preferences = onIdle {
+            checkNotNull(compose.activity.sessionModel().uiState.value.ready).preferences
+        }
+        val window = onIdle { checkNotNull(ShadowDialog.getLatestDialog().window) }
+        fun assertEditorTheme(light: Boolean) = onIdle {
+            assertSame(window, ShadowDialog.getLatestDialog().window)
+            val value = TypedValue()
+            assertTrue(
+                window.context.theme.resolveAttribute(android.R.attr.isLightTheme, value, true),
+            )
+            assertEquals(light, value.data != 0)
+        }
+
+        assertEditorTheme(light = false)
+        onIdle { preferences.selectTheme(MemberTheme.LIGHT) }
+        assertEditorTheme(light = true)
+        val input = tag("instructions_editor")
+        val selection = TextRange(0, 4)
+        input.scrollAndClick().performTextReplacement("Keep this draft")
+        input.performTextInputSelection(selection)
+        assertFocusedSelection(input, selection)
+
+        // Robolectric shares Activity and Application resources. Restore the device night
+        // mode that AppCompat reads from the Application when switching back to System.
+        withQualifiers("+night") {
+            assertEditorTheme(light = true)
+            onIdle { preferences.selectTheme(MemberTheme.SYSTEM) }
+            assertEditorTheme(light = false)
+            assertEquals("Keep this draft", input.editableText())
+            assertFocusedSelection(input, selection)
+        }
     }
 
     @Test

@@ -330,6 +330,12 @@ ID is absent).
   Scroll to the last group and check focus on return from Member balances.
 - Check that English source descriptions use `For you` and that the Personal
   instructions title, loading label and failure messages use the same casing.
+- On Android, choose `Light` while the device is light, then switch the device
+  to dark. Check that the color swatches, system bars and newly opened text
+  selection menus in chat and Personal instructions stay light. Repeat with
+  the modes reversed. In `System`, change the device theme with a draft
+  selected in Personal instructions. Verify that the menu follows the new
+  theme when reopened and that the draft and selection survive the change.
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify

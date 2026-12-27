@@ -32,17 +32,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -173,21 +169,12 @@ class MainActivity : AppCompatActivity() {
                     clearLocale -> resetApplicationLocale()
                 }
             }
-            val systemDark = isSystemInDarkTheme()
             val theme = preferences?.theme ?: cachedPreferences?.theme
-            val dark = theme?.toUiThemeMode()?.resolveDark(systemDark) ?: systemDark
-            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
-            OkouTheme(
-                dark,
+            OkouActivityTheme(
+                theme?.toUiThemeMode() ?: OkouThemeMode.SYSTEM,
                 (preferences?.colorTheme ?: cachedPreferences?.colorTheme)?.toUiColorPalette()
                     ?: OkouColorPalette.DEFAULT,
             ) {
-                val windowBackground = MaterialTheme.colorScheme.background.toArgb()
-                LaunchedEffect(windowBackground) {
-                    // The native window can expose its backdrop at the system insets after
-                    // recreation.
-                    window.setBackgroundDrawable(windowBackground.toDrawable())
-                }
                 ProvideSystemTimeFormatRevision {
                     updateHost.Content(updateState, updateRequired) { controls ->
                         SessionRoot(

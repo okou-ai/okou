@@ -461,6 +461,24 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         assertPaletteLayout(twoColumns = true)
 
     @Test
+    @Config(qualifiers = "en-rUS-w420dp-h800dp-notnight")
+    fun paletteSwatchesUpdateWhileTheSheetIsOpenOnALightDevice() {
+        var dark by mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(dark) {
+                PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT) {}
+            }
+        }
+        val berry = node(isSelectable() and hasText("Berry blush"))
+        val lightFill = okouColors(false, OkouColorPalette.BERRY_BLUSH).primaryAction.toArgb()
+        val darkFill = okouColors(true, OkouColorPalette.BERRY_BLUSH).primaryAction.toArgb()
+        assertNotEquals(lightFill, darkFill)
+        assertTrue(lightFill in berry.pixels().buffer)
+        onIdle { dark = true }
+        assertTrue(darkFill in berry.pixels().buffer)
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.LEGACY)
     fun illustratedGroupFitsTheResultViewportOrFallsBackToText() {
@@ -789,7 +807,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     private fun assertPaletteLayout(twoColumns: Boolean) {
         compose.setOkouContent {
-            PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT, dark = false) {}
+            PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT) {}
         }
         val defaultBounds = text("Default").displayedBounds()
         val goldenBounds = text("Golden hour").displayedBounds()

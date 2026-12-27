@@ -130,7 +130,6 @@ private fun SettingsModalPresentation(
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val resumed = rememberDestinationResumed()
-    val dark = LocalOkouDarkMode.current
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -168,7 +167,7 @@ private fun SettingsModalPresentation(
                     }
                 }
             }
-            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = fullScreen)
+            SyncOkouDialogAppearance(edgeToEdge = fullScreen)
             Surface(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
@@ -194,6 +193,7 @@ private fun SettingsModalPresentation(
             }
         }
     } else {
+        val dark = LocalOkouDarkMode.current
         val allowDismiss by rememberUpdatedState(dismissible)
         val confirm by rememberUpdatedState(confirmDismiss)
         var escapePressed by remember { mutableStateOf(false) }
@@ -253,7 +253,7 @@ private fun SettingsModalPresentation(
                     securePolicy = securePolicy,
                 ),
         ) {
-            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = true)
+            SyncOkouDialogAppearance(edgeToEdge = true)
             SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,
