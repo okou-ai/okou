@@ -8,12 +8,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal fun conversationAttachmentPickerAction(
@@ -69,10 +67,9 @@ internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modi
     val model = cards.model
     val states by model.states.collectAsStateWithLifecycle()
     val state = states[card]
-    key(card, model, state == null) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-            model.check(card, refresh = model.states.value[card] is GmailAttachmentState.Review)
-        }
+    LifecycleResumeEffect(model, card) {
+        model.activate(card)
+        onPauseOrDispose { model.deactivate(card) }
     }
     ConversationActionCard(
         title = R.string.gmail_run_attachment_title,
@@ -121,7 +118,7 @@ internal fun GmailRunAttachmentCard(card: GmailAttachmentRequest, modifier: Modi
                     )
                     OkouActionButton(
                         label = stringResource(R.string.gmail_run_attachment_approve),
-                        onClick = { model.approve(card) },
+                        onClick = { model.approve(card, state) },
                         enabled = state is GmailAttachmentState.Review,
                         pending =
                             state == GmailAttachmentState.Working ||

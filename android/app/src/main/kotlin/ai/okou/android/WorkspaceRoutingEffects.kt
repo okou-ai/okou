@@ -18,6 +18,7 @@ import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.PendingComposerEntry
 import ai.okou.android.chat.RunControlsModel
@@ -705,6 +706,7 @@ internal fun WorkspaceNavigationEffects(
         chrome.conversations.open(ComposerTarget().key)
         state.navigation = state.navigation.copy(target = WorkspaceTarget.NewChat(null))
     }
+    val actionCards by rememberUpdatedState(LocalConversationActionCards.current)
     fun currentNotificationRouteOrigin() =
         NotificationRouteOrigin(
             navigation = state.navigation,
@@ -743,6 +745,9 @@ internal fun WorkspaceNavigationEffects(
         actions.dismissOverlaysForDeepLink()
         when (resolved) {
             is ThreadResolution.Found -> {
+                if (state.activeChatId == resolved.chat.id) {
+                    actionCards?.onConversationReopened(resolved.chat.id)
+                }
                 actions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }

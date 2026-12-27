@@ -90,6 +90,32 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun failedRefreshRequiresANewReviewBeforeUsingTheSelectedMailbox() =
+        withMockApiTransport { server, transport ->
+            val work = """{"id":"$inbox","email":"work@example.org","action":"use"}"""
+            val other = """{"id":"$event","email":"personal@example.org","action":"use"}"""
+            server.enqueue(review("$work,$other"))
+            repeat(3) {
+                server.enqueue(rejection(503, "UNAVAILABLE").setHeader("Retry-After", "0"))
+            }
+            server.enqueue(review("${other.replace("use", "reconnect")},$work"))
+            render(transport)
+            compose.waitForCardText("personal@example.org")
+            text("personal@example.org").performClick()
+            text("Create trigger").assertIsEnabled()
+
+            compose.reenterForeground()
+            compose.waitForCardText("Couldn’t check this request.")
+            assertMissing("Create trigger", "Connect and create trigger")
+            text("Try again").performClick()
+            compose.waitForCardText("Connect and create trigger")
+            text("Connect and create trigger").assertIsEnabled()
+            assertEquals(5, server.requestCount)
+            repeat(5) { assertEquals("GET", server.requireRequest().method) }
+            assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
     fun signInFailureKeepsTheChoiceAndASecondCancelledAttemptIsSilent() =
         withMockApiTransport { server, transport ->
             server.enqueue(
@@ -141,6 +167,23 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun accountAccessChangeChecksForCreationOnAnotherDeviceWithoutSendingAnything() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(review())
+            server.enqueue(review(created = true))
+            render(transport)
+            compose.waitForCardText("Create trigger")
+            onIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
+                    .onChatChanges(ChatChanges(connectorAccountAccess = true))
+            }
+            compose.waitForCardText("Gmail trigger created")
+            assertMissing("Create trigger")
+            assertEquals(listOf("GET", "GET"), List(2) { server.requireRequest().method })
+            assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
     fun sameChatNavigationDuringReviewRestartsOnlyTheRead() =
         withMockApiTransport { server, transport ->
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
@@ -150,13 +193,47 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             assertEquals("GET", server.requireRequest().method)
             compose.runOnIdle {
                 ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
-                    .dismissOverlays()
+                    .onConversationReopened(thread)
             }
             compose.waitForCardText("work@example.org")
             text("Create trigger").assertIsEnabled()
             assertEquals("GET", server.requireRequest().method)
             assertEquals(2, server.requestCount)
             assertTrue(composer.writes.isEmpty())
+        }
+
+    @Test
+    fun reopeningDuringConfirmationKeepsApprovalDisabledUntilTheOriginalReceipt() =
+        withMockApiTransport { server, transport ->
+            server.enqueue(review())
+            render(transport)
+            compose.waitForCardText("Create trigger")
+            val cards = onIdle {
+                ViewModelProvider(compose.activity)[ConversationActionCards::class.java].also {
+                    it.onConversationChanged(thread)
+                }
+            }
+            text("Create trigger").performClick()
+            text("Create trigger").assertIsNotEnabled()
+            assertEquals("GET", server.requireRequest().method)
+            assertEquals("POST", server.requireRequest().method)
+
+            // A deep link dismisses overlays before and after resolving the destination.
+            onIdle {
+                cards.dismissOverlays()
+                cards.onConversationChanged(thread, detailPaneVisible = false)
+                cards.dismissOverlays()
+                cards.onConversationReopened(thread)
+                cards.onConversationChanged(thread)
+            }
+            text("Create trigger").assertIsNotEnabled()
+            text("Cancel").assertIsNotEnabled()
+            assertTrue(composer.writes.isEmpty())
+
+            server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
+            compose.waitForCardText("Follow-up sent")
+            assertEquals(id, composer.writes.single().clientEventId)
+            assertEquals(2, server.requestCount)
         }
 
     @Test

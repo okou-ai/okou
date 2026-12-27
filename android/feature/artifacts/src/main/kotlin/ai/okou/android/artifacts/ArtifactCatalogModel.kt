@@ -274,7 +274,13 @@ class ArtifactCatalogModel(
                         inlineImages.invalidate(changes.artifactThreads, discardActive = false)
                     if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 }
-                if (!catalogVisible || !foreground) return@collect
+                if (!active || !foreground) return@collect
+                if (changes.resync || changes.artifactThreads.isNotEmpty()) {
+                    previewStore.refreshActivePreviews(
+                        changes.artifactThreads.takeUnless { changes.resync },
+                    )
+                }
+                if (!catalogVisible) return@collect
                 val threadId = activeCatalogState.query.chatThreadId
                 val artifactsChanged =
                     if (threadId == null) changes.artifactThreads.isNotEmpty()
@@ -282,7 +288,6 @@ class ArtifactCatalogModel(
                 if (changes.resync || artifactsChanged) {
                     if (catalogJob?.isActive == true) catalogRefreshPending = true
                     else readCatalog()
-                    if (threadId != null) previewStore.refreshActivePreviews()
                 }
                 if (threadId == null) return@collect
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
@@ -769,6 +774,8 @@ class ArtifactCatalogModel(
                 threadId in historyUnavailableThreads
         )
             return
+        val children = RelatedChatRead(threadId, communicating = false)
+        val communications = RelatedChatRead(threadId, communicating = true)
         relatedRefresh.request {
             if (!isAuthorized()) return@request
             val startedAt = wallMillis()
@@ -790,12 +797,11 @@ class ArtifactCatalogModel(
             try {
                 val (createdResult, communicatingResult) =
                     coroutineScope {
-                        val created = async { readRelatedChats(threadId, communicating = false) }
-                        val communicating = async {
-                            readRelatedChats(threadId, communicating = true)
-                        }
+                        val created = async { children.read() }
+                        val communicating = async { communications.read() }
                         created.await() to communicating.await()
                     }
+                if (children.current && communications.current) relatedRefresh.discardPending()
                 val updated =
                     ConfirmedRelatedChats(
                             createdResult.getOrNull() ?: base?.created,
@@ -866,27 +872,40 @@ class ArtifactCatalogModel(
         }
     }
 
-    private suspend fun readRelatedChats(
-        threadId: String,
-        communicating: Boolean,
-    ): Result<ConfirmedRelatedChatRead> =
-        try {
-            val rows =
-                retryArtifactOperation(canRetry = ::isAuthorized) {
-                    service.relatedChats(threadId, communicating)
+    // The two sources retry independently. A retry can cover a new invalidation for one
+    // source while the other still needs a follow-up, even if it already succeeded.
+    private inner class RelatedChatRead(val threadId: String, val communicating: Boolean) {
+        private var dispatchedAt = -1L
+        private var result: Result<ConfirmedRelatedChatRead>? = null
+
+        val current: Boolean
+            get() = dispatchedAt == relatedRefresh.revision
+
+        suspend fun read(): Result<ConfirmedRelatedChatRead> {
+            if (current) return checkNotNull(result)
+            val next: Result<ConfirmedRelatedChatRead> =
+                try {
+                    val rows =
+                        retryArtifactOperation(canRetry = ::isAuthorized) {
+                            dispatchedAt = relatedRefresh.revision
+                            service.relatedChats(threadId, communicating)
+                        }
+                    Result.success(ConfirmedRelatedChatRead(rows, wallMillis()))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    when (problem(error)) {
+                        ArtifactProblem.Denied,
+                        ArtifactProblem.Missing -> throw RelatedChatAccessLost()
+                        else -> Unit
+                    }
+                    Result.failure(error)
                 }
-            Result.success(ConfirmedRelatedChatRead(rows, wallMillis()))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            when (problem(error)) {
-                ArtifactProblem.Denied,
-                ArtifactProblem.Missing -> throw RelatedChatAccessLost()
-                else -> Unit
-            }
-            Result.failure(error)
+            result = next
+            return next
         }
+    }
 
     private class RelatedChatAccessLost : Exception()
 
@@ -954,7 +973,10 @@ class ArtifactCatalogModel(
         val requestStartedOrder = ++workflowReadOrder
         val items =
             try {
-                retryArtifactOperation(canRetry = ::isAuthorized) { service.visibleWorkflows() }
+                retryArtifactOperation(canRetry = ::isAuthorized) {
+                    workflowRefresh.discardPending()
+                    service.visibleWorkflows()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1092,11 +1114,7 @@ class ArtifactCatalogModel(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) {
-                delay(ArtifactCatalogSearchDebounceMillis)
-                // This request already covers changes received while waiting for typing to stop.
-                catalogRefreshPending = false
-            }
+            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
@@ -1345,7 +1363,12 @@ class ArtifactCatalogModel(
         cursor: String?,
         forPreview: Boolean,
     ): ArtifactPage {
-        val page = retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, cursor) }
+        val page =
+            retryArtifactOperation(canRetry = ::isAuthorized) {
+                // Appends and preview paging cannot revalidate the beginning of the catalog.
+                if (!forPreview && cursor == null) catalogRefreshPending = false
+                service.page(query, cursor)
+            }
         currentCoroutineContext().ensureActive()
         if (!isAuthorized()) throw CancellationException()
         // A preview can page independently and a later page in a catalog refresh can fail.
@@ -1395,6 +1418,8 @@ private class ResourceRefresh(
 ) {
     private var job: Job? = null
     private var pending = false
+    var revision = 0L
+        private set
 
     val hasPending: Boolean
         get() = pending && job?.isActive == true && canContinue()
@@ -1402,6 +1427,7 @@ private class ResourceRefresh(
     fun request(read: suspend () -> Unit) {
         if (!canContinue()) return
         if (job?.isActive == true) {
+            revision++
             pending = true
             return
         }

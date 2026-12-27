@@ -76,6 +76,18 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
+    fun realtimeRevocationClearsTheImageOpenInsideADocument() {
+        val images = InlineImageFixture(app.fixture)
+        openDocumentImage(images)
+        images.readyReferenceDenied = true
+        realtime.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
+        awaitText("Image unavailable")
+        tag("artifact_image_transform").assertDoesNotExist()
+        clickPreviewBack()
+        awaitUnavailableImage()
+    }
+
+    @Test
     fun losingDocumentAccessClosesItsImageVisitAndEvictsItsThumbnails() {
         val images = InlineImageFixture(app.fixture)
         val first = openDocumentImage(images)

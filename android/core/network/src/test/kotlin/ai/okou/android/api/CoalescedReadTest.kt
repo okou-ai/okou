@@ -127,6 +127,26 @@ class CoalescedReadTest {
     }
 
     @Test
+    fun replacementDuringBackoffDistinguishesSameResourceFromNewTarget() = runTest {
+        val slot =
+            SlotHarness(scope = this) { attempt ->
+                if (attempt < 3) throw httpError(503)
+                "new target"
+            }
+        runStep { slot.refresh() }
+        runStep { slot.replace(keepScheduledRetry = true) }
+        assertEquals(1, slot.attempts)
+        runStep { slot.replace() }
+        assertEquals(2, slot.attempts)
+        runStep { slot.replace(keepScheduledRetry = true) }
+        assertEquals(2, slot.attempts)
+        advanceTimeBy(3_000)
+        runCurrent()
+        slot.assertFinished(attempts = 3)
+        assertEquals(listOf("new target"), slot.results)
+    }
+
+    @Test
     fun cancelClearsQueuedRerunAndFiresOnFinishOnce() = runTest {
         val gate = CompletableDeferred<String>()
         val slot = SlotHarness(scope = this) { gate.await() }
@@ -697,7 +717,7 @@ private class SlotHarness(
 
     fun join() = slot.join()
 
-    fun replace() = slot.replace()
+    fun replace(keepScheduledRetry: Boolean = false) = slot.replace(keepScheduledRetry)
 
     fun cancel() = slot.cancel()
 }

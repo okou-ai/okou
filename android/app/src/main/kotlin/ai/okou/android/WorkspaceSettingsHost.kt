@@ -427,11 +427,11 @@ internal fun WorkspaceOverlayHost(
     val composer = models.composer
     val visibleConversationId = session.visibleConversationId
     LocalConversationActionCards.current?.let { cards ->
-        val overlayChatId =
-            (state.activeChatId ?: session.provisionalId)?.takeIf {
-                session.detailPaneVisible && !session.conversationMissing
-            }
-        LaunchedEffect(cards, overlayChatId) { cards.onConversationChanged(overlayChatId) }
+        val chatId =
+            (state.activeChatId ?: session.provisionalId).takeUnless { session.conversationMissing }
+        LaunchedEffect(cards, chatId, session.detailPaneVisible) {
+            cards.onConversationChanged(chatId, session.detailPaneVisible)
+        }
         ConversationCardOverlayHost(cards, actions::reportBrowserUnavailable)
     }
     if (composer != null) {
