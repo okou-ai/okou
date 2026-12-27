@@ -151,9 +151,10 @@ roles and constructs the Material `ColorScheme`:
   references. The handles use `primary`. The highlight keeps Material's 40% opacity
   in light mode. For each dark palette, composite 22% `primary` over `fieldFill`
   on `surfaceContainer`. If `onSurface` text falls below 4.5:1 on that background,
-  use 16% opacity throughout the palette. Use `OkouSelectableText` for a selectable
-  value or status with a secondary or semantic text color. It uses `onSurface`
-  during selection and keeps the shared highlight.
+  use 16% opacity throughout the palette. Use `OkouSelectableText` for a single
+  selectable value or message. For selection across multiple text nodes, keep the
+  existing container and use its `SelectionState.selectableTextColor` for secondary
+  text. Both use `onSurface` during selection and keep the shared highlight.
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press

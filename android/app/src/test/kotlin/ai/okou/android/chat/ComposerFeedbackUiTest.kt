@@ -283,6 +283,49 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     }
 
     @Test
+    fun userSelectionSpansQuotedTextAndQuestionsWithoutLosingTheOriginalColorsOnClear() {
+        val quote = "Release checklist"
+        val question = "Target environment"
+        val answers =
+            HistoryQuestionAnswer(
+                "env",
+                listOf(HistoryQuestionAnswerItem("target", question, listOf("Staging"))),
+            )
+        val message =
+            HistoryMessage(
+                CHAT_EVENT,
+                HISTORY_RUN,
+                HistoryRole.User,
+                listOf(
+                    HistoryBlock(HistoryBlockKind.Feedback, "", feedback = HistoryFeedback(quote)),
+                    HistoryBlock(
+                        HistoryBlockKind.QuestionAnswer,
+                        formatQuestionAnswerText(answers.items),
+                        questionAnswer = answers,
+                    ),
+                ),
+            )
+        val provider = renderWithContextMenu {
+            ConversationMessageRow(ConversationMessage(message))
+        }
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        fun checkColors(secondary: Color) {
+            unmergedText(quote).assertTextColor(secondary)
+            unmergedText(question).assertTextColor(secondary)
+            unmergedText("Staging").assertTextColor(colors.onSurface)
+        }
+        checkColors(colors.onSurfaceVariant)
+        val menu = longClickMenu(provider, quote)
+        val (_, all) = selectAll(provider, menu, TextContextMenuKeys.SelectAllKey)
+        checkColors(colors.onSurface)
+        resetClipboard()
+        invokeMenuItem(provider, all.item(TextContextMenuKeys.CopyKey))
+        val copied = awaitClipboardUpdate()
+        for (part in listOf(quote, question, "Staging")) assertTrue(copied, copied.contains(part))
+        checkColors(colors.onSurfaceVariant)
+    }
+
+    @Test
     fun selectedUserParagraphCopiesOnlyLiteralProseAndReferenceNames() {
         val message =
             HistoryMessage(
