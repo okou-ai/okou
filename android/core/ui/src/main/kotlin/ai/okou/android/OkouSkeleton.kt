@@ -35,10 +35,10 @@ fun OkouSkeletonBlock(modifier: Modifier, cornerRadius: Dp = OkouRadius.small) {
 
 /** Keep the disabled action's measured size. Hide its semantics on the enclosing group. */
 @Composable
-fun Modifier.okouActionSkeleton(): Modifier =
+fun Modifier.okouActionSkeleton(cornerRadius: Dp = OkouControl.minimumTarget / 2): Modifier =
     okouSkeletonSurface(
             fill = LocalOkouColors.current.tokens.skeleton,
-            cornerRadius = OkouControl.minimumTarget / 2,
+            cornerRadius = cornerRadius,
         )
         .drawWithContent {}
 

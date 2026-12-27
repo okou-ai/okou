@@ -344,7 +344,9 @@ probes.
 
 - **Android:**
   - Show the loading picture, name, status and session action area in the
-    same inset card as the computer identity.
+    same inset card as the computer identity. Reserve the height of both
+    session buttons at the current text size, including when they stack.
+    Keep their labels and actions hidden until the computer is available.
   - Full screen on phone with
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
     right pane on wide two-pane layouts with `Select a computer` placeholder
@@ -513,7 +515,9 @@ iOS, outdated computers surface the Help card message
 ## Verification
 
 - On Android, check the computer picture keeps its position on cold opens in
-  both pane sizes. Check folder loading gives way to the list or empty state.
+  both pane sizes. With large text, check that a one-line name and status
+  keep the stacked Desktop and Terminal actions in place. Check folder
+  loading gives way to the list or empty state.
 - Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,

@@ -13,8 +13,8 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFieldCheckbox
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
+import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -48,7 +48,6 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpin
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
 import ai.okou.android.feature.remotedevices.R
@@ -84,6 +83,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +108,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -1439,20 +1440,15 @@ private fun ComputerDetailSkeleton(modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
             ) {
-                OkouSkeletonLine(okouTitle3(GeistFontFamily).lineHeight, Modifier.width(220.dp))
-                OkouSkeletonLine(
-                    MaterialTheme.typography.bodySmall.lineHeight,
-                    Modifier.width(160.dp),
-                )
-            }
-            ComputerSessionLayout { button ->
-                repeat(2) {
-                    OkouSkeletonBlock(
-                        button.height(OkouControl.minimumTarget),
-                        cornerRadius = OkouRadius.control,
-                    )
+                val measurer = rememberTextMeasurer()
+                ProvideTextStyle(okouTitle3(GeistFontFamily)) {
+                    OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(220.dp))
+                }
+                ProvideTextStyle(MaterialTheme.typography.bodySmall) {
+                    OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(160.dp))
                 }
             }
+            ComputerSessionSkeleton()
         }
     }
 }
