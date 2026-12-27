@@ -52,6 +52,24 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   return body.devices.map(readDirectoryItem);
 });
 
+export function terminalDevice(
+  devices: readonly RemoteDirectoryDevice[] | undefined,
+  connectionId: string,
+  agentsEnabled = false,
+) {
+  const device = devices?.find((item) => {
+    return item.connections.some((c) => {
+      return c.id === connectionId;
+    });
+  });
+  const connection = device?.connections.find((c) => {
+    return c.id === connectionId;
+  });
+  const terminal = !!connection?.supportsTerminal;
+  const agent = terminal && !!connection?.supportsAgent && agentsEnabled;
+  return { device, connection, terminal, agent };
+}
+
 export function canOpenBrowserPanel(
   device: Pick<RemoteDirectoryDevice, "ownerAccess" | "supportsResources">,
   connection:

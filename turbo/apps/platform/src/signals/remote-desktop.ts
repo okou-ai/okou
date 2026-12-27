@@ -269,6 +269,9 @@ export function createDesktopSignals() {
     }),
   );
   return {
+    resetPreference$: command(({ set }) => {
+      set(preference$, undefined);
+    }),
     mount$: desktopMount(
       status$,
       current$,

@@ -39,12 +39,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import type { NodeSidebarSignals } from "../../signals/remote-node.ts";
+import { agentPanel } from "../../signals/remote-agent.ts";
 
-type AgentSignals = NodeSidebarSignals["agent"];
-interface Props {
-  readonly signals: AgentSignals;
-}
 const providers = Object.freeze({
   codex: "Codex",
   claude: "Claude Code",
@@ -104,14 +100,11 @@ function Status({ session }: { readonly session: Session }) {
   );
 }
 
-export function AgentTab({
-  signals,
-  active,
-}: Props & { readonly active: boolean }) {
+export function AgentTab({ active }: { readonly active: boolean }) {
   const { t } = useTranslation();
-  const view = useGet(signals.view$);
-  const send = useSet(signals.action$);
-  const show = useSet(signals.showDialog$);
+  const view = useGet(agentPanel.view$);
+  const send = useSet(agentPanel.action$);
+  const show = useSet(agentPanel.showDialog$);
   const name = t(($) => {
     return $.localAgent.title;
   });
@@ -196,7 +189,7 @@ export function AgentTab({
             return $.localAgent.create;
           })}
         </DropdownMenuItem>
-        {past.length > 0 && <EndedSessions signals={signals} past={past} />}
+        {past.length > 0 && <EndedSessions past={past} />}
         {view.name && (
           <DropdownMenuItem
             onClick={() => {
@@ -214,13 +207,10 @@ export function AgentTab({
   );
 }
 
-function EndedSessions({
-  signals,
-  past,
-}: Props & { readonly past: Session[] }) {
+function EndedSessions({ past }: { readonly past: Session[] }) {
   const { t } = useTranslation();
-  const view = useGet(signals.view$);
-  const send = useSet(signals.action$);
+  const view = useGet(agentPanel.view$);
+  const send = useSet(agentPanel.action$);
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
@@ -334,12 +324,12 @@ function NewSessionFields({
   );
 }
 
-function SessionDialog({ signals, cwd }: Props & { readonly cwd?: string }) {
+function SessionDialog({ cwd }: { readonly cwd?: string }) {
   const { t } = useTranslation();
-  const dialog = useGet(signals.dialog$);
-  const { agents, name } = useGet(signals.view$);
-  const send = useSet(signals.action$);
-  const show = useSet(signals.showDialog$);
+  const dialog = useGet(agentPanel.dialog$);
+  const { agents, name } = useGet(agentPanel.view$);
+  const send = useSet(agentPanel.action$);
+  const show = useSet(agentPanel.showDialog$);
   const ending = dialog === "end";
   const title = ending
     ? t(($) => {
@@ -413,18 +403,21 @@ function SessionDialog({ signals, cwd }: Props & { readonly cwd?: string }) {
 }
 
 export function AgentPanel({
-  signals,
   cwd,
-}: Props & { readonly cwd?: string }) {
+  connectionId,
+}: {
+  readonly cwd?: string;
+  readonly connectionId: string;
+}) {
   const { t } = useTranslation();
-  const { phase, name, agents, sessions } = useGet(signals.view$);
+  const { phase, name, agents, sessions } = useGet(agentPanel.view$);
   const current = sessions.find((s) => {
     return s.name === name;
   });
-  const mount = useSet(signals.mount$);
+  const mount = useSet(agentPanel.mount$);
   const signal = useViewSignal();
-  const show = useSet(signals.showDialog$);
-  const reconnect = useSet(signals.reconnect$);
+  const show = useSet(agentPanel.showDialog$);
+  const reconnect = useSet(agentPanel.reconnect$);
   const connecting = phase === "connecting" || phase === "pending";
   const empty = phase === "empty";
   const info = connecting
@@ -502,7 +495,7 @@ export function AgentPanel({
               <Button
                 variant="outline"
                 onClick={() => {
-                  reconnect(signal);
+                  reconnect(connectionId, signal);
                 }}
               >
                 {t(($) => {
@@ -512,7 +505,7 @@ export function AgentPanel({
             ))}
         </div>
       )}
-      <SessionDialog signals={signals} cwd={cwd} />
+      <SessionDialog cwd={cwd} />
     </section>
   );
 }

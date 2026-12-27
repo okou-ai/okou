@@ -4,13 +4,15 @@ import type {
 } from "@okouai/core/node-tunnel/session";
 import { command, computed, state, type Command } from "ccstate";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
+import { openBrowserStream$ } from "./open-browser-stream.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
-  createStreamWriter,
-  openBrowserStream$,
-} from "./open-browser-stream.ts";
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "./remote-device-directory.ts";
 import { reverify$ } from "./reverification.ts";
 import {
-  createDeferredPromise,
   detach,
   onRef,
   Reason,
@@ -22,37 +24,33 @@ export interface TerminalStream {
   element: HTMLDivElement;
   stream: NodeTunnelStream;
   session: NodeTunnelSession;
-  close: () => void;
 }
 
 export type StreamPhase = "connecting" | "disconnected" | "denied";
 
 export function createTerminalStream(
-  operation: "agent" | "terminal",
+  target: "agent" | "terminal" | "standalone",
   run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
   resetView$: Command<void, [StreamPhase]>,
 ) {
   const reset$ = resetSignal();
   const resetStream$ = resetSignal();
-  const owner$ = state<"waiting" | "mounted" | null>(null);
-  const screen$ = state<{
-    element: HTMLDivElement;
-    signal: AbortSignal;
-  } | null>(null);
-  const waiting$ = state<(() => void) | null>(null);
-
-  // Navigation can precede the capability check and React commit. A ref
-  // supplies the screen to the pending command, never opens a stream itself.
+  // A stream owns its screen. React can mount the host before or after the
+  // first snapshot, and can replace it without restarting the connection.
+  const host$ = state<HTMLDivElement | null>(null);
+  const surface$ = state<HTMLDivElement | null>(null);
   const mount$ = onRef(
-    command(({ get, set }, element: HTMLDivElement, signal: AbortSignal) => {
-      set(screen$, { element, signal });
-      get(waiting$)?.();
-      set(waiting$, null);
+    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
+      set(host$, host);
+      const surface = get(surface$);
+      if (surface) {
+        host.append(surface);
+      }
       signal.addEventListener(
         "abort",
         () => {
-          if (get(screen$)?.element === element) {
-            set(screen$, null);
+          if (get(host$) === host) {
+            set(host$, null);
           }
         },
         { once: true },
@@ -64,45 +62,37 @@ export function createTerminalStream(
     async ({ get, set }, connectionId: string, parent: AbortSignal) => {
       parent.throwIfAborted();
       const signal = set(reset$, parent);
-      set(owner$, "waiting");
+      const element = document.createElement("div");
+      element.className = "relative h-full w-full";
+      set(surface$, element);
+      get(host$)?.append(element);
       set(resetView$, "connecting");
       signal.addEventListener(
         "abort",
         () => {
-          set(waiting$, null);
-          set(owner$, null);
+          element.remove();
+          set(surface$, null);
           set(resetView$, "disconnected");
         },
         { once: true },
       );
 
-      if (!get(screen$)) {
-        const mounted = createDeferredPromise<void>(signal);
-        set(waiting$, () => {
-          return mounted.resolve;
-        });
-        await mounted.promise;
-        signal.throwIfAborted();
-      }
-      const screen = get(screen$);
-      if (!screen) {
-        set(reset$);
-        return;
-      }
-      set(owner$, "mounted");
-      screen.signal.addEventListener(
-        "abort",
-        () => {
-          set(reset$);
-        },
-        {
-          once: true,
-          signal,
-        },
-      );
-
       let phase: StreamPhase = "disconnected";
-      async function open(element: HTMLDivElement) {
+      async function open() {
+        // A standalone link can refer to a host outside the sidebar directory.
+        // Both paths still require reverification and a signed stream grant.
+        if (target !== "standalone") {
+          const devices = await get(remoteDeviceDirectory$);
+          signal.throwIfAborted();
+          const enabled =
+            target === "agent" &&
+            (await get(featureSwitches$))[FeatureSwitchKey.LocalCodingAgents];
+          signal.throwIfAborted();
+          if (!terminalDevice(devices, connectionId, enabled)[target]) {
+            phase = "denied";
+            return;
+          }
+        }
         const verified = await set(reverify$, signal);
         signal.throwIfAborted();
         if (!verified) {
@@ -112,7 +102,7 @@ export function createTerminalStream(
         const response = await set(
           openBrowserStream$,
           connectionId,
-          operation,
+          target === "standalone" ? "terminal" : target,
           signal,
         );
         if (response.status !== 200) {
@@ -130,7 +120,7 @@ export function createTerminalStream(
         owner.addEventListener("abort", close, { once: true });
         await set(run$, { element, ...response.body }, owner);
       }
-      await open(screen.element).finally(() => {
+      await open().finally(() => {
         if (!signal.aborted) {
           set(resetStream$);
           set(resetView$, phase);
@@ -142,53 +132,74 @@ export function createTerminalStream(
   return {
     mount$,
     opened$: computed((get) => {
-      return get(owner$) !== null;
-    }),
-    retained$: computed((get) => {
-      return get(owner$) === "mounted";
+      return get(surface$) !== null;
     }),
     open$: command(({ set }, id: string, signal: AbortSignal) => {
       detach(set(connect$, id, signal), Reason.Daemon);
     }),
     close$: command(({ get, set }) => {
-      if (get(owner$)) {
+      if (get(surface$)) {
         set(reset$);
       }
     }),
   };
 }
 
-export function serialWriter<T extends { type: string }>(
-  channel: { send: (message: T) => Promise<void> },
-  signal: AbortSignal,
-  close: () => void,
-) {
-  let queued = 0;
-  let stopped = false;
-  const writer = createStreamWriter(
-    async ({ request, cost }: { request: T; cost: number }) => {
-      signal.throwIfAborted();
-      if (!stopped) {
-        await channel.send(request);
-        queued -= cost;
+// Menu actions and keystrokes must share one FIFO. Only the queue inlet
+// is shared across commands. The reader owns the channel and write completion.
+export function createTerminalInput<T extends { type: string }>() {
+  type Packet = T | TerminalInput;
+  const inlet$ = state<ReadableStreamDefaultController<Packet> | null>(null);
+  const size = (packet: Packet) => {
+    return "data" in packet && typeof packet.data === "string"
+      ? packet.data.length
+      : 1;
+  };
+  return {
+    send$: command(({ get }, packet: Packet) => {
+      const inlet = get(inlet$);
+      if (!inlet || inlet.desiredSize === null) {
+        return;
       }
-    },
-    signal,
-  );
-  function send(request: T) {
-    const cost =
-      "data" in request && typeof request.data === "string"
-        ? request.data.length
-        : 1;
-    queued += cost;
-    if (queued > 262_144) {
-      stopped = true;
-      close();
-      return;
-    }
-    writer.enqueue({ request, cost });
-  }
-  return { send, done: writer.done };
+      if (size(packet) > inlet.desiredSize) {
+        inlet.error(new Error("Terminal input queue full"));
+        return;
+      }
+      inlet.enqueue(packet);
+    }),
+    write$: command(
+      (
+        { set },
+        write: (packet: Packet) => Promise<void>,
+        signal: AbortSignal,
+      ) => {
+        const queue = new ReadableStream<Packet>(
+          {
+            start(controller) {
+              set(inlet$, controller);
+            },
+          },
+          { highWaterMark: 262_144, size },
+        );
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(inlet$, null);
+          },
+          { once: true },
+        );
+        return queue.pipeTo(
+          new WritableStream<Packet>({
+            write(packet) {
+              signal.throwIfAborted();
+              return write(packet);
+            },
+          }),
+          { signal },
+        );
+      },
+    ),
+  };
 }
 
 async function loadTerminalRuntime() {
@@ -274,7 +285,9 @@ export function createScreen(
 ) {
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
-    return !signal.aborted && !element.closest("[hidden]");
+    return (
+      !signal.aborted && element.isConnected && !element.closest("[hidden]")
+    );
   };
   return {
     snapshot(

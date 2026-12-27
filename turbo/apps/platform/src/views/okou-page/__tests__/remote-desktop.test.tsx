@@ -117,10 +117,50 @@ interface TerminalPeer {
   requests: unknown[];
   agent?: boolean;
   onStream?: (publish: (event: unknown) => Promise<void>) => void;
+  beforeAttach?: () => Promise<"snapshot" | "unavailable">;
   exitOnAttach?: boolean;
   listBeforeDetach?: boolean;
   onList?: () => void;
 }
+async function replyToAgent(
+  request: { type: unknown },
+  publish: (event: unknown) => Promise<void>,
+) {
+  if (request.type === "list") {
+    await publish({
+      type: "agents",
+      agents: ["codex", "claude"],
+      sessions: [
+        {
+          name: "one",
+          agent: "codex",
+          cwd: "~/code",
+          state: "blocked",
+          resumable: true,
+        },
+        {
+          name: "two",
+          agent: "claude",
+          cwd: "~/other",
+          state: "idle",
+          resumable: true,
+        },
+      ],
+    });
+  } else if (
+    (request.type === "attach" || request.type === "start") &&
+    "name" in request
+  ) {
+    await publish({
+      type: "snapshot",
+      id: crypto.randomUUID(),
+      name: request.name,
+      cols: 80,
+      rows: 24,
+    });
+  }
+}
+
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
   const { receive, send } = await quicPeer(stream);
   function publish(event: unknown) {
@@ -150,41 +190,17 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     if (!request || typeof request !== "object" || !("type" in request)) {
       throw new Error("Invalid terminal request");
     }
+    if (
+      request.type === "attach" &&
+      (await peer.beforeAttach?.()) === "unavailable"
+    ) {
+      peer.requests.push(request);
+      await publish({ type: "unavailable" });
+      continue;
+    }
     if (peer.agent) {
       peer.requests.push(request);
-      if (request.type === "list") {
-        await publish({
-          type: "agents",
-          agents: ["codex", "claude"],
-          sessions: [
-            {
-              name: "one",
-              agent: "codex",
-              cwd: "~/code",
-              state: "blocked",
-              resumable: true,
-            },
-            {
-              name: "two",
-              agent: "claude",
-              cwd: "~/other",
-              state: "idle",
-              resumable: true,
-            },
-          ],
-        });
-      } else if (
-        (request.type === "attach" || request.type === "start") &&
-        "name" in request
-      ) {
-        await publish({
-          type: "snapshot",
-          id: crypto.randomUUID(),
-          name: request.name,
-          cols: 80,
-          rows: 24,
-        });
-      }
+      await replyToAgent(request, publish);
       continue;
     }
     if (request.type === "list") {
@@ -1734,6 +1750,71 @@ test("an expired Agent link does not attach the keyboard to a different live ses
     { type: "attach", name: "two" },
   ]);
 });
+
+test.each([
+  ["agent", "snapshot"],
+  ["terminal", "snapshot"],
+  ["agent", "unavailable"],
+  ["terminal", "unavailable"],
+] as const)(
+  "a late %s %s cannot replace a newer history selection",
+  async (tab, reply) => {
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const first = agent ? "one" : crypto.randomUUID();
+    const next = agent ? "two" : crypto.randomUUID();
+    const key = agent ? "pnl_agentSession" : "pnl_sessionId";
+    const path = (value: string) => {
+      return `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}&${key}=${value}`;
+    };
+    const attaching = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    const requests: unknown[] = [];
+    arrangeDesktop({
+      ids: [first, next],
+      requests,
+      agent,
+      beforeAttach: vi
+        .fn<NonNullable<TerminalPeer["beforeAttach"]>>()
+        .mockResolvedValue("snapshot")
+        .mockImplementationOnce(async () => {
+          attaching.resolve();
+          await release.promise;
+          return reply;
+        }),
+    });
+    await setupPage({
+      context,
+      path: path(first),
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    await attaching.promise;
+    act(() => {
+      window.history.pushState(null, "", path(next));
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    release.resolve();
+    await expect(
+      findFastControl("tab", agent ? /Agent.*two/ : "Logs"),
+    ).resolves.toHaveAttribute("aria-selected", "true");
+    expect(new URLSearchParams(location.search).get(key)).toBe(next);
+    expect(requests).toStrictEqual(
+      agent
+        ? [
+            { type: "list" },
+            { type: "attach", name: first },
+            { type: "attach", name: next },
+          ]
+        : [
+            { type: "attach", id: first },
+            { type: "attach", id: next },
+          ],
+    );
+  },
+);
 
 test("a shared agent stops remotely while its end confirmation is open", async () => {
   const connectionId = crypto.randomUUID();

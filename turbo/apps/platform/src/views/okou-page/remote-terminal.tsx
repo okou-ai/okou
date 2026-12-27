@@ -27,7 +27,10 @@ import {
   Terminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
+import {
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "../../signals/remote-device-directory.ts";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import {
   standaloneTerminal,
@@ -48,11 +51,7 @@ interface TerminalProps {
 
 function useTerminalDevice(connectionId: string) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  return devices?.find((item) => {
-    return item.connections.some((c) => {
-      return c.id === connectionId;
-    });
-  });
+  return terminalDevice(devices, connectionId).device;
 }
 
 export function StandaloneTerminal({
@@ -85,7 +84,6 @@ function TerminalStats({
   const { t } = useTranslation();
   const { latency } = useGet(signals.terminalView$);
   const device = useTerminalDevice(connectionId);
-  const mount = useSet(signals.resources.mountResources$);
   const data = useGet(signals.resources.sample$);
   return (
     <div className="flex shrink-0 items-center gap-3 px-1 font-mono text-xs tabular-nums text-muted-foreground">
@@ -106,11 +104,7 @@ function TerminalStats({
             )}
       </span>
       {device?.supportsResources && (
-        <div
-          ref={mount}
-          data-connection-id={connectionId}
-          className="hidden items-center gap-3 @[26rem]:flex"
-        >
+        <div className="hidden items-center gap-3 @[26rem]:flex">
           <span
             className="flex items-center gap-1"
             title={t(($) => {

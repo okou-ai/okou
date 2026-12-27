@@ -3,222 +3,217 @@ import {
   type AgentAction,
   type AgentCatalog,
 } from "@okouai/core/node-tunnel/agent";
-import { command, computed, state, type State, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import {
   createTerminalStream,
   createScreen,
+  createTerminalInput,
   terminalRuntime$,
-  serialWriter,
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
 import { panelRouteParams$, replacePanelParams$ } from "./route.ts";
-interface AgentView extends AgentCatalog {
-  phase: StreamPhase | "pending" | "ready" | "empty" | "unavailable";
-  name?: string;
-}
 
+type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 type Dialog = "new" | "end" | null;
 type Action = Exclude<AgentAction, { type: "list" }>;
-type AgentSender = (action: Action) => void;
 
-function initial(): AgentView {
-  return { phase: "connecting", sessions: [], agents: [] };
-}
-
-const agentSession$ = computed((get) => {
+const session$ = computed((get) => {
   return get(panelRouteParams$).get("pnl_agentSession") ?? undefined;
 });
+const select$ = command(({ get, set }, name: string | undefined) => {
+  if (get(session$) === name) {
+    return;
+  }
+  const params = new URLSearchParams(get(panelRouteParams$));
+  if (name) {
+    params.set("pnl_agentSession", name);
+  } else {
+    params.delete("pnl_agentSession");
+  }
+  set(replacePanelParams$, params);
+});
 
-export function createAgentSignals(connectionId: string) {
-  const view$ = state<AgentView>(initial());
-  const send$ = state<AgentSender | null>(null);
-  const dialog$ = state<Dialog>(null);
-  const select$ = command(({ get, set }, name: string | undefined) => {
-    const params = new URLSearchParams(get(panelRouteParams$));
-    if (
-      params.get("pnl_connectionId") !== connectionId ||
-      get(agentSession$) === name
-    ) {
-      return;
-    }
-    if (name) {
-      params.set("pnl_agentSession", name);
-    } else {
-      params.delete("pnl_agentSession");
-    }
-    set(replacePanelParams$, params);
+const catalog$ = state<AgentCatalog>({ sessions: [], agents: [] });
+const phase$ = state<Phase>("connecting");
+const dialog$ = state<Dialog>(null);
+const input = createTerminalInput<AgentAction>();
+
+const resetView$ = command(({ set }, phase: StreamPhase) => {
+  set(dialog$, null);
+  set(catalog$, { sessions: [], agents: [] });
+  set(phase$, phase);
+});
+
+// The URL selects a session. Only its snapshot can arm the keyboard.
+const attach$ = command(({ get, set }) => {
+  const { sessions } = get(catalog$);
+  const requested = get(session$);
+  const session = sessions.find((s) => {
+    return s.state !== "ended" && (!requested || s.name === requested);
   });
-  const resetView$ = command(({ set }, phase: StreamPhase) => {
-    set(send$, null);
-    set(dialog$, null);
-    set(view$, { ...initial(), phase });
-  });
-  const run$ = createAgentReader(view$, send$, dialog$, select$);
-  const connection = createTerminalStream("agent", run$, resetView$);
-  return {
-    mount$: connection.mount$,
-    close$: connection.close$,
-    reconnect$: command(({ set }, signal: AbortSignal) => {
-      set(connection.open$, connectionId, signal);
-    }),
-    view$: computed((get) => {
-      return get(view$);
-    }),
-    dialog$: computed((get) => {
-      return get(dialog$);
-    }),
-    sync$: command(({ get, set }, signal: AbortSignal) => {
+  set(dialog$, null);
+  if (!session) {
+    set(phase$, requested ? "unavailable" : "empty");
+    return;
+  }
+  set(phase$, "pending");
+  set(select$, session.name);
+  set(input.send$, { type: "attach", name: session.name });
+});
+
+const action$ = command(({ get, set }, action: Action) => {
+  const phase = get(phase$);
+  if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
+    return;
+  }
+  set(dialog$, null);
+  if (action.type === "attach") {
+    set(select$, action.name);
+    return;
+  }
+  set(phase$, "pending");
+  if (action.type !== "stop") {
+    set(select$, action.name);
+  }
+  set(input.send$, action);
+});
+
+const run$ = command(
+  async (
+    { get, set },
+    { element, stream }: TerminalStream,
+    signal: AbortSignal,
+  ) => {
+    const channel = agentChannel(stream);
+    // Stopped and unavailable replies have no name. Correlate them with
+    // the request on this stream, even if history changed in the meantime.
+    let sentName: string | undefined;
+    function write(packet: Parameters<typeof channel.send>[0]) {
+      if ("name" in packet) {
+        sentName = packet.name;
+      }
+      return channel.send(packet);
+    }
+    // The viewer id is issued by the host and is valid only on this stream.
+    let viewer: string | undefined;
+    const controlledId = () => {
+      return get(phase$) === "ready" ? viewer : undefined;
+    };
+    const screen = createScreen(
+      element,
+      (packet) => {
+        set(input.send$, packet);
+      },
+      controlledId,
+      signal,
+    );
+    async function receive() {
+      set(input.send$, { type: "list" });
+      while (!signal.aborted) {
+        const frame = await channel.receive();
+        signal.throwIfAborted();
+        switch (frame.type) {
+          case "agents": {
+            set(catalog$, { sessions: frame.sessions, agents: frame.agents });
+            if (get(phase$) === "connecting") {
+              set(attach$);
+            }
+            break;
+          }
+          case "snapshot": {
+            if (sentName !== frame.name) {
+              break;
+            }
+            const runtime = await get(terminalRuntime$);
+            signal.throwIfAborted();
+            if (frame.name !== get(session$)) {
+              set(attach$);
+              break;
+            }
+            screen.snapshot(runtime, frame);
+            viewer = frame.id;
+            set(phase$, "ready");
+            await screen.fit(true);
+            signal.throwIfAborted();
+            break;
+          }
+          case "output": {
+            if (controlledId()) {
+              screen.output(frame.data);
+            }
+            break;
+          }
+          case "size": {
+            if (controlledId()) {
+              screen.size(frame.cols, frame.rows);
+            }
+            break;
+          }
+          case "detached":
+          case "stopped":
+          case "unavailable": {
+            if (frame.type === "detached" && !controlledId()) {
+              break;
+            }
+            viewer = undefined;
+            if (sentName !== get(session$) && get(session$)) {
+              set(attach$);
+              break;
+            }
+            set(phase$, frame.type === "stopped" ? "empty" : "unavailable");
+            set(select$, undefined);
+            if (get(dialog$) === "end") {
+              set(dialog$, null);
+            }
+            break;
+          }
+        }
+      }
+    }
+    await Promise.all([set(input.write$, write, signal), receive()]);
+  },
+);
+
+const connection = createTerminalStream("agent", run$, resetView$);
+export const agentPanel = Object.freeze({
+  mount$: connection.mount$,
+  close$: connection.close$,
+  reconnect$: connection.open$,
+  view$: computed((get) => {
+    const phase = get(phase$);
+    return {
+      ...get(catalog$),
+      phase,
+      name: phase === "ready" ? get(session$) : undefined,
+    };
+  }),
+  dialog$: computed((get) => {
+    return get(dialog$);
+  }),
+  sync$: command(
+    (
+      { get, set },
+      connectionId: string,
+      selectionChanged: boolean,
+      signal: AbortSignal,
+    ) => {
       if (!get(connection.opened$)) {
         set(connection.open$, connectionId, signal);
         return;
       }
-      const view = get(view$);
-      const name = get(agentSession$);
+      const phase = get(phase$);
       if (
-        name &&
-        name !== view.name &&
-        view.phase !== "pending" &&
-        view.phase !== "connecting"
+        selectionChanged &&
+        get(session$) &&
+        (phase === "ready" || phase === "unavailable" || phase === "empty")
       ) {
-        set(dialog$, null);
-        get(send$)?.({ type: "attach", name });
+        set(attach$);
       }
-    }),
-    showDialog$: command(({ set }, next: Dialog) => {
-      set(dialog$, next);
-    }),
-    action$: command(({ get, set }, action: Action) => {
-      const view = get(view$);
-      if (view.phase === "pending" || view.phase === "connecting") {
-        return;
-      }
-      set(dialog$, null);
-      get(send$)?.(action);
-    }),
-  };
-}
-
-function createAgentReader(
-  view$: State<AgentView>,
-  send$: State<AgentSender | null>,
-  dialog$: State<Dialog>,
-  select$: Command<void, [string | undefined]>,
-) {
-  return command(
-    async (
-      { get, set },
-      { element, stream, close }: TerminalStream,
-      signal: AbortSignal,
-    ) => {
-      const channel = agentChannel(stream);
-      const update = (change: Partial<AgentView>) => {
-        set(view$, (current) => {
-          return { ...current, ...change };
-        });
-      };
-      const writer = serialWriter(channel, signal, close);
-      let id: string | undefined;
-      const screen = createScreen(
-        element,
-        writer.send,
-        () => {
-          return id;
-        },
-        signal,
-      );
-      const send: AgentSender = (action) => {
-        // Stop local input synchronously, before queuing the switch. Only
-        // the next viewer's snapshot can arm the keyboard again.
-        id = undefined;
-        if (
-          action.type === "attach" &&
-          !get(view$).sessions.some((s) => {
-            return s.name === action.name && s.state !== "ended";
-          })
-        ) {
-          update({ phase: "unavailable", name: undefined });
-          return;
-        }
-        update({ phase: "pending" });
-        writer.send(action);
-      };
-      set(send$, () => {
-        return send;
-      });
-      let first = true;
-      async function receive() {
-        writer.send({ type: "list" });
-        while (!signal.aborted) {
-          const frame = await channel.receive();
-          signal.throwIfAborted();
-          switch (frame.type) {
-            case "agents": {
-              update({ sessions: frame.sessions, agents: frame.agents });
-              if (first) {
-                first = false;
-                const name =
-                  get(agentSession$) ??
-                  frame.sessions.find((s) => {
-                    return s.state !== "ended";
-                  })?.name;
-                if (name) {
-                  send({ type: "attach", name });
-                } else {
-                  update({ phase: "empty" });
-                }
-              }
-              break;
-            }
-            case "snapshot": {
-              const runtime = await get(terminalRuntime$);
-              signal.throwIfAborted();
-              screen.snapshot(runtime, frame);
-              id = frame.id;
-              update({ phase: "ready", name: frame.name });
-              set(select$, frame.name);
-              await screen.fit(true);
-              signal.throwIfAborted();
-              break;
-            }
-            case "output": {
-              if (id) {
-                screen.output(frame.data);
-              }
-              break;
-            }
-            case "size": {
-              if (id) {
-                screen.size(frame.cols, frame.rows);
-              }
-              break;
-            }
-            case "detached": {
-              if (id) {
-                id = undefined;
-                set(select$, undefined);
-                update({ phase: "unavailable", name: undefined });
-                if (get(dialog$) === "end") {
-                  set(dialog$, null);
-                }
-              }
-              break;
-            }
-            case "stopped": {
-              set(select$, undefined);
-              update({ phase: "empty", name: undefined });
-              break;
-            }
-            case "unavailable": {
-              set(select$, undefined);
-              update({ phase: "unavailable", name: undefined });
-              break;
-            }
-          }
-        }
-      }
-
-      await Promise.all([writer.done, receive()]);
     },
-  );
-}
+  ),
+  showDialog$: command(({ set }, next: Dialog) => {
+    set(dialog$, next);
+  }),
+  action$,
+});

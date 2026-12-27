@@ -3,6 +3,7 @@ import { reloadComputerReleases$ } from "../computer-updates.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import { standaloneTerminal, terminalConnection$ } from "../remote-terminal.ts";
 import { command } from "ccstate";
+import { detach, Reason } from "../utils.ts";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { ConnectorsPage } from "../../views/okou-page/connectors-page.tsx";
@@ -18,6 +19,10 @@ const showConnectors$ = command(({ get, set }, signal: AbortSignal) => {
   const terminal = get(terminalConnection$);
   if (terminal) {
     set(standaloneTerminal.open$, terminal, signal);
+    detach(
+      set(standaloneTerminal.resources.start$, terminal, signal),
+      Reason.Daemon,
+    );
   }
 });
 

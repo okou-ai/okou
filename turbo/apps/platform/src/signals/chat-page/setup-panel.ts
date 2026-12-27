@@ -1,4 +1,4 @@
-import { nodePanel$, syncNodePanel$ } from "../remote-node.ts";
+import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import { panelCollapsed$, panelOwnerKeys, isPanel } from "./panel-location.ts";
 import {
   imageLocation$,
@@ -119,6 +119,10 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
   }
+  if (kind === "node") {
+    await set(nodePanel.setup$, signal);
+    return;
+  }
   if (kind === "image") {
     await set(setupImagePanel$, signal);
     return;
@@ -165,8 +169,8 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 // A history navigation can also hide a desktop with active input.
 const releaseHiddenDesktop$ = command(({ get, set }) => {
-  const desktop = get(nodePanel$)?.desktop;
-  if (desktop && get(desktop.phase$) === "controlling") {
+  const { desktop } = nodePanel;
+  if (get(desktop.phase$) === "controlling") {
     set(desktop.toggle$);
   }
 });
@@ -189,12 +193,16 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   }
   const changed = previous?.key !== key;
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
-  if (panel.kind === "node") {
-    set(syncNodePanel$, signal);
-  }
   const selection = JSON.stringify(
-    id === "image" ? get(imageLocation$)?.imageId : get(threadMailLocation$),
+    id === "agent"
+      ? get(panelSearchParams$).get("pnl_agentSession")
+      : id === "image"
+        ? get(imageLocation$)?.imageId
+        : get(threadMailLocation$),
   );
+  if (panel.kind === "node") {
+    set(syncNodePanel$, previous?.selection !== selection, signal);
+  }
   if (!changed && previous.selection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
     const thread = get(currentRightThread$);

@@ -2,7 +2,7 @@ import {
   createTerminalStream,
   createScreen,
   terminalRuntime$,
-  serialWriter,
+  createTerminalInput,
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
@@ -10,14 +10,7 @@ import {
   terminalChannel,
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
-import {
-  command,
-  computed,
-  state,
-  type Computed,
-  type Command,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
 
 import {
@@ -37,6 +30,7 @@ interface View {
   ids: string[];
   titles?: Record<string, string>;
   latency?: number;
+  // The host-confirmed shell id gates control and input until the next snapshot.
   id?: string;
   control: boolean;
 }
@@ -44,7 +38,6 @@ function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
 type Action = Exclude<TerminalAction, { type: "list" }>;
-type TerminalSender = (action: Action) => void;
 type Selection = "open" | "exit";
 interface TerminalNavigation {
   dashboard: ReturnType<typeof createResourceMonitor>;
@@ -52,31 +45,49 @@ interface TerminalNavigation {
   cwd$: Computed<string | undefined>;
   empty$: Command<void, []>;
 }
-export function createTerminalSignals(sidebar?: TerminalNavigation) {
+function createTerminalSessions(sidebar?: TerminalNavigation) {
   const view$ = state<View>(initial());
-  const send$ = state<TerminalSender | null>(null);
+  const input = createTerminalInput<TerminalAction>();
   const params$ = sidebar ? panelRouteParams$ : searchParams$;
   const sessionKey = sidebar ? "pnl_sessionId" : "session";
   const sessionId$ = computed((get) => {
     return uuid().safeParse(get(params$).get(sessionKey)).data;
   });
   const resetView$ = command(({ set }, phase: StreamPhase) => {
-    set(send$, null);
     set(view$, { ...initial(), phase });
   });
-  const update$ = command(({ get, set }, change: Partial<View>) => {
+  const update$ = command(({ set }, change: Partial<View>) => {
     set(view$, (current) => {
       return { ...current, ...change };
     });
-    if ("id" in change && change.id !== get(sessionId$)) {
-      const params = new URLSearchParams(get(params$));
-      if (change.id) {
-        params.set(sessionKey, change.id);
-      } else {
-        params.delete(sessionKey);
-      }
-      set(sidebar ? replacePanelParams$ : replaceSearchParams$, params);
+  });
+  const route$ = command(({ get, set }, id: string | undefined) => {
+    if (id === get(sessionId$)) {
+      return;
     }
+    const params = new URLSearchParams(get(params$));
+    if (id) {
+      params.set(sessionKey, id);
+    } else {
+      params.delete(sessionKey);
+    }
+    set(sidebar ? replacePanelParams$ : replaceSearchParams$, params);
+  });
+  const terminalAction$ = command(({ get, set }, action: Action) => {
+    const view = get(view$);
+    if (action.type === "attach" && action.id === view.id) {
+      return;
+    }
+    if (action.type === "attach" || action.type === "create") {
+      set(update$, { phase: "connecting", id: undefined, control: false });
+      set(route$, action.type === "attach" ? action.id : undefined);
+    }
+    set(
+      input.send$,
+      action.type === "create" && sidebar
+        ? { ...action, cwd: get(sidebar.cwd$) }
+        : action,
+    );
   });
   const select$ = command(({ get, set }, reason: Selection) => {
     if (sidebar && !get(sidebar.active$)) {
@@ -87,26 +98,56 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     const resume = reason === "open" ? get(sessionId$) : undefined;
     const id = resume ?? (sidebar || ids.length === 1 ? ids[0] : undefined);
     if (id) {
-      get(send$)?.({ type: "attach", id });
+      set(terminalAction$, { type: "attach", id });
     } else if (reason === "exit" && sidebar) {
       set(sidebar.empty$);
     } else if (ids.length === 0) {
-      get(send$)?.({ type: "create" });
+      set(terminalAction$, { type: "create" });
     } else {
       set(update$, { phase: "ready" });
     }
   });
-  const run$ = createTerminalReader(view$, send$, update$, select$, sidebar);
-  const connection = createTerminalStream("terminal", run$, resetView$);
-  return {
-    ...connection,
-    terminalView$: computed((get) => {
-      return get(view$);
-    }),
-    terminalAction$: command(({ get }, action: Action) => {
-      if (action.type !== "attach" || action.id !== get(view$).id) {
-        get(send$)?.(action);
+  const detached$ = command(({ get, set }): Selection | undefined => {
+    const { id, ids } = get(view$);
+    set(route$, undefined);
+    set(update$, { id: undefined, control: false, phase: "ready" });
+    // A removal can arrive before detach. Only resync if the list still
+    // contains the shell (including a viewer detached because of lag).
+    const follow = sidebar && get(sidebar.active$);
+    if (id && !ids.includes(id)) {
+      if (follow) {
+        set(select$, "exit");
       }
+      return undefined;
+    }
+    set(input.send$, { type: "list" });
+    return follow ? "exit" : undefined;
+  });
+  const receiveList$ = command(
+    (
+      { get, set },
+      message: Extract<TerminalFrame, { type: "list" }>,
+      latency?: number,
+    ) => {
+      set(update$, {
+        ids: tabOrder(get(view$).ids, message.ids),
+        titles: message.titles,
+        latency: latency === undefined ? undefined : Math.round(latency),
+      });
+    },
+  );
+  return {
+    detached$,
+    receiveList$,
+    input,
+    update$,
+    select$,
+    route$,
+    sessionId$,
+    resetView$,
+    terminalAction$,
+    view$: computed((get) => {
+      return get(view$);
     }),
     ensureSession$: command(({ get, set }) => {
       const { phase, id } = get(view$);
@@ -114,7 +155,26 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         set(select$, "open");
       }
     }),
-    resources: sidebar?.dashboard ?? createResourceMonitor(),
+  };
+}
+
+export function createTerminalSignals(sidebar?: TerminalNavigation) {
+  const sessions = createTerminalSessions(sidebar);
+  const { view$, sessionId$, terminalAction$, ensureSession$, resetView$ } =
+    sessions;
+  const run$ = createTerminalReader(sessions, sidebar);
+  const resources = sidebar?.dashboard ?? createResourceMonitor("standalone");
+  const connection = createTerminalStream(
+    sidebar ? "terminal" : "standalone",
+    run$,
+    resetView$,
+  );
+  return {
+    ...connection,
+    terminalView$: view$,
+    terminalAction$,
+    ensureSession$,
+    resources,
     sync$: command(
       ({ get, set }, connectionId: string, signal: AbortSignal) => {
         if (!get(connection.opened$)) {
@@ -124,7 +184,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         const view = get(view$);
         const id = get(sessionId$);
         if (view.phase === "ready" && id && id !== view.id) {
-          get(send$)?.({ type: "attach", id });
+          set(terminalAction$, { type: "attach", id });
         }
       },
     ),
@@ -148,32 +208,49 @@ function tabOrder(current: string[], next: string[]) {
   ];
 }
 
+type TerminalFrame = Awaited<ReturnType<Channel["receive"]>>;
+// An unavailable reply carries no id. Correlate it and snapshots with the
+// last attach/create sent on this channel, independently of history changes.
+function shellRequests(channel: Channel, send: (packet: Request) => void) {
+  let sentId: string | undefined;
+  return {
+    write(packet: Request) {
+      if (packet.type === "attach" || packet.type === "create") {
+        sentId = packet.type === "attach" ? packet.id : undefined;
+      }
+      return channel.send(packet);
+    },
+    accept(selected: string | undefined, snapshotId?: string) {
+      if (snapshotId && sentId && sentId !== snapshotId) {
+        return false;
+      }
+      if (selected && selected !== sentId) {
+        send({ type: "attach", id: selected });
+        return false;
+      }
+      sentId = snapshotId;
+      return true;
+    },
+  };
+}
+
 function createTerminalReader(
-  view$: State<View>,
-  send$: State<TerminalSender | null>,
-  update$: Command<void, [Partial<View>]>,
-  select$: Command<void, [Selection]>,
+  sessions: ReturnType<typeof createTerminalSessions>,
   sidebar?: TerminalNavigation,
 ) {
+  const { view$, input, update$, select$, route$, sessionId$ } = sessions;
   return command(
     async (
       { get, set },
-      { element, stream, session, close }: TerminalStream,
+      { element, stream, session }: TerminalStream,
       signal: AbortSignal,
     ) => {
       const channel = terminalChannel(stream);
-      const writer = serialWriter(channel, signal, close);
-      const send = (request: Request) => {
-        writer.send(
-          request.type === "create" && sidebar
-            ? { ...request, cwd: get(sidebar.cwd$) }
-            : request,
-        );
+      const send = (packet: Request) => {
+        set(input.send$, packet);
       };
-      set(send$, () => {
-        return send;
-      });
       let selection: Selection | undefined = "open";
+      const requests = shellRequests(channel, send);
       const screen = createScreen(
         element,
         send,
@@ -183,21 +260,24 @@ function createTerminalReader(
         },
         signal,
       );
-      function detached() {
-        const { id, ids } = get(view$);
-        screen.clear();
-        set(update$, { id: undefined, control: false, phase: "ready" });
-        // A removal can arrive before detach. Only ask again when the
-        // list might still contain the exited shell or the viewer lagged.
-        const follow = sidebar && get(sidebar.active$);
-        if (id && !ids.includes(id)) {
-          if (follow) {
-            set(select$, "exit");
-          }
+      async function snapshot(
+        message: Extract<TerminalFrame, { type: "snapshot" }>,
+      ) {
+        // Request-only hosts may confirm a new shell without sending the list.
+        if (!get(view$).ids.includes(message.id)) {
+          send({ type: "list" });
+        }
+        const runtime = await get(terminalRuntime$);
+        signal.throwIfAborted();
+        const selected = get(sessionId$);
+        if (!requests.accept(selected, message.id)) {
           return;
         }
-        selection = follow ? "exit" : undefined;
-        send({ type: "list" });
+        if (!selected) {
+          set(route$, message.id);
+        }
+        screen.snapshot(runtime, message);
+        set(update$, { id: message.id, control: false, phase: "ready" });
       }
       async function receive() {
         send({ type: "list" });
@@ -206,12 +286,11 @@ function createTerminalReader(
           signal.throwIfAborted();
           switch (message.type) {
             case "list": {
-              const sample = session.networkStats?.()?.rttMs;
-              set(update$, {
-                ids: tabOrder(get(view$).ids, message.ids),
-                titles: message.titles,
-                latency: sample === undefined ? undefined : Math.round(sample),
-              });
+              set(
+                sessions.receiveList$,
+                message,
+                session.networkStats?.()?.rttMs,
+              );
               if (selection) {
                 set(select$, selection);
                 selection = undefined;
@@ -221,17 +300,14 @@ function createTerminalReader(
               break;
             }
             case "snapshot": {
-              // Request-only hosts may confirm a new shell without sending the list.
-              if (!get(view$).ids.includes(message.id)) {
-                send({ type: "list" });
-              }
-              const runtime = await get(terminalRuntime$);
+              await snapshot(message);
               signal.throwIfAborted();
-              screen.snapshot(runtime, message);
-              set(update$, { id: message.id, control: false, phase: "ready" });
               break;
             }
             case "control": {
+              if (!get(view$).id) {
+                break;
+              }
               set(update$, { control: message.control });
               if (message.control) {
                 await screen.fit(true);
@@ -244,11 +320,16 @@ function createTerminalReader(
               break;
             }
             case "output": {
-              screen.output(message.data);
+              if (get(view$).id) {
+                screen.output(message.data);
+              }
               break;
             }
             case "detached": {
-              detached();
+              if (get(view$).id) {
+                screen.clear();
+                selection = set(sessions.detached$);
+              }
               break;
             }
             case "ended": {
@@ -260,14 +341,22 @@ function createTerminalReader(
               break;
             }
             case "unavailable": {
-              set(update$, { id: get(view$).id, phase: "unavailable" });
+              if (!requests.accept(get(sessionId$))) {
+                break;
+              }
+              set(route$, undefined);
+              set(update$, {
+                phase: "unavailable",
+                control: false,
+                id: undefined,
+              });
               send({ type: "list" });
               break;
             }
           }
         }
       }
-      await Promise.all([writer.done, receive()]);
+      await Promise.all([set(input.write$, requests.write, signal), receive()]);
     },
   );
 }
