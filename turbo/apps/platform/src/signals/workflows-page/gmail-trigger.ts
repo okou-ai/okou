@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import type {
@@ -56,11 +56,10 @@ export interface GmailOptions {
   readonly oauth: GmailSelection["oauth"];
 }
 
-export function createGmailTriggerForm(active$: Computed<boolean>) {
+function mailboxForm() {
   const reload$ = state(0);
   const options$ = computed(async (get): Promise<GmailOptions | null> => {
     if (
-      !get(active$) ||
       !(await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation]
     ) {
       return null;
@@ -104,11 +103,8 @@ export function createGmailTriggerForm(active$: Computed<boolean>) {
   };
 }
 
-export const enableGmailTrigger = createGmailTriggerForm(
-  computed((get) => {
-    return get(gmailEnableTarget$) !== null;
-  }),
-);
+export const newGmailTrigger = mailboxForm();
+export const enableGmailTrigger = mailboxForm();
 
 export function gmailAuthorization(reset$ = resetSignal()) {
   return command(

@@ -1476,10 +1476,11 @@ test("workflows-page-056 a label edit can recover without replacing the saved la
       return respond(200, saved);
     },
   );
-  await setupPage({ context, path: base + "/automations" });
+  await openReviewedAutomations(base);
   await screen.findByText(/Label .*Support/);
   click(await findAction("button", "Edit automation"));
   const label = await screen.findByLabelText("Label name");
+  expect(screen.queryByText("Which inbox should I watch?")).toBeNull();
   await fill(label, "Missing");
   click(await findAction("button", "Save label"));
   await screen.findByRole("alert");

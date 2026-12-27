@@ -1,5 +1,8 @@
 import { useGmailMailbox, GmailEnableCard } from "./gmail-trigger.tsx";
-import type { GmailSelection } from "../../signals/workflows-page/gmail-trigger.ts";
+import {
+  newGmailTrigger,
+  type GmailSelection,
+} from "../../signals/workflows-page/gmail-trigger.ts";
 import {
   useWorkflowAccessDescription,
   useWorkflowCanEdit,
@@ -151,7 +154,6 @@ import {
   workflowWebhookUpgradeDialogSource$,
   workflowDetailActiveTab$,
   workflowAutomationCreateDialog$,
-  newGmailTrigger,
   workflowAutomationPickerCategory$,
   workflowAutomationPickerOpen$,
   workflowFileDraft$,
@@ -3422,11 +3424,8 @@ function AutomationCreationContent({
   if (kind === "notion-page-content-updated") {
     return <CreateNotionContentForm {...props} />;
   }
-  if (kind === "gmail-new-message") {
-    return <GmailMessageAutomationForm {...props} />;
-  }
-  if (kind === "gmail-label-applied") {
-    return <GmailLabelAutomationForm {...props} />;
+  if (kind === "gmail-new-message" || kind === "gmail-label-applied") {
+    return <CreateGmailAutomationForm {...props} kind={kind} />;
   }
   if (kind === "once" || kind === "scheduled" || kind === "interval") {
     return (
@@ -4288,181 +4287,146 @@ function GmailMatchConditionsEditor({
   );
 }
 
-function GmailMessageAutomationForm(
-  props:
-    | CreationProps
-    | {
-        readonly automation: Extract<
-          WorkflowAutomationSummary,
-          { eventType: "gmail-new-message" }
-        >;
-        readonly onCancel: () => void;
-      },
-) {
+function GmailMessageFields({ busy }: { readonly busy: boolean }) {
   const conditions = useGet(automationFormDraft$).gmailMatchConditions;
   const patchDraft = useSet(patchAutomationFormDraft$);
-  const editing = "automation" in props;
-  const update = useUpdateAutomation(editing ? props.automation.id : "");
-  const busy = editing ? update.saving : props.create.creating;
-  const mailbox = useGmailMailbox(newGmailTrigger, busy);
   return (
-    <AutomationDialogForm
-      title={i18n.t(($) => {
-        return editing
-          ? $.workflows.automations.gmail.editMatch
-          : $.workflows.automations.gmail.addMessageTitle;
-      })}
-      description={
-        editing
-          ? undefined
-          : i18n.t(($) => {
-              return $.workflows.automations.gmail.addMessageDescription;
-            })
-      }
-      aria={i18n.t(($) => {
-        return editing
-          ? $.workflows.automations.gmail.updateMessageAria
-          : $.workflows.automations.gmail.addMessageAria;
-      })}
-      disabled={mailbox.disabled}
-      action={
-        mailbox.action ??
-        (editing ? (
-          <span>
-            {i18n.t(($) => {
-              return $.workflows.automations.gmail.saveMatch;
-            })}
-          </span>
-        ) : (
-          i18n.t(($) => {
-            return $.workflows.automations.gmail.addMessageAction;
-          })
-        ))
-      }
-      icon={editing ? <Mail size={13} /> : undefined}
-      size={editing ? 13 : undefined}
-      busy={busy}
-      onCancel={props.onCancel}
-      onSubmit={(element) => {
-        const eventConfig = buildGmailNewMessageEventConfig(
-          new FormData(element),
-          editing ? props.automation.eventConfig : undefined,
-        );
-        if (editing) {
-          update.submit({ eventConfig });
-        } else {
-          if (mailbox.disabled) {
-            return;
-          }
-          props.create.submit(
-            {
-              kind: "event",
-              eventType: "gmail-new-message",
-              eventConfig,
-            },
-            mailbox.selection,
-          );
-        }
+    <GmailMatchConditionsEditor
+      conditions={conditions}
+      disabled={busy}
+      onChange={(gmailMatchConditions) => {
+        patchDraft({ gmailMatchConditions });
       }}
-    >
-      {mailbox.field}
-      <GmailMatchConditionsEditor
-        conditions={conditions}
-        disabled={busy}
-        onChange={(gmailMatchConditions) => {
-          patchDraft({ gmailMatchConditions });
-        }}
-      />
-    </AutomationDialogForm>
+    />
   );
 }
 
-function GmailLabelAutomationForm(
-  props:
-    | CreationProps
-    | {
-        readonly automation: Extract<
-          WorkflowAutomationSummary,
-          { eventType: "gmail-label-applied" }
-        >;
-        readonly onCancel: () => void;
-      },
-) {
-  const editing = "automation" in props;
-  const update = useUpdateAutomation(editing ? props.automation.id : "");
-  const busy = editing ? update.saving : props.create.creating;
-  const mailbox = useGmailMailbox(newGmailTrigger, busy);
+function CreateGmailAutomationForm({
+  kind,
+  create,
+  onCancel,
+}: CreationProps & {
+  readonly kind: GmailWorkflowAutomationSummary["eventType"];
+}) {
+  const mailbox = useGmailMailbox(newGmailTrigger, create.creating);
+  const message = kind === "gmail-new-message";
   return (
     <AutomationDialogForm
       title={i18n.t(($) => {
-        return editing
-          ? $.workflows.automations.gmail.editLabel
+        return message
+          ? $.workflows.automations.gmail.addMessageTitle
           : $.workflows.automations.gmail.addLabelTitle;
       })}
-      description={
-        editing
-          ? undefined
-          : i18n.t(($) => {
-              return $.workflows.automations.gmail.addLabelDescription;
-            })
-      }
+      description={i18n.t(($) => {
+        return message
+          ? $.workflows.automations.gmail.addMessageDescription
+          : $.workflows.automations.gmail.addLabelDescription;
+      })}
       aria={i18n.t(($) => {
-        return editing
-          ? $.workflows.automations.gmail.updateLabelAria
+        return message
+          ? $.workflows.automations.gmail.addMessageAria
           : $.workflows.automations.gmail.addLabelAria;
       })}
       disabled={mailbox.disabled}
       action={
         mailbox.action ??
-        (editing ? (
-          <span>
-            {i18n.t(($) => {
-              return $.workflows.automations.gmail.saveLabel;
-            })}
-          </span>
-        ) : (
-          i18n.t(($) => {
-            return $.workflows.automations.gmail.addLabelAction;
-          })
-        ))
+        i18n.t(($) => {
+          return message
+            ? $.workflows.automations.gmail.addMessageAction
+            : $.workflows.automations.gmail.addLabelAction;
+        })
       }
-      icon={editing ? <Mail size={13} /> : undefined}
-      size={editing ? 13 : undefined}
-      busy={busy}
-      onCancel={props.onCancel}
+      busy={create.creating}
+      onCancel={onCancel}
       onSubmit={(element) => {
-        const eventConfig = buildGmailLabelAppliedEventConfig(
-          new FormData(element),
-        );
-        if (!eventConfig) {
+        if (mailbox.disabled) {
           return;
         }
-        if (editing) {
-          update.submit({ eventConfig });
-        } else {
-          if (mailbox.disabled) {
-            return;
-          }
-          props.create.submit(
+        const data = new FormData(element);
+        if (message) {
+          create.submit(
             {
               kind: "event",
-              eventType: "gmail-label-applied",
-              eventConfig,
+              eventType: kind,
+              eventConfig: buildGmailNewMessageEventConfig(data, undefined),
             },
             mailbox.selection,
           );
+        } else {
+          const eventConfig = buildGmailLabelAppliedEventConfig(data);
+          if (eventConfig) {
+            create.submit(
+              { kind: "event", eventType: kind, eventConfig },
+              mailbox.selection,
+            );
+          }
         }
       }}
     >
       {mailbox.field}
-      <GmailLabelNameField
-        error={editing ? update.error : props.create.error}
-        defaultValue={
-          editing ? props.automation.eventConfig.labelName : undefined
+      {message ? (
+        <GmailMessageFields busy={create.creating} />
+      ) : (
+        <GmailLabelNameField error={create.error} disabled={create.creating} />
+      )}
+    </AutomationDialogForm>
+  );
+}
+
+function EditGmailAutomationForm({
+  automation,
+  onCancel,
+}: {
+  readonly automation: GmailWorkflowAutomationSummary;
+  readonly onCancel: () => void;
+}) {
+  const update = useUpdateAutomation(automation.id);
+  const message = automation.eventType === "gmail-new-message";
+  return (
+    <AutomationDialogForm
+      title={i18n.t(($) => {
+        return message
+          ? $.workflows.automations.gmail.editMatch
+          : $.workflows.automations.gmail.editLabel;
+      })}
+      aria={i18n.t(($) => {
+        return message
+          ? $.workflows.automations.gmail.updateMessageAria
+          : $.workflows.automations.gmail.updateLabelAria;
+      })}
+      action={
+        <span>
+          {i18n.t(($) => {
+            return message
+              ? $.workflows.automations.gmail.saveMatch
+              : $.workflows.automations.gmail.saveLabel;
+          })}
+        </span>
+      }
+      icon={<Mail size={13} />}
+      size={13}
+      busy={update.saving}
+      onCancel={onCancel}
+      onSubmit={(element) => {
+        const data = new FormData(element);
+        const eventConfig = message
+          ? buildGmailNewMessageEventConfig(data, automation.eventConfig)
+          : buildGmailLabelAppliedEventConfig(data);
+        if (eventConfig) {
+          update.submit({ eventConfig });
         }
-        disabled={busy}
-        className={editing ? AUTOMATION_FIELD_CLASS : undefined}
-      />
+      }}
+    >
+      {message ? (
+        <GmailMessageFields busy={update.saving} />
+      ) : (
+        <GmailLabelNameField
+          error={update.error}
+          defaultValue={automation.eventConfig.labelName}
+          disabled={update.saving}
+          className={AUTOMATION_FIELD_CLASS}
+        />
+      )}
     </AutomationDialogForm>
   );
 }
@@ -6332,14 +6296,9 @@ function AutomationEditor({
       />
     );
   }
-  if (automation.eventType === "gmail-new-message") {
+  if (isGmailWorkflowAutomation(automation)) {
     return (
-      <GmailMessageAutomationForm automation={automation} onCancel={onCancel} />
-    );
-  }
-  if (automation.eventType === "gmail-label-applied") {
-    return (
-      <GmailLabelAutomationForm automation={automation} onCancel={onCancel} />
+      <EditGmailAutomationForm automation={automation} onCancel={onCancel} />
     );
   }
   return isGithubWorkflowAutomation(automation) ? (
