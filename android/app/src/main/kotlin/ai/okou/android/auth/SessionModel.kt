@@ -929,8 +929,10 @@ class SessionModel(
                 returnToPickerAfterRemoval(snapshot, memberships)
                 return
             }
-            if (membershipsComplete && entry == null && launchMemberships == null)
+            if (membershipsComplete && entry == null && launchMemberships == null) {
+                if (role != null) authenticatedWebProfileStore?.observeRole(role)
                 confirmMemberships(session.userId, memberships)
+            }
             if (identity == null || role == null) {
                 showPicker(entry, memberships)
                 return
@@ -942,6 +944,7 @@ class SessionModel(
             // Fresh selected permissions authorize the scoped list while metadata loads.
             val organization = if (fastAccess == null) owner.organization() else null
             ensureCurrent()
+            if (organization != null) authenticatedWebProfileStore?.observeRole(organization.role)
             val prepared = prepareModels(owner, scoped, role, local)
             open(prepared, memberships, organization, local)
         }
@@ -1457,10 +1460,7 @@ class SessionModel(
                         returnToPickerAfterRemoval(snapshot, memberships)
                         return@launch
                     }
-                    val previous = mutable.value.memberships.firstOrNull { it.id == selected.id }
-                    if (previous != null && previous.role != selected.role) {
-                        authenticatedWebProfileStore?.roleChanged(selected.role)
-                    }
+                    authenticatedWebProfileStore?.observeRole(selected.role)
                     confirmMemberships(session.userId, memberships)
                     setUiState(
                         mutable.value.copy(
@@ -1585,9 +1585,7 @@ class SessionModel(
                         val state = mutable.value
                         val ready = state.ready ?: continue
                         if (ready.organization != updated) {
-                            if (ready.organization.role != updated.role) {
-                                authenticatedWebProfileStore?.roleChanged(updated.role)
-                            }
+                            authenticatedWebProfileStore?.observeRole(updated.role)
                             setUiState(state.copy(ready = ready.copy(organization = updated)))
                         }
                     } catch (cancelled: CancellationException) {
@@ -1617,6 +1615,7 @@ class SessionModel(
                     val resolved = owner.organization()
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
+                    authenticatedWebProfileStore?.observeRole(resolved.role)
                     val state = mutable.value
                     val memberships =
                         state.memberships.ifEmpty {

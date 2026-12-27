@@ -117,6 +117,10 @@ internal constructor(
     private var observed: AuthenticationState? = null
     private var confirmed: MembershipAccess? = null
     private var pendingRole: Role? = null
+    // A workspace can be rebuilt while the same sign-in is waiting for Clerk. Compare
+    // each response with the last read from that source, never with a rebuilt UI cache.
+    private var organizationRole: Role? = null
+    private var chooserRole: Role? = null
 
     private fun AuthenticationState.webSession() = session?.takeIf {
         initialized && complete && !failed && it.active && it.workspaceId != null
@@ -148,25 +152,39 @@ internal constructor(
             if (access == null || !expected.agreesWith(Role(access.role))) return
             pendingRole = null
         } else if (access == null || confirmed != access) {
-            clearAllAsync()
+            revoke(null)
         }
         confirmed = access
     }
 
     @UiThread
-    internal fun roleChanged(role: OrganizationRole) =
-        roleChanged(Role(role == OrganizationRole.ADMIN))
+    internal fun observeRole(role: OrganizationRole) {
+        val current = Role(role == OrganizationRole.ADMIN)
+        observeRole(current, organizationRole)
+        organizationRole = current
+    }
 
-    @UiThread internal fun roleChanged(role: String) = roleChanged(Role(role))
+    @UiThread
+    internal fun observeRole(role: String) {
+        val current = Role(role)
+        observeRole(current, chooserRole)
+        chooserRole = current
+    }
 
-    private fun roleChanged(role: Role) {
+    private fun observeRole(role: Role, previous: Role?) {
+        if (previous == role) return
         val expected = pendingRole
-        if (expected != null && expected.agreesWith(role)) {
-            if (role.exact != null) pendingRole = role
+        if (expected != null) {
+            if (expected.agreesWith(role)) {
+                if (role.exact != null) pendingRole = role
+            } else if (previous != null) {
+                // A new change can supersede an intermediate role Clerk never published.
+                revoke(role)
+            }
             return
         }
-        if (confirmed?.let { role.agreesWith(Role(it.role)) } == true) return
-        revoke(role)
+        val known = confirmed?.let { Role(it.role) } ?: previous ?: chooserRole ?: organizationRole
+        if (known != null && !known.agreesWith(role)) revoke(role)
     }
 
     @UiThread
@@ -223,7 +241,12 @@ internal constructor(
         mutex.withLock { backend.clearProfileStorage(profileName, deleteIfUnused = true) }
     }
 
-    @UiThread internal fun clearAllAsync() = revoke(null)
+    @UiThread
+    internal fun clearAllAsync() {
+        organizationRole = null
+        chooserRole = null
+        revoke(null)
+    }
 
     private fun revoke(role: Role?) {
         confirmed = null

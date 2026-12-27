@@ -3,6 +3,7 @@ package ai.okou.android.web
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
@@ -501,6 +502,72 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
     }
 
     @Test
+    fun firstOrganizationReadRevokesAnOpeningLaunchWhenClerkStillReportsAdmin() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val admin = MembershipAccess("org-a", "org:admin", emptyList())
+        val auth =
+            app.signIn(
+                testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin)),
+            )
+        auth.available = listOf(auth.available.first().copy(role = admin.role))
+        val organization = CompletableDeferred<Organization>()
+        val store = app.authenticatedWebProfileStore
+        check(
+            auth,
+            configure = { it.verifyOrganization = { organization.await() } },
+            authenticatedWebProfileStore = store,
+        ) { model, _ ->
+            val opening = expectCurrent { checkNotNull(model.uiState.value.webSessionScope) }
+            assertTrue(model.uiState.value.opening is OpeningWorkspace.Authorized)
+            assertTrue(store.prepareTransfer(opening))
+
+            runStep { organization.complete(testOrganization()) }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertFalse(store.isCurrent(opening))
+            val current = checkNotNull(model.uiState.value.webSessionScope)
+            assertFalse(store.prepareTransfer(current))
+            auth.refreshedMembership = { admin.copy(role = "org:member") }
+            assertTrue(store.prepareTransfer(current))
+            assertEquals(1, app.cleared.count { it.second })
+        }
+    }
+
+    @Test
+    fun freshChooserReadSupersedesAnIntermediateRoleAfterClerkRebuildsTheWorkspace() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val admin = MembershipAccess("org-a", "org:admin", emptyList())
+        val initial =
+            testAuthenticationState("user-a", "sess-a").copy(membershipAccess = listOf(admin))
+        val auth = app.signIn(initial)
+        val selected = auth.available.first()
+        auth.available = listOf(selected.copy(role = admin.role))
+        auth.cachedMembership = { auth.available.single() }
+        var organization = testOrganization().copy(role = OrganizationRole.ADMIN)
+        val store = app.authenticatedWebProfileStore
+        check(
+            auth,
+            configure = { it.verifyOrganization = { organization } },
+            authenticatedWebProfileStore = store,
+        ) { model, _ ->
+            expectCurrent { assertEquals(SessionStage.Ready, model.uiState.value.stage) }
+            auth.available = listOf(selected.copy(role = "org:viewer"))
+            runStep { model.refreshWorkspaceChooser(model.uiState.value.generation) }
+            val intermediate = checkNotNull(model.uiState.value.webSessionScope)
+            assertFalse(store.prepareTransfer(intermediate))
+
+            // Clerk skips viewer. The replacement presentation already caches member.
+            auth.available = listOf(selected)
+            organization = testOrganization()
+            val member = admin.copy(role = selected.role)
+            runStep { auth.state.value = initial.copy(membershipAccess = listOf(member)) }
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertFalse(store.isCurrent(intermediate))
+            assertTrue(store.prepareTransfer(checkNotNull(model.uiState.value.webSessionScope)))
+            assertEquals(2, app.cleared.count { it.second })
+        }
+    }
+
+    @Test
     fun organizationChooserAndClerkRevokeWebOncePerRoleChange() {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val access = MembershipAccess("org-a", "org:member", emptyList())
@@ -561,13 +628,13 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         val auth = app.signIn(initial)
         val store = app.authenticatedWebProfileStore
         val pending = launchIntent(app)
-        store.roleChanged(OrganizationRole.MEMBER)
+        store.observeRole(OrganizationRole.MEMBER)
         assertNull(extract(app, pending))
 
         withLaunchedActivity(app) { activity ->
             val retry = awaitTagNode("authenticated-web-retry")
             assertTrue(app.transferCalls.isEmpty())
-            store.roleChanged(member.role)
+            store.observeRole(member.role)
             auth.refreshedMembership = { member }
             retry.performClick()
             compose.waitUntil(5_000) { app.transferCalls.size == 1 }
@@ -596,13 +663,13 @@ internal class AuthenticatedWebActivityTest : SessionModelTestFixture(), Compose
         auth.state.value = initial.copy(membershipAccess = listOf(member))
         assertFalse(store.isCurrent(old))
         val current = store.sessionScope(identity)
-        store.roleChanged(member.role)
-        store.roleChanged(OrganizationRole.MEMBER)
+        store.observeRole(member.role)
+        store.observeRole(OrganizationRole.MEMBER)
         auth.refreshAction = { fail("Clerk already confirmed this role") }
         assertTrue(store.prepareTransfer(current))
         assertEquals(1, app.cleared.count { it.second })
 
-        store.roleChanged("org:viewer")
+        store.observeRole("org:viewer")
         assertFalse(store.isCurrent(current))
         val release = CompletableDeferred<Unit>()
         auth.refreshAction = { release.await() }
