@@ -735,20 +735,31 @@ class R2CiCacheTest(unittest.TestCase):
         self.assertIn(b"200 OK", response)
         self.assertTrue(response.endswith(b"ok"))
 
-    def test_oversized_expect_100_and_chunked_puts_degrade_without_rst(self) -> None:
+    def test_gradle_expect_100_at_entry_size_limit(self) -> None:
+        token = "2" * 32
+        path = f"/{token}/{'f' * 32}"
+        limit = 192 * 1024 * 1024
+        with self.proxy(token) as (proxy, port, _):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(sock, port, path, "Expect: 100-continue", f"Content-Length: {limit}")
+                # End the request after the headers to avoid transferring a 192 MiB body.
+                sock.shutdown(socket.SHUT_WR)
+                self.assertIn(b"100 Continue", read_response(sock))
+
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                self.send_put(sock, port, path, "Expect: 100-continue", f"Content-Length: {limit + 1}")
+                resp = read_response(sock)
+                self.assertNotIn(b"100 Continue", resp)
+                self.assertIn(b"204 No Content", resp)
+                self.assertNotIn(b"Content-Length", resp)
+            self.assert_stats(proxy.snapshot_stats(), skipped_oversized=1, puts=0)
+
+    def test_invalid_expect_100_and_oversized_puts_degrade_without_rst(self) -> None:
         token = "2" * 32
         key = "f" * 32
         orig_limit = MOD.MAX_GRADLE_ENTRY_BYTES
         orig_drain = MOD.MAX_DRAIN_BYTES
         with self.proxy(token) as (proxy, port, _):
-            # Oversized Expect: 100-continue with Content-Length returns 204 without 100 Continue
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", f"Content-Length: {orig_limit + 1024}")
-                resp = read_response(sock)
-                self.assertNotIn(b"100 Continue", resp)
-                self.assertIn(b"204 No Content", resp)
-                self.assertNotIn(b"Content-Length", resp)
-
             # Invalid route with Expect: 100-continue returns 404 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
                 self.send_put(sock, port, f"/wrong/{key}", "Expect: 100-continue", "Content-Length: 10")
@@ -786,7 +797,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assert_healthy(sock, port, token)
 
             stats = proxy.snapshot_stats()
-            self.assert_stats(stats, skipped_oversized=3, errors=1, puts=0)
+            self.assert_stats(stats, skipped_oversized=2, errors=1, puts=0)
 
     def test_r2_client_pools_and_reuses_connections_across_proxy_threads(self) -> None:
         token = "3" * 32
