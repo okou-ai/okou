@@ -1808,40 +1808,56 @@ private suspend fun ChatCacheStore.seedStartupChat(
         }
 }
 
+private fun TestAuthentication.recordSelections(activation: Gate? = null): List<String> {
+    val selections = mutableListOf<String>()
+    val select = selectAction
+    selectAction = { session, id ->
+        selections += id
+        activation?.await()
+        select(session, id)
+    }
+    return selections
+}
+
 class SessionInitialChatLaunchTest : SessionModelTestFixture() {
+    private fun TestAuthentication.holdInvitations(): Gate {
+        val invitations = gate()
+        pendingInvitationsAction = {
+            invitations.await()
+            emptyList()
+        }
+        return invitations
+    }
+
     @Test
-    fun initialNotificationSharesTheMembershipReadAndSelectsOnceBeforeInvitationsReturn() {
+    fun replacingTheInitialNotificationKeepsOneMembershipReadAndOneActivation() {
         val auth = noWorkspaceAuth()
         auth.available = auth.available.filter { it.id == "org-b" }
         val memberships = gate()
-        val invitations = gate()
+        val invitations = auth.holdInvitations()
         val activation = gate()
         val taps = NotificationTapInbox()
-        val destination = notificationTap()
-        val select = auth.selectAction
-        val selections = mutableListOf<String>()
+        val first = notificationTap()
+        val latest =
+            notificationTap(notificationId = "another-run")
+                .copy(
+                    threadId = "22222222-2222-4222-8222-222222222222",
+                )
+        val selections = auth.recordSelections(activation)
         var reads = 0
         auth.membershipsAction = {
             reads++
             memberships.await()
             auth.available
         }
-        auth.pendingInvitationsAction = {
-            invitations.await()
-            emptyList()
-        }
-        auth.selectAction = { session, id ->
-            selections += id
-            activation.await()
-            select(session, id)
-        }
         check(auth, notificationTaps = taps) { model, resources ->
             runCurrent()
-            step { taps.submit(destination) }
+            step { taps.submit(first) }
             assertEquals(1, reads)
             assertTrue(selections.isEmpty())
             open(memberships)
             assertEquals(listOf("org-b"), selections)
+            step { taps.submit(latest) }
             open(invitations)
             assertEquals(Stage.LoadingWorkspace, model.stage)
             assertTrue(model.state.working)
@@ -1850,8 +1866,94 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             open(activation)
             assertEquals("org-b", model.readyWorkspaceId)
             assertEquals("org-b", resources.single().identity.workspaceId)
-            assertEquals(destination, taps.pending.value)
+            assertEquals(latest, taps.pending.value)
+            assertEquals(1, reads)
+            assertEquals(listOf("org-b"), selections)
             assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun initialChatStillChecksAccessAfterSelectingTheWorkspace() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val taps = NotificationTapInbox().apply { submit(notificationTap()) }
+        auth.refreshAction = { session ->
+            if (session.workspaceId == "org-b") throw httpError(403)
+        }
+        check(auth, notificationTaps = taps) { model, resources ->
+            runCurrent()
+            assertNull(model.assertRetired(Stage.AccessRemoved).opening)
+            assertNull(taps.pending.value)
+            assertTrue(resources.isEmpty())
+        }
+    }
+
+    @Test
+    fun initialChatKeepsTheRefreshedRoleWhenPermissionsAreMissing() =
+        checkInitialChatRoleChange(permissions = null)
+
+    @Test
+    fun initialChatKeepsTheRefreshedRoleWhenOpeningWithCachedPermissions() =
+        checkInitialChatRoleChange(permissions = emptyList())
+
+    private fun checkInitialChatRoleChange(permissions: List<String>?) {
+        val auth = noWorkspaceAuth()
+        val other = WorkspaceMembership("org-a", "Workspace A", "org:admin")
+        val target = WorkspaceMembership("org-b", "Workspace B", "org:admin")
+        auth.available = listOf(other, target)
+        val taps = NotificationTapInbox().apply { submit(notificationTap()) }
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            auth.available
+        }
+        val select = auth.selectAction
+        auth.selectAction = { session, id ->
+            auth.available = listOf(other, target.copy(role = "org:member"))
+            auth.setAccess(memberAccess(id, permissions))
+            select(session, id)
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertFalse(
+                model.readyWorkspace().settings.creditBalance.state.value.showWorkspaceCredits,
+            )
+            assertEquals(auth.available, model.state.memberships)
+            assertEquals(1, reads)
+        }
+    }
+
+    @Test
+    fun anAppEntryTakesOverTheNotificationLookupForTheSameWorkspace() {
+        val auth = TestAuthentication()
+        val memberships = auth.available
+        auth.available = memberships.filter { it.id == "org-a" }
+        val taps = NotificationTapInbox()
+        val entries = AppEntryInbox()
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-2"))
+        val lookup = gate()
+        var reads = 0
+        check(auth, notificationTaps = taps, appEntries = entries) { model, _ ->
+            runCurrent()
+            auth.membershipsAction = {
+                reads++
+                lookup.await()
+                memberships
+            }
+            auth.selectAction = { _, _ -> throw IOException("Selection failed") }
+            step { taps.submit(notificationTap()) }
+            assertEquals(1, reads)
+            step {
+                taps.clear()
+                entries.submit(latest)
+            }
+            open(lookup)
+            assertEquals(1, reads)
+            assertEquals(latest.id, model.notificationSwitchFailureId.value)
+            assertNull(entries.pending.value)
+            assertEquals("org-a", model.readyWorkspaceId)
         }
     }
 
@@ -1870,6 +1972,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         val activation = gate()
         val entries = AppEntryInbox()
         val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-c"))
         val selections = mutableListOf<String>()
         var reads = 0
         auth.membershipsAction = {
@@ -1896,10 +1999,19 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             assertEquals(listOf("org-b"), selections)
             assertEquals(Stage.LoadingWorkspace, model.stage)
             assertTrue(model.state.working)
-            open(activation)
-            assertEquals(request.id, model.notificationSwitchFailureId.value)
+            if (invitationsFirst) {
+                // The selection resumes before the collector sees the replacement.
+                step {
+                    activation.complete(Unit)
+                    entries.submit(latest)
+                }
+            } else {
+                step { entries.submit(latest) }
+                open(activation)
+            }
+            assertEquals(latest.id, model.notificationSwitchFailureId.value)
             assertNull(entries.pending.value)
-            model.dismissNotificationSwitchFailure(request.id)
+            model.dismissNotificationSwitchFailure(latest.id)
             if (!invitationsFirst) open(delayed)
             assertEquals(Stage.ChooseWorkspace, model.stage)
             assertEquals(auth.available, model.state.memberships)
@@ -1912,33 +2024,241 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() {
+    fun invitationRetriesKeepThePendingSwitchForTheLatestChat() {
         val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val first = notificationTap()
+        val taps = NotificationTapInbox().apply { submit(first) }
+        val entries = AppEntryInbox()
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-2"))
+        val invitations = gate()
+        val activation = gate()
+        var attempts = 0
+        auth.pendingInvitationsAction = {
+            invitations.await()
+            if (++attempts <= 3) throw httpError(503)
+            emptyList()
+        }
+        val selections = auth.recordSelections(activation)
+        check(auth, notificationTaps = taps, appEntries = entries) { model, _ ->
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf("org-b"), selections)
+            open(invitations)
+            expectAfter(6_000) { assertTrue(model.state.entryReadFailed) }
+            assertEquals(first, taps.pending.value)
+            step {
+                taps.clear()
+                entries.submit(latest)
+            }
+            expectAfter(6_000) { assertEquals(4, attempts) }
+            assertEquals(listOf("org-b"), selections)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(latest, entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun signingOutWhileEntryWaitsForTheChatDoesNotSelectAgain() =
+        checkSignOutDuringChatLaunch(invitationsFirst = true)
+
+    @Test
+    fun signOutRejectionBeforeInvitationsReturnKeepsThePickerAndError() =
+        checkSignOutDuringChatLaunch(invitationsFirst = false)
+
+    private fun checkSignOutDuringChatLaunch(invitationsFirst: Boolean) {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val taps = NotificationTapInbox().apply { submit(notificationTap()) }
+        val activation = gate()
+        val selections = auth.recordSelections(activation)
+        val firstRead = gate()
+        val invitations = gate()
+        var attempts = 0
+        auth.pendingInvitationsAction = {
+            firstRead.await()
+            if (++attempts <= 3) throw httpError(503)
+            invitations.await()
+            emptyList()
+        }
+        val signOut = gate()
+        auth.signOutAction = { signOut.await() }
+        check(auth, notificationTaps = taps) { model, resources ->
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf("org-b"), selections)
+            open(firstRead)
+            expectAfter(12_000) { assertEquals(4, attempts) }
+            assertTrue(model.state.entryReadFailed)
+            if (invitationsFirst) open(invitations)
+            step { model.signOut() }
+            assertTrue(model.state.signingOut)
+            assertNull(taps.pending.value)
+            assertEquals(listOf("org-b"), selections)
+            step { signOut.completeExceptionally(IllegalStateException("sign-out rejected")) }
+            if (!invitationsFirst) open(invitations)
+            open(activation)
+            model.assertPicker(auth.available, EntryFailure.SignOut)
+            assertEquals(listOf("org-b"), selections)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertTrue(resources.isEmpty())
+            step { model.chooseWorkspace("org-b") }
+            assertEquals("org-b", model.readyWorkspaceId)
+        }
+    }
+
+    @Test
+    fun aTapDuringMembershipRecoveryWaitsForTheRetryAndFailsOnlyOnce() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        var reads = 0
+        auth.membershipsAction = {
+            if (++reads <= 3) throw httpError(503)
+            auth.available
+        }
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id ->
+            selections += id
+            throw IOException("Selection failed")
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            step { model.foregroundChanged(true) }
+            expectAfter(6_000) { assertTrue(model.state.entryReadFailed) }
+            step { taps.submit(tap) }
+            assertEquals(3, reads)
+            assertTrue(selections.isEmpty())
+            expectAfter(6_000) { assertEquals(Stage.ChooseWorkspace, model.stage) }
+            assertEquals(4, reads)
+            assertEquals(listOf("org-b"), selections)
+            assertEquals(tap.id, model.notificationSwitchFailureId.value)
+            assertNull(taps.pending.value)
+        }
+    }
+
+    @Test
+    fun missingInitialChatMembershipWaitsForAnExplicitChoiceOfTheOnlyWorkspace() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-a" }
+        val tap = notificationTap()
+        val taps = NotificationTapInbox().apply { submit(tap) }
+        val invitations = auth.holdInvitations()
+        val selections = auth.recordSelections()
+        check(auth, notificationTaps = taps) { model, resources ->
+            runCurrent()
+            assertEquals(tap.id, model.notificationSwitchFailureId.value)
+            assertNull(taps.pending.value)
+            model.dismissNotificationSwitchFailure(tap.id)
+            open(invitations)
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertTrue(resources.isEmpty())
+            assertTrue(selections.isEmpty())
+            step { model.chooseWorkspace("org-a") }
+            assertEquals(listOf("org-a"), selections)
+            assertEquals("org-a", model.readyWorkspaceId)
+        }
+    }
+
+    @Test
+    fun chatQueuedAfterAnEmptyMembershipReadPreventsAutomaticCreation() {
+        val auth = noWorkspaceAuth()
+        auth.available = emptyList()
+        auth.canCreateWorkspaceValue = true
+        val entries = AppEntryInbox()
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        val invitations = auth.holdInvitations()
+        var reads = 0
+        auth.membershipsAction = {
+            reads++
+            auth.available
+        }
+        val create = auth.createWorkspaceAction
+        var creations = 0
+        auth.createWorkspaceAction = { session, name, deterministic ->
+            creations++
+            create(session, name, deterministic)
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            assertEquals(1, reads)
+            step {
+                invitations.complete(Unit)
+                entries.submit(request)
+            }
+            assertEquals(request.id, model.notificationSwitchFailureId.value)
+            assertNull(entries.pending.value)
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertTrue(model.state.canCreateWorkspace)
+            assertTrue(model.state.memberships.isEmpty())
+            assertTrue(resources.isEmpty())
+            assertEquals(1, reads)
+            assertEquals(0, creations)
+            step { model.createWorkspace(model.state.generation) }
+            assertEquals(1, creations)
+            assertEquals(auth.available.single().id, model.readyWorkspaceId)
+        }
+    }
+
+    @Test
+    fun shareAfterMissingChatMembershipResumesEntryWhenInvitationsReturn() {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-a" }
+        val tap = notificationTap()
+        val taps = NotificationTapInbox().apply { submit(tap) }
+        val shares = IncomingShareInbox()
+        val share = IncomingShare(text = "New share")
+        val invitations = auth.holdInvitations()
+        check(auth, notificationTaps = taps, incomingShares = shares) { model, _ ->
+            runCurrent()
+            assertEquals(tap.id, model.notificationSwitchFailureId.value)
+            step {
+                invitations.complete(Unit)
+                shares.submit(share)
+            }
+            assertEquals("org-a", model.readyWorkspaceId)
+            assertEquals(listOf(share), shares.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun entryRetryCancelsTheRemovedTargetBeforeInvitationsReturn() =
+        checkEntryTargetRemoval(restoreAccess = false)
+
+    @Test
+    fun restoringAccessOnALaterRetryDoesNotRepeatTheFailedChatSwitch() =
+        checkEntryTargetRemoval(restoreAccess = true)
+
+    private fun checkEntryTargetRemoval(restoreAccess: Boolean) {
+        val auth = noWorkspaceAuth()
+        val target = auth.available.filter { it.id == "org-b" }
+        auth.available = target
+        auth.canCreateWorkspaceValue = true
         val first = gate()
         val retry = gate()
         val activation = gate()
         val taps = NotificationTapInbox()
         val tap = notificationTap()
-        val select = auth.selectAction
         var invitations = 0
-        var selecting = false
+        val selections = auth.recordSelections(activation)
         auth.pendingInvitationsAction = {
             if (++invitations == 1) {
                 first.await()
                 throw httpError(503)
             }
-            retry.await()
+            if (invitations == 2) {
+                retry.await()
+                if (restoreAccess) throw httpError(503)
+            }
             emptyList()
-        }
-        auth.selectAction = { session, id ->
-            selecting = true
-            activation.await()
-            select(session, id)
         }
         check(auth, notificationTaps = taps) { model, resources ->
             step { model.foregroundChanged(true) }
             step { taps.submit(tap) }
-            assertTrue(selecting)
+            assertEquals(listOf("org-b"), selections)
             auth.available = emptyList()
             open(first)
             expectAfter(3_000) { assertEquals(2, invitations) }
@@ -1948,8 +2268,16 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             assertEquals(tap.id, model.notificationSwitchFailureId.value)
             open(activation)
             assertNull(auth.state.value.session?.workspaceId)
+            if (restoreAccess) {
+                model.dismissNotificationSwitchFailure(tap.id)
+                auth.available = target
+            }
             open(retry)
+            if (restoreAccess) expectAfter(3_000) { assertEquals(3, invitations) }
             assertEquals(Stage.ChooseWorkspace, model.stage)
+            assertEquals(auth.available, model.state.memberships)
+            assertTrue(model.state.canCreateWorkspace)
+            assertEquals(listOf("org-b"), selections)
             assertTrue(resources.isEmpty())
         }
     }
@@ -1965,16 +2293,12 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     private fun checkSupersedingShare(invitationsFirst: Boolean) {
         val auth = noWorkspaceAuth()
         auth.available = auth.available.filter { it.id == "org-b" }
-        val invitations = gate()
+        val invitations = auth.holdInvitations()
         val taps = NotificationTapInbox()
         val shares = IncomingShareInbox()
         val share = IncomingShare(text = "New share")
         val select = auth.selectAction
         var cancelled = false
-        auth.pendingInvitationsAction = {
-            invitations.await()
-            emptyList()
-        }
         auth.selectAction = { _, _ ->
             try {
                 awaitCancellation()
@@ -1998,6 +2322,162 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
             assertEquals("org-b", resources.single().identity.workspaceId)
             assertEquals(listOf(share), shares.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+}
+
+class SessionChatDuringSelectionTest : SessionModelTestFixture() {
+    @Test
+    fun chatForAnotherWorkspaceChecksMembershipWithTheSessionAfterPickerSelection() {
+        val auth = noWorkspaceAuth()
+        auth.setAccess(memberAccess())
+        val selection = gate()
+        val selections = auth.recordSelections(selection)
+        val memberships = gate()
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            auth.membershipsAction = { expected ->
+                // Clerk requires the active organization to match even within the same sign-in.
+                if (expected.workspaceId != auth.state.value.session?.workspaceId)
+                    throw ApiFailure.Unauthenticated()
+                memberships.await()
+                auth.available
+            }
+            step { model.chooseWorkspace("org-a") }
+            step { taps.submit(tap) }
+            assertEquals(listOf("org-a"), selections)
+            open(selection)
+            assertEquals("org-a", model.readyWorkspaceId)
+            assertEquals(tap, taps.pending.value)
+            open(memberships)
+            assertEquals(listOf("org-a", "org-b"), selections)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(tap, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun chatForTheWorkspaceBeingJoinedWaitsForThePickerSelection() {
+        val auth = noWorkspaceAuth()
+        val invitation = WorkspaceInvitation("invite-b", "org-b", "Workspace B", "org:member")
+        auth.available = emptyList()
+        auth.pendingInvitationsList = listOf(invitation)
+        val joining = gate()
+        val accept = auth.acceptInvitationAction
+        auth.acceptInvitationAction = { session, id ->
+            joining.await()
+            accept(session, id)
+        }
+        val entries = AppEntryInbox()
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-b"))
+        val selections = auth.recordSelections()
+        check(auth, appEntries = entries) { model, _ ->
+            runCurrent()
+            step { model.acceptInvitation(invitation.id, model.state.generation) }
+            step { entries.submit(request) }
+            assertTrue(selections.isEmpty())
+            assertEquals(request, entries.pending.value)
+            open(joining)
+            assertEquals(listOf("org-b"), selections)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(request, entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun replacingAChatDuringAManualSwitchKeepsTheSelectionInProgress() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        val entries = AppEntryInbox()
+        val latest = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-2"))
+        val activation = gate()
+        val selections = auth.recordSelections(activation)
+        check(auth, notificationTaps = taps, appEntries = entries) { model, _ ->
+            runCurrent()
+            step { model.chooseWorkspace("org-b") }
+            assertEquals(listOf("org-b"), selections)
+            step { taps.submit(notificationTap()) }
+            step {
+                taps.clear()
+                entries.submit(latest)
+            }
+            assertEquals(WorkspaceSwitch("org-b"), model.state.workspaceSwitch)
+            open(activation)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(latest, entries.pending.value)
+            assertEquals(listOf("org-b"), selections)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
+    fun failedManualSwitchConsumesOnlyTheWaitingChatAndAllowsANewTap() {
+        val auth = TestAuthentication()
+        val taps = NotificationTapInbox()
+        val activation = gate()
+        val select = auth.selectAction
+        var attempts = 0
+        auth.selectAction = { _, _ ->
+            attempts++
+            activation.await()
+            throw IOException("Selection failed")
+        }
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            step { model.chooseWorkspace("org-b") }
+            step {
+                activation.complete(Unit)
+                taps.submit(notificationTap())
+            }
+            assertEquals(1, attempts)
+            assertEquals("org-a", model.readyWorkspaceId)
+            assertEquals(WorkspaceSwitch("org-b", failed = true), model.state.workspaceSwitch)
+            assertNull(taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            auth.selectAction = select
+            val retry = notificationTap(notificationId = "retry")
+            step { taps.submit(retry) }
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(retry, taps.pending.value)
+        }
+    }
+
+    @Test
+    fun failedAutomaticSelectionDoesNotRetryForAWaitingChat() =
+        checkFailedSelectionWithWaitingChat(automatic = true)
+
+    @Test
+    fun failedPickerSelectionDoesNotRetryForAWaitingChat() =
+        checkFailedSelectionWithWaitingChat(automatic = false)
+
+    private fun checkFailedSelectionWithWaitingChat(automatic: Boolean) {
+        val auth = noWorkspaceAuth()
+        if (automatic) auth.available = auth.available.filter { it.id == "org-b" }
+        val entries = AppEntryInbox()
+        val chat = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", "chat-1"))
+        val activation = gate()
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id ->
+            selections += id
+            activation.await()
+            throw IOException("Selection failed")
+        }
+        check(auth, appEntries = entries) { model, resources ->
+            runCurrent()
+            if (!automatic) step { model.chooseWorkspace("org-b") }
+            assertEquals(listOf("org-b"), selections)
+            step { entries.submit(chat) }
+            open(activation)
+            model.assertPicker(auth.available, EntryFailure.Selection)
+            assertNull(entries.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertEquals(listOf("org-b"), selections)
+            assertTrue(resources.isEmpty())
         }
     }
 }
@@ -2092,6 +2572,49 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             } finally {
                 preferences.complete(Unit)
             }
+        }
+    }
+
+    @Test
+    fun aNewTapAfterOriginRemovalCannotInheritTheRetainedLookup() {
+        val auth = memberAuth()
+        val memberships = auth.available
+        auth.available = memberships.filter { it.id == "org-a" }
+        val taps = NotificationTapInbox()
+        val retained = notificationTap()
+        val organization = gate()
+        val lookup = SuspendGate()
+        val selections = mutableListOf<String>()
+        auth.selectAction = { _, id -> selections += id }
+        check(
+            auth,
+            notificationTaps = taps,
+            configure = { resource ->
+                resource.verifyOrganization = {
+                    organization.await()
+                    throw httpError(403)
+                }
+            },
+        ) { model, _ ->
+            runCurrent()
+            auth.membershipsAction = {
+                lookup.hold()
+                memberships
+            }
+            step { taps.submit(retained) }
+            assertTrue(lookup.started.isCompleted)
+            open(organization)
+            assertEquals(Stage.AccessRemoved, model.stage)
+            assertEquals(retained, taps.pending.value)
+            // Resume the old lookup before the collector sees the new ID.
+            step {
+                lookup.release.complete(Unit)
+                taps.submit(notificationTap(notificationId = "later"))
+            }
+            assertTrue(selections.isEmpty())
+            assertNull(taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertEquals(Stage.AccessRemoved, model.stage)
         }
     }
 

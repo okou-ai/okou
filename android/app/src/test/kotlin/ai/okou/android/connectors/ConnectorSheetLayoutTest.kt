@@ -2,11 +2,15 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
@@ -794,6 +798,107 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             },
         ) {
             repeat(22) { index -> Text("Permission ${index + 1}", Modifier.height(48.dp)) }
+        }
+    }
+}
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ConnectorDetailLoadingTest : ActivityComposeFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun accountPlaceholderStaysVisibleWhenColdStartYieldsToAnAccountRead() {
+        val state = mutableStateOf(ConnectorUiState())
+        val entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null)
+        val method =
+            ConnectorAuthMethod("token", "API token", grantKind = ConnectorAuthGrantKind.Manual)
+        val detail = ConnectorServiceDetail(entry, listOf(method), hasPermissions = true)
+        compose.withConnectorHost(
+            content = { model ->
+                val current = state.value
+                ConnectorDetails(
+                    model = model.takeIf { current.target != null },
+                    state = current,
+                    preview = null,
+                    wide = false,
+                    announcements = remember { PaneReadAnnouncements() },
+                )
+            },
+        ) { _, _ ->
+            compose.runWithManualClock {
+                val placeholder = unmergedTag("connector-account-skeleton")
+                advanceAndExpect(ContentReadFeedbackDelayMillis + 32) {
+                    placeholder.assertIsDisplayed()
+                }
+                val reading =
+                    ConnectorUiState(
+                        target = entry.target,
+                        detail = ConnectorRead(detail),
+                        accounts = ConnectorRead(startedAt = TestTimeSource().markNow()),
+                    )
+                fun show(next: ConnectorUiState) {
+                    compose.runOnIdle { Snapshot.withMutableSnapshot { state.value = next } }
+                    advanceFrame()
+                }
+                show(reading)
+                text("Permissions").assertIsDisplayed()
+                placeholder.assertIsDisplayed()
+                text("Connect").assertDoesNotExist()
+                show(reading.copy(accounts = ConnectorRead(emptyList())))
+                placeholder.assertDoesNotExist()
+                text("Connect").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 1.5f)
+    fun permissionsStayInPlaceWhenConnectAppears() =
+        assertPermissionsPositionAfterAccounts("gmail", "Connect")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp", fontScale = 2f)
+    fun permissionsStayInPlaceWhenAddAccountAppears() =
+        assertPermissionsPositionAfterAccounts(CONNECTOR_CALENDAR, "Add account")
+
+    @Test
+    @Config(qualifiers = "fr-rFR-w320dp-h892dp", fontScale = 2f)
+    fun permissionsStayInPlaceWhenAddAccountWraps() =
+        assertPermissionsPositionAfterAccounts(
+            CONNECTOR_CALENDAR,
+            "Ajouter un compte",
+            expectWrap = true,
+        )
+
+    private fun assertPermissionsPositionAfterAccounts(
+        slug: String,
+        action: String,
+        expectWrap: Boolean = false,
+    ) {
+        val release = CountDownLatch(1)
+        releaseLatches(release) {
+            compose.withConnectorHost(
+                configure = {
+                    it.overviewReplyGate = release
+                    it.accountsReplyGate = release
+                },
+                content = { DirectConnectorDetailScreen(it, slug) {} },
+            ) { _, _ ->
+                val activity = compose.activity
+                val label = activity.getString(ConnectorsR.string.connector_permissions)
+                val loading = activity.getString(ConnectorsR.string.connector_loading_accounts)
+                val permissions = compose.awaitNode(hasText(label) and isEnabled())
+                compose.awaitNode(hasContentDescription(loading))
+                val before = permissions.displayedBounds()
+                assertMissing(
+                    activity.getString(ConnectorsR.string.connector_connect_button),
+                    activity.getString(ConnectorsR.string.connector_add),
+                )
+                val button = release.signalAndAwait { compose.awaitNode(hasText(action)) }
+                val bounds = button.assertTextEquals(action).displayedBounds()
+                if (expectWrap) assertTrue(unmergedText(action).textLayoutResult().lineCount > 1)
+                assertTrue(bounds.bottom < permissions.bounds().top)
+                assertEquals(before, permissions.displayedBounds())
+            }
         }
     }
 }

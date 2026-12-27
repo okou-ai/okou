@@ -7,7 +7,11 @@ import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
 
 import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
-import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
+import {
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "./remote-device-directory.ts";
+import { onDomEventFn, resetSignal, setLoop } from "./utils.ts";
 
 const snapshot = object({
   host: string().nullable(),
@@ -34,10 +38,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
   readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
-interface ResourceViewer {
-  readonly id: string;
-  readonly sample: ResourceSample | null | undefined;
-}
+type ResourceViewer = ResourceSample | null | undefined;
 
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
@@ -67,7 +68,7 @@ const readResources$ = command(
   async (
     { set },
     id: string,
-    viewer$: State<ResourceViewer | undefined>,
+    viewer$: State<ResourceViewer>,
     signal: AbortSignal,
   ) => {
     const started = monotonicNow();
@@ -113,12 +114,9 @@ const readResources$ = command(
         ];
 
         set(viewer$, {
-          id,
-          sample: {
-            ...value,
-            network: session.networkStats?.(),
-            traffic,
-          },
+          ...value,
+          network: session.networkStats?.(),
+          traffic,
         });
       }
       // EOF ends this subscription. Reconnect on the next loop round.
@@ -128,18 +126,21 @@ const readResources$ = command(
   },
 );
 
-export function createResourceMonitor() {
-  const viewer$ = state<ResourceViewer | undefined>(undefined);
+export function createResourceMonitor(location: "sidebar" | "standalone") {
+  const viewer$ = state<ResourceViewer>(undefined);
   const resetViewer$ = resetSignal();
-  const mountResources$ = onRef(
-    command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {
-      const id = element.dataset.connectionId;
-      if (!id) {
+  const start$ = command(
+    async ({ get, set }, connectionId: string, parent: AbortSignal) => {
+      const devices = await get(remoteDeviceDirectory$);
+      parent.throwIfAborted();
+      const { device } = terminalDevice(devices, connectionId);
+      if (!device?.supportsResources) {
         return;
       }
+      const id = location === "sidebar" ? device.id : connectionId;
       const follow = () => {
         const signal = set(resetViewer$, parent);
-        set(viewer$, { id, sample: undefined });
+        set(viewer$, undefined);
         if (document.hidden) {
           return;
         }
@@ -147,7 +148,7 @@ export function createResourceMonitor() {
           () => {
             return set(readResources$, id, viewer$, signal).finally(() => {
               signal.throwIfAborted();
-              set(viewer$, { id, sample: null });
+              set(viewer$, null);
             });
           },
           5000,
@@ -157,9 +158,7 @@ export function createResourceMonitor() {
       parent.addEventListener(
         "abort",
         () => {
-          if (get(viewer$)?.id === id) {
-            set(viewer$, undefined);
-          }
+          set(viewer$, undefined);
         },
         { once: true },
       );
@@ -167,13 +166,13 @@ export function createResourceMonitor() {
         signal: parent,
       });
       follow();
-    }),
+    },
   );
 
   return {
-    mountResources$,
+    start$,
     sample$: computed((get) => {
-      return get(viewer$)?.sample;
+      return get(viewer$);
     }),
   };
 }

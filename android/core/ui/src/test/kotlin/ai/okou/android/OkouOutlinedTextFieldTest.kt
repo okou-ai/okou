@@ -5,6 +5,8 @@ import android.provider.Settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.*
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -42,6 +44,33 @@ class OkouOutlinedTextFieldTest {
     private val wrappedError =
         "This validation error is long enough to wrap across multiple supporting lines inside " +
             "the shared outlined text field."
+
+    @Test
+    fun bodyAndFieldSelectionFollowAppearanceAndPaletteChanges() {
+        val dark = mutableStateOf(false)
+        val palette = mutableStateOf(OkouColorPalette.CITRUS_SPARK)
+        lateinit var body: TextSelectionColors
+        lateinit var field: TextSelectionColors
+        compose.setContent {
+            OkouTheme(dark = dark.value, palette = palette.value) {
+                body = LocalTextSelectionColors.current
+                field = OkouTextFieldDefaults.colors().textSelectionColors
+            }
+        }
+
+        fun assertSelection(alpha: Float) = compose.runOnIdle {
+            val accent = resolvePalette(palette.value, dark.value).primary
+            assertEquals(accent, body.handleColor)
+            assertEquals(accent.copy(alpha = alpha), body.backgroundColor)
+            assertEquals(body, field)
+        }
+
+        assertSelection(0.40f)
+        compose.runOnIdle { dark.value = true }
+        assertSelection(0.16f)
+        compose.runOnIdle { palette.value = OkouColorPalette.DEFAULT }
+        assertSelection(0.22f)
+    }
 
     @Test
     fun okouOutlinedTextFieldsCompensateLabelAndSupportingHeightAcrossFontScales() {
@@ -345,7 +374,7 @@ class OkouOutlinedTextFieldTest {
             val still = inActivity.captureToImage()
             val pixels = still.toPixelMap()
             val mid = pixels.width / 2
-            // The spinner is iOS's muted system spinner, `onSurfaceVariant`, not ink `primary`.
+            // The spinner keeps its muted status color.
             assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(

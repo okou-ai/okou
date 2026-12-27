@@ -1,4 +1,4 @@
-import { nodePanel$ } from "../remote-node.ts";
+import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
 import {
   panelCollapsed$,
   panelOwnerKeys,
@@ -50,7 +50,10 @@ const setupThreadPanel$ = command(
 );
 
 function panelKind(id: keyof typeof panelOwnerKeys) {
-  return id === "dashboard" || id === "desktop" || id === "terminal"
+  return id === "dashboard" ||
+    id === "desktop" ||
+    id === "terminal" ||
+    id === "agent"
     ? "node"
     : id;
 }
@@ -107,6 +110,10 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
   }
+  if (kind === "node") {
+    await set(nodePanel.setup$, signal);
+    return;
+  }
   if (kind === "image") {
     await set(setupImagePanel$, signal);
     return;
@@ -143,8 +150,8 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 // A history navigation can also hide a desktop with active input.
 const releaseHiddenDesktop$ = command(({ get, set }) => {
-  const desktop = get(nodePanel$)?.desktop;
-  if (desktop && get(desktop.phase$) === "controlling") {
+  const { desktop } = nodePanel;
+  if (get(desktop.phase$) === "controlling") {
     set(desktop.toggle$);
   }
 });
@@ -165,10 +172,19 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   if (get(panelCollapsed$)) {
     set(releaseHiddenDesktop$);
   }
+  const changed = previous?.key !== key;
+  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   const selection = JSON.stringify(
-    id === "image" ? get(imageLocation$)?.imageId : get(threadMailLocation$),
+    id === "agent"
+      ? get(panelSearchParams$).get("pnl_agentSession")
+      : id === "image"
+        ? get(imageLocation$)?.imageId
+        : get(threadMailLocation$),
   );
-  if (previous?.key === key && previous.selection === selection) {
+  if (panel.kind === "node") {
+    set(syncNodePanel$, previous?.selection !== selection, signal);
+  }
+  if (!changed && previous.selection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
     const thread = get(currentRightThread$);
     if (thread && !get(panelCollapsed$)) {
@@ -179,8 +195,6 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     }
     return;
   }
-  const changed = previous?.key !== key;
-  const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   set(setPanelSession$, { key, signal, selection });
   if (changed) {
     const libraryId = get(libraryArtifactId$);

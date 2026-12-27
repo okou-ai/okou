@@ -216,8 +216,8 @@ centered spinner over the video and adjacent image-pager stages.
   exchanges `24` apart: trailing `40`-tall user bubbles (`60%` / `45%` wide,
   `14` corners) and reply blocks under a `28` avatar block (`8` corners) with
   `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
-  tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
-  bars.
+  tool tile placeholders (`27%` corners, `12dp` gap) and reserve the detail
+  title’s line height at the current font scale.
 - **Shimmer (shared):** A soft band of the page's `Background` (`40%` width,
   `60%` lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on
   Android, separate blocks read one shared clock in window coordinates so they
@@ -226,9 +226,15 @@ centered spinner over the video and adjacent image-pager stages.
   with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
   `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
-  - **Android:** First-read skeletons reveal after `250ms`. Refresh progress
+  - **Android:** First-read skeletons reveal after `250ms`. When a page waits
+    for several reads, keep the same deadline and visible placeholders until
+    the content or a failure takes their place. Keep known search
+    and filter controls in place while data loads, disabling unavailable
+    actions. Match the first group heading, leading and trailing slots, and
+    card action area. Decorative placeholders have no actions. Allow real
+    text to wrap and optional rows to appear or disappear. Refresh progress
     overlays a full-width indeterminate Material 3 `LinearProgressIndicator`
-    (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
+    (`4dp` height, `2dp` corners, `Primary` active / `SecondaryContainer`
     track, `>= 3:1` contrast) at the top content edge without consuming layout
     height or touches (below app bar or filter strip; below panel title in
     Mail), fading in and out over `150ms` (`press`, static at reduced motion)

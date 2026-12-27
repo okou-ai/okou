@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agent_tools import BINARIES, stage_agent_tools
 from debug_symbols import verify_symbols
 from package_chrome_extension import stage_chrome_extension, verify_chrome_extension
 
@@ -352,6 +353,7 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
+    stage_agent_tools(app)
     stage_chat(app, identifier)
     build_screen(app, "arm64")
     stage_chrome_extension(app, development)
@@ -476,7 +478,10 @@ def verify(app, version, development):
         assert config["platformUrl"] == "https://app.okou.ai"
         assert info.get("OkouSentryDSN"), "Production Desktop requires its Sentry DSN"
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
-    for helper_name in BUNDLED_HELPER_BINARIES:
+    helpers = BUNDLED_HELPER_BINARIES
+    if os.environ.get("OKOU_AGENT_TOOLS") or (app / "Contents/Resources/AgentTools").exists():
+        helpers += BINARIES
+    for helper_name in helpers:
         helper_path = app / "Contents/Helpers" / helper_name
         assert helper_path.is_file() and not helper_path.is_symlink(), helper_path
         mode = stat.S_IMODE(helper_path.stat().st_mode)
@@ -484,7 +489,7 @@ def verify(app, version, development):
         assert (mode & 0o022) == 0, f"Helper must not be group/world writable: {helper_path}"
     for executable in (
         app / "Contents/MacOS" / name,
-        *(app / "Contents/Helpers" / helper_name for helper_name in BUNDLED_HELPER_BINARIES),
+        *(app / "Contents/Helpers" / helper_name for helper_name in helpers),
     ):
         run("lipo", executable, "-verify_arch", "arm64")
     run(app / "Contents/MacOS" / info["CFBundleExecutable"], "--smoke-test", timeout=30)

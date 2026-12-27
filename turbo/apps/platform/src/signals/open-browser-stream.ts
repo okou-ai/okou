@@ -10,7 +10,7 @@ export const openBrowserStream$ = command(
   async (
     { get, set },
     connectionId: string,
-    operation: "terminal" | "desktop",
+    operation: "terminal" | "desktop" | "agent",
     signal: AbortSignal,
   ) => {
     const identity = get(authenticatedSessionKey$);
@@ -48,7 +48,7 @@ export const openBrowserStream$ = command(
       }
       set(recordComputerAccess$, identity, connectionId);
       const grant = response.body;
-      const target = operation === "terminal" ? "svc:terminal" : "svc:screen";
+      const target = operation === "desktop" ? "svc:screen" : "svc:terminal";
       const stream = await session.openStream(target, {
         signal,
         authorization: { ticket: grant.ticket },

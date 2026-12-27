@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.designsystem.foundations.OkouDarkColors
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -176,17 +177,19 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
 @Config(qualifiers = "en-rUS")
 internal class WorkspaceChooserRefreshTest : ContentComposeFixture() {
     @Test
-    fun chooserRefreshesOnceWhenWorkspaceBecomesReadyAfterOpening() {
+    fun openChooserRefreshesOnceAndEnablesJoinWhenWorkspaceBecomesReady() {
         val workspaces = listOf(WorkspaceMembership("org-a", CURRENT_WORKSPACE, "org:member"))
+        val invitation = WorkspaceInvitation("inv", "org-b", "New Team", "org:member")
         var canSwitch by mutableStateOf(false)
         var generation by mutableIntStateOf(1)
         val openedGenerations = mutableListOf<Int>()
         compose.setContent {
             val currentGeneration = generation
-            OkouTheme(false) {
+            OkouTheme(dark = true) {
                 WorkspaceChooser(
                     currentId = "org-a",
                     memberships = workspaces,
+                    invitations = listOf(invitation),
                     workspaceSwitch = null,
                     canSwitch = canSwitch,
                     chooseWorkspace = {},
@@ -195,11 +198,20 @@ internal class WorkspaceChooserRefreshTest : ContentComposeFixture() {
                 )
             }
         }
+        val join = unmergedText("Join")
+        assertEquals(
+            OkouDarkColors.scheme.onSurface.copy(alpha = 0.38f),
+            join.textLayoutResult().layoutInput.style.color,
+        )
         compose.runOnIdle { assertEquals(emptyList<Int>(), openedGenerations) }
         compose.runOnIdle {
             generation = 2
             canSwitch = true
         }
+        assertEquals(
+            OkouDarkColors.tokens.brandTextHover,
+            join.textLayoutResult().layoutInput.style.color,
+        )
         compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }
         compose.runOnIdle { generation = 3 }
         compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }

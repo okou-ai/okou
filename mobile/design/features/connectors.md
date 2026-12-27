@@ -142,6 +142,11 @@ connectors).
 ### Platform differences (Service detail and accounts)
 
 - **Android:**
+  - Reserve the action area in the loading card below the service description.
+    Size the account action for both `Connect` and `Add account` at the current
+    text scale and width. When the buttons stack, keep `Permissions` in place
+    while the account list loads. If the full card placeholder was already
+    visible, keep the account placeholder visible as the details arrive.
   - Direct opens from a workflow use
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
     Keep
@@ -232,6 +237,13 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 ### Platform differences (Firewall permissions)
 
 - **Android:**
+  - Keep the search field above the scope row and segmented permission
+    placeholders during the first read. Once account access is known, reserve
+    the full height of the localized scope note, including any lines that
+    wrap beside the reset button. For editable permissions, reserve
+    the row menu chevrons, reset action and footer with inert placeholders
+    in the same positions as the actions. Omit them for read-only access.
+    If the read fails, keep the field disabled above the failure message.
   - Child page with `Permissions` `TopAppBar`, `720dp` cap,
     [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
     and predictive Back when clean/read-only (discard confirmation when dirty;
@@ -413,6 +425,16 @@ closing and reopening a modal:
 
 ## Verification
 
+- On Android, check cold detail and permissions opens. The search field stays
+  in place and no placeholder can change permissions or connect an account.
+  On a cold open, let the details arrive while accounts are still loading.
+  Check that the action placeholder stays visible until the account result.
+  At `320dp` with large text, delay the account response and check the bounds
+  of `Permissions` before and after both empty and populated results.
+  Delay the account response and then the grants. Check that the rows stay
+  visible while the editor waits and that the pinned footer keeps its position.
+  On a narrow screen with large text, check that the first group stays in
+  place when the scope note appears.
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
   secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),

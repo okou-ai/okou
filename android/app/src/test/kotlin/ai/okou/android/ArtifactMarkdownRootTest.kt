@@ -53,6 +53,12 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
     @KeyboardInput
     fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() {
+        fun assertPreviewTitle(title: String) {
+            // The image can appear while the bar still shows the document media scope.
+            awaitPreview(title)
+            tag("artifact_preview_title").assertTextEquals(title)
+        }
+
         val fixture = openDocument()
         awaitMatch(hasContentDescription("Release badge") and hasClickAction()).performClick()
         val actualDataString = shadowOf(compose.activity).nextStartedActivity.dataString
@@ -62,14 +68,14 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val transform = hasTestTag("artifact_image_transform")
         val original = transform and hasContentDescription("Launch measurement")
         waitExists(original)
-        val scope = tag("artifact_preview_title").assertTextEquals("release-readiness.png")
+        assertPreviewTitle("release-readiness.png")
         val actions = node(original).fetchSemanticsNode().config[SemanticsActions.CustomActions]
         compose.runOnIdle { assertTrue(actions.single { it.label == "Next image" }.action()) }
         waitExists(transform and hasContentDescription("Comparison image"))
-        scope.assertTextEquals("staging-baseline.png")
+        assertPreviewTitle("staging-baseline.png")
         clickPreviewBack()
         waitExists(first and isFocused())
-        scope.assertTextEquals(fixture.summary.title)
+        assertPreviewTitle(fixture.summary.title)
         node(first).assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
         tag("artifact_catalog").assertIsDisplayed()

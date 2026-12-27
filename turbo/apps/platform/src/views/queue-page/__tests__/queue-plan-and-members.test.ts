@@ -216,6 +216,7 @@ async function open(
   await setupPage({
     context,
     path: "/?pnl_type=queue",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
   });
   const drawer = await screen.findByRole("complementary", {
     name:
@@ -340,7 +341,6 @@ test("The queue links admins to workspace settings and keeps the queue open when
   await setupPage({
     context,
     path: "/?pnl_type=queue",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const drawer = await screen.findByRole("complementary", {
     name: "All Okou Computers are busy",
@@ -372,7 +372,6 @@ test("Workspace Computers omits the add-on and remaining count for unlimited cap
   await setupPage({
     context,
     path: "/?settings=computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const view = within(await screen.findByRole("dialog", { name: "Settings" }));
   await view.findByText("0 in use · No limit");
@@ -516,6 +515,7 @@ test("A workspace member sees available capacity on Computers without billing co
   await setupPage({
     context,
     path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
   });
   const usageSummary = (await screen.findByText("Available now")).closest(
     '[role="status"]',

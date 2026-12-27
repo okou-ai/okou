@@ -19,6 +19,7 @@ export const panelOwnerKeys = {
   computers: ["threadId"],
   automations: ["threadId"],
   queue: [],
+  agent: ["connectionId", "projectId"],
   terminal: ["connectionId", "projectId"],
   desktop: ["connectionId", "projectId"],
   dashboard: ["connectionId", "projectId"],

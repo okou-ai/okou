@@ -88,6 +88,22 @@ otherwise auto-select a sole membership, or auto-create and activate the
 localized default workspace (`My Workspace`) when creation is permitted
 (converging cleanly if another device creates it concurrently).
 
+On Android, a chat opened from a notification, shortcut or widget takes
+precedence over automatic entry. Keep the latest chat while Android retries
+the initial membership or invitation read. Once access is confirmed, start
+switching without waiting for invitations. Keep the picker hidden during the switch.
+If the user picks another chat in that workspace, finish the switch once and
+open only the latest chat. If the first membership list excludes the target,
+access is lost during the switch, or activation fails, report the failure once
+and show the picker when the entry reads finish. Even after the user dismisses
+the error, wait for an explicit choice before selecting or creating a workspace.
+A new system share cancels the pending chat and resumes normal workspace entry.
+
+If a chat targets a workspace Android is already selecting on startup or
+through the picker or switcher, keep that selection in progress. Open the latest
+chat on success. On failure, keep the existing inline error and wait for a new
+user action before trying again.
+
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show primary `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
@@ -199,7 +215,9 @@ menu, the post-sign-in picker, and Settings (personal space is a workspace):
     after it, check on the current workspace) that refreshes memberships,
     pending invitations, and creation eligibility on open. Order: workspaces,
     separator, pending invitations (`Join`), separator, `Create workspace`
-    (`plus` on the logos' axis, when permitted). A spinner takes the trailing
+    (`plus` on the logos' axis, when permitted). Keep workspace names neutral.
+    Use a workspace accent for the enabled `Join` label that maintains at least
+    `4.5:1` contrast under the whole row's ripple. A spinner takes the trailing
     slot of the row being opened, and the menu stays open until it settles.
   - **Outcomes:** Confirming a switch, join, or creation updates avatar, list,
     search, and appearance together and moves focus to the header switcher.
@@ -250,6 +268,9 @@ this device.
     the session remains active, return to the initiating page with inline error
     feedback. Keep any pending workspace access check running so Settings
     becomes usable when verification completes.
+  - Signing out during initial entry cancels the pending chat. While sign-out
+    is pending, skip automatic workspace selection and creation. If sign-out
+    fails, show the workspace choices and the error once the entry read finishes.
   - Inside the [native account profile](settings.md#account-and-security), the
     sign-in SDK handles its own sign-out, account switching, and deletion
     prompts. When the
@@ -278,6 +299,9 @@ this device.
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
+- On Android, open two different chats in the same workspace during startup.
+  Verify the latest chat opens without flashing the picker. Check failure
+  recovery and sharing while the switch is pending.
 - On Android: verify native Google One Tap sign-in (with automatic browser OAuth
   fallback on local unavailability and quiet cancellation) and browser OAuth for
   other providers, multi-account sign-out retention and account switching in

@@ -387,7 +387,9 @@ struct ComputerSessionView: View {
       }
     )
     .accessibilityElement(children: .ignore)
-    .okouHoverEffect()
+    .okouHoverEffect(
+      wide ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: OkouRadius.control))
+    )
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(computerText("Keyboard"))
     .accessibilityHint(computerText("Touch and hold for shortcuts"))

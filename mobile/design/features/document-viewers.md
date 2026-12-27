@@ -161,7 +161,8 @@ Currently implemented on Android.
 
 - For complete JSON (including HAR and GeoJSON), YAML, XML, and TOML, place
   equal-width Material 3 `Source` and `Structure` tabs inside the code card.
-  Start on Source. Keep the language and full-code copy action in both modes.
+  Keep the selected label and indicator in `OnSurface`. Start on Source.
+  Keep the language and full-code copy action in both modes.
   Keep Wrap lines, selection, and Quote in Source. Leave the existing preview
   unchanged for truncated files, invalid syntax, scalar roots, empty documents,
   unsupported constructs, and documents beyond 64 levels or 4,000 nodes.
@@ -203,7 +204,7 @@ Currently implemented on Android.
   (selection is neutral, never amber). Keep the ordinary code/text view without
   a change index for truncated or unrecognized patches.
 - Reserve a bottom bar below the scrolling reading area under a hairline
-  divider: a `TextButton` with an `OnSurface` label and `chevron-down` opens
+  divider: a `TextButton` with an accent label and `chevron-down` opens
   **Jump to change** (showing the selected filename where space allows and
   current position), paired with `Previous change` and `Next change`
   (`chevron-up` / `chevron-down`, disabled at the ends) stepping between hunks
@@ -321,11 +322,18 @@ queries.
   2D scrolling overlay using the detail top bar (table name,
   column/row subtitle, wide-pane `maximize-2` / `minimize-2`, `search` `Find`
   when rows are loaded, `info` `Table schema`, and `copy` `Copy table` TSV
-  action with Snackbar confirmation). Follow the shared
-  [tabular data preview rules](#tabular-data-previews) (plus italic
-  `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, scrolling back to top on sort or
-  filter change, and Back precedence
-  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`).
+  action with Snackbar confirmation). Show a header and rows of cell
+  placeholders while reading the table. Use the stored column count, excluding
+  virtual generated columns, to predict whether the preview will be truncated.
+  If so, reserve the height of the localized notice above
+  the grid. Only display and announce the notice once the page confirms it.
+  Follow the shared
+  [tabular data preview rules](#tabular-data-previews). Use `OnSurfaceVariant`
+  for italic `NULL` and `[BLOB, <size>]` labels. On Android, use `OnSurface`
+  for these labels while text is selected in the table. Restore the muted color
+  when selection clears. Scroll back to the top on sort or filter change.
+  Back follows the order
+  `Schema sheet → close Find → exit wide fullscreen → pop table overlay`.
   Tapping `Table schema` opens the shared
   adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
   present) and restores focus to `Table schema` on dismiss. Include virtual
@@ -335,6 +343,9 @@ queries.
 
 ## Verification
 
+- On Android, check the grid starts at the same height before and after a
+  SQLite table loads, including when the truncation notice wraps. The toolbar
+  stays available and a table within the preview limits has no banner gap.
 - Verify shared Markdown rendering, UTF-8 text and pretty-printed JSON reading,
   on-device CSV 2D tables, and ZIP `32 MiB` / `2,000`-entry limits, macOS
   metadata filtering, traversal rejection, and entry search on both platforms.

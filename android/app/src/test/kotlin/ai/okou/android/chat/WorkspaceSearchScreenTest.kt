@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -723,10 +724,10 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertEquals(16f, (resultsBounds.right - actionLabel.bounds().right).value, 0.5f)
         assertTrue(actionBounds.bottom - actionBounds.top >= 48.dp)
         assertTrue(actionBounds.right - actionBounds.left >= 48.dp)
-        fun assertDefaultActionTypography(node: SemanticsNodeInteraction) {
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        fun assertActionTypography(node: SemanticsNodeInteraction, expectedColor: Color) {
             val style = node.textLayoutResult().layoutInput.style
-            val expectedPrimary = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary
-            assertEquals(expectedPrimary, style.color)
+            assertEquals(expectedColor, style.color)
             // A compact text button's label: iOS Subheadline semibold (15 sp at the 1.3 ratio).
             assertEquals(15.sp, style.fontSize)
             assertEquals(19.5.sp, style.lineHeight)
@@ -737,15 +738,16 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertTrue(artifactTab.bounds().right <= 224.dp)
         compose.runOnIdle { search.selectType(WorkspaceSearchType.All) }
         val viewAllMessages = desc("View all Messages").performScrollTo()
-        assertDefaultActionTypography(
+        assertActionTypography(
             compose.onAllNodes(hasText("View all"), useUnmergedTree = true)[0],
+            colors.primary,
         )
         viewAllMessages.clickAndExpect { query.assertTextContains("Launch") }
         messagesTab.assertIsSelected().assertIsFocused()
         unmergedText("Launch message 4").assertIsDisplayed()
         compose.runOnIdle { search.restoreQuery("Missing") }
         assertDisplayed("No results")
-        assertDefaultActionTypography(unmergedText("Search all types"))
+        assertActionTypography(unmergedText("Search all types"), colors.onSurface)
         val recover = clickableText("Search all types")
         val recoveryBounds = recover.bounds()
         assertTrue(recoveryBounds.bottom - recoveryBounds.top >= 48.dp)

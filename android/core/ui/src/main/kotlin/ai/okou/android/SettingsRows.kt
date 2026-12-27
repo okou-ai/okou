@@ -13,10 +13,13 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowValue
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.designsystem.components.listsandrows.OkouToggleRow
+import ai.okou.android.designsystem.components.listsandrows.OkouToggleRowLayout
+import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.components.listsandrows.okouRowSelectable
 import ai.okou.android.designsystem.components.selectionandinput.OkouSwitchDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
@@ -29,7 +32,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +71,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,11 +79,11 @@ import androidx.compose.ui.unit.dp
 /**
  * A titled block of grouped cards, as an iOS `Section`: the header (`okouSectionHeader`, 15 sp
  * medium in the text colour on the row text's edge), its cards, and an optional [footer] note
- * (`okouSectionNote`, 13 sp supporting text) under them.
+ * (`okouSectionNote`, 13 sp supporting text) under them. A pending [title] reserves its line.
  */
 @Composable
 fun SettingsSection(
-    title: String,
+    title: String?,
     leading: (@Composable () -> Unit)? = null,
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -112,6 +118,55 @@ fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
 @Composable
 internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
+}
+
+private val PlaceholderIcon: @Composable () -> Unit = {
+    OkouRowLeading {
+        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
+    }
+}
+
+/** Keep the value beside or below the supporting line just as [SettingsRow] does. */
+@Composable
+fun SettingsRowPlaceholder(
+    modifier: Modifier = Modifier,
+    leading: Boolean = false,
+    value: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val stacked = value != null && settingsDetailsStacked()
+    OkouListItem(
+        modifier = modifier.fillMaxWidth(),
+        leadingContent = PlaceholderIcon.takeIf { leading },
+        supportingContent = {
+            Column {
+                OkouSkeletonLine(
+                    MaterialTheme.typography.bodySmall.lineHeight,
+                    Modifier.padding(top = OkouSpace.one),
+                    Modifier.width(164.dp),
+                )
+                if (stacked) value()
+            }
+        },
+        trailingContent =
+            if (value == null || stacked) trailing
+            else {
+                {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+                    ) {
+                        value()
+                        trailing?.invoke()
+                    }
+                }
+            },
+    ) {
+        OkouSkeletonLine(
+            MaterialTheme.typography.bodyLarge.lineHeight,
+            barModifier = Modifier.width(112.dp),
+        )
+    }
 }
 
 @Composable
@@ -334,6 +389,23 @@ fun SettingsSwitchRow(
         leading = leading,
         detail = supportingText,
     )
+}
+
+/** Reserve one line in each of the actual switch row's text styles, without a toggle action. */
+@Composable
+fun SettingsSwitchRowPlaceholder(modifier: Modifier = Modifier, leading: Boolean) {
+    val measurer = rememberTextMeasurer()
+    OkouToggleRowLayout(
+        modifier = modifier.fillMaxWidth(),
+        leading = PlaceholderIcon.takeIf { leading },
+        enabled = false,
+        detail = { OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(164.dp)) },
+        toggle = {
+            OkouSkeletonBlock(Modifier.fillMaxWidth().height(32.dp), cornerRadius = 16.dp)
+        },
+    ) {
+        OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(112.dp))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

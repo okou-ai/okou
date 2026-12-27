@@ -4459,6 +4459,26 @@
       "title": "{{assistantName}} をインストールする"
     }
   },
+  "localAgent": {
+    "blocked": "入力待ち",
+    "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
+    "create": "新しいセッション",
+    "cwd": "作業フォルダー",
+    "done": "準備完了",
+    "empty": "セッションを開始するか、エージェントメニューから再開します。",
+    "end": "セッションを終了",
+    "error": "エラー",
+    "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
+    "history": "終了したセッション",
+    "idle": "待機中",
+    "install": "このコンピューターに Codex、Claude Code、Antigravity のいずれかをインストールしてログインしてください。",
+    "name": "セッション名",
+    "resume": "{{name}} を再開",
+    "start": "セッションを開始",
+    "title": "エージェント",
+    "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
+    "working": "実行中"
+  },
   "markdown": {
     "tableExport": {
       "columns_other": "{{formattedCount}} 列",

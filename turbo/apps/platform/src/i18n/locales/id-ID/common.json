@@ -4459,6 +4459,26 @@
       "title": "Instal {{assistantName}}"
     }
   },
+  "localAgent": {
+    "blocked": "Perlu masukan",
+    "confirm": "Akhiri {{name}} di komputer ini? Tugas yang sedang berjalan akan terhenti.",
+    "create": "Sesi baru",
+    "cwd": "Folder kerja",
+    "done": "Siap",
+    "empty": "Mulai sesi atau lanjutkan sesi dari menu Agen.",
+    "end": "Akhiri sesi",
+    "error": "Kesalahan",
+    "format": "Awali dengan huruf kecil. Gunakan a-z, angka, - atau _. Nama seperti t1 sudah dicadangkan.",
+    "history": "Sesi yang berakhir",
+    "idle": "Diam",
+    "install": "Instal Codex, Claude Code, atau Antigravity di komputer ini dan masuk.",
+    "name": "Nama sesi",
+    "resume": "Lanjutkan {{name}}",
+    "start": "Mulai sesi",
+    "title": "Agen",
+    "unavailable": "Sesi tidak dapat dibuka. Periksa menu Agen sebelum mencoba lagi.",
+    "working": "Bekerja"
+  },
   "markdown": {
     "tableExport": {
       "columns_other": "{{formattedCount}} kolom",

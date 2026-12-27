@@ -201,7 +201,7 @@ test("deletes a device from the detail footer only after confirming", async () =
   await waitFor(() => {
     return expect(deleted).toStrictEqual([deviceId]);
   });
-  await screen.findByText("No remote devices yet.");
+  await screen.findByRole("heading", { name: "Connect your first device" });
   expect(window.location.search).toBe("?scope=remote-control");
 });
 
@@ -445,7 +445,7 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
   });
 
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("No remote devices yet.");
+  await screen.findByRole("heading", { name: "Connect your first device" });
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("computerUseHostsChanged"),
@@ -922,7 +922,7 @@ async function setupSharedMachine(terminal: boolean, desktop = false) {
     });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("tab", /Devices shared with me/));
+  click(await findFastControl("tab", /Shared with me/));
   await screen.findByText("Shared machine");
   return user;
 }

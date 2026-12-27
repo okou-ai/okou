@@ -41,6 +41,7 @@ import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -1598,11 +1599,12 @@ private fun SwitchProgress(@StringRes label: Int) {
 
 @Composable
 private fun JoinLabel(enabled: Boolean) {
-    val colors = MaterialTheme.colorScheme
     Text(
         stringResource(R.string.auth_join_workspace),
         style = MaterialTheme.typography.labelLarge,
-        color = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f),
+        color =
+            if (enabled) LocalOkouColors.current.menuAction
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     )
 }
 

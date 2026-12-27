@@ -187,7 +187,7 @@ internal fun ComposerReferenceField(
                         controller.textLayout()
                     },
                 ) {
-                    WithReferenceSelectionColors(marks.isNotEmpty(), editor)
+                    editor()
                 }
             }
         },

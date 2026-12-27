@@ -36,9 +36,10 @@ Both Android and iOS surface artifact search inside the `Artifacts` category of
     `file-archive`, SQLite database `database`.
   - Group artifacts newest-first by local generation day (`Today`, `Yesterday`,
     localized month/day, year when different; omitting weekdays and empty
-    groups), displaying local clock time per row. Initial loading uses a 4-row
-    segmented skeleton (`8dp` below filter strip); pagination appends a trailing
-    placeholder (`2dp` segmented gap).
+    groups), displaying local clock time per row. Initial loading shows a day
+    heading placeholder above four segmented rows. Each row reserves the
+    overflow button's layout space without exposing an action. Pagination
+    appends a trailing placeholder (`2dp` segmented gap).
   - File-kind photos, videos, and PDFs returned under `All` or `Files` keep
     their file row type/icon and open in the image, video, or PDF viewer based
     on resolved media type. Audio remains reachable in `All`, search, and mixed
@@ -401,6 +402,9 @@ conversation's [composer draft](composer.md#quoted-passages).
 
 ## Verification
 
+- On Android, check that the first artifact starts at the same height before
+  and after its date arrives. Verify that the menu button occupies the space
+  reserved for it during loading and that pagination adds no extra heading.
 - Verify shared artifact URL recognition (canonical, authenticated uploads, CDN,
   hosted sites, official templates), `Search` placeholder in Workspace Search
   `Artifacts` on both platforms, shared collapsed-work `Deliverables (N)` +
@@ -411,9 +415,9 @@ conversation's [composer draft](composer.md#quoted-passages).
     tables on the neutral layers, preview empty states with their glyph circle,
     status banners for partial previews, hosted websites and presentations in
     the isolated full-viewport web viewer across chat and catalog entries, and
-    the floating edge loader. Confirm no amber appears outside the active Find
-    match and filled primary commits (tonal actions, sort arrows, the wrap
-    toggle, and diff selection remain ink or neutral), and viewer text follows
+    the floating edge loader. Verify the action fill on the active Find match
+    and primary commits, and the accent on text buttons. Tonal actions, sort
+    arrows, the wrap toggle and diff selection stay neutral. Viewer text follows
     the shared mobile type scale (Body `17sp`, Subheadline `15sp`, Footnote
     `13sp`).
   - Check favorite status and failure recovery across lists and previews, search

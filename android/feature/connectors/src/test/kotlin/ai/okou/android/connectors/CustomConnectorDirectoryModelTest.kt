@@ -80,11 +80,19 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
         return await { it.customEditor == null && it.createdCustomConnector != null }
     }
 
+    // Either reply can update both views and the editor. Finish both reads before changing the
+    // server again so the slower one cannot observe the next step's permissions or removal.
+    protected suspend fun ConnectorModel.awaitCustomRefresh(
+        predicate: (ConnectorUiState) -> Boolean,
+    ) = await {
+        it.customConnectors.startedAt == null && it.detail.startedAt == null && predicate(it)
+    }
+
     protected suspend fun ConnectorModel.awaitOwner(
         target: ConnectorTarget.Custom,
         owner: Boolean,
         extra: (ConnectorUiState) -> Boolean = { true },
-    ) = await {
+    ) = awaitCustomRefresh {
         it.detail.data?.customDefinition?.access?.owner == owner &&
             it.userCustomByTarget?.get(target)?.access?.owner == owner &&
             extra(it)
@@ -115,7 +123,9 @@ internal abstract class CustomConnectorModelTestFixture : ConnectorModelTestFixt
     ) {
         fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = accessMode) }
         model.invalidateTarget(target)
-        model.await { it.customEditor?.session?.baseline?.canEdit == canEdit && extra(it) }
+        model.awaitCustomRefresh {
+            it.customEditor?.session?.baseline?.canEdit == canEdit && extra(it)
+        }
     }
 
     protected fun httpConnector(
@@ -718,7 +728,7 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             fixture.customDeleteStatus = 503
             assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
             model.awaitProblem(ConnectorProblem.Failed)
-            model.await {
+            model.awaitCustomRefresh {
                 it.detail.failure == ConnectorReadFailure.Unavailable &&
                     it.userCustomByTarget?.containsKey(target) == false &&
                     it.visibleConnected?.containsKey(target) == false
@@ -735,6 +745,7 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
             assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
             val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
             assertFalse(target in checkNotNull(deleted.userCustomByTarget))
+            assertEquals(3, fixture.customDeleteRequests.size)
         }
 }
 
@@ -895,16 +906,13 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             session.displayName.setTextAndPlaceCursorAtEnd("Billing Edited")
 
             // Keep the 403 visible when the follow-up read still shows editor access.
-            val readsBefore = fixture.customConnectorRequests.get()
-            val detailConfirmedBefore = model.uiState.value.detail.confirmedAt
+            val before = model.uiState.value
             fixture.customUpdateStatus = 403
             assertTrue(model.requestCustomEditorSave())
-            val capabilityForbidden = model.await {
+            val capabilityForbidden = model.awaitCustomRefresh {
                 it.customEditor?.saving == false &&
-                    fixture.customConnectorRequests.get() > readsBefore &&
-                    it.customConnectors.startedAt == null &&
-                    it.detail.confirmedAt != detailConfirmedBefore &&
-                    it.detail.startedAt == null
+                    it.customConnectors.confirmedAt != before.customConnectors.confirmedAt &&
+                    it.detail.confirmedAt != before.detail.confirmedAt
             }
             assertEquals(SaveProblem.Forbidden, capabilityForbidden.customEditor?.problem)
             assertEquals(true, capabilityForbidden.customEditor?.session?.baseline?.canEdit)
@@ -914,7 +922,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             // canEdit=false.
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "viewer") }
             assertTrue(model.requestCustomEditorSave())
-            val forbidden = model.await {
+            val forbidden = model.awaitCustomRefresh {
                 it.customEditor?.saving == false &&
                     it.customEditor.problem == SaveProblem.Forbidden &&
                     it.customEditor.session.baseline?.canEdit == false
@@ -938,6 +946,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             }
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
             assertFalse(model.requestCustomEditorSave())
+            assertEquals(3, fixture.customUpdateWrites.size)
         }
 
     @Test
@@ -1162,7 +1171,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
                 assertTrue(denied.customEditor!!.saving)
             }
 
-            val failed = model.await { it.customEditor?.saving == false }
+            val failed = model.awaitCustomRefresh { it.customEditor?.saving == false }
             assertEquals(SaveProblem.Unavailable, failed.customEditor?.problem)
             assertEquals(edited, session.prefixesRaw.text.toString())
             model.clearCustomEditorProblem()
@@ -1282,14 +1291,16 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
             assertTrue(model.requestCustomEditorSave())
 
             model.invalidateTarget(target)
-            val same = model.await { it.detail.confirmedAt != initial.detail.confirmedAt }
+            val same = model.awaitCustomRefresh {
+                it.detail.confirmedAt != initial.detail.confirmedAt
+            }
             assertTrue(same.customEditor!!.oauthConfirmPending)
 
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) {
                 it.copy(prefixTemplates = listOf("https://shared.example.com/v3"))
             }
             model.invalidateTarget(target)
-            val changed = model.await { it.customEditor?.oauthConfirmPending == false }
+            val changed = model.awaitCustomRefresh { it.customEditor?.oauthConfirmPending == false }
             assertEquals(edited, session.prefixesRaw.text.toString())
             assertTrue(changed.customEditor!!.session.canSubmit)
             assertFalse(model.confirmCustomEditorOAuthSave())
@@ -1348,7 +1359,7 @@ internal class CustomConnectorEditorModelTest : CustomConnectorModelTestFixture(
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
             model.invalidateTarget(target)
-            val unavailable = model.await {
+            val unavailable = model.awaitCustomRefresh {
                 it.customEditor?.problem == SaveProblem.Unavailable &&
                     it.customEditor.oauthConfirmPending == false
             }

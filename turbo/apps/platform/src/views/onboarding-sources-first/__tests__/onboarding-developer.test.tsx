@@ -387,7 +387,7 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   click(await findAction("button", "Connect device"));
-  await screen.findByRole("dialog", { name: "Add node" });
+  await screen.findByRole("dialog", { name: "Connect device" });
 });
 
 test("only linking a personal computer after skipping setup enables the shortcuts", async () => {

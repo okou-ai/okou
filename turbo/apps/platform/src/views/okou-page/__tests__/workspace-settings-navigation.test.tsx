@@ -64,7 +64,6 @@ test("A member opening a Computers settings link lands in personal preferences",
   await setupPage({
     context,
     path: "/?settings=computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: true },
   });
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByText("Theme");

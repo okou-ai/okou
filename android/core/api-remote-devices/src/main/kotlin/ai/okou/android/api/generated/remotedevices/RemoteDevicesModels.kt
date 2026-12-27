@@ -75,6 +75,7 @@ data class ComputerConnection(
 enum class ComputerStreamRequestOperation {
     @SerialName("terminal") TERMINAL,
     @SerialName("desktop") DESKTOP,
+    @SerialName("agent") AGENT,
 }
 
 @Serializable
@@ -100,6 +101,7 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 @Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
+    val `supportsAgent`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,

@@ -1,6 +1,7 @@
 package ai.okou.android.designsystem.foundations
 
 import ai.okou.android.OkouColorPalette
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -50,6 +51,9 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     val primaryActionPressed: Color =
         if (primaryActionLabel.contrastAgainst(tokens.primaryPressed) >= 4.5f) tokens.primaryPressed
         else primaryAction
+
+    /** Web's checked switch track is a shade deeper than the action fill on Default. */
+    val checkedSwitchTrack: Color = tokens.primary400
 
     /** Web `RunningIndicator`'s sky-600, in both appearances; also the unread dot. */
     val running: Color = Color(0xFF0084D1)
@@ -124,6 +128,30 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
 
     /** The Material 3 scheme every stock component reads, mapped from the same roles. */
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
+
+    val textSelection =
+        TextSelectionColors(handleColor = scheme.primary, backgroundColor = selectionHighlight())
+
+    /** Text buttons tint their own ripple. Menu actions share the whole row's neutral ripple. */
+    val textAction: Color = actionTextColor(scheme.primary)
+    val menuAction: Color = actionTextColor(scheme.onSurface)
+
+    /** The rename field on a dialog is the lightest input background in dark mode. */
+    private fun selectionHighlight(): Color {
+        if (!dark) return scheme.primary.copy(alpha = 0.40f)
+        val field = fieldFill.compositeOver(scheme.surfaceContainer)
+        val highlight = scheme.primary.copy(alpha = 0.22f)
+        return if (scheme.onSurface.contrastAgainst(highlight.compositeOver(field)) >= 4.5f)
+            highlight
+        else scheme.primary.copy(alpha = 0.16f)
+    }
+
+    private fun actionTextColor(rippleColor: Color): Color {
+        val layer = rippleColor.copy(alpha = 0.10f)
+        val label = layer.compositeOver(scheme.primary)
+        val ground = layer.compositeOver(scheme.surfaceContainer)
+        return if (label.contrastAgainst(ground) >= 4.5f) scheme.primary else tokens.brandTextHover
+    }
 }
 
 val OkouLightColors: OkouColors
@@ -144,16 +172,15 @@ private fun Color.contrastAgainst(background: Color): Float {
 }
 
 /**
- * Every palette uses ink for Material's `primary` (text, focus, selection and progress). Keep the
- * Web action fill on [OkouColors.primaryAction] because light accents lack contrast on the page.
- * The fixed Material tones use the same pale ramp and dark ink across themes.
+ * Web's accent text has enough contrast for Material text, field focus and form controls. Filled
+ * actions use [OkouColors.primaryAction] because their brighter colors can disappear on the page.
  */
 private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors): ColorScheme {
     val errorContainer = t.destructive.copy(alpha = 0.12f).compositeOver(t.background)
     val tertiaryContainer = t.link.copy(alpha = 0.12f).compositeOver(t.background)
     return if (dark) {
         darkColorScheme(
-            primary = t.foreground,
+            primary = t.brandText,
             onPrimary = t.background,
             primaryContainer = t.brandSubtle,
             onPrimaryContainer = t.foreground,
@@ -205,7 +232,7 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
         )
     } else {
         lightColorScheme(
-            primary = t.foreground,
+            primary = t.brandText,
             onPrimary = t.background,
             primaryContainer = t.brandSubtle,
             onPrimaryContainer = t.foreground,

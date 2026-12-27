@@ -7,6 +7,8 @@ import ai.okou.android.connectors.ConnectorAuthGrantKind as AuthGrantKind
 import ai.okou.android.connectors.ConnectorAuthMethod as AuthMethod
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceIndicator
+import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.*
@@ -41,6 +43,43 @@ private const val COLOR_TOLERANCE = 1.5f / 255f
 @Config(qualifiers = "en-rUS-w412dp-h840dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
+    @Test
+    fun paletteChangesRetintFormControlsAndTextActionsButKeepTonalLabelsNeutral() {
+        val palette = mutableStateOf(OkouColorPalette.DEFAULT)
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(dark.value, palette.value) {
+                Column {
+                    OkouChoiceRow(
+                        "Share",
+                        selected = true,
+                        enabled = true,
+                        onClick = {},
+                        multiple = true,
+                        indicator = OkouChoiceIndicator.Control,
+                    )
+                    SettingsSwitchRow("Sync", leading = null, checked = true, onCheckedChange = {})
+                    OkouActionButton("Edit", {}, treatment = OkouActionTreatment.Text)
+                    OkouActionButton("Later", {}, treatment = OkouActionTreatment.Outline)
+                }
+            }
+        }
+        fun checkColors(accent: Color, track: Color, action: Color = accent) {
+            text("Share").pixels().assertHasColor(accent, "checked box")
+            text("Sync").pixels().assertHasColor(track, "checked switch")
+            assertEquals(action, textColor("Edit"))
+            assertEquals(textColor("Sync"), textColor("Later"))
+        }
+        checkColors(Color(0xFF885600), Color(0xFFE19100))
+        compose.runOnIdle { palette.value = OkouColorPalette.BLUE_HORIZON }
+        checkColors(Color(0xFF20396F), Color(0xFF3758A1))
+        compose.runOnIdle {
+            palette.value = OkouColorPalette.DAYDREAM
+            dark.value = true
+        }
+        checkColors(Color(0xFFA7B1F1), Color(0xFF9CB7F2), Color(0xFFCAD0F6))
+    }
+
     @Test
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
         val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
@@ -324,18 +363,15 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         // No selection fill: the active row keeps the card's ground across its whole width
         // (sampling the ground, since the check's antialiased edge passes through that grey).
         activePixels.assertPixel(4, activePixels.height / 2, colors.surfaceContainerLow)
-        activePixels.assertHasColor(colors.primary)
-        // The standby row has no check: no primary in its trailing slot. (The email is in the
-        // text colour, which equals the ink primary, so only the slot is sampled.)
-        val checkSlot = (standbyPixels.width - 40 until standbyPixels.width)
-        assertFalse(
-            checkSlot.any { x ->
-                (0 until standbyPixels.height).any { y ->
-                    val actual = standbyPixels[x, y]
-                    isRgbClose(actual, colors.primary, COLOR_TOLERANCE)
+        // Sample inside the 24 dp trailing slot, clear of the email and keyboard focus outline.
+        fun PixelMap.hasCheckmark() =
+            (width - 20 until width - 4).any { x ->
+                (height / 2 - 8 until height / 2 + 8).any { y ->
+                    isRgbClose(this[x, y], colors.onSurface, 0.06f)
                 }
-            },
-        )
+            }
+        assertTrue(activePixels.hasCheckmark())
+        assertFalse(standbyPixels.hasCheckmark())
         assertEquals(1, unmergedText(activeEmail).textLayoutResult().lineCount)
         val activeEmailBounds = unmergedText(activeEmail).bounds()
         val quotaBounds = compose.onAllNodesWithText("Usage unavailable")[0].bounds()
@@ -374,7 +410,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         assertEquals(standbyBoundsBefore.height, standbyRow.bounds().height)
         val expected = standbyEmailBefore.width
         assertEquals(expected, unmergedText("other@example.test").bounds().width)
-        switchingIndicator.pixels().assertHasColor(colors.primary, "switching indicator")
+        switchingIndicator.pixels().assertHasColor(colors.onSurfaceVariant, "switching indicator")
         standbyRow.performSemanticsAction(SemanticsActions.OnClick)
         activeRow.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
@@ -389,7 +425,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             .assertIsSelected()
             .assertTextEquals("other@example.test")
         activeRow.assertIsEnabled().assertIsNotSelected().assertTextEquals(activeEmail, "Plus")
-        standbyRow.pixels().assertHasColor(colors.primary, "selected standby radio")
+        assertTrue(standbyRow.pixels().hasCheckmark())
         val expiredActive =
             modelAccount(
                 id = "expired-active",

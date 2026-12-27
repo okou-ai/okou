@@ -41,7 +41,7 @@ with destructive `Sign out` last.
   `GroupedBackground` with `28`-unit leading icon slots (`40`-unit mark slots
   in profile/workspace cards), `TrailingValue` current values before disclosure
   chevrons, section notes under cards rather than second lines inside control
-  rows, and no amber outside primary commits and checked switches.
+  rows, and neutral labels on navigation rows.
 
 ### Platform differences (Settings layout)
 
@@ -86,7 +86,13 @@ with destructive `Sign out` last.
     positions; Personal instructions opens as a sheet over Overview.
   - **Loading, empty, and failed states:** First loads use shared `skeleton`
     grey outlines matching real row metrics with one shared shimmer (static
-    under reduced motion). Empty child pages use the shared empty state (`24dp`
+    under reduced motion). Keep the license search field and the feature
+    switch search and maintainer controls in place and disabled until data
+    is available, including on a failed first read. Reserve the first feature
+    switch section heading with the same spacing as a loaded section. Match
+    each switch row with a title line, a description line and a switch slot.
+    Include the leading icon for data tools. Reserve the total, bar and breakdown slots for
+    credit balances. Empty child pages use the shared empty state (`24dp`
     `OnSurfaceVariant` glyph on a `52dp` `state-hover` circle, `bodyLarge`
     Medium title, `bodyMedium` `OnSurfaceVariant` description, centered up to
     `300dp` wide). Failed reads stay muted status (`OnSurfaceVariant`), never
@@ -305,6 +311,13 @@ ID is absent).
 
 ## Verification
 
+- On Android, check that search and filter controls stay in place through
+  loading, failure and success at large text sizes. Check that the first group
+  stays in place when its feature switch heading appears. Check successive
+  switch rows keep their bounds as short labels and descriptions arrive,
+  with or without icons. Check balance cards retain their row structure.
+  The member balance placeholders stay visible when profiles arrive before
+  the credit amounts.
 - Verify `Sign out` on both Android and iOS: destructive styling, `"Sign out of
   Okou?"` confirmation dialog, focus/state preservation after `Cancel`, and
   failure feedback when sign-out fails.
@@ -320,8 +333,10 @@ ID is absent).
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify
-  all 8 palettes in light/dark modes, live language switching without losing
-  drafts/routes, optimistic preference rollback Snackbars, Proactive services
+  all 8 palettes in light and dark modes (check focused fields, form controls,
+  switches, pressed dialog text and filled actions against the selected palette),
+  live language switching without losing drafts or routes, optimistic
+  preference rollback Snackbars, Proactive services
   partial-Suggestions panel and independent source switches, Personal
   instructions Markdown styling and discard restoration, Built-in tools plan
   gating + Data tools cache expiry, Time zone ordering/aliases, Email updates

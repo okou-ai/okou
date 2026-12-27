@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsDivider
@@ -10,6 +9,7 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
+import ai.okou.android.SettingsSwitchRowPlaceholder
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -24,10 +24,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -332,7 +329,7 @@ private fun ProactiveSettingState.detail(default: Int): Int =
 @Composable
 private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
-    SettingsRowPlaceholder(
+    SettingsSwitchRowPlaceholder(
         Modifier.alpha(if (visible) 1f else 0f).semantics {
             if (visible) {
                 contentDescription = label
@@ -340,8 +337,5 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
             }
         },
         leading = true,
-        trailing = {
-            OkouSkeletonBlock(Modifier.size(width = 52.dp, height = 32.dp), cornerRadius = 16.dp)
-        },
     )
 }
