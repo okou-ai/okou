@@ -283,7 +283,11 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         refresh(model)
         awaitRead(model, InstructionsRead.Unavailable)
         assertMissing(input, text("Keep editing"))
-        compose.pressBackAndExpect { text("Appearance").assertIsDisplayed() }
+        stringNode(SettingsR.string.instructions_unavailable).assertIsDisplayed()
+        compose.pressBackAndExpect {
+            assertMissing(tag("personal_instructions"), text("Keep editing"))
+        }
+        text("Appearance").assertExists()
     }
 
     @Test

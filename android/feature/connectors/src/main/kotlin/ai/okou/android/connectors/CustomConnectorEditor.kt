@@ -349,7 +349,7 @@ internal fun CustomConnectorEditorScreen(
                         state = session.displayName,
                         label = stringResource(R.string.connector_custom_display_name),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(displayNameValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, displayNameValidation)
                                 .testTag("custom-connector-name"),
                         enabled = editable,
                         placeholder = {
@@ -386,7 +386,7 @@ internal fun CustomConnectorEditorScreen(
                                 label = stringResource(R.string.connector_custom_prefixes),
                                 modifier =
                                     Modifier.focusRequester(prefixesFocusRequester)
-                                        .then(fieldFocus.modifier(prefixesValidation))
+                                        .customEditorFieldFocus(fieldFocus, prefixesValidation)
                                         .testTag("custom-connector-prefixes"),
                                 enabled = editable,
                                 placeholder = {
@@ -434,7 +434,10 @@ internal fun CustomConnectorEditorScreen(
                                 state = session.mcpEndpoint,
                                 label = stringResource(R.string.connector_custom_mcp_endpoint),
                                 modifier =
-                                    Modifier.then(fieldFocus.modifier(mcpEndpointValidation))
+                                    Modifier.customEditorFieldFocus(
+                                            fieldFocus,
+                                            mcpEndpointValidation,
+                                        )
                                         .testTag("custom-connector-mcp-endpoint"),
                                 enabled = editable,
                                 placeholder = {
@@ -989,7 +992,7 @@ private fun CustomConnectorManualAuthSection(
                                 },
                             ),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(nameValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, nameValidation)
                                 .testTag("custom-connector-injection-name-$index"),
                         enabled = enabled,
                         supportingText = nameValidation.errorMessage,
@@ -1008,7 +1011,7 @@ private fun CustomConnectorManualAuthSection(
                                 },
                             ),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(valueValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, valueValidation)
                                 .testTag("custom-connector-injection-value-$index"),
                         enabled = enabled,
                         supportingText = valueValidation.errorMessage,
@@ -1188,7 +1191,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthAuthorizationUrl,
             label = stringResource(R.string.connector_custom_oauth_authorization_url),
             modifier =
-                Modifier.then(fieldFocus.modifier(authUrlValidation))
+                Modifier.customEditorFieldFocus(fieldFocus, authUrlValidation)
                     .testTag("custom-connector-oauth-auth-url"),
             enabled = enabled,
             placeholder = {
@@ -1207,7 +1210,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthTokenUrl,
             label = stringResource(R.string.connector_custom_oauth_token_url),
             modifier =
-                Modifier.then(fieldFocus.modifier(tokenUrlValidation))
+                Modifier.customEditorFieldFocus(fieldFocus, tokenUrlValidation)
                     .testTag("custom-connector-oauth-token-url"),
             enabled = enabled,
             placeholder = {
@@ -1226,7 +1229,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthClientId,
             label = stringResource(R.string.connector_custom_oauth_client_id),
             modifier =
-                Modifier.then(fieldFocus.modifier(clientIdValidation))
+                Modifier.customEditorFieldFocus(fieldFocus, clientIdValidation)
                     .testTag("custom-connector-oauth-client-id"),
             enabled = enabled,
             supportingText = clientIdValidation.errorMessage,
@@ -1301,7 +1304,7 @@ private fun CustomConnectorOAuthSection(
                 state = session.oauthClientSecret,
                 label = secretLabel,
                 modifier =
-                    Modifier.then(fieldFocus.modifier(secretValidation))
+                    Modifier.customEditorFieldFocus(fieldFocus, secretValidation)
                         .testTag("custom-connector-oauth-client-secret"),
                 enabled = enabled,
                 trailingIcon = {
@@ -1339,7 +1342,7 @@ private fun CustomConnectorOAuthSection(
             state = session.oauthScopesRaw,
             label = stringResource(R.string.connector_custom_oauth_scopes),
             modifier =
-                Modifier.then(fieldFocus.modifier(scopesValidation))
+                Modifier.customEditorFieldFocus(fieldFocus, scopesValidation)
                     .testTag("custom-connector-oauth-scopes"),
             enabled = enabled,
             placeholder = {
@@ -1498,7 +1501,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthResource,
                         label = stringResource(R.string.connector_custom_oauth_resource),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(resourceValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, resourceValidation)
                                 .testTag("custom-connector-oauth-resource"),
                         enabled = enabled,
                         supportingText = resourceValidation.errorMessage,
@@ -1510,7 +1513,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthAudience,
                         label = stringResource(R.string.connector_custom_oauth_audience),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(audienceValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, audienceValidation)
                                 .testTag("custom-connector-oauth-audience"),
                         enabled = enabled,
                         supportingText = audienceValidation.errorMessage,
@@ -1522,7 +1525,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthAccessType,
                         label = stringResource(R.string.connector_custom_oauth_access_type),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(accessTypeValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, accessTypeValidation)
                                 .testTag("custom-connector-oauth-access-type"),
                         enabled = enabled,
                         supportingText = accessTypeValidation.errorMessage,
@@ -1534,7 +1537,7 @@ private fun CustomConnectorOAuthSection(
                         state = session.oauthPrompt,
                         label = stringResource(R.string.connector_custom_oauth_prompt),
                         modifier =
-                            Modifier.then(fieldFocus.modifier(promptValidation))
+                            Modifier.customEditorFieldFocus(fieldFocus, promptValidation)
                                 .testTag("custom-connector-oauth-prompt"),
                         enabled = enabled,
                         supportingText = promptValidation.errorMessage,
@@ -1557,28 +1560,30 @@ private class CustomEditorFocus {
     )
 
     var target: Target? = null
-        private set
+}
 
-    @Composable
-    fun modifier(validation: BlurFieldValidation): Modifier {
-        val input = validation.input
-        val requester = remember(input) { FocusRequester() }
-        var focused by remember(input) { mutableStateOf(false) }
-        DisposableEffect(input) {
-            onDispose { if (target?.requester === requester) target = null }
-        }
-        if (focused) {
-            val visible = WindowInsets.isImeVisible
-            LaunchedWhileInteractive(input, visible) {
-                input.collectFocusedSelection({ focused }) {
-                    target = Target(input, requester, it, visible)
-                }
+@Composable
+private fun Modifier.customEditorFieldFocus(
+    fieldFocus: CustomEditorFocus,
+    validation: BlurFieldValidation,
+): Modifier {
+    val input = validation.input
+    val requester = remember(input) { FocusRequester() }
+    var focused by remember(input) { mutableStateOf(false) }
+    DisposableEffect(input) {
+        onDispose { if (fieldFocus.target?.requester === requester) fieldFocus.target = null }
+    }
+    if (focused) {
+        val visible = WindowInsets.isImeVisible
+        LaunchedWhileInteractive(input, visible) {
+            input.collectFocusedSelection({ focused }) {
+                fieldFocus.target = CustomEditorFocus.Target(input, requester, it, visible)
             }
         }
-        return Modifier.focusRequester(requester).onFocusChanged {
-            if (focused && !it.isFocused) validation.onBlur()
-            focused = it.isFocused
-        }
+    }
+    return focusRequester(requester).onFocusChanged {
+        if (focused && !it.isFocused) validation.onBlur()
+        focused = it.isFocused
     }
 }
 
