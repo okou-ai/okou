@@ -1,69 +1,54 @@
 import { command, computed, state, type Computed } from "ccstate";
-import type { createThreadResourceCatalog } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import {
+  readCatalogDetail,
+  type createThreadResourceCatalog,
+} from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactDetailPreview } from "../artifacts-page/artifact-catalog-preview.ts";
 import { apiClient$ } from "../api-client.ts";
 import { readWebFileToken } from "../attachment-resource-url.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
-import { toast } from "@okouai/ui/components/ui/sonner";
-import { i18n } from "../../i18n/index.ts";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { publicAttachmentUrl } from "../../views/okou-page/attachment-url.ts";
-import { writeToClipboard } from "../okou-page/clipboard.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
 } from "../hosted-site-url-changes.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
 
-export const copyChatResourceArtifact$ = command(
-  async (
-    { get, set },
-    catalog: ReturnType<typeof createThreadResourceCatalog>,
-    artifactId: string,
-    signal: AbortSignal,
-  ) => {
-    set(catalog.selectArtifactForCopy$, artifactId);
-    const detailRequest = get(catalog.selectedArtifactDetail$);
-    const detail = await detailRequest;
-    signal.throwIfAborted();
-    let url = detail ? artifactDetailPreview(detail).url : null;
-    const file = url && authenticatedWebFile(url);
+// Each visible row resolves independently. Clipboard writes must stay in the click.
+function resourceCopyUrl(artifact: ArtifactSummary, threadId: string) {
+  return computed(async (get) => {
+    if (artifact.kind === "hosted-site" && artifact.aliasUrl) {
+      return get(hostedSiteUrlChanges$)[artifact.aliasUrl] ?? artifact.aliasUrl;
+    }
+    let url = artifact.kind === "file" ? artifact.sourceUrl : undefined;
+    if (!url) {
+      const detail = await readCatalogDetail(
+        get(apiClient$),
+        artifact.id,
+        threadId,
+      );
+      if (!detail) {
+        return null;
+      }
+      url = artifactDetailPreview(detail).url;
+    }
+    const file = authenticatedWebFile(url);
     if (file) {
-      const token = await readWebFileToken(get(apiClient$), file.id, true);
-      signal.throwIfAborted();
-      url = token.publicUrl;
+      if (artifact.visibility === "private") {
+        return null;
+      }
+      const token = await readWebFileToken(get(apiClient$), file.id, false);
+      return token.publicUrl;
     }
-    if (get(catalog.selectedArtifactDetail$) !== detailRequest) {
-      return;
-    }
-    if (url === null) {
-      toast.error(
-        i18n.t(($) => {
-          return $.chat.sharing.copyFailed;
-        }),
-      );
-      return;
-    }
-    const currentUrl = currentHostedSiteUrl(
-      url.startsWith("/") ? new URL(url, window.location.origin).href : url,
-      get(hostedSiteUrlChanges$),
-    );
-    const copied = await writeToClipboard(publicAttachmentUrl(currentUrl));
-    signal.throwIfAborted();
-    if (copied) {
-      toast.success(
-        i18n.t(($) => {
-          return $.chat.sharing.linkCopied;
-        }),
-      );
-    } else {
-      toast.error(
-        i18n.t(($) => {
-          return $.chat.sharing.copyFailed;
-        }),
-      );
-    }
-  },
-);
+    const absolute = url.startsWith("/")
+      ? new URL(url, window.location.origin).href
+      : url;
+    return artifact.kind === "file"
+      ? publicAttachmentUrl(absolute)
+      : currentHostedSiteUrl(absolute, get(hostedSiteUrlChanges$));
+  });
+}
 
 export function createChatResourceSignals(
   catalog: ReturnType<typeof createThreadResourceCatalog>,
@@ -75,7 +60,16 @@ export function createChatResourceSignals(
     if (!get(initialEventsReady$)) {
       return null;
     }
-    return await get(catalog.catalog$);
+    const { artifacts, nextCursor } = await get(catalog.catalog$);
+    return {
+      artifacts: artifacts.map((artifact) => {
+        return {
+          ...artifact,
+          copyUrl$: resourceCopyUrl(artifact, catalog.chatThreadId),
+        };
+      }),
+      nextCursor,
+    };
   });
   // Draw only once every source has answered so the panel never grows in
   // steps. The panel reads this only while it shows, so a chat whose panel
@@ -133,3 +127,7 @@ export function createChatResourceSignals(
 }
 
 export type ChatResourceSignals = ReturnType<typeof createChatResourceSignals>;
+
+export type ChatResourceArtifact = ArtifactSummary & {
+  readonly copyUrl$: ReturnType<typeof resourceCopyUrl>;
+};

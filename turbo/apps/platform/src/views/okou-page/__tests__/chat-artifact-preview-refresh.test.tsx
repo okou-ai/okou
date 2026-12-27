@@ -1,3 +1,4 @@
+import { mockMessageArtifactDetails } from "./chat-attachment-test-helpers.ts";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import {
   artifactReferencePath,
@@ -32,18 +33,23 @@ function previewUrl(version: number) {
 }
 
 async function setupPublication(
-  source: "site" | "cover" | "reference" | "snapshot" | "deployment",
+  source:
+    "site" | "cover" | "reference" | "snapshot" | "deployment" | "subpage",
   resolveUrl: (version: number) => string | Promise<string> = previewUrl,
   extraContent = "",
+  beforeDetail?: () => Promise<void>,
 ) {
   let version = 1;
   const reads = { details: 0 };
+  const home = "https://release-report.okou.app/";
   const canonicalUrl =
-    source === "site" || source === "cover"
-      ? "https://release-report.okou.app/"
-      : source === "deployment"
-        ? `https://dpl-${FILE_ID}.okou.app/`
-        : artifactReferencePath(FILE_ID, FILENAME);
+    source === "subpage"
+      ? home + "notes?q=1#results"
+      : source === "site" || source === "cover"
+        ? home
+        : source === "deployment"
+          ? `https://dpl-${FILE_ID}.okou.app/`
+          : artifactReferencePath(FILE_ID, FILENAME);
   const summary = artifactSummary(ARTIFACT_ID, "hosted-site", TITLE);
   const catalog = [summary];
   context.mocks.browser.matchMedia(true);
@@ -71,24 +77,12 @@ async function setupPublication(
           id: SITE_ID,
           slug: "release-report",
           publicSlug: "release-report",
-          url: canonicalUrl,
+          url: home,
           deploymentVersion: version,
           entrypoint: "index.html",
           spaFallback: false,
         },
       };
-    },
-    artifactRuns: () => {
-      reads.details++;
-      return [
-        artifactRun({
-          artifactId: ARTIFACT_ID,
-          filename: FILENAME,
-          fileId: FILE_ID,
-          contentType: "text/html",
-          url: canonicalUrl,
-        }),
-      ];
     },
     chatEvents: [
       {
@@ -109,6 +103,17 @@ async function setupPublication(
         seqId: 2,
       },
     ],
+  });
+  mockMessageArtifactDetails(context, async () => {
+    reads.details++;
+    await beforeDetail?.();
+    return artifactRun({
+      artifactId: ARTIFACT_ID,
+      filename: FILENAME,
+      fileId: FILE_ID,
+      contentType: "text/html",
+      url: canonicalUrl,
+    }).files;
   });
   context.mocks.api(hostContract.sitePreview, async ({ params, respond }) => {
     const resolvedVersion = params.publicSlug.startsWith("dpl-") ? 1 : version;
@@ -278,23 +283,58 @@ test.each([
   },
 );
 
-test.each(["snapshot", "deployment"] as const)(
-  "A published update preserves the version of an immutable %s link",
+test("A shared file snapshot keeps its original version after publication", async () => {
+  const publication = await setupPublication("snapshot");
+  await openPreview("message");
+  expect(new URLSearchParams(location.search).get("pnl_attachmentId")).toMatch(
+    /^ref:/,
+  );
+  await expectVersion(1);
+  await publication.publish(2);
+  await closePreview();
+  await openPreview("message");
+  await expectVersion(1);
+});
+
+test.each(["deployment", "subpage"] as const)(
+  "A %s link opens the latest website home by artifact ID",
   async (source) => {
     const publication = await setupPublication(source);
     await openPreview("message");
     await expectVersion(1);
+    const params = new URLSearchParams(location.search);
+    expect(params.get("pnl_artifactId")).toBe(ARTIFACT_ID);
+    expect(params.has("pnl_attachmentId")).toBeFalsy();
+    expect(location.search).not.toMatch(/dpl-|notes|results|okou\.app/);
     await publication.publish(2);
+    await expectVersion(2);
     await closePreview();
     await openPreview("message");
-    await waitFor(() => {
-      expect(screen.getByTestId("artifact-sidebar-body-html")).toHaveAttribute(
-        "src",
-        previewUrl(1),
-      );
-    });
+    await expectVersion(2);
   },
 );
+
+test("A publication arriving before the card metadata still replaces its cover", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const publication = await setupPublication("cover", previewUrl, "", () => {
+    started.resolve();
+    return release.promise;
+  });
+  const card = await screen.findByTestId("attachment-preview-html");
+  try {
+    await started.promise;
+    await waitFor(() => {
+      expect(card.querySelector("img")?.src).toContain("cover-v1.png");
+    });
+    await publication.publish(2, "artifact");
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(card.querySelector("img")?.src).toContain("cover-v2.png");
+  });
+});
 
 test("A late v1 preview response preserves the published v2 sidebar", async () => {
   const started = context.mocks.deferred<void>();

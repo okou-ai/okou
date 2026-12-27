@@ -2,11 +2,6 @@ import { createDiagramPanel } from "./diagram-attachment.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { command, computed } from "ccstate";
-import {
-  artifactChangedPayloadSchema,
-  artifactChangedTopic,
-} from "@okouai/api-contracts/validators/realtime";
-import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createSidebarPreview } from "../artifacts-page/artifact-catalog-preview.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -15,7 +10,10 @@ import {
   resolveSidebarPreview,
   shouldRefreshArtifactPreview,
 } from "../attachment-resource-url.ts";
-import { createMessageArtifactReads } from "./chat-artifact-preview.ts";
+import {
+  createMessageArtifactReads,
+  createArtifactSubscription,
+} from "./chat-artifact-preview.ts";
 import type { MermaidDiagramPreviewCommand } from "../mermaid-diagram.ts";
 import { isTextPreviewKind } from "../text-preview.ts";
 import { uuid } from "zod";
@@ -129,18 +127,7 @@ export function createAttachmentPanel(
       markdownTree$: kind === "markdown" ? preview.markdownTree$ : undefined,
     };
   });
-  const onChanged$ = command(
-    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
-      const change = artifactChangedPayloadSchema.safeParse(payload);
-      if (!change.success) {
-        return false;
-      }
-      await get(reads.detail$);
-      signal.throwIfAborted();
-      set(reads.invalidateDetail$, change.data.artifactId);
-      return false;
-    },
-  );
+  const subscribe$ = createArtifactSubscription(reads);
   const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
     const ref = await get(ref$);
     signal.throwIfAborted();
@@ -148,15 +135,7 @@ export function createAttachmentPanel(
       return;
     }
     if (shouldRefreshArtifactPreview(ref.kind)) {
-      set(
-        setAblyPayloadLoop$,
-        {
-          scope: "member",
-          topic: artifactChangedTopic,
-          loopCommand$: onChanged$,
-        },
-        signal,
-      );
+      set(subscribe$, signal);
     }
     set(
       selectArtifactPreviewSessions$,

@@ -3,6 +3,11 @@ import { artifactReferencesContract } from "@okouai/api-contracts/client/artifac
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
+import {
+  artifactChangedPayloadSchema,
+  artifactChangedTopic,
+} from "@okouai/api-contracts/validators/realtime";
+import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { messageArtifactKey } from "../../views/okou-page/attachment-url.ts";
 import { resetSignal } from "../utils.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -12,7 +17,7 @@ import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 type MessageArtifactRead = Computed<Promise<MessageArtifactDetail | null>>;
 export interface MessageArtifactReads {
   readonly beginOpen$: Command<AbortSignal, AbortSignal[]>;
-  readonly invalidateDetail$: Command<boolean, [string]>;
+  readonly reload$: Command<void, []>;
   readonly detail$: MessageArtifactRead;
   readonly item$: Computed<Promise<ChatArtifactPreviewItem | undefined>>;
 }
@@ -26,26 +31,18 @@ export function createMessageArtifactReads(
   beginOpen$ = resetSignal(),
 ) {
   const revision$ = state(0);
-  // Ably only carries an ID. Unopened links must stay lazy when another
-  // artifact changes. Only route notifications to a known publication.
-  const publication$ = computed((get): { artifactId?: string } => {
-    get(revision$);
-    return {};
-  });
   const detail$: MessageArtifactRead = computed(async (get) => {
     if (!url || !isPreviewableChatUrl(url)) {
       return null;
     }
-    const publication = get(publication$);
+    get(revision$);
     const result = await accept(
       get(apiClient$)(artifactReferencesContract).byUrl({ query: { url } }),
       [200, 404],
       undefined,
       { showErrorToast: false },
     );
-    const detail = result.status === 200 ? result.body : null;
-    publication.artifactId = detail?.owner?.artifactId;
-    return detail;
+    return result.status === 200 ? result.body : null;
   });
   // Only the open preview's action bar subscribes to the viewing chat's selected Drive account.
   const item$ = computed(async (get) => {
@@ -73,16 +70,47 @@ export function createMessageArtifactReads(
     revision$: computed((get) => {
       return get(revision$);
     }),
-    invalidateDetail$: command(({ get, set }, artifactId: string) => {
-      if (artifactId !== get(publication$).artifactId) {
-        return false;
-      }
+    reload$: command(({ set }) => {
       set(revision$, (value) => {
         return value + 1;
       });
-      return true;
     }),
   };
+}
+
+/** Each live preview checks its own detail, including an in-flight first read. */
+export function createArtifactSubscription(
+  reads: MessageArtifactReads,
+  refreshPreview$?: Command<void, []>,
+) {
+  const onChanged$ = command(
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
+      const change = artifactChangedPayloadSchema.safeParse(payload);
+      if (!change.success) {
+        return false;
+      }
+      const detail = await get(reads.detail$);
+      signal.throwIfAborted();
+      if (detail?.owner?.artifactId === change.data.artifactId) {
+        set(reads.reload$);
+        if (refreshPreview$) {
+          set(refreshPreview$);
+        }
+      }
+      return false;
+    },
+  );
+  return command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: onChanged$,
+      },
+      signal,
+    );
+  });
 }
 
 /** Repeated links in a transcript or gallery share their reads. */

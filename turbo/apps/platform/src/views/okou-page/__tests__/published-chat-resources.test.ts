@@ -59,62 +59,67 @@ test("chat-resources-realtime-004 Only this chat's publication refreshes its ope
   ).resolves.toBeVisible();
   expect(within(dialog).queryByText("No artifacts yet")).toBeNull();
 });
-test.each([
-  [
-    "chat-resources-catalog-005",
-    "https://files.example.test/report.pdf",
-    "Link copied",
-  ],
-  ["chat-resources-catalog-006", "private-file", "Could not copy the link"],
-] as const)(
-  "%s Copy checks the file detail before exposing a link",
-  async (_id, url, notice) => {
-    const clipboard = context.mocks.browser.clipboardWriteText();
-    const resourceUrl = () => {
-      return url === "private-file"
-        ? new URL("/api/web/file-url?file_id=" + videoId, resolveApiBase()).href
-        : url;
-    };
-    context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
-      return respond(200, {
-        url: "https://example.test/local-preview",
-        downloadUrl: "https://example.test/local-download",
-        publicUrl: null,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        previewImageUrl: null,
+
+async function openReportResources(url: string) {
+  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+    return respond(200, {
+      url: "https://example.test/local-preview",
+      downloadUrl: "https://example.test/local-download",
+      publicUrl: null,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      previewImageUrl: null,
+    });
+  });
+  await setupResources(context, {
+    sourceUrl: false,
+    mock() {
+      context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+        return respond(
+          200,
+          fileArtifactDetail(
+            artifactSummary(RESOURCE_ARTIFACT_ID, "file", "report.pdf"),
+            {
+              fileId: videoId,
+              contentType: "application/pdf",
+              filename: "report.pdf",
+              url: new URL(url, resolveApiBase()).href,
+            },
+          ),
+        );
       });
-    });
-    await setupResources(context, {
-      sourceUrl: false,
-      mock() {
-        context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
-          return respond(
-            200,
-            fileArtifactDetail(
-              artifactSummary(RESOURCE_ARTIFACT_ID, "file", "report.pdf"),
-              {
-                fileId: videoId,
-                contentType: "application/pdf",
-                filename: "report.pdf",
-                url: resourceUrl(),
-              },
-            ),
-          );
-        });
-      },
-    });
-    const panel = screen.getByRole("dialog", { name: "Artifacts and chats" });
-    await within(panel).findByText("report.pdf");
-    click(await findFastControl("button", "Copy link", panel));
-    await screen.findByText(notice);
-    expect(clipboard.writes).toStrictEqual(
-      notice === "Link copied" ? [url] : [],
-    );
-    expect(panel).toBeVisible();
-    expect(within(panel).getByText("report.pdf")).toBeVisible();
-    expect(document.querySelector('iframe[title="report.pdf"]')).toBeNull();
-  },
-);
+    },
+  });
+  const panel = screen.getByRole("dialog", { name: "Artifacts and chats" });
+  await within(panel).findByText("report.pdf");
+  return panel;
+}
+
+test("chat-resources-catalog-005 Copy writes the prepared link without opening a preview", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const url = "https://files.example.test/report.pdf";
+  const panel = await openReportResources(url);
+  const copy = await findFastControl("button", "Copy link", panel);
+  await waitFor(() => {
+    expect(copy).toBeEnabled();
+  });
+  click(copy);
+  expect(clipboard.writes).toStrictEqual([url]);
+  expect(panel).toBeVisible();
+  expect(document.querySelector('iframe[title="report.pdf"]')).toBeNull();
+});
+
+test("chat-resources-catalog-006 The copy control never exposes a private grant", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const panel = await openReportResources(
+    "/api/web/file-url?file_id=" + videoId,
+  );
+  await waitFor(() => {
+    expect(within(panel).queryByLabelText("Copy link")).toBeNull();
+  });
+  expect(clipboard.writes).toStrictEqual([]);
+  expect(within(panel).getByText("report.pdf")).toBeVisible();
+  expect(document.querySelector('iframe[title="report.pdf"]')).toBeNull();
+});
 
 test("Copying a private ZIP from chat resources uses its stable download address", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
@@ -134,7 +139,6 @@ test("Copying a private ZIP from chat resources uses its stable download address
     "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment";
   expect(title.closest("a")).toHaveAttribute("href", download);
   click(await findFastControl("button", "Copy link", panel));
-  await expect(screen.findByText("Link copied")).resolves.toBeInTheDocument();
   expect(clipboard.writes).toStrictEqual([download]);
   expect(panel).toBeInTheDocument();
 });

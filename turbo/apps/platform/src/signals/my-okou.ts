@@ -5,7 +5,7 @@ import { instructionsContract } from "@okouai/api-contracts/client/instructions"
 import type { InstructionsResponse } from "@okouai/api-contracts/contracts/instructions";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { clerk$, authenticatedSessionKey$ } from "./auth.ts";
+import { clerk$ } from "./auth.ts";
 import { sessionStorageSignals } from "./external/session-storage.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
@@ -182,25 +182,32 @@ function createMyOkouSignals(
   };
 }
 
-export const myOkouSignals$ = computed(async (get) => {
-  const sessionKey = get(authenticatedSessionKey$);
-  // Read the live workspace, member and session together when the key changes.
-  const clerk = await get(clerk$);
-  const orgId = clerk.organization?.id;
-  const userId = clerk.user?.id;
-  const sessionId = clerk.session?.id;
-  if (!sessionKey || !orgId || !userId || !sessionId) {
-    throw new Error("Instructions require an active workspace and member");
-  }
-  return createMyOkouSignals(orgId, userId, clerk, sessionId);
-});
-
 export type MyOkouSignals = ReturnType<typeof createMyOkouSignals>;
 
-export const watchMyInstructions$ = command(
+const instructions$ = state<MyOkouSignals | null>(null);
+export const myOkouSignals$ = computed((get) => {
+  return get(instructions$);
+});
+
+export const setupMyInstructions$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const signals = await get(myOkouSignals$);
+    const clerk = await get(clerk$);
     signal.throwIfAborted();
+    const orgId = clerk.organization?.id;
+    const userId = clerk.user?.id;
+    const sessionId = clerk.session?.id;
+    if (!orgId || !userId || !sessionId) {
+      throw new Error("Instructions require an active workspace and member");
+    }
+    const signals = createMyOkouSignals(orgId, userId, clerk, sessionId);
+    set(instructions$, signals);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(instructions$, null);
+      },
+      { once: true },
+    );
     set(signals.watch$, signal);
     window.addEventListener(
       "beforeunload",

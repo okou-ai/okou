@@ -6,7 +6,11 @@ import { chatEventFromRow } from "@okouai/api-contracts/contracts/chat-event-row
 import { command, computed, state } from "ccstate";
 import { EXIT, visit } from "unist-util-visit";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
-import { renderMermaidDiagramFile } from "../../lib/mermaid-renderer.ts";
+import type { MermaidLiteApi } from "@okouai/mermaid-lite";
+import {
+  diagramFileMetadata,
+  renderMermaidDiagramFile,
+} from "../../lib/mermaid-renderer.ts";
 import { mermaidRuntime$ } from "../mermaid-diagram.ts";
 import {
   createCachedChatEvent$,
@@ -33,10 +37,14 @@ export function diagramPreview(
   });
 }
 
-function diagramSource(row: ChatEventRow, index: number) {
+async function renderDiagram(
+  row: ChatEventRow,
+  index: number,
+  runtime: Promise<MermaidLiteApi>,
+) {
   const event = chatEventFromRow(row);
   if (event.eventType !== "output.message" || !event.content) {
-    return;
+    return null;
   }
   let code: string | undefined;
   visit(
@@ -50,7 +58,7 @@ function diagramSource(row: ChatEventRow, index: number) {
       return undefined;
     },
   );
-  return code;
+  return code ? renderMermaidDiagramFile(code, await runtime) : null;
 }
 
 // A panel deep link works without a mounted chat. Only a cold database needs
@@ -61,33 +69,39 @@ export function createDiagramPanel(
   index: number,
 ) {
   const cached$ = createCachedChatEvent$(threadId, eventId);
-  const svg$ = state<
-    Pick<ArtifactRef, "url" | "filename" | "contentType"> | null | undefined
-  >(undefined);
+  const file$ = computed(async (get) => {
+    const row = await get(cached$);
+    return row ? renderDiagram(row, index, get(mermaidRuntime$)) : undefined;
+  });
+
+  const objectUrl$ = state<string | null | undefined>(undefined);
   const imageUrl$ = computed((get) => {
-    return Promise.resolve(get(svg$)?.url ?? null);
+    return Promise.resolve(get(objectUrl$) ?? null);
   });
   const shareUrl$ = computed(() => {
     return Promise.resolve(null);
   });
   const ref$ = computed((get): Promise<ArtifactRef | null | undefined> => {
-    const svg = get(svg$);
+    const url = get(objectUrl$);
     return Promise.resolve(
-      svg && {
-        ...svg,
-        kind: "image" as const,
-        shareAvailable: false,
-        imageUrl$,
-        resourceUrl$: imageUrl$,
-        shareUrl$,
-      },
+      typeof url === "string"
+        ? {
+            ...diagramFileMetadata,
+            url,
+            kind: "image" as const,
+            shareAvailable: false,
+            imageUrl$,
+            resourceUrl$: imageUrl$,
+            shareUrl$,
+          }
+        : url,
     );
   });
   const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
-    let row = await get(cached$);
+    let file = await get(file$);
     signal.throwIfAborted();
-    if (!row) {
-      [row] = await set(
+    if (file === undefined) {
+      const [row] = await set(
         queryChatEventDatabase$,
         {
           dataKey: { kind: "chat-event", threadId },
@@ -97,20 +111,10 @@ export function createDiagramPanel(
         signal,
       );
       signal.throwIfAborted();
+      file = row ? await renderDiagram(row, index, get(mermaidRuntime$)) : null;
+      signal.throwIfAborted();
     }
-    const code = row && diagramSource(row, index);
-    const file = code
-      ? await renderMermaidDiagramFile(code, await get(mermaidRuntime$))
-      : null;
-    signal.throwIfAborted();
-    set(
-      svg$,
-      file && {
-        url: createObjectUrlResource(file, signal).url,
-        filename: file.name,
-        contentType: file.type,
-      },
-    );
+    set(objectUrl$, file ? createObjectUrlResource(file, signal).url : null);
   });
   return { ref$, setup$, reads: undefined };
 }

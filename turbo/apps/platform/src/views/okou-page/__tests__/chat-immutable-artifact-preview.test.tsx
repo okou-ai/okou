@@ -37,7 +37,7 @@ const context = testContext();
 const ARTIFACT_ID = "e0000000-0000-4000-a000-000000000960";
 const FILE_ID = "e0000000-0000-4000-a000-000000000961";
 const UNRELATED_ID = "e0000000-0000-4000-a000-000000000963";
-const TITLE = "Release plan";
+const TITLE = "Release plan.md";
 const FILENAME = "release-plan.md";
 const RENAMED_FILENAME = "reviewed-release-plan.md";
 const UNRELATED_TITLE = "Unrelated upload.pdf";
@@ -70,7 +70,11 @@ async function setupPublication(
   let oldResolverUnavailable = initialGrant === "unavailable";
   let expiredGrant = initialGrant === "expired";
   let oldBodyUnavailable = initialGrant === "body-unavailable";
-  const summary = artifactSummary(ARTIFACT_ID, "file", TITLE);
+  const summary: ReturnType<typeof artifactSummary> = {
+    ...artifactSummary(ARTIFACT_ID, "file", TITLE),
+    sourceUrl: url,
+    visibility: "private" as const,
+  };
   const catalog = [summary];
   const artifacts = [original];
   const sent = context.mocks.deferred<CapturedChatSend>();
@@ -167,7 +171,6 @@ async function setupPublication(
   });
   await waitFor(() => {
     expect(context.mocks.ably.hasSubscription(TOPIC)).toBeTruthy();
-    expect(context.mocks.ably.hasSubscription("artifact:changed")).toBeTruthy();
   });
 
   return {
@@ -412,6 +415,9 @@ test("Reopening a failed public catalog preview retries the same immutable file"
 test("A new upload refreshes the chat list without rereading the open Markdown until its own change", async () => {
   const publication = await setupPublication("catalog");
   await publication.open();
+  await waitFor(() => {
+    expect(context.mocks.ably.hasSubscription("artifact:changed")).toBeTruthy();
+  });
   const resources = await openResources();
   await within(resources).findByText(TITLE);
 

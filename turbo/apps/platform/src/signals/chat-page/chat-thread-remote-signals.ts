@@ -12,7 +12,6 @@ import {
 import { userMessageDraftState } from "../okou-page/user-message-document-codec.ts";
 import { command, computed, state, type State, type Command } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
-import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import {
   chatThreadByIdContract,
   chatThreadDraftContract,
@@ -62,7 +61,6 @@ interface ChatThreadRealtimeInvalidations {
 }
 
 interface ChatThreadRealtimeHandlers {
-  readonly onArtifactsChanged$: Command<boolean, [unknown]>;
   readonly onWorkflowsChanged$: Command<
     Promise<boolean> | boolean,
     [AbortSignal]
@@ -204,16 +202,6 @@ export const subscribeChatThreadRealtime$ = command(
         L.warn("chat thread realtime subscriptions failed", error);
       },
     };
-    set(
-      setAblyPayloadLoop$,
-      {
-        scope: "member",
-        topic: artifactChangedTopic,
-        loopCommand$: handlers.onArtifactsChanged$,
-        options,
-      },
-      signal,
-    );
     for (const subscription of subscriptions) {
       if (subscription.kind === "invalidate") {
         set(

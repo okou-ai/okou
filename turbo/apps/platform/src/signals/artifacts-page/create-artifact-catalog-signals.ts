@@ -6,14 +6,7 @@ import {
   attachmentThumbnailUrl,
   readAttachmentThumbnail,
 } from "../attachment-resource-url.ts";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import type {
@@ -322,8 +315,24 @@ function createCatalogPaging(
   return { firstPage$, list$, loadMore$, clearPages$ };
 }
 
+export async function readCatalogDetail(
+  client: ApiClientFactory,
+  artifactId: string,
+  chatThreadId?: string,
+) {
+  const result = await accept(
+    client(artifactCatalogContract).get({
+      params: { artifactId },
+      query: chatThreadId ? { chatThreadId } : {},
+      fetchOptions: { cache: "no-store" },
+    }),
+    [200, 404],
+  );
+  return result.status === 404 ? null : result.body;
+}
+
 export function createCatalogSelectionSignals(
-  selectedId$: Computed<string | null> | State<string | null>,
+  selectedId$: Computed<string | null>,
   {
     chatThreadId,
     favoritePreview$,
@@ -360,16 +369,7 @@ export function createCatalogSelectionSignals(
         );
         return result.status === 404 ? null : result.body;
       }
-      const client = get(apiClient$)(artifactCatalogContract);
-      const result = await accept(
-        client.get({
-          params: { artifactId },
-          query: chatThreadId ? { chatThreadId } : {},
-          fetchOptions: { cache: "no-store" },
-        }),
-        [200, 404],
-      );
-      return result.status === 404 ? null : result.body;
+      return readCatalogDetail(get(apiClient$), artifactId, chatThreadId);
     },
   );
 
@@ -495,10 +495,7 @@ export function createArtifactCatalogSignals() {
   };
 }
 
-function threadCatalog(
-  chatThreadId: string,
-  selectedId$: Computed<string | null> | State<string | null>,
-): ArtifactCatalogViewSignals {
+export function createThreadResourceCatalog(chatThreadId: string) {
   const reloadVersion$ = state(0);
   const query$ = computed((get): CatalogQuery => {
     get(artifactCatalogReload$);
@@ -513,11 +510,8 @@ function threadCatalog(
     };
   });
   const { list$, loadMore$, clearPages$ } = createCatalogPaging(query$);
-  const selection = createCatalogSelectionSignals(selectedId$, {
-    chatThreadId,
-  });
   return {
-    ...selection,
+    chatThreadId,
     catalog$: computed(async (get) => {
       const { artifacts, nextCursor } = await get(list$);
       return {
@@ -536,15 +530,14 @@ function threadCatalog(
     }),
   };
 }
-export function createThreadGallery(chatThreadId: string) {
-  return threadCatalog(chatThreadId, threadArtifactId(chatThreadId));
-}
-export function createThreadResourceCatalog(chatThreadId: string) {
-  const copyId$ = state<string | null>(null);
+
+export function createThreadGallery(
+  chatThreadId: string,
+): ArtifactCatalogViewSignals {
   return {
-    ...threadCatalog(chatThreadId, copyId$),
-    selectArtifactForCopy$: command(({ set }, artifactId: string) => {
-      set(copyId$, artifactId);
+    ...createThreadResourceCatalog(chatThreadId),
+    ...createCatalogSelectionSignals(threadArtifactId(chatThreadId), {
+      chatThreadId,
     }),
   };
 }

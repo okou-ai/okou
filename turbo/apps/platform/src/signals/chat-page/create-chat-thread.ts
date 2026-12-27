@@ -1467,6 +1467,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
+      set(registries.artifactCardSignals.subscribe$, signal);
       set(registries.threadConnectors.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
@@ -1700,8 +1701,6 @@ function createPagedEventResources({
     };
   });
   return {
-    artifactDetails,
-    artifactCardSignals,
     eventRenderResources$,
     ensureUserMessageDocuments$,
     ensureEventTrees$: trees.ensureEventTrees$,
@@ -2088,7 +2087,6 @@ function createChatThreadMessagePipeline({
   });
   return {
     scroll,
-    refreshArtifactPreviews$: resources.artifactCardSignals.refresh$,
     resourceCatalog: effects.resourceCatalog,
     markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
     imageNavigation: createThreadImageNavigationSignals(
@@ -2211,7 +2209,6 @@ interface RunTrackingDeps {
     | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
     | "resourceCatalog"
-    | "refreshArtifactPreviews$"
     | "reloadUsage$"
   >;
   subscribeSessionOutput$: Command<void, [AbortSignal]>;
@@ -2606,12 +2603,6 @@ function createRunTracking({
   subscribeSessionOutput$,
   subscribeThinkingSummaries$,
 }: RunTrackingDeps) {
-  const onArtifactsChanged$ = command(({ set }, payload: unknown) => {
-    set(messages.resourceCatalog.invalidateDetail$, payload);
-    set(messages.refreshArtifactPreviews$, payload);
-    return false;
-  });
-
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
     detach(
@@ -2634,7 +2625,6 @@ function createRunTracking({
           artifactCatalog: [messages.resourceCatalog.reload$],
         },
         handlers: {
-          onArtifactsChanged$,
           onWorkflowsChanged$,
         },
       },
