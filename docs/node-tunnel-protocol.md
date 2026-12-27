@@ -819,6 +819,40 @@ login shell. Sessions survive transport loss, not process restart, unbinding
 or full local revocation. There is no SSH configuration, transcript store,
 input history replay or chat metadata in the terminal protocol.
 
+#### Local Agent sessions
+
+A browser with `localCodingAgents` enabled can request a signed `agent`
+operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
+The same Control session, exec access, and terminal reverification apply.
+The transport still opens `terminal`. The host selects the Agent protocol
+only from the verified, single-use grant. An ordinary terminal grant
+cannot select it by sending a different first frame.
+
+Send `list` to discover installed agents, read the catalog and subscribe to
+updates. The host sends `agents` (agents, sessions). A large catalog starts
+with consecutive `agentSessions` frames (sessions), followed by exactly one
+`agents` frame containing the remaining sessions. Each JSON frame fits the
+64 KiB limit. Concatenate sessions in wire order and publish the catalog
+only after the final frame. Reject interleaved events, incomplete transfers
+and catalogs exceeding 8 MiB including framing.
+
+Core lifecycle events refresh the catalog. A status change sends only
+`agentStatus` (name, state) for the matching live session. The Core address
+stays on the host. Only an explicit `list` discovers installed agents.
+Opening a menu uses the subscribed catalog. Clients never need to poll.
+
+Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
+viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
+name, cols and rows, followed by the visible grid and live terminal output.
+Viewers of one session share a single native attachment. Use the current
+viewer id for `input` and `resize`. The host discards stale ids and queues
+accepted inputs in arrival order. Keystrokes from different viewers can
+interleave. Resizes apply to all viewers. Output and sizes use the terminal
+encoding. Disconnecting the last viewer releases the native input lease and
+leaves the underlying agent running. Only `stop` (name) requests termination.
+On `unavailable`, `detached`, or a lost reply, inspect the catalog before
+issuing any further mutation. Never replay keystrokes on reconnect.
+
 ### `svc:exec`
 
 `POST /v1/exec` with `Upgrade: okou-exec/1`, `Connection: Upgrade`,

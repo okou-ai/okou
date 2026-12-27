@@ -28,7 +28,7 @@ public enum ApiRoutes {
   /// token
   public static let nodeV3Connect = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/connect")
 
-  /// Authorize one terminal or desktop on an authenticated QUIC session
+  /// Authorize one terminal, agent or desktop on an authenticated QUIC session
   public static let nodeV3AuthorizeStream = ApiRoute(
     method: "POST", path: "/api/node-tunnel/v3/authorize-stream"
   )

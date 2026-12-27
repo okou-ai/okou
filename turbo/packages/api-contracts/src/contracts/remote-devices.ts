@@ -64,6 +64,7 @@ const device = object({
 });
 const connection = object({
   supportsTerminal: boolean().optional(),
+  supportsAgent: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: computerUseHostKindSchema,

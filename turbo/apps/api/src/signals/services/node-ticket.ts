@@ -87,7 +87,7 @@ export function signStreamGrant(params: {
   endpointId: string;
   accessVersion: NodeAccessVersion;
   sessionId: string;
-  operation: "terminal" | "desktop";
+  operation: "terminal" | "desktop" | "agent";
 }) {
   const id = randomUUID();
   const ticket = signTicket("okou-node-stream", {

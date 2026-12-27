@@ -4459,6 +4459,26 @@
       "title": "安装 {{assistantName}}"
     }
   },
+  "localAgent": {
+    "blocked": "等待输入",
+    "confirm": "要在这台电脑上结束 {{name}} 吗？正在执行的任务会中断。",
+    "create": "新建会话",
+    "cwd": "工作目录",
+    "done": "已就绪",
+    "empty": "新建会话，或从 Agent 菜单恢复之前的会话。",
+    "end": "结束会话",
+    "error": "出错",
+    "format": "以小写字母开头，可用小写字母、数字、短横线和下划线。不能用 t1 这类保留名称。",
+    "history": "已结束的会话",
+    "idle": "空闲",
+    "install": "请在这台电脑上安装并登录 Codex、Claude Code 或 Antigravity。",
+    "name": "会话名称",
+    "resume": "恢复 {{name}}",
+    "start": "启动会话",
+    "title": "Agent",
+    "unavailable": "无法打开会话。请先在 Agent 菜单里查看会话状态，再重试。",
+    "working": "运行中"
+  },
   "markdown": {
     "tableExport": {
       "columns_other": "{{formattedCount}} 列",

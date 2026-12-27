@@ -4459,6 +4459,26 @@
       "title": "安裝 {{assistantName}}"
     }
   },
+  "localAgent": {
+    "blocked": "等待輸入",
+    "confirm": "要在這台電腦上結束 {{name}} 嗎？執行中的工作會中斷。",
+    "create": "新增工作階段",
+    "cwd": "工作目錄",
+    "done": "已就緒",
+    "empty": "新增工作階段，或從 Agent 選單繼續之前的工作階段。",
+    "end": "結束工作階段",
+    "error": "錯誤",
+    "format": "以小寫字母開頭，可用小寫字母、數字、連字號和底線。不能用 t1 這類保留名稱。",
+    "history": "已結束的工作階段",
+    "idle": "閒置",
+    "install": "請在這台電腦上安裝並登入 Codex、Claude Code 或 Antigravity。",
+    "name": "工作階段名稱",
+    "resume": "繼續 {{name}}",
+    "start": "啟動工作階段",
+    "title": "Agent",
+    "unavailable": "無法開啟工作階段。請先在 Agent 選單中查看狀態，再試一次。",
+    "working": "執行中"
+  },
   "markdown": {
     "tableExport": {
       "columns_other": "{{formattedCount}} 列",

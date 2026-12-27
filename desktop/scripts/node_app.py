@@ -7,6 +7,7 @@ import tomllib
 import uuid
 from pathlib import Path
 
+from agent_tools import stage_agent_tools
 from build import REPO_ROOT, build_screen, notarize, run, stage_agent_desktop
 
 
@@ -39,6 +40,7 @@ def package(target, archive, identity):
             info["CFBundleDisplayName"] = "Okou Node Preview"
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         stage_agent_desktop(app, arch)
+        stage_agent_tools(app)
         build_screen(app, "arm64" if arch == "aarch64" else arch)
         signing = ["codesign", "--force", "--sign", identity, "--options", "runtime"]
         if identity != "-":

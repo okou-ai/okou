@@ -1195,7 +1195,7 @@
   "rules": [
     {"never":true},
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"literals":["terminal","desktop"],"types":["string"]},
+    {"literals":["terminal","desktop","agent"],"types":["string"]},
     {"literals":["iroh"],"types":["string"]},
     {"additionalProperties":0,"properties":{"connectionId":1,"sessionId":1,"operation":2,"transport":3},"required":["connectionId","sessionId","operation","transport"],"types":["object"]},
     {"additionalProperties":0,"properties":{"connectionId":1,"sessionId":1,"operation":2},"required":["connectionId","sessionId","operation"],"types":["object"]},

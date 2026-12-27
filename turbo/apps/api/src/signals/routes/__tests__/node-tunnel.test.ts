@@ -589,6 +589,61 @@ describe("node tunnel routes", () => {
     ]);
   });
 
+  it.each([true, false])(
+    "gates signed Agent grants on the switch and host capability (capable: %s)",
+    async (capable) => {
+      const owner = member();
+      const installationId = randomUUID();
+      const { connection: current } = await createComputerUseBddApi(
+        context,
+      ).startComputerUseHost(owner, {
+        installationId,
+        supportedCapabilities: serviceCapabilities(
+          "node.terminal.v1",
+          ...(capable ? ["node.agent.v1"] : []),
+        ),
+        irohTransport: makeIrohTransport(installationId).transport,
+      });
+      context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
+      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+      const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+      const host = directory.body.devices
+        .flatMap((device) => {
+          return device.connections;
+        })
+        .find((item) => {
+          return item.id === current.hostId;
+        });
+      expect(host?.supportsTerminal).toBeTruthy();
+      expect(!!host?.supportsAgent).toBe(capable);
+      const sessionId = randomUUID();
+      const authorize = (connectionId: string) => {
+        return nodeTunnelApi.authorizeStream({
+          headers,
+          body: { connectionId, sessionId, operation: "agent" },
+        });
+      };
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.LocalCodingAgents]: false,
+      });
+      await accept(authorize(current.hostId), [409]);
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.LocalCodingAgents]: true,
+      });
+      if (!capable) {
+        await accept(authorize(current.hostId), [409]);
+        return;
+      }
+      const grant = await accept(authorize(current.hostId), [200]);
+      expect(decodeSegment(grant.body.ticket.split(".")[1])).toMatchObject({
+        aud: current.hostId,
+        access_version: { generation: current.connectionGeneration },
+        operation: "agent",
+        sessionId,
+      });
+    },
+  );
+
   it("signs a terminal grant for one browser session on the current host generation", async () => {
     const owner = member();
     const installationId = randomUUID();

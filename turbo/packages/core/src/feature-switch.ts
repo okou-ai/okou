@@ -69,6 +69,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.LocalCodingAgents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Open local coding agent sessions in the computer panel.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.WorkspaceComputers]: {
     maintainer: "ethan@okou.ai",
     description:
