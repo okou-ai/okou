@@ -344,8 +344,9 @@ probes.
 
 - **Android:**
   - Show the loading picture, name, status and session action area in the
-    same inset card as the computer identity. Reserve the height of both
-    session buttons at the current text size, including when they stack.
+    same inset card as the computer identity. Reserve one line for the name
+    and one for the status badge, including its dot. Measure both session
+    buttons at the current text size, including when they stack.
     Keep their labels and actions hidden until the computer is available.
   - Full screen on phone with
     [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);

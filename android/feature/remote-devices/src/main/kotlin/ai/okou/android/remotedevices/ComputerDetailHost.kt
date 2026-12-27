@@ -13,7 +13,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFieldCheckbox
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
-import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
@@ -83,7 +82,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -99,18 +97,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
 import kotlinx.coroutines.launch
@@ -427,8 +427,14 @@ fun ComputerDetailHost(
                             .testTag("computer-detail"),
                         verticalArrangement = Arrangement.spacedBy(OkouSpace.xxl),
                     ) {
-                        ComputerIdentityCard {
-                            ComputerIdentityHeader(device, presence, dates, phone)
+                        ComputerIdentityCard(
+                            device = device,
+                            statusText =
+                                if (phone != null) stringResource(phone.status.phoneLabel())
+                                else remoteDeviceStatusLine(device, presence, dates),
+                            dotColor =
+                                phone?.dotColor() ?: remoteDeviceStatusDotColor(device, presence),
+                        ) {
                             if (phone != null) {
                                 PhoneActions(
                                     phone,
@@ -721,56 +727,69 @@ fun ComputerDetailHost(
 }
 
 @Composable
-private fun ComputerIdentityCard(content: @Composable () -> Unit) {
+private fun ComputerIdentityCard(
+    device: RemoteDeviceItem?,
+    statusText: String?,
+    dotColor: Color?,
+    content: @Composable () -> Unit,
+) {
     SettingsGroup {
         Column(
             Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
+            if (device == null) {
+                OkouSkeletonBlock(
+                    Modifier.width(ComputerDetailPictureWidth).aspectRatio(COMPUTER_PICTURE_RATIO),
+                )
+            } else {
+                ComputerPicture(device, ComputerDetailPictureWidth)
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+            ) {
+                ComputerIdentityLine(device?.displayName, 220.dp) { name ->
+                    Text(
+                        name,
+                        style = okouTitle3(GeistFontFamily).copy(textAlign = TextAlign.Center),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                if (device == null || statusText != null) {
+                    ComputerIdentityLine(statusText, 160.dp) { status ->
+                        OkouStatusBadge(
+                            text = status,
+                            dotColor = dotColor,
+                            style =
+                                MaterialTheme.typography.bodySmall.copy(
+                                    textAlign = TextAlign.Center,
+                                ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             content()
         }
     }
 }
 
 @Composable
-private fun ComputerIdentityHeader(
-    device: RemoteDeviceItem,
-    presence: RemoteDeviceHostPresence?,
-    dates: LocalActivityDates,
-    local: PhoneUiState?,
+private fun ComputerIdentityLine(
+    text: String?,
+    placeholderWidth: Dp,
+    content: @Composable (String) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val statusText =
-        if (local != null) stringResource(local.status.phoneLabel())
-        else remoteDeviceStatusLine(device, presence, dates)
-    val dotColor = local?.dotColor() ?: remoteDeviceStatusDotColor(device, presence)
-    // iOS `ComputerDetails`: the computer's mark, its name in Title 3 and its status, centred
-    // above the session actions.
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
-    ) {
-        ComputerPicture(device, ComputerDetailPictureWidth)
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
-        ) {
-            Text(
-                device.displayName,
-                style = okouTitle3(GeistFontFamily).copy(textAlign = TextAlign.Center),
-                modifier = Modifier.semantics { heading() },
-            )
-            if (statusText != null) {
-                OkouStatusBadge(
-                    text = statusText,
-                    dotColor = dotColor,
-                    style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center),
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
+    if (text != null) {
+        content(text)
+        return
+    }
+    // A blank line reserves the actual title or badge, including the status dot's height.
+    Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        content(" ")
+        OkouSkeletonBlock(Modifier.width(placeholderWidth).height(OkouControl.skeletonLine))
     }
 }
 
@@ -1432,22 +1451,7 @@ private fun ComputerRenameDialog(
 private fun ComputerDetailSkeleton(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.computers_loading)
     Box(modifier.semantics { contentDescription = label }) {
-        ComputerIdentityCard {
-            OkouSkeletonBlock(
-                Modifier.width(ComputerDetailPictureWidth).aspectRatio(COMPUTER_PICTURE_RATIO),
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
-            ) {
-                val measurer = rememberTextMeasurer()
-                ProvideTextStyle(okouTitle3(GeistFontFamily)) {
-                    OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(220.dp))
-                }
-                ProvideTextStyle(MaterialTheme.typography.bodySmall) {
-                    OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(160.dp))
-                }
-            }
+        ComputerIdentityCard(device = null, statusText = null, dotColor = Color.Transparent) {
             ComputerSessionSkeleton()
         }
     }
