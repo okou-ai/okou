@@ -828,15 +828,19 @@ export const openS3ObjectStream$ = command(
       signal.throwIfAborted();
       return null;
     }
-    // Passing the native R2 stream through unchanged preserves its known length.
-    if (object.Body instanceof ReadableStream) {
-      return object.Body;
-    }
     if (!isAsyncIterableByteStream(object.Body)) {
       closeS3Body(object.Body);
       throw new Error("S3 object body is not an async byte stream");
     }
-    return ReadableStream.from(object.Body);
+    const body: ReadableStream<Uint8Array> =
+      object.Body instanceof ReadableStream
+        ? object.Body
+        : ReadableStream.from(object.Body);
+    // Native R2 streams carry their length. Workers using the SDK need a
+    // fixed-length stream because fetch ignores an explicit Content-Length.
+    return "nativeR2" in object || typeof FixedLengthStream === "undefined"
+      ? body
+      : body.pipeThrough(new FixedLengthStream(source.byteLength), { signal });
   },
 );
 
