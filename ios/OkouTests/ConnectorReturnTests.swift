@@ -60,7 +60,10 @@ final class ConnectorReturnTests: XCTestCase {
       gate.open()
     }
     store.activate(action)
-    try await waitForBusinessResult(watching: store) { store.active?.browserURL != nil }
+    // The workspace graph publishes the attempt before its observable URL exists.
+    try await waitForBusinessResult(watching: store) { store.active != nil }
+    let flow = try XCTUnwrap(store.active)
+    try await waitForBusinessResult { flow.browserURL != nil }
     return store
   }
 
