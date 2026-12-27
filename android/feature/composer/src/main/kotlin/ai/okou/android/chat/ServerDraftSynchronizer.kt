@@ -78,6 +78,15 @@ internal class ServerDraftSynchronizer(
             else DraftSyncSession(isThread = true)
         }
 
+    // After process death the journal is the only evidence of a possible write.
+    // Capture it before opening edits can change the draft being compared.
+    fun restoreReplacements(journal: ComposerJournal) {
+        for ((key, draft) in journal.drafts) {
+            if (draft.replaceIfUnchanged)
+                session(key).pendingWrite(DraftSyncSession.Write.ReplaceIfUnchanged(draft))
+        }
+    }
+
     // Resolve ownership here, while the pending event and its draft session are in sync.
     fun listDraftFlags(
         journal: ComposerJournal,

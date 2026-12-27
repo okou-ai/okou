@@ -791,6 +791,57 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
         assertEquals("Local follow-up", write.plainText())
     }
 
+    @Test
+    fun rejectedSaveDoesNotClaimIdenticalInputFromAnotherDevice() = check { f ->
+        val (model, eventId) = rejectOriginal(f, "ABC")
+        f.api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            f.api.requests += request
+            MockResponse().setResponseCode(400)
+        }
+        model.edit(target, "C")
+        val failed = model.awaitSync(ComposerSync.Failed, durable = true)
+        assertTrue(checkNotNull(failed.draft(target)).needsSave)
+        assertEquals("ABC", f.serverText())
+
+        f.api.drafts[path] = JsonObject(plainDraftDocument("C") + ("sync" to syncSnapshot(5)))
+        f.persistNextSave(syncSnapshot(6))
+        model.open(target)
+        assertEquals("C\n\nC", model.awaitSync(durable = true).entry(target).text)
+        assertEquals("C\n\nC", f.acceptRetry(model, eventId).entry(target).text)
+        assertEquals("C\n\nC", f.serverText())
+    }
+
+    @Test
+    fun typingDuringReopenContinuesTheDraftSavedBeforeTheLostReceipt() = check { f ->
+        val (model, _) = rejectOriginal(f, "ABC")
+        val saved = syncSnapshot(5)
+        f.api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+            f.api.requests += request
+            f.api.drafts[path] = JsonObject(request.jsonBody() - "sent" + ("sync" to saved))
+            f.api.draftReadStatus = 400
+            MockResponse().setResponseCode(502)
+        }
+        model.edit(target, "C")
+        model.awaitSync(ComposerSync.Failed, durable = true)
+        f.reopen()
+
+        f.api.draftReadStatus = 200
+        f.persistNextSave(syncSnapshot(6))
+        val reading = RequestBarrier(timeoutSeconds = 15)
+        f.api.beforeDraftRead = { reading.hold() }
+        val reopened = f.open()
+        reading.run {
+            reading.await()
+            assertEquals("C", reopened.entry().text)
+            reopened.editDurable("CD")
+        }
+        assertEquals("CD", reopened.awaitSync(durable = true).entry(target).text)
+        assertEquals("CD", f.serverText())
+        val edit =
+            f.api.requests.single { it.method == "PUT" && it.requestUrl?.encodedPath == path }
+        assertEquals(saved, edit.jsonBody()["sync"])
+    }
+
     private suspend fun rejectAndRefresh(f: Fixture): Pair<ComposerModel, String> {
         val (model, eventId) = rejectOriginal(f)
         val sync = syncSnapshot(7, epoch = 2)
@@ -875,13 +926,6 @@ internal class ComposerDraftDeliveryTest : ComposerDraftRetryFixture() {
 }
 
 internal class ComposerDraftFollowUpTest : ComposerDraftRetryFixture() {
-    private fun Fixture.persistNextSave(saved: JsonElement) {
-        acceptSyncedDrafts(path) { body ->
-            api.drafts[path] = JsonObject(body - "sent" + ("sync" to saved))
-            saved
-        }
-    }
-
     private suspend fun Fixture.editDuringRetry(
         duringRefresh: Boolean,
         replacement: String,

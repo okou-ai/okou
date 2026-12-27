@@ -387,6 +387,7 @@ internal class ChatComposerOwner(
                 return@launch
             val restored =
                 (saved?.journal ?: ComposerJournal()).withServerDrafts().withoutProcessPending()
+            draftSynchronizer.restoreReplacements(restored)
             val firstInputs = store.takeFirstInputs(identity)
             val hydrated =
                 if (firstInputs.isEmpty()) restored

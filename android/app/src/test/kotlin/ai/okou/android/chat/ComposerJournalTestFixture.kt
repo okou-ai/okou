@@ -162,6 +162,13 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
 internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture() {
     protected val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
+    protected fun Fixture.persistNextSave(saved: JsonElement) {
+        acceptSyncedDrafts(path) { body ->
+            api.drafts[path] = JsonObject(body - "sent" + ("sync" to saved))
+            saved
+        }
+    }
+
     protected suspend fun Fixture.acceptRetry(
         model: ComposerModel,
         eventId: String,

@@ -78,13 +78,10 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             uncertainReplacements[it.revision] = it
         }
         if (!snapshot.follows(checkNotNull(sync))) return null
-        // After restart only the durable draft is available.
-        return uncertainReplacements.values
-            .ifEmpty { listOf(this) }
-            .lastOrNull {
-                it.attachments.all { file -> file.reference != null } &&
-                    it.draftDocument().matches(document)
-            }
+        return uncertainReplacements.values.lastOrNull {
+            it.attachments.all { file -> file.reference != null } &&
+                it.draftDocument().matches(document)
+        }
     }
 
     fun read(
