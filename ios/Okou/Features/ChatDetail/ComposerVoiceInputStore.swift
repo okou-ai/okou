@@ -379,7 +379,10 @@ final class ComposerVoiceInputStore {
       }
     }
   }
+}
 
+// Finishing, discarding and suspending an active recording.
+extension ComposerVoiceInputStore {
   private func insertUploadedRecording(
     _ fileID: String, session: VoiceDraftSession, id: UUID, composer: ComposerDraftStore,
     owner: UUID
@@ -420,9 +423,8 @@ final class ComposerVoiceInputStore {
     return true
   }
 
-  private func checkTranscriptionQuota(usingSavedRecording: Bool, owner: UUID) async throws -> Bool
-  {
-    if usingSavedRecording || quotaTask == nil {
+  private func checkTranscriptionQuota(refresh: Bool, owner: UUID) async throws -> Bool {
+    if refresh || quotaTask == nil {
       quotaTask?.cancel()
       quotaTask = checkQuota()
       quotaAllowed = false
@@ -475,7 +477,7 @@ final class ComposerVoiceInputStore {
       guard generation == owner, composer.canEditVoice, !snapshot.voiceOnly else { return }
       if !hasPreparedText {
         guard
-          try await checkTranscriptionQuota(usingSavedRecording: usingSavedRecording, owner: owner),
+          try await checkTranscriptionQuota(refresh: usingSavedRecording, owner: owner),
           generation == owner, composer.canEditVoice, !snapshot.voiceOnly
         else { return }
       }

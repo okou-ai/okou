@@ -186,6 +186,7 @@
   {"method":"POST","route":"/api/uploads/multipart/complete","body":{"id":"53000000-0000-4000-8000-000000000019","filename":"a","uploadId":"a","partCount":1}},
   {"method":"POST","route":"/api/uploads/prepare","body":{"filename":"a","contentType":"a","size":0}},
   {"method":"POST","route":"/api/uploads/prepare/private","body":{"filename":"a","contentType":"a","size":0}},
+  {"method":"PATCH","route":"/api/uploads/voice","body":{"recordingId":"53000000-0000-4000-8000-000000000019","offset":250,"packets":["+P/+"],"samples":80128}},
   {"method":"GET","route":"/api/user-model-preference"},
   {"method":"PUT","route":"/api/user-model-preference","body":{"selectedModel":"a","serviceTier":"priority"}},
   {"method":"GET","route":"/api/v2/models"},
