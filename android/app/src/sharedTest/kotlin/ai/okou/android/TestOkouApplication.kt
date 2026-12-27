@@ -455,7 +455,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
     var canCreateWorkspaceValue = false
-    var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
+    var membershipsAction: suspend (NativeSession) -> List<WorkspaceMembership> = { available }
     var pendingInvitationsList = emptyList<WorkspaceInvitation>()
     var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
         pendingInvitationsList
@@ -516,7 +516,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun canCreateWorkspace(expected: NativeSession): Boolean = canCreateWorkspaceValue
 
-    override suspend fun memberships(expected: NativeSession) = membershipsAction()
+    override suspend fun memberships(expected: NativeSession) = membershipsAction(expected)
 
     override suspend fun pendingInvitations(expected: NativeSession): List<WorkspaceInvitation> =
         pendingInvitationsAction(expected)
