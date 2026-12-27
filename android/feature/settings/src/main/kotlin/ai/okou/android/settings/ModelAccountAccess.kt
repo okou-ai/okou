@@ -77,8 +77,16 @@ internal class ModelAccountAccess(
     }
 
     // A realtime refresh can remove the target before its own disconnect or replacement returns.
-    private suspend fun confirmChange(write: suspend () -> Boolean): Boolean =
-        retryUnexecutedWrite(canWrite = authorized) {
+    private suspend fun confirmChange(
+        session: ModelAccountSession? = null,
+        write: suspend () -> Boolean,
+    ): Boolean =
+        retryUnexecutedWrite(
+            canWrite = authorized,
+            // Only interrupt backoff. An in-flight completion can still return a valid receipt.
+            awaitRetired = session?.let { it::awaitExpiry },
+        ) {
+            session?.checkActive()
             awaitingReceipt = true
             var confirmed = false
             try {
@@ -109,18 +117,23 @@ internal class ModelAccountAccess(
             var session: ModelAccountSession? = null
             try {
                 val created =
-                    retryUnexecutedWrite(canWrite = authorized) { service.start(provider, id) }
+                    retryUnexecutedWrite(canWrite = authorized) {
+                        service.start(provider, id, clock)
+                    }
                 session = created
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
                 val pending = start.copy(phase = LinkPhase.Waiting, session = created)
                 mutable.value = pending
-                val expiresAt = clock() + created.expiresIn * 1000
                 val completed =
-                    if (created.interval != null) {
-                        poll(created, expiresAt, created.interval * 1000)
-                    } else {
-                        awaitCode(pending, created, expiresAt)
+                    try {
+                        if (created.interval != null) {
+                            poll(created, created.interval * 1000)
+                        } else {
+                            awaitCode(pending, created)
+                        }
+                    } catch (_: ModelAccountSession.Expired) {
+                        false
                     }
                 currentCoroutineContext().ensureActive()
                 if (!authorized()) return@launch
@@ -145,13 +158,11 @@ internal class ModelAccountAccess(
 
     private suspend fun poll(
         session: ModelAccountSession,
-        expiresAt: Long,
         interval: Long,
     ): Boolean {
         while (authorized()) {
-            delay(minOf(interval, expiresAt - clock()))
-            if (!authorized() || clock() >= expiresAt) return false
-            if (confirmChange { service.poll(session) }) return true
+            delay(minOf(interval, session.remainingMillis))
+            if (confirmChange(session) { service.poll(session) }) return true
         }
         return false
     }
@@ -159,18 +170,17 @@ internal class ModelAccountAccess(
     private suspend fun awaitCode(
         pending: AccountPrompt.Link,
         session: ModelAccountSession,
-        expiresAt: Long,
     ): Boolean {
         val input = Channel<String>()
         codes = input
         try {
             while (authorized()) {
                 val code =
-                    withTimeoutOrNull(expiresAt - clock()) { input.receive() } ?: return false
-                if (!authorized() || clock() >= expiresAt) return false
+                    withTimeoutOrNull(session.remainingMillis) { input.receive() } ?: return false
+                if (!authorized() || session.remainingMillis <= 0) return false
                 mutable.value = pending.copy(phase = LinkPhase.Submitting)
                 try {
-                    return confirmChange {
+                    return confirmChange(session) {
                         service.submit(session, code)
                         true
                     }
