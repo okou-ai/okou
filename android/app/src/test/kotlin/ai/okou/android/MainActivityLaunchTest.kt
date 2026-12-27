@@ -154,13 +154,29 @@ class MainActivityLaunchTest {
             viewIntent("$host/native/connector-authorization?attemptId=$id&platform=android")
 
         val prod = appLink("https://app.okou.ai", upper)
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(prod))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(prod)?.attemptId)
+        val ticket = "a".repeat(43)
+        val link = extractConnectorAuthorizationReturn(viewIntent("${prod.data}#ticket=$ticket"))
+        assertEquals(validAttempt, link?.attemptId)
+        assertEquals(ticket, link?.ticket)
+        assertNull(
+            extractConnectorAuthorizationReturn(
+                viewIntent("${prod.data}#ticket=$ticket&ticket=$ticket"),
+            ),
+        )
+        assertNull(
+            extractConnectorAuthorizationReturn(
+                viewIntent(
+                    "ai.okou.android://connector-authorization/$validAttempt#ticket=$ticket",
+                ),
+            ),
+        )
         val stage = "https://staging-app.omby.ai"
         val staging = appLink(stage, validAttempt)
         val hosts = allowedConnectorReturnHosts(stage)
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(staging, hosts))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(staging, hosts)?.attemptId)
         val custom = viewIntent("ai.okou.android://connector-authorization/$upper")
-        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(custom))
+        assertEquals(validAttempt, extractConnectorAuthorizationReturn(custom)?.attemptId)
     }
 
     @Test
@@ -194,7 +210,7 @@ class MainActivityLaunchTest {
             ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
             val diagnostic = "Expected rejection for $intent"
-            assertNull(diagnostic, extractConnectorAuthorizationAttemptId(intent))
+            assertNull(diagnostic, extractConnectorAuthorizationReturn(intent)?.attemptId)
         }
     }
 

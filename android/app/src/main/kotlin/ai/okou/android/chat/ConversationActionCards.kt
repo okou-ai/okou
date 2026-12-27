@@ -404,8 +404,10 @@ private constructor(
         gmailTriggers?.onConversationReopened(id)
     }
 
-    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean =
-        connectors?.onAuthorizationReturn(attemptId) == true
+    internal fun onConnectorAuthorizationReturn(
+        attemptId: String,
+        ticket: String? = null,
+    ): Boolean = connectors?.onAuthorizationReturn(attemptId, ticket) == true
 
     internal fun dismissOverlays() {
         overlays.dismissOverlays()

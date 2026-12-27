@@ -3247,6 +3247,11 @@
     "authorizationWindow": {
       "description": "{{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
       "open": "{{connector}} खोलें",
+      "source": {
+        "agent": "एजेंट ने अनुरोध किया",
+        "cli": "CLI से अनुरोध किया गया",
+        "ios": "iOS ऐप से अनुरोध किया गया"
+      },
       "titleConnect": "{{connector}} से कनेक्ट करना जारी रखें",
       "titleReconnect": "{{connector}} से फिर से कनेक्ट करना जारी रखें"
     },
@@ -3274,6 +3279,9 @@
       "nativeConnectedAs": "{{username}} के रूप में कनेक्ट हो गया। Okou पर वापस जा रहे हैं…",
       "nativeConnectedDescription": "आपका खाता कनेक्ट हो गया है। Okou पर वापस जा रहे हैं…",
       "nativeErrorDescription": "{{error}} फिर से कोशिश करने के लिए Okou पर वापस जाएँ।",
+      "oauthConfirm": "तभी आगे बढ़ें जब आपने {{user}} के रूप में {{workspace}} के लिए इस कनेक्शन का अनुरोध किया हो।",
+      "oauthRecovery": "लिंक की समय सीमा खत्म हो सकती है। शुरू में इस्तेमाल किए गए खाते और वर्कस्पेस की जाँच करें।",
+      "oauthReturn": "कनेक्शन पूरा करने के लिए वह ऐप खोलें जहाँ से आपने शुरुआत की थी।",
       "success": "कनेक्टेड"
     },
     "card": {

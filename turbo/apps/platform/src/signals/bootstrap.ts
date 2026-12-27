@@ -100,7 +100,12 @@ import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-r
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
 import { setupConnectorRedirectingPage$ } from "./connectors-page/connector-redirecting-page-setup.ts";
-import { setupConnectorCallbackPage$ } from "./connectors-page/connector-callback-page-setup.ts";
+import { captureConnectorOAuth$ } from "./connectors-page/connector-oauth-continuation.ts";
+import { setupConnectorAuthorizationPage$ } from "./connectors-page/connector-authorization-page-setup.ts";
+import {
+  setupConnectorCallbackPage$,
+  setupConnectorOAuthReturnPage$,
+} from "./connectors-page/connector-callback-page-setup.ts";
 import { setupBankingConnectReturnPage$ } from "./banking-connect-return-page-setup.ts";
 import { setupEmailUnsubscribePage$ } from "./email-unsubscribe/email-unsubscribe-page-setup.ts";
 import { setupSignInTokenPage$ } from "./sign-in-token-setup.ts";
@@ -341,19 +346,32 @@ const ROUTE_CONFIG = [
     setup: setupBankingConnectReturnPage$,
   },
   {
+    path: ROUTES.connectorOAuthReturn,
+    setup: setupConnectorOAuthReturnPage$,
+    analytics: false,
+  },
+  {
+    path: ROUTES.connectorOAuthConfirm,
+    setup: setupConnectorAuthorizationPage$,
+    analytics: false,
+  },
+  {
     path: ROUTES.connectorCallbackResult,
     setup: setupConnectorCallbackPage$,
   },
   {
     path: ROUTES.larkOAuthCallback,
+    analytics: false,
     setup: setupFeishuOAuthCallbackPage$,
   },
   {
     path: ROUTES.feishuOAuthCallback,
+    analytics: false,
     setup: setupFeishuOAuthCallbackPage$,
   },
   {
     path: ROUTES.connectorCallback,
+    analytics: false,
     setup: setupConnectorCallbackPage$,
   },
   {
@@ -794,6 +812,7 @@ export const bootstrap$ = command(
         return set(refreshChatListLayout$, signal);
       },
     );
+    set(captureConnectorOAuth$);
     set(captureDiscordApprovalFragment$, signal);
     set(initBootstrapPhaseTiming$);
     set(captureInvitationRedirect$);

@@ -309,6 +309,9 @@ class ConnectorApiFixture(
     @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
     @Volatile var googleNativeCallbackReplyGate: CountDownLatch? = null
     val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
+    val oauthProofHashes = CopyOnWriteArrayList<String>()
+    val oauthReturnTickets = CopyOnWriteArrayList<String>()
+    @Volatile var denyBrowserReturn = false
     val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
     @Volatile private var latestOauthAttemptId = CONNECTOR_OAUTH_ATTEMPT
     @Volatile var failOauthCompletion = false
@@ -577,11 +580,7 @@ class ConnectorApiFixture(
                     }
                     if (request.method == "POST" && path == EXTERNAL_COMPLETE_PATH)
                         externalCodeReplyGate?.await()
-                    if (
-                        request.method == "GET" &&
-                            (path == "/api/connectors/gmail/callback" ||
-                                path == "/api/connectors/$CONNECTOR_CALENDAR/callback")
-                    ) {
+                    if (request.method == "POST" && path == "/api/connector-oauth/complete") {
                         googleNativeCallbackStarted?.countDown()
                         googleNativeCallbackReplyGate?.await()
                     }
@@ -1248,6 +1247,9 @@ class ConnectorApiFixture(
                 val reconnect = reconnectAccountId != null
                 val intent = if (reconnect) "reconnect" else "add"
                 val nativeAppAuthorization = requestBody.textOrNull("nativeAppAuthorization")
+                val binding = requestBody["completion"]?.jsonObject ?: return rejected(400)
+                if (binding.textOrNull("mode") != "native") return rejected(400)
+                oauthProofHashes += binding.textOrNull("proofHash") ?: return rejected(400)
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
                     requestBody.textOrNull("authMethod") != "oauth" ||
@@ -1306,20 +1308,39 @@ class ConnectorApiFixture(
                     }
                 }
             }
-            request.method == "GET" &&
-                (path == "/api/connectors/gmail/callback" ||
-                    path == "/api/connectors/$CONNECTOR_CALENDAR/callback") -> {
-                val slug = parts[2]
-                val code = url.queryParameter("code")
-                val state = url.queryParameter("state")
-                val responseMode = url.queryParameter("responseMode")
-                googleNativeCallbackRequests +=
-                    slug to mapOf("code" to code, "state" to state, "responseMode" to responseMode)
+            request.method == "POST" && path == "/api/connector-oauth/complete" -> {
+                val payload = body(request)
+                val proof = payload.textOrNull("proof") ?: return rejected(400)
                 if (
-                    responseMode != "json" ||
-                        state != CONNECTOR_GOOGLE_NATIVE_STATE ||
-                        code.isNullOrBlank()
+                    payload.textOrNull("attemptId") != latestOauthAttemptId ||
+                        !proof.matches(Regex("[A-Za-z0-9_-]{43}")) ||
+                        java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(proof.toByteArray())
+                            .toHexString() != oauthProofHashes.lastOrNull()
                 )
+                    return rejected(400)
+                val slug = oauthStartNativeAuthorizations.last().first
+                if (payload.textOrNull("kind") == "return") {
+                    oauthReturnTickets += payload.textOrNull("ticket") ?: return rejected(400)
+                    if (denyBrowserReturn) {
+                        return json {
+                            put("status", "error")
+                            put("message", "Connector authorization cancelled")
+                        }
+                    }
+                    if (slug == "strava") authorizeStrava() else authorizeGmail()
+                    return json {
+                        put("status", "success")
+                        put("username", "member@example.com")
+                    }
+                }
+                if (payload.textOrNull("kind") != "sdk") return rejected(400)
+                val query = payload["query"]?.jsonObject ?: return rejected(400)
+                val code = query.textOrNull("code")
+                val state = query.textOrNull("state")
+                googleNativeCallbackRequests +=
+                    slug to query.mapValues { it.value.jsonPrimitive.content }
+                if (state != CONNECTOR_GOOGLE_NATIVE_STATE || code.isNullOrBlank())
                     return rejected(400)
                 googleNativeCallbackErrorMessage?.let { message ->
                     return json {

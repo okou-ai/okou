@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
+      "source": {
+        "agent": "由智慧體發起",
+        "cli": "由 CLI 發起",
+        "ios": "由 iOS 應用程式發起"
+      },
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"
     },
@@ -3252,6 +3257,9 @@
       "nativeConnectedAs": "已連接為 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "帳號已連接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 後重試。",
+      "oauthConfirm": "僅當你以 {{user}} 的身分為工作區「{{workspace}}」發起此連線時，才繼續。",
+      "oauthRecovery": "連結可能已過期。請確認使用的是發起連線時的帳號和工作區。",
+      "oauthReturn": "請回到發起連線的 App 完成授權。",
       "success": "已連線"
     },
     "card": {

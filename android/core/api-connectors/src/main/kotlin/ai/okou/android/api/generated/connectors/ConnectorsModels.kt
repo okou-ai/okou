@@ -512,6 +512,7 @@ enum class ConnectorOAuthBindingRequestVariant1Mode {
 @Serializable
 data class ConnectorOAuthBindingRequestVariant1(
     val `mode`: ConnectorOAuthBindingRequestVariant1Mode,
+    val `confirmationId`: String? = null,
 ) : ConnectorOAuthBindingRequest
 
 @Serializable
@@ -2646,9 +2647,226 @@ object ConnectorAccountInspectionResultsItemSerializer :
     }
 }
 
+@Serializable(with = ConnectorAccountInspectionPendingAuthorizationTargetSerializer::class)
+sealed interface ConnectorAccountInspectionPendingAuthorizationTarget
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ConnectorAccountInspectionPendingAuthorizationTargetVariant1(
+    val `kind`: ConnectorAccountInspectionPendingAuthorizationTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ConnectorAccountInspectionPendingAuthorizationTarget
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ConnectorAccountInspectionPendingAuthorizationTargetVariant2(
+    val `kind`: ConnectorAccountInspectionPendingAuthorizationTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ConnectorAccountInspectionPendingAuthorizationTarget
+
+object ConnectorAccountInspectionPendingAuthorizationTargetSerializer :
+    KSerializer<ConnectorAccountInspectionPendingAuthorizationTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.ConnectorAccountInspectionPendingAuthorizationTarget",
+        )
+
+    override fun deserialize(
+        decoder: Decoder,
+    ): ConnectorAccountInspectionPendingAuthorizationTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorAccountInspectionPendingAuthorizationTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorAccountInspectionPendingAuthorizationTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorAccountInspectionPendingAuthorizationTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorAccountInspectionPendingAuthorizationTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorAccountInspectionPendingAuthorizationTargetVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown ConnectorAccountInspectionPendingAuthorizationTarget variant",
+                )
+        }
+    }
+
+    override fun serialize(
+        encoder: Encoder,
+        value: ConnectorAccountInspectionPendingAuthorizationTarget,
+    ) {
+        when (value) {
+            is ConnectorAccountInspectionPendingAuthorizationTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorAccountInspectionPendingAuthorizationTargetVariant1.serializer(),
+                    value,
+                )
+            is ConnectorAccountInspectionPendingAuthorizationTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorAccountInspectionPendingAuthorizationTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationSource {
+    @SerialName("ios") IOS,
+    @SerialName("cli") CLI,
+    @SerialName("agent") AGENT,
+}
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationFamily {
+    @SerialName("builtin") BUILTIN,
+    @SerialName("openid") OPENID,
+    @SerialName("automatic") AUTOMATIC,
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable(with = ConnectorAccountInspectionPendingAuthorizationAccountSerializer::class)
+sealed interface ConnectorAccountInspectionPendingAuthorizationAccount
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationAccountVariant1Intent {
+    @SerialName("add") ADD,
+}
+
+@Serializable
+data class ConnectorAccountInspectionPendingAuthorizationAccountVariant1(
+    val `intent`: ConnectorAccountInspectionPendingAuthorizationAccountVariant1Intent,
+    val `displayName`: String? = null,
+) : ConnectorAccountInspectionPendingAuthorizationAccount
+
+@Serializable
+enum class ConnectorAccountInspectionPendingAuthorizationAccountVariant2Intent {
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class ConnectorAccountInspectionPendingAuthorizationAccountVariant2(
+    val `intent`: ConnectorAccountInspectionPendingAuthorizationAccountVariant2Intent,
+    val `connectionId`: String,
+) : ConnectorAccountInspectionPendingAuthorizationAccount
+
+object ConnectorAccountInspectionPendingAuthorizationAccountSerializer :
+    KSerializer<ConnectorAccountInspectionPendingAuthorizationAccount> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.ConnectorAccountInspectionPendingAuthorizationAccount",
+        )
+
+    override fun deserialize(
+        decoder: Decoder,
+    ): ConnectorAccountInspectionPendingAuthorizationAccount {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorAccountInspectionPendingAuthorizationAccount",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorAccountInspectionPendingAuthorizationAccount",
+                )
+        val matches =
+            listOf(
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("add")
+                } == true,
+                (value["intent"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("reconnect")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorAccountInspectionPendingAuthorizationAccount variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorAccountInspectionPendingAuthorizationAccountVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorAccountInspectionPendingAuthorizationAccountVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown ConnectorAccountInspectionPendingAuthorizationAccount variant",
+                )
+        }
+    }
+
+    override fun serialize(
+        encoder: Encoder,
+        value: ConnectorAccountInspectionPendingAuthorizationAccount,
+    ) {
+        when (value) {
+            is ConnectorAccountInspectionPendingAuthorizationAccountVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorAccountInspectionPendingAuthorizationAccountVariant1.serializer(),
+                    value,
+                )
+            is ConnectorAccountInspectionPendingAuthorizationAccountVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorAccountInspectionPendingAuthorizationAccountVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class ConnectorAccountInspectionPendingAuthorization(
+    val `target`: ConnectorAccountInspectionPendingAuthorizationTarget,
+    val `connector`: String,
+    val `source`: ConnectorAccountInspectionPendingAuthorizationSource,
+    val `authMethod`: String,
+    val `family`: ConnectorAccountInspectionPendingAuthorizationFamily,
+    val `account`: ConnectorAccountInspectionPendingAuthorizationAccount,
+    val `scopes`: List<String>,
+)
+
 @Serializable
 data class ConnectorAccountInspection(
     val `results`: List<ConnectorAccountInspectionResultsItem>,
+    val `pendingAuthorization`: ConnectorAccountInspectionPendingAuthorization? = null,
 )
 
 @Serializable(with = ConnectorAccountInspectionRequestSelectionsItemTargetSerializer::class)
@@ -2754,6 +2972,7 @@ data class ConnectorAccountInspectionRequestSelectionsItem(
 
 @Serializable
 data class ConnectorAccountInspectionRequest(
+    val `oauthAttemptId`: String? = null,
     val `selections`: List<ConnectorAccountInspectionRequestSelectionsItem>,
 )
 
@@ -3290,6 +3509,94 @@ object ConnectorOauthCallbackSerializer : KSerializer<ConnectorOauthCallback> {
                 encoder.encodeSerializableValue(ConnectorOauthCallbackVariant1.serializer(), value)
             is ConnectorOauthCallbackVariant2 ->
                 encoder.encodeSerializableValue(ConnectorOauthCallbackVariant2.serializer(), value)
+        }
+    }
+}
+
+@Serializable(with = CompleteConnectorOauthRequestSerializer::class)
+sealed interface CompleteConnectorOauthRequest
+
+@Serializable
+enum class CompleteConnectorOauthRequestVariant1Kind {
+    @SerialName("return") RETURN,
+}
+
+@Serializable
+data class CompleteConnectorOauthRequestVariant1(
+    val `kind`: CompleteConnectorOauthRequestVariant1Kind,
+    val `attemptId`: String,
+    val `ticket`: String,
+    val `proof`: String? = null,
+) : CompleteConnectorOauthRequest
+
+@Serializable
+enum class CompleteConnectorOauthRequestVariant2Kind {
+    @SerialName("sdk") SDK,
+}
+
+@Serializable
+data class CompleteConnectorOauthRequestVariant2(
+    val `kind`: CompleteConnectorOauthRequestVariant2Kind,
+    val `attemptId`: String,
+    val `proof`: String,
+    val `query`: Map<String, String>,
+) : CompleteConnectorOauthRequest
+
+object CompleteConnectorOauthRequestSerializer : KSerializer<CompleteConnectorOauthRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.CompleteConnectorOauthRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): CompleteConnectorOauthRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CompleteConnectorOauthRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for CompleteConnectorOauthRequest")
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("return")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("sdk")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous CompleteConnectorOauthRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CompleteConnectorOauthRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CompleteConnectorOauthRequestVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown CompleteConnectorOauthRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CompleteConnectorOauthRequest) {
+        when (value) {
+            is CompleteConnectorOauthRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    CompleteConnectorOauthRequestVariant1.serializer(),
+                    value,
+                )
+            is CompleteConnectorOauthRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    CompleteConnectorOauthRequestVariant2.serializer(),
+                    value,
+                )
         }
     }
 }

@@ -125,22 +125,6 @@ export function customConnectorOAuthStartSql(args: CustomOAuthStart) {
   `;
 }
 
-export function customConnectorOAuthStartFromRow(
-  oauthState: { readonly id: string } | undefined,
-  account: ConnectorAccountMutationIntent,
-  expiresAt: Date,
-) {
-  if (!oauthState) {
-    throw new Error("Failed to create connector OAuth state");
-  }
-  return {
-    kind: "ready" as const,
-    oauthAttemptId: oauthState.id,
-    connectionId: account.intent === "add" ? oauthState.id : null,
-    expiresAt,
-  };
-}
-
 export interface CustomConnectorOAuthConnectionReadIdentity {
   readonly orgId: string;
   readonly userId: string;

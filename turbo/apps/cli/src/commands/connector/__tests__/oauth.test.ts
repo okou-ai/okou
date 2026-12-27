@@ -14,8 +14,7 @@ import { connectorOAuthCommand, connectorOAuthStartCommand } from "../oauth";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const SECRET = "oauth-secret-must-not-appear";
-const URL =
-  "https://provider.example/authorize?state=opaque&scope=read%20write";
+const URL = `https://app.okou.ai/connectors/oauth/confirm?attemptId=${ID}`;
 
 describe("connector oauth start", () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -82,6 +81,36 @@ describe("connector oauth start", () => {
       expect(output).not.toContain(SECRET);
     },
   );
+
+  it("prints the full Okou confirmation link and tracking ID in text mode", async () => {
+    server.use(
+      stubConnectorCatalog([
+        catalogStatusItem({
+          connectorSlug: "github",
+          authMethods: [authCodeMethod("oauth")],
+        }),
+      ]),
+      http.post(
+        "http://localhost:3000/api/connectors/github/oauth/start",
+        ({ request }) => {
+          expect(request.headers.get("x-client-type")).toBe("CLI");
+          return HttpResponse.json({
+            authorizationUrl: URL,
+            oauthAttemptId: ID,
+          });
+        },
+      ),
+    );
+    await connectorOAuthCommand.parseAsync([
+      "node",
+      "okou",
+      "start",
+      "github",
+      "--add",
+    ]);
+    expect(log.mock.calls.flat()).toContain(URL);
+    expect(log.mock.calls.flat()).toContain(`OAuth attempt ID: ${ID}`);
+  });
 
   it("prints the completed custom automatic account identity without credentials", async () => {
     const connector = customMcpConnector({

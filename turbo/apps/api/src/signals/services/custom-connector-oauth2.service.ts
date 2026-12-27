@@ -3,6 +3,7 @@ import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import {
+  connectorStartUrl,
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
 } from "./connector-native-return";
@@ -69,6 +70,7 @@ import { secrets } from "@okouai/db/schema/secret";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import {
+  connectorOAuthAccountIds,
   connectorOAuthStateExpiresAt,
   generateConnectorOAuthState,
 } from "../../lib/connector-oauth-state";
@@ -145,7 +147,6 @@ import {
 import { configuredOkouMcpOAuthClientMetadata } from "./mcp-oauth-client-metadata.service";
 import {
   automaticNoAuthPublicationSql,
-  customConnectorOAuthStartFromRow,
   customConnectorOAuthStartResultSchema,
   customConnectorOAuthStartSql,
   customConnectorOAuthConnectionReadPlan,
@@ -1061,7 +1062,7 @@ const persistCustomConnectorOAuthStart$ = command(
   ) {
     const db = set(writeDb$);
     const { connector, args, prepared } = context;
-    const expiresAt = connectorOAuthStateExpiresAt();
+    const expiresAt = connectorOAuthStateExpiresAt(args.completionBinding);
     const allowSiblings = !isIntegrationManagedCustomConnector(connector);
     const query = customConnectorOAuthStartSql({
       completionBinding: args.completionBinding,
@@ -1105,11 +1106,14 @@ const persistCustomConnectorOAuthStart$ = command(
     ) {
       return { kind: "sibling-disabled" as const };
     }
-    return customConnectorOAuthStartFromRow(
-      result.oauthStateId === null ? undefined : { id: result.oauthStateId },
-      args.account,
+    if (result.oauthStateId === null) {
+      throw new Error("Failed to create connector OAuth state");
+    }
+    return {
+      kind: "ready" as const,
+      oauthAttemptId: result.oauthStateId,
       expiresAt,
-    );
+    };
   },
 );
 
@@ -1372,8 +1376,16 @@ export const startCustomConnectorOAuth2$ = command(
     }
     return {
       result: "authorization" as const,
-      authorizationUrl: prepared.authorizationUrl,
-      connectionId: mutationStart.connectionId ?? undefined,
+      authorizationUrl: connectorStartUrl(
+        mutationStart.oauthAttemptId,
+        prepared.authorizationUrl,
+        args.completionBinding,
+      ),
+      connectionId: connectorOAuthAccountIds(
+        "custom",
+        args.account,
+        mutationStart.oauthAttemptId,
+      ).reservedId,
       oauthAttemptId: mutationStart.oauthAttemptId,
       nativeCallbackUrl: connectorHttpsCallbackUrl(
         prepared.state,
@@ -1418,6 +1430,7 @@ function mcpOAuthReauthorizationUnavailable(target: "account" | "connector") {
 }
 
 interface McpOAuthReauthorizationArgs {
+  readonly completionBinding?: ConnectorOAuthBinding;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -1514,6 +1527,7 @@ const startStaticMcpOAuthReauthorization$ = command(
       {
         connector,
         args: {
+          completionBinding: args.completionBinding,
           orgId: args.orgId,
           userId: args.userId,
           connectorId: args.connectorId,
@@ -1544,7 +1558,11 @@ const startStaticMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl,
+      authorizationUrl: connectorStartUrl(
+        persisted.oauthAttemptId,
+        authorizationUrl,
+        args.completionBinding,
+      ),
       expiresAt: persisted.expiresAt.toISOString(),
     };
   },
@@ -1640,6 +1658,7 @@ export const startCustomConnectorMcpOAuthReauthorization$ = command(
       {
         connector,
         args: {
+          completionBinding: args.completionBinding,
           orgId: args.orgId,
           userId: args.userId,
           connectorId: args.connectorId,
@@ -1665,7 +1684,11 @@ export const startCustomConnectorMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl: prepared.authorizationUrl,
+      authorizationUrl: connectorStartUrl(
+        persisted.oauthAttemptId,
+        prepared.authorizationUrl,
+        args.completionBinding,
+      ),
       expiresAt: persisted.expiresAt.toISOString(),
     };
   },

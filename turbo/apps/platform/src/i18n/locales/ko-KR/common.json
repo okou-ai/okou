@@ -3225,6 +3225,11 @@
     "authorizationWindow": {
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
+      "source": {
+        "agent": "에이전트가 요청함",
+        "cli": "CLI에서 요청함",
+        "ios": "iOS 앱에서 요청함"
+      },
       "titleConnect": "{{connector}} 연결 계속하기",
       "titleReconnect": "{{connector}} 다시 연결 계속하기"
     },
@@ -3252,6 +3257,9 @@
       "nativeConnectedAs": "{{username}} 계정으로 연결되었습니다. Okou로 돌아가는 중…",
       "nativeConnectedDescription": "계정이 연결되었습니다. Okou로 돌아가는 중…",
       "nativeErrorDescription": "{{error}} Okou로 돌아가 다시 시도하세요.",
+      "oauthConfirm": "{{user}} 계정으로 {{workspace}}에 이 연결을 요청한 경우에만 계속하세요.",
+      "oauthRecovery": "링크가 만료되었을 수 있습니다. 시작할 때 사용한 계정과 워크스페이스를 확인하세요.",
+      "oauthReturn": "연결을 시작한 앱을 열어 완료하세요.",
       "success": "연결됨"
     },
     "card": {

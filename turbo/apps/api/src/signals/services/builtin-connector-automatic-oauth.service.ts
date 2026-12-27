@@ -573,7 +573,7 @@ export const startBuiltinConnectorAutomatic$ = command(
         oauthRequestedScopes: authorization.requestedScope,
         oauthContext: JSON.stringify(context),
         accountMutation: args.account,
-        expiresAt: connectorOAuthStateExpiresAt(),
+        expiresAt: connectorOAuthStateExpiresAt(args.completionBinding),
       },
       signal,
     );

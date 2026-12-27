@@ -423,8 +423,14 @@ class SessionModel(
                     val consumed =
                         connectorAuthorizationReturns.consume(pending.id) ?: return@collect
                     val ready = mutable.value.ready ?: return@collect
-                    ready.entries.connectors?.onNativeAuthorizationReturn(consumed.attemptId)
-                    ready.actionCards?.onConnectorAuthorizationReturn(consumed.attemptId)
+                    ready.entries.connectors?.onNativeAuthorizationReturn(
+                        consumed.attemptId,
+                        consumed.ticket,
+                    )
+                    ready.actionCards?.onConnectorAuthorizationReturn(
+                        consumed.attemptId,
+                        consumed.ticket,
+                    )
                 }
             }
         }
