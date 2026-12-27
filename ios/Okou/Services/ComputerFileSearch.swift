@@ -15,6 +15,8 @@ struct ComputerFolderListing: Decodable, Sendable {
   let homePath: String
   let directories: [Directory]
   let truncated: Bool
+
+  var breadcrumbs: [String] { ProjectFolderPath.breadcrumbs(path, home: homePath) }
 }
 
 enum FolderReadError: Error { case invalidPath, denied, missing, access }
@@ -117,7 +119,7 @@ enum ComputerFileSearch {
 
   static func listing(from response: Data) throws -> ComputerFolderListing {
     let result = try JSONDecoder().decode(ComputerFolderListing.self, from: responseBody(response))
-    guard result.path.unicodeScalars.first == "/", result.directories.count <= 200 else {
+    guard ProjectFolderPath.isAbsolute(result.path), result.directories.count <= 200 else {
       throw ComputerConnectionFailure.disconnected
     }
     return result

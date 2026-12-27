@@ -133,10 +133,8 @@ class ProjectCreationEditor(
         revoked = false
         browser = null
         if (choice != null && field.normalizedName.isEmpty()) {
-            val name =
-                choice.path.substringAfterLast('/').take(ProjectNameLimit).dropLastWhile {
-                    it.isHighSurrogate()
-                }
+            val component = choice.path.projectFolderName() ?: return
+            val name = component.take(ProjectNameLimit).dropLastWhile(Char::isHighSurrogate)
             field.input.setTextAndPlaceCursorAtEnd(name)
             field.focusedSelection = field.input.selection
         }
@@ -197,10 +195,7 @@ class WorkspaceNamePresentation : ViewModel() {
         val editor = projectCreation
         val matches =
             editor != null &&
-                editor.fromThreadId == creation.fromThreadId &&
-                editor.folder?.connectionId == creation.connectionId &&
-                editor.folder?.path == creation.path &&
-                editor.field.normalizedName == creation.name
+                creation.matches(editor.field.normalizedName, editor.fromThreadId, editor.folder)
         val projectId =
             creation.id.takeIf { id ->
                 matches && chats.uiState.value.projects.any { it.id == id }

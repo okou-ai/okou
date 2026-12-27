@@ -148,7 +148,7 @@ struct ProjectFolderBrowser {
   var read: Read? {
     guard let editor else { return browse }
     if case .failed(let path?, _, _) = editor.attempt,
-      !path.utf8.elementsEqual(editor.address.utf8)
+      !ProjectFolderPath.equal(path, editor.address)
     {
       return nil
     }
@@ -219,7 +219,8 @@ struct ProjectFolderBrowser {
   mutating func complete(_ current: Request, with result: Result<ComputerFolderListing, Error>) {
     guard request == current else { return }
     switch result {
-    case .success(let value) where value.matches(current.path):
+    case .success(let value)
+    where ProjectFolderPath.matches(value.path, home: value.homePath, requested: current.path):
       browse = .loaded(value)
       editor = nil
     case .success:
@@ -231,44 +232,6 @@ struct ProjectFolderBrowser {
     }
     // Reveal the new listing or its retry row, keeping the text field mounted on edit errors.
     if !editing { listID = current.id }
-  }
-}
-
-extension ComputerFolderListing {
-  static func abbreviatedPath(_ path: String, home: String) -> String {
-    if path.utf8.elementsEqual(home.utf8) { return "~" }
-    if home == "/" { return "~" + path }
-    guard path.utf8.starts(with: (home + "/").utf8) else { return path }
-    return "~" + String(path.unicodeScalars.dropFirst(home.unicodeScalars.count))
-  }
-
-  // Some hosts trim the requested name and return a different directory.
-  fileprivate func matches(_ requested: String?) -> Bool {
-    guard let requested else { return true }
-    let address = requested.hasPrefix("~") ? Self.abbreviatedPath(path, home: homePath) : path
-    return requested.utf8.elementsEqual(address.utf8)
-      || (address != "/" && requested.utf8.elementsEqual((address + "/").utf8))
-  }
-
-  // A combining mark can join a slash into one Swift Character. Split at the slash scalar.
-  static func name(of path: String) -> String? {
-    path.unicodeScalars.split(separator: "/").last.map(String.init)
-  }
-
-  func isHome(_ path: String) -> Bool {
-    path.utf8.elementsEqual(homePath.utf8)
-  }
-
-  var breadcrumbs: [String] {
-    var current = path
-    var paths = [current]
-    while !isHome(current) && current != "/" {
-      let scalars = current.unicodeScalars
-      guard let slash = scalars.lastIndex(of: "/") else { break }
-      current = slash == scalars.startIndex ? "/" : String(scalars[..<slash])
-      paths.append(current)
-    }
-    return paths.reversed()
   }
 }
 
@@ -362,17 +325,16 @@ struct ProjectDirectoryPicker: View {
         ScrollView(.horizontal) {
           HStack(spacing: OkouSpace.xs) {
             ForEach(listing?.breadcrumbs ?? ["~"], id: \.self) { path in
-              let label =
-                listing?.isHome(path) == true ? "~" : ComputerFolderListing.name(of: path) ?? "/"
-              if path == listing?.path || listing == nil {
-                Text(verbatim: label)
-              } else {
+              let label = ProjectFolderPath.name(of: path, home: listing?.homePath) ?? "/"
+              if let listing, !ProjectFolderPath.equal(path, listing.path) {
                 Button {
                   browser.open(path)
                 } label: {
                   Text(verbatim: label).frame(minWidth: 44, minHeight: 44)
                 }
                 OkouIcon("chevron-right", size: OkouIconSize.accessory)
+              } else {
+                Text(verbatim: label)
               }
             }
           }
@@ -431,7 +393,7 @@ struct ProjectDirectoryPicker: View {
         .disabled(!canOpenAddress)
         .padding(OkouSpace.lg)
     } else if let listing = browser.listing {
-      let component = ComputerFolderListing.name(of: listing.path) ?? "/"
+      let component = ProjectFolderPath.name(of: listing.path) ?? "/"
       Button(computerText("Select “\(component)”")) {
         if let selection = browser.selection { choose(selection, listing.homePath) }
       }

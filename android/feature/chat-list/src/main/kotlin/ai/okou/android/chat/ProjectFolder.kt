@@ -6,16 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-internal val ProjectFolder.displayPath: String
-    get() = path.abbreviatingHome(home)
-
-private fun String.abbreviatingHome(home: String): String =
-    when {
-        this == home -> "~"
-        home == "/" -> "~$this"
-        startsWith("$home/") -> "~" + removePrefix(home)
-        else -> this
-    }
+// A computer rename or a new home abbreviation only changes the displayed choice.
+internal fun ProjectFolder?.matchesBinding(connectionId: String?, path: String?): Boolean =
+    this?.connectionId == connectionId && this?.path == path
 
 data class ProjectComputer(
     val connectionId: String,
@@ -54,19 +47,6 @@ sealed interface FolderRead {
         Missing,
     }
 }
-
-// Some hosts trim the requested name and return a different directory.
-private fun FolderRead.Listing.matches(requested: String?): Boolean {
-    if (requested == null) return true
-    val address = if (requested.startsWith('~')) path.abbreviatingHome(home) else path
-    return requested == address || (address != "/" && requested == "$address/")
-}
-
-internal fun String.validProjectPath(): Boolean =
-    startsWith('/') &&
-        hasAtMostCodePoints(1024) &&
-        this == trimJsWhitespace() &&
-        none { it == '\u0000' || it == '\r' || it == '\n' }
 
 /** One visit, isolated from the confirmed choice until Select. */
 internal class ProjectFolderBrowser(initial: ProjectFolder?) {

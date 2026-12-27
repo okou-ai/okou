@@ -1822,7 +1822,8 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         assertFalse(empty.copy(source = ChatListSource.Cache).isDeletedForDraft(CHAT_PROJECT))
         assertFalse(empty.copy(phase = Phase.Loading).isDeletedForDraft(CHAT_PROJECT))
         for (phase in listOf(CreatePhase.Creating, CreatePhase.Checking, CreatePhase.Unconfirmed)) {
-            val creating = ProjectCreation(CHAT_PROJECT, "Research", phase, null)
+            val request = CreateProjectRequest(CHAT_PROJECT, CHAT_PROJECT, "Research")
+            val creating = ProjectCreation(request, phase)
             assertFalse(empty.copy(creation = creating).isDeletedForDraft(CHAT_PROJECT))
         }
     }
@@ -1881,10 +1882,71 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     }
 
     @Test
-    fun aConfirmedFolderMustKeepItsExactPathAfterApiTrimming() {
-        assertFalse("/home/Atlas ".validProjectPath())
-        assertFalse("/home/Atlas\uFEFF".validProjectPath())
-        assertTrue("/home/Atlas /notes".validProjectPath())
+    fun onlyAbsolutePathsThatSurviveApiTrimmingCanBeBound() {
+        for (path in
+            listOf(
+                "",
+                "relative",
+                "~/Project",
+                "/x\n",
+                "/a\rb",
+                "/a\u0000b",
+                "/Atlas ",
+                "/Atlas\uFEFF",
+            )) {
+            assertFalse(path.validProjectPath())
+        }
+    }
+
+    @Test
+    fun folderAddressesKeepExactNamesAndStopAtHomeOrRoot() {
+        fun checkFolder(
+            home: String,
+            path: String,
+            address: String,
+            name: String?,
+            trail: List<String>,
+        ) {
+            val listing =
+                FolderRead.Listing(path, trail.dropLast(1).lastOrNull(), home, emptyList(), false)
+            val page = ProjectFolderBrowser.Page("host", "Studio", address)
+            page.complete(checkNotNull(page.request), listing)
+            val selected = checkNotNull(page.selection)
+            assertEquals(trail, selected.breadcrumbs)
+            assertEquals(address, ProjectFolder("host", selected.path, home, "Studio").displayPath)
+            assertEquals(name, selected.path.projectFolderName())
+        }
+        checkFolder("/", "/", "~", null, listOf("/"))
+        checkFolder("/", "/Atlas", "~/Atlas", "Atlas", listOf("/", "/Atlas"))
+        checkFolder("/home", "/home", "~", "home", listOf("/home"))
+        checkFolder(
+            "/home",
+            "/home2/Atlas",
+            "/home2/Atlas",
+            "Atlas",
+            listOf("/", "/home2", "/home2/Atlas"),
+        )
+        checkFolder(
+            "/",
+            "/Atlas /notes",
+            "~/Atlas /notes",
+            "notes",
+            listOf("/", "/Atlas ", "/Atlas /notes"),
+        )
+        val home = "/\u0301team\u0600"
+        val name = "\u0301Work"
+        checkFolder(home, "$home/$name", "~/$name", name, listOf(home, "$home/$name"))
+    }
+
+    @Test
+    fun aFolderReplyMustMatchTheRequestedSpelling() {
+        val listing = FolderRead.Listing("/home/é", "/home", "/home", emptyList(), false)
+        for (address in listOf("~/e\u0301", "~/é ", "~/é//")) {
+            val page = ProjectFolderBrowser.Page("host", "Studio", address)
+            page.complete(checkNotNull(page.request), listing)
+            assertNull(page.selection)
+            assertNull(page.read?.listing)
+        }
     }
 
     @Test
@@ -1908,7 +1970,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
             for (choice in
                 listOf(
                     folder,
-                    folder.copy(computerName = "Renamed"),
+                    folder.copy(home = "/new-home", computerName = "Renamed"),
                     folder.copy(path = "/b"),
                     folder.copy(path = "/b", connectionId = "second"),
                     null,

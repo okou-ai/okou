@@ -200,13 +200,10 @@ internal fun directoryPage(
                         listing != null ->
                             stringResource(
                                 R.string.project_folder_select,
-                                listing.path
-                                    .substringAfterLast('/')
-                                    .ifEmpty { "/" }
-                                    .let {
-                                        if (it.length <= 48) it
-                                        else it.take(47).dropLastWhile(Char::isHighSurrogate) + "…"
-                                    },
+                                (listing.path.projectFolderName() ?: "/").let {
+                                    if (it.length <= 48) it
+                                    else it.take(47).dropLastWhile(Char::isHighSurrogate) + "…"
+                                },
                             )
                         else -> null
                     },
@@ -290,7 +287,7 @@ internal fun directoryPage(
                             dividerInset = OkouListDefaults.DividerInsetWithLeading,
                         ) {
                             SettingsRow(
-                                title = child.substringAfterLast('/'),
+                                title = child.projectFolderName() ?: "/",
                                 leading = { SettingsIcon(UiR.drawable.okou_ic_folder) },
                                 enabled = enabled,
                                 onClick = { page.open(child) },
@@ -310,17 +307,7 @@ private fun FolderAddress(
     edit: () -> Unit,
     open: (String) -> Unit,
 ) {
-    val path = listing?.path ?: "~"
-    val home = listing?.home
-    val components =
-        remember(path, home) {
-            generateSequence(path) { current ->
-                    if (current == home || current == "/" || current == "~") null
-                    else current.substringBeforeLast('/').ifEmpty { "/" }
-                }
-                .toList()
-                .asReversed()
-        }
+    val components = remember(listing?.path, listing?.home) { listing?.breadcrumbs ?: listOf("~") }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -331,10 +318,8 @@ private fun FolderAddress(
         ) {
             components.forEachIndexed { index, component ->
                 if (index > 0) SettingsIcon(UiR.drawable.okou_ic_chevron_right)
-                val label =
-                    if (component == home) "~"
-                    else component.substringAfterLast('/').ifEmpty { "/" }
-                if (component == path) Text(label, Modifier.padding(horizontal = 8.dp))
+                val label = component.projectFolderName(listing?.home) ?: "/"
+                if (index == components.lastIndex) Text(label, Modifier.padding(horizontal = 8.dp))
                 else
                     OkouActionButton(
                         label,

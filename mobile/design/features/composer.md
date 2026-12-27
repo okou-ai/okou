@@ -384,8 +384,9 @@ deletion behavior.
     `The project will be created when you send your first message.`
     Confirm with `Use this name` or, with a folder, `Use this project`.
     Save the selection with the local draft. Reopening restores both fields,
-    and cancelling edits preserves the previous target. No project is
-    created before Send.
+    and cancelling edits preserves the previous target. Reselecting the
+    same connection and exact path after a computer rename or a change to its
+    home directory does not count as an edit. No project is created before Send.
   - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade
     + `8dp` downward tuck + `1.0 → 0.94` scale around bottom-start,
     RTL-mirrored, dropping interaction immediately; reversing over `200ms`

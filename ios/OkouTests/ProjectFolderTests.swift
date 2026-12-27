@@ -178,6 +178,44 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(draft.displayPath, sibling.path)
   }
 
+  func testFolderAddressesKeepExactNamesAndStopAtHomeOrRoot() throws {
+    func checkFolder(
+      _ home: String, _ path: String, _ address: String, _ name: String?, _ trail: [String]
+    ) throws {
+      let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: address)
+      var browser = ProjectFolderBrowser(target: target)
+      let listing = ComputerFolderListing(
+        path: path, parentPath: trail.dropLast().last, homePath: home, directories: [],
+        truncated: false)
+      browser.complete(try XCTUnwrap(browser.request), with: .success(listing))
+      let selected = try XCTUnwrap(browser.selection)
+      XCTAssertEqual(browser.listing?.breadcrumbs, trail)
+      var draft = ProjectCreationDraft()
+      draft.select(selected, on: "Studio", home: home)
+      XCTAssertEqual(draft.displayPath, address)
+      XCTAssertEqual(draft.name, name ?? "")
+    }
+    try checkFolder("/", "/", "~", nil, ["/"])
+    try checkFolder("/", "/Atlas", "~/Atlas", "Atlas", ["/", "/Atlas"])
+    try checkFolder("/home", "/home", "~", "home", ["/home"])
+    try checkFolder(
+      "/home", "/home2/Atlas", "/home2/Atlas", "Atlas", ["/", "/home2", "/home2/Atlas"])
+    try checkFolder(
+      "/", "/Atlas /notes", "~/Atlas /notes", "notes", ["/", "/Atlas ", "/Atlas /notes"])
+  }
+
+  func testAFolderReplyMustMatchTheRequestedSpelling() throws {
+    let listing = ComputerFolderListing(
+      path: "/home/é", parentPath: "/home", homePath: "/home", directories: [], truncated: false)
+    for address in ["~/e\u{301}", "~/é ", "~/é//"] {
+      let target = ProjectFolderTarget(connectionID: UUID(), name: "Studio", path: address)
+      var browser = ProjectFolderBrowser(target: target)
+      browser.complete(try XCTUnwrap(browser.request), with: .success(listing))
+      XCTAssertNil(browser.selection)
+      XCTAssertNil(browser.listing)
+    }
+  }
+
   func testFolderSeparatorsSurviveAdjacentCombiningCharacters() throws {
     let home = "/\u{301}team\u{600}"
     let name = "\u{301}Work"

@@ -1,4 +1,3 @@
-import ChatDomain
 import Foundation
 
 public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
@@ -52,16 +51,13 @@ public struct ChatProjectFolder: Sendable, Equatable {
   public let path: String
 
   public init?(connectionID: UUID, path: String) {
-    guard path.unicodeScalars.first == "/", path.unicodeScalars.count <= 1_024,
-      path.trimmingCharacters(in: .ecmaScriptWhitespace) == path,
-      !path.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
-    else { return nil }
+    guard ProjectFolderPath.canBind(path) else { return nil }
     self.connectionID = connectionID
     self.path = path
   }
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.connectionID == rhs.connectionID && lhs.path.utf8.elementsEqual(rhs.path.utf8)
+    lhs.connectionID == rhs.connectionID && ProjectFolderPath.equal(lhs.path, rhs.path)
   }
 }
 

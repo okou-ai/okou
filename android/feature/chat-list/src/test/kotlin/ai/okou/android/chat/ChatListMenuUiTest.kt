@@ -650,9 +650,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("This path can’t be used for a project. Choose another folder.").assertIsDisplayed()
     }
 
-    @Test
-    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
-        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
+    private fun studioWithAtlasFolder(): ProjectComputers {
         val computer =
             ProjectComputer(
                 "studio",
@@ -661,10 +659,41 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 false,
                 ai.okou.android.core.ui.R.drawable.okou_ic_computer,
             )
-        val computers =
-            ProjectComputers(listOf(computer), false, false, {}) { _, _ ->
-                FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
-            }
+        return ProjectComputers(listOf(computer), false, false, {}) { _, _ ->
+            FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+        }
+    }
+
+    @Test
+    fun reselectingTheSameFolderOnARenamedComputerDismissesWithoutDiscardingEdits() {
+        val folder = ProjectFolder("studio", "/home/Atlas", "/old-home", "Old name")
+        val editor =
+            ProjectCreationEditor(false, initialName = "Field notes", initialFolder = folder)
+        val computers = studioWithAtlasFolder()
+        var dismissed = false
+        compose.setOkouContent {
+            ProjectDestinationDialog(
+                editor,
+                computers,
+                selectedName = "Field notes",
+                selectedFolder = folder,
+                select = { _, _ -> fail("Cancel must not replace the saved target") },
+                dismiss = { dismissed = true },
+            )
+        }
+        text("/home/Atlas").assertIsDisplayed()
+        text("Studio").performClick()
+        text("Select “Atlas”").performClick()
+        text("~/Atlas").assertIsDisplayed()
+        text("Cancel").performClick()
+        text("Discard unsaved changes?").assertDoesNotExist()
+        onIdle { assertTrue(dismissed) }
+    }
+
+    @Test
+    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
+        val computers = studioWithAtlasFolder()
         var selected: Pair<String, ProjectFolder?>? = null
         compose.setOkouContent {
             ProjectDestinationDialog(

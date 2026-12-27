@@ -25,8 +25,8 @@ struct ProjectCreationDraft {
     computerName = computer
     revoked = false
     let path = choice.path
-    displayPath = ComputerFolderListing.abbreviatedPath(path, home: home)
-    guard trimmed.isEmpty, let component = ComputerFolderListing.name(of: path) else { return }
+    displayPath = ProjectFolderPath.abbreviated(path, home: home)
+    guard trimmed.isEmpty, let component = ProjectFolderPath.name(of: path) else { return }
     name = ""
     for character in component {
       if name.utf16.count + String(character).utf16.count > 120 { break }

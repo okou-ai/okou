@@ -59,7 +59,7 @@ fun ProjectDestinationDialog(
         computers = computers,
         draftOnly = true,
         changed =
-            editor.folder != selectedFolder ||
+            !editor.folder.matchesBinding(selectedFolder?.connectionId, selectedFolder?.path) ||
                 editor.field.input.text.toString() != selectedName.orEmpty(),
         create = { select(it, editor.folder) },
         dismiss = dismiss,
