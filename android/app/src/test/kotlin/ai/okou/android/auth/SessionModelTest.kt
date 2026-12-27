@@ -2051,6 +2051,60 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun signingOutWhileEntryWaitsForTheChatDoesNotSelectAgain() =
+        checkSignOutDuringChatLaunch(invitationsFirst = true)
+
+    @Test
+    fun signOutRejectionBeforeInvitationsReturnKeepsThePickerAndError() =
+        checkSignOutDuringChatLaunch(invitationsFirst = false)
+
+    private fun checkSignOutDuringChatLaunch(invitationsFirst: Boolean) {
+        val auth = noWorkspaceAuth()
+        auth.available = auth.available.filter { it.id == "org-b" }
+        val taps = NotificationTapInbox().apply { submit(notificationTap()) }
+        val activation = gate()
+        val select = auth.selectAction
+        val selections = mutableListOf<String>()
+        auth.selectAction = { session, id ->
+            selections += id
+            activation.await()
+            select(session, id)
+        }
+        val firstRead = gate()
+        val invitations = gate()
+        var attempts = 0
+        auth.pendingInvitationsAction = {
+            firstRead.await()
+            if (++attempts <= 3) throw httpError(503)
+            invitations.await()
+            emptyList()
+        }
+        val signOut = gate()
+        auth.signOutAction = { signOut.await() }
+        check(auth, notificationTaps = taps) { model, resources ->
+            step { model.foregroundChanged(true) }
+            assertEquals(listOf("org-b"), selections)
+            open(firstRead)
+            expectAfter(12_000) { assertEquals(4, attempts) }
+            assertTrue(model.state.entryReadFailed)
+            if (invitationsFirst) open(invitations)
+            step { model.signOut() }
+            assertTrue(model.state.signingOut)
+            assertNull(taps.pending.value)
+            assertEquals(listOf("org-b"), selections)
+            step { signOut.completeExceptionally(IllegalStateException("sign-out rejected")) }
+            if (!invitationsFirst) open(invitations)
+            open(activation)
+            model.assertPicker(auth.available, EntryFailure.SignOut)
+            assertEquals(listOf("org-b"), selections)
+            assertNull(model.notificationSwitchFailureId.value)
+            assertTrue(resources.isEmpty())
+            step { model.chooseWorkspace("org-b") }
+            assertEquals("org-b", model.readyWorkspaceId)
+        }
+    }
+
+    @Test
     fun aTapDuringMembershipRecoveryWaitsForTheRetryAndFailsOnlyOnce() {
         val auth = noWorkspaceAuth()
         auth.available = auth.available.filter { it.id == "org-b" }

@@ -870,7 +870,12 @@ class SessionModel(
             val canCreate = entry?.canCreateWorkspace ?: canCreateWorkspace(session)
             val resumeEntry = entry != null && externalSwitches.shouldResumeEntry()
             ensureCurrent()
-            if (resumeEntry && invitations.isEmpty()) {
+            // Signing out also releases the chat wait. Keep progress or rejection visible.
+            val state = mutable.value
+            val entryFeedback = state.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
+            if (
+                resumeEntry && invitations.isEmpty() && !state.signingOut && entryFeedback == null
+            ) {
                 if (memberships.size == 1) {
                     autoSelectInitialWorkspace(ticket, session, memberships, canCreate)
                     return
@@ -880,8 +885,6 @@ class SessionModel(
                     return
                 }
             }
-            val entryFeedback =
-                mutable.value.entryFailure?.takeIf { it == SessionEntryFailure.SignOut }
             publishSessionState(
                 SessionUiState(
                     ticket,

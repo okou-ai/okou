@@ -260,6 +260,9 @@ this device.
     the session remains active, return to the initiating page with inline error
     feedback. Keep any pending workspace access check running so Settings
     becomes usable when verification completes.
+  - Signing out during initial entry cancels the pending chat. While sign-out
+    is pending, skip automatic workspace selection and creation. If sign-out
+    fails, show the workspace choices and the error once the entry read finishes.
   - Inside the [native account profile](settings.md#account-and-security), the
     sign-in SDK handles its own sign-out, account switching, and deletion
     prompts. When the
