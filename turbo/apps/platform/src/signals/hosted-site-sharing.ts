@@ -64,6 +64,8 @@ function createSiteVisibilitySignals(
         fetchOptions: { cache: "no-store" },
       }),
       [200, 404],
+      undefined,
+      { showErrorToast: false },
     );
     return result.status === 200
       ? {

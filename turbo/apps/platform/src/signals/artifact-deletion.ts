@@ -103,6 +103,8 @@ function createArtifactDeletionDetails(
     }
     const { artifactId, sourceKind } = identity;
     const createClient = get(apiClient$);
+    // Ownership is a background capability check. A failure keeps Delete
+    // unavailable and must not interrupt another preview.
     let catalogId = artifactId;
     if (sourceKind === "reference") {
       const owner = await accept(
@@ -111,6 +113,8 @@ function createArtifactDeletionDetails(
           fetchOptions: { cache: "no-store" },
         }),
         [200, 401, 403, 404],
+        undefined,
+        { showErrorToast: false },
       );
 
       if (owner.status !== 200) {
@@ -127,6 +131,8 @@ function createArtifactDeletionDetails(
         fetchOptions: { cache: "no-store" },
       }),
       [200, 401, 403, 404],
+      undefined,
+      { showErrorToast: false },
     );
 
     return result.status === 200 && result.body.accessRole !== "editor"

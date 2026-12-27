@@ -113,6 +113,8 @@ async function loadShareDetails(
               fetchOptions: { cache: "no-store" },
             }),
             [200],
+            undefined,
+            { showErrorToast: false },
           )
         ).body
       : null);
@@ -151,6 +153,8 @@ async function loadShareDetails(
       fetchOptions: { cache: "no-store" },
     }),
     [200, 404],
+    undefined,
+    { showErrorToast: false },
   );
   if (result.status === 200) {
     return ownedShareDetails(
