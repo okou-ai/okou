@@ -1818,7 +1818,8 @@ class MailDraftModel(
         // The stream may already have ended while a conflicting row is still being checked.
         val rows = mutableBatchMemberReviews.value[id]
         if (rows != null) {
-            for (draftId in draftReads.keys.toList()) {
+            // A recheck deferred by a preflight has no reader until finishWrite.
+            for (draftId in draftReads.keys + activeWrites.keys) {
                 if (rows[draftId]?.rechecking != true) continue
                 updateBatchMemberReview(id, draftId) {
                     it.copy(rechecking = false, failed = true)

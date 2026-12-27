@@ -266,6 +266,38 @@ class MailBatchDetailFreshnessTest {
     }
 
     @Test
+    fun pausingWhileARecheckWaitsForDiscardPreflightLeavesTheRowRetryable() =
+        withDelayedSummary { release ->
+            val seen = mailDraft("Changed")
+            fixture[firstMailId] = seen
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            activateReviewing(firstMailId)
+            model.openDeleteConfirmation(firstMailId, seen)
+            val dialog = checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+            withHeldRead({
+                model.answerDeleteConfirmation(firstMailId, dialog, confirmed = true)
+            }) {
+                step { release.complete(Unit) }
+                model.selectBatchDraft(mailBatchId, null)
+                deactivate(firstMailId)
+                step { model.pauseBatch(mailBatchId) }
+            }
+
+            fixture.beforeBatch = { throw httpError(503) }
+            idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+            assertTrue(fixture.deletes.isEmpty())
+            assertTrue(row().failed)
+            assertFalse(row().canDelete)
+            assertEquals(seen.toReviewDraft(), row().summary)
+
+            fixture[firstMailId] = mailDraft("Refreshed")
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            activateReviewing(firstMailId)
+            assertEquals("Refreshed", row().summary?.subject)
+            assertTrue(row().canDelete)
+        }
+
+    @Test
     fun pauseRetiresRecheckAndResumeAcceptsFreshSummariesWithoutDetailReads() =
         withDelayedSummary { release ->
             val seen = visitDetail()
