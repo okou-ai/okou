@@ -75,13 +75,13 @@ internal class ExternalWorkspaceSwitches(
         current()?.takeIf { it.workspaceId == workspaceId && accepts(it, session, state.value) }
 
     inner class Activation(
-        val session: NativeSession,
+        private val signIn: NativeSession,
         val workspaceId: String,
     ) {
         // The collector can still be queued when a lookup or selection resumes.
         private fun current(live: NativeSession?): Request? {
-            if (!live.sameSignIn(session)) return null
-            return sources.firstNotNullOfOrNull { it.matching(session, workspaceId) }
+            if (!live.sameSignIn(signIn)) return null
+            return sources.firstNotNullOfOrNull { it.matching(signIn, workspaceId) }
         }
 
         fun isCurrent(live: NativeSession? = auth.value.session) = current(live) != null

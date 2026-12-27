@@ -2323,6 +2323,39 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
 
 class SessionChatDuringSelectionTest : SessionModelTestFixture() {
     @Test
+    fun chatForAnotherWorkspaceChecksMembershipWithTheSessionAfterPickerSelection() {
+        val auth = noWorkspaceAuth()
+        auth.setAccess(memberAccess())
+        val selection = gate()
+        val selections = auth.recordSelections(selection)
+        val memberships = gate()
+        val taps = NotificationTapInbox()
+        val tap = notificationTap()
+        check(auth, notificationTaps = taps) { model, _ ->
+            runCurrent()
+            assertEquals(Stage.ChooseWorkspace, model.stage)
+            auth.membershipsAction = { expected ->
+                // Clerk requires the active organization to match even within the same sign-in.
+                if (expected.workspaceId != auth.state.value.session?.workspaceId)
+                    throw ApiFailure.Unauthenticated()
+                memberships.await()
+                auth.available
+            }
+            step { model.chooseWorkspace("org-a") }
+            step { taps.submit(tap) }
+            assertEquals(listOf("org-a"), selections)
+            open(selection)
+            assertEquals("org-a", model.readyWorkspaceId)
+            assertEquals(tap, taps.pending.value)
+            open(memberships)
+            assertEquals(listOf("org-a", "org-b"), selections)
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals(tap, taps.pending.value)
+            assertNull(model.notificationSwitchFailureId.value)
+        }
+    }
+
+    @Test
     fun chatForTheWorkspaceBeingJoinedWaitsForThePickerSelection() {
         val auth = noWorkspaceAuth()
         val invitation = WorkspaceInvitation("invite-b", "org-b", "Workspace B", "org:member")

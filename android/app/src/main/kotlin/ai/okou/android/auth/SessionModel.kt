@@ -508,7 +508,9 @@ class SessionModel(
     }
 
     private suspend fun activateExternalWorkspace(activation: Activation): Boolean {
-        val session = activation.session
+        // A picker action may have changed the active workspace while this launch waited.
+        val session = authentication.state.value.session ?: return false
+        if (!activation.isCurrent(session)) return false
         val workspaceId = activation.workspaceId
         if (
             workspaceSwitchJob?.isActive == true || mutable.value.workspaceSwitch?.failed == false
