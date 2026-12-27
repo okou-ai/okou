@@ -2627,8 +2627,10 @@ class MailDraftModel(
         }
         val cached = mutable.value[id]?.draft
         val fresh =
-            cached?.takeIf { it.gmailReview == GmailReviewState.READY }
-                ?: permits.withPermit { service.get(id) }
+            cached?.takeIf {
+                it.gmailReview == GmailReviewState.READY &&
+                    (expected == null || it.toReviewDraft() == expected)
+            } ?: permits.withPermit { service.get(id) }
         currentCoroutineContext().ensureActive()
         val member = approvedBatchMember(batchId, id)
         if (
@@ -2728,9 +2730,11 @@ class MailDraftModel(
                     var allowPendingRefresh = true
                     try {
                         if (summary.gmailReview != null) {
+                            val expected = reviewed[id] ?: summary
                             val fresh =
                                 mutable.value[id]?.draft?.takeIf {
-                                    it.gmailReview == GmailReviewState.READY
+                                    it.gmailReview == GmailReviewState.READY &&
+                                        it.toReviewDraft() == expected
                                 } ?: permits.withPermit { service.get(id) }
                             currentCoroutineContext().ensureActive()
                             val currentMember = approvedBatchMember(batchId, id)
@@ -2741,7 +2745,7 @@ class MailDraftModel(
                             } else if (currentMember == null || !currentMember.isAvailable) {
                                 write.receipt = BatchOutcome.Skipped
                             } else if (
-                                fresh.toReviewDraft() != (reviewed[id] ?: summary) ||
+                                fresh.toReviewDraft() != expected ||
                                     fresh.gmailReview != GmailReviewState.READY ||
                                     effectiveStatus != MailDraftStatus.DRAFT ||
                                     !Entry(fresh).canDelete

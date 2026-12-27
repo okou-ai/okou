@@ -832,6 +832,52 @@ class MailDraftApprovalTest {
             }
         }
     }
+
+    @Test
+    fun pausedOlderReadyDetailCannotRevertNewerBatchSummaryOnSendOrTrash() {
+        for (write in listOf(MailDraftModel.Write.Send, MailDraftModel.Write.Delete)) {
+            mailTest {
+                val older =
+                    mailDraft("Old")
+                        .copy(gmailMessageId = "rev-1", gmailReview = GmailReviewState.READY)
+                val newer =
+                    mailDraft("New")
+                        .copy(gmailMessageId = "rev-2", gmailReview = GmailReviewState.READY)
+                fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+                fixture[firstMailId] = older
+                fixture.onReviewed = { id, messageId, answer ->
+                    assertEquals("rev-2", messageId)
+                    if (answer == null) gmailPrompt(id)
+                    else {
+                        val trashed =
+                            newer.copy(
+                                status = Status.DELETED,
+                                gmailReview = GmailReviewState.TRASHED,
+                                detailAvailable = false,
+                            )
+                        fixture[id] = trashed
+                        GmailSendResult.Updated(trashed)
+                    }
+                }
+                activateReviewing(firstMailId)
+                idle { model.pauseDrafts(listOf(firstMailId)) }
+                fixture[firstMailId] = newer
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                idle { selectAndConfirmBatch(write, firstMailId) }
+                val row = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+                assertEquals("New", row.summary?.subject)
+                if (write == MailDraftModel.Write.Delete) {
+                    val prompt = model.gmailReviews.value.getValue(firstMailId)
+                    idle { model.chooseGmail(prompt, prompt.approval.allow) }
+                    assertEquals(Status.DELETED, fixture[firstMailId].status)
+                } else {
+                    assertEquals(MailError.ReviewChanged, row.error)
+                    assertEquals(newer, entryOf(firstMailId).draft)
+                    assertTrue(fixture.reviewActions.isEmpty())
+                }
+            }
+        }
+    }
 }
 
 class MailDraftReadbackTest {
