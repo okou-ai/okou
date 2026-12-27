@@ -706,6 +706,57 @@ test("A voice message counts down its last minute in place of the clock", async 
   expect(within(tray).queryByText(/^\d+:\d{2}$/u)).toBeNull();
 });
 
+test("voice-only recording attaches with the shortcut and offers only audio after an upload failure", async () => {
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("Ready to attach audio."),
+  });
+  context.mocks.browser.voiceInput({ rms: 0.2 });
+  const transcriptions: string[] = [];
+  context.mocks.http.post(
+    "*" + voiceIoTranscribeContract.segment.path,
+    ({ request }) => {
+      transcriptions.push(request.url);
+      return HttpResponse.json({ transcript: "Unexpected", language: "en" });
+    },
+  );
+  const uploads: string[] = [];
+  context.mocks.http.post(
+    "*" + uploadsContract.preparePrivate.path,
+    ({ request }) => {
+      uploads.push(request.url);
+      return new HttpResponse(null, { status: 500 });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
+  });
+  await screen.findByText("Ready to attach audio.");
+  click(await findEnabledButton("Voice input"));
+  await expect(findEnabledButton("Attach audio")).resolves.toHaveAttribute(
+    "aria-keyshortcuts",
+    "Meta+Shift+E Control+Shift+E",
+  );
+  expect(queryAction("button", "Transcribe")).toBeNull();
+  fireEvent.keyDown(document, {
+    key: "E",
+    code: "KeyE",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  await screen.findByText("Your recording is saved.");
+  expect(uploads).toHaveLength(1);
+  expect(queryAction("button", "Transcribe")).toBeNull();
+  click(await findEnabledButton("Attach audio"));
+  await waitFor(() => {
+    expect(uploads).toHaveLength(2);
+  });
+  click(await findEnabledButton("Remove voice draft"));
+  await findEnabledButton("Voice input");
+  expect(transcriptions).toHaveLength(0);
+});
+
 test("voice-draft-audio-017 keeps Transcribe enabled on the recovery tray after an Attach audio upload failure", async () => {
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Ready for upload recovery."),

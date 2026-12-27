@@ -265,6 +265,7 @@ private fun DictationSample() {
             onDiscard = {},
             onSend = {},
             onText = {},
+            onSaveDraft = {},
         )
     }
     CatalogSampleLabel("Becoming text")
@@ -274,6 +275,7 @@ private fun DictationSample() {
             onDiscard = {},
             onSend = {},
             onText = {},
+            onSaveDraft = {},
         )
     }
 }

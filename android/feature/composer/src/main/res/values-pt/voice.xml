@@ -20,6 +20,7 @@
     <string name="voice_release_draft">Solte para salvar o rascunho</string>
     <string name="voice_release_send">Solte para enviar</string>
     <string name="voice_release_text">Solte para transcrever</string>
+    <string name="voice_save_draft">Salvar rascunho</string>
     <string name="voice_send_recording">Enviar gravação</string>
     <string name="voice_text">Em texto</string>
     <string name="voice_time">%1$02d / %2$d s</string>

@@ -449,6 +449,7 @@ internal fun SessionRoot(
                                     htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                                     chatFormsEnabled = switches?.chatForms == true,
                                     mediaGalleryEnabled = switches?.chatMediaGallery == true,
+                                    composerVoiceOnly = switches?.composerVoiceOnly == true,
                                     actionOrgId = identity.workspaceId,
                                     actionUserId = identity.userId,
                                     workspaceName = ready?.organization?.name ?: workspace?.name,

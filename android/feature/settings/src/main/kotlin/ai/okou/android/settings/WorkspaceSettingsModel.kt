@@ -88,6 +88,7 @@ data class ConversationSwitches(
     val googleAi: Boolean = false,
     val chatForms: Boolean = false,
     val chatMediaGallery: Boolean = false,
+    val composerVoiceOnly: Boolean = false,
 )
 
 private val conversationSwitchKeys =
@@ -98,6 +99,7 @@ private val conversationSwitchKeys =
         "_geminiAntigravity",
         "chatForms",
         "chatMediaGallery",
+        "composerVoiceOnly",
     )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -108,6 +110,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         googleAi = "_geminiAntigravity" in enabled,
         chatForms = "chatForms" in enabled,
         chatMediaGallery = "chatMediaGallery" in enabled,
+        composerVoiceOnly = "composerVoiceOnly" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -467,6 +470,8 @@ class WorkspaceSettingsModel(
                                 chatForms = switches["chatForms"] ?: base.chatForms,
                                 chatMediaGallery =
                                     switches["chatMediaGallery"] ?: base.chatMediaGallery,
+                                composerVoiceOnly =
+                                    switches["composerVoiceOnly"] ?: base.composerVoiceOnly,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect

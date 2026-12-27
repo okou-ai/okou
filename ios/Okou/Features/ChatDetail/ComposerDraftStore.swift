@@ -223,6 +223,7 @@ final class ComposerDraftStore {
     storage: ChatDraftStorage? = nil, localDraft: LocalRead? = nil,
     voiceStorage: VoiceDraftStorage? = nil,
     allowsVoiceMessages: Bool = true,
+    featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     voiceCapture: (any VoiceAudioCapture)? = nil,
     syncSleep: @escaping @Sendable (Duration) async throws -> Void = {
@@ -248,7 +249,8 @@ final class ComposerDraftStore {
       ComposerVoiceInputStore(
         client: commands.voiceInput, storage: $0,
         capture: voiceCapture ?? NativeVoiceAudioCapture(), store: store,
-        allowsVoiceMessages: allowsVoiceMessages, didRequireUpgrade: didFail)
+        allowsVoiceMessages: allowsVoiceMessages, featureSwitches: featureSwitches,
+        didRequireUpgrade: didFail)
     }
     self.voice = voice
     let attachments = AttachmentDraftStore(commands: commands, store: store, didFail: didFail)

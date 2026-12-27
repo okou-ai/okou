@@ -363,7 +363,7 @@ private struct ChatComposerContent: View {
           .disabled(needsUpgrade)
           .frame(width: actionSize, height: actionSize)
       }
-      if let voice = draftState.voice {
+      if current.showsMicrophone, let voice = draftState.voice {
         voiceInput(voice)
       }
       ChatComposerPrimaryAction(
@@ -565,7 +565,7 @@ extension ChatComposerContent {
       let hidesEditor = voiceActive && !expandsInput
       OkouComposerSurface(
         isExpanded: expandsInput,
-        compactTrailingCount: draftState.voice == nil ? 1 : 2,
+        compactTrailingCount: current.showsMicrophone ? 2 : 1,
         showsBottomBar: voiceActive
       ) {
         textInput(id: inputID, followup: followup)

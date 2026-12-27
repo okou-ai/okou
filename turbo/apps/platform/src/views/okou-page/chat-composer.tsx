@@ -1,6 +1,9 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  composerVoiceOnly$,
+  featureSwitches$,
+} from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -2408,37 +2411,42 @@ function VoiceDraftActionButtons({
   onText: () => void;
 }) {
   const { t } = useTranslation();
+  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLabel = t(($) => {
     return $.chat.voice.voiceOption;
   });
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        <TooltipHint
-          role="tooltip"
-          side="top"
-          render={
-            // A compact composer cannot hold both labelled actions beside the
-            // clock, so Attach audio keeps its glyph and the label returns
-            // once the composer is wide.
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-              aria-label={voiceLabel}
-              disabled={voiceDisabled}
-              onClick={onVoice}
-            >
-              <AudioLines size={14} aria-hidden="true" />
-              <span className="hidden composer-wide:inline">{voiceLabel}</span>
-            </Button>
-          }
-        >
-          {t(($) => {
-            return $.chat.voice.insertVoiceRecording;
-          })}
-        </TooltipHint>
+        {!voiceOnly && (
+          <TooltipHint
+            role="tooltip"
+            side="top"
+            render={
+              // A compact composer cannot hold both labelled actions beside the
+              // clock, so Attach audio keeps its glyph and the label returns
+              // once the composer is wide.
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
+                aria-label={voiceLabel}
+                disabled={voiceDisabled}
+                onClick={onVoice}
+              >
+                <AudioLines size={14} aria-hidden="true" />
+                <span className="hidden composer-wide:inline">
+                  {voiceLabel}
+                </span>
+              </Button>
+            }
+          >
+            {t(($) => {
+              return $.chat.voice.insertVoiceRecording;
+            })}
+          </TooltipHint>
+        )}
         <TooltipHint
           role="tooltip"
           side="top"
@@ -2448,21 +2456,34 @@ function VoiceDraftActionButtons({
               type="button"
               variant="default"
               size="sm"
-              className="shrink-0"
+              className={cn(
+                "shrink-0",
+                voiceOnly &&
+                  "gap-1.5 bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/80",
+              )}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={textDisabled}
-              onClick={onText}
+              disabled={voiceOnly ? voiceDisabled : textDisabled}
+              onClick={voiceOnly ? onVoice : onText}
             >
-              {t(($) => {
-                return $.chat.voice.textOption;
-              })}
+              {voiceOnly ? (
+                <>
+                  <AudioLines size={14} aria-hidden="true" />
+                  {voiceLabel}
+                </>
+              ) : (
+                t(($) => {
+                  return $.chat.voice.textOption;
+                })
+              )}
             </Button>
           }
         >
           <span>
             {t(($) => {
-              return $.chat.voice.transcribeToText;
+              return voiceOnly
+                ? $.chat.voice.insertVoiceRecording
+                : $.chat.voice.transcribeToText;
             })}
           </span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">

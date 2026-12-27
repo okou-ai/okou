@@ -93,6 +93,17 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("keeps voice-only recording opt-in for all workspaces", () => {
+    const key = FeatureSwitchKey.ComposerVoiceOnly;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
+      expect(getAllFeatureStates({ orgId })[key]).toBe(false);
+      expect(
+        getAllFeatureStates({ orgId, overrides: { [key]: true } })[key],
+      ).toBe(true);
+    }
+  });
+
   it("keeps image preview modes off by default for other users, including staff", () => {
     const key = FeatureSwitchKey.ImagePreviewMode;
     for (const identity of [

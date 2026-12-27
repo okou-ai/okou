@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
@@ -47,14 +48,14 @@ data class VoiceTray(
     val lastSampleNanos: Long = 0L,
     /** The recording may go out as a voice message, rather than only become text. */
     val canSend: Boolean = false,
+    val canTranscribe: Boolean = true,
     val live: Boolean = true,
 )
 
 /**
  * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
- * where `+` was, the live waveform fills the middle, and the two ways to keep the recording close
- * the row: an amber send and a bordered check that turns it into text. While the recording is
- * transcribed or sent, a spinner and its caption stand in the same places.
+ * where `+` was and the waveform fills the middle. If neither sending nor dictation is available,
+ * the user can still keep the recording as a draft.
  */
 @Composable
 fun ComposerVoiceTray(
@@ -62,6 +63,7 @@ fun ComposerVoiceTray(
     onDiscard: () -> Unit,
     onSend: () -> Unit,
     onText: () -> Unit,
+    onSaveDraft: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -119,13 +121,21 @@ fun ComposerVoiceTray(
                     }
                 }
             }
-            ComposerBorderedButton(
-                UiR.drawable.okou_ic_check,
-                stringResource(R.string.voice_transcribe),
-                onText,
-                Modifier.testTag("finish-voice-input"),
-                enabled = enabled,
-            )
+            if (tray.canTranscribe) {
+                ComposerBorderedButton(
+                    UiR.drawable.okou_ic_check,
+                    stringResource(R.string.voice_transcribe),
+                    onText,
+                    Modifier.testTag("finish-voice-input"),
+                    enabled = enabled,
+                )
+            } else if (!tray.canSend) {
+                OkouActionButton(
+                    label = stringResource(R.string.voice_save_draft),
+                    onClick = onSaveDraft,
+                    enabled = enabled,
+                )
+            }
         } else {
             OkouCircularProgressIndicator(
                 Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},

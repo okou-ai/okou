@@ -1,4 +1,5 @@
 import AVFoundation
+import CCState
 import CCStateSwiftUI
 import ChatData
 import ChatDataTestSupport
@@ -172,7 +173,7 @@ final class VoiceComposerFixture: Sendable {
 
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
-    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false,
+    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false, voiceOnly: Bool = false,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
   )
     -> ComposerDraftStore
@@ -188,6 +189,11 @@ final class VoiceComposerFixture: Sendable {
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
       storage: storage, allowsVoiceMessages: allowsVoiceMessages,
+      featureSwitches: Computed { _ in
+        WorkspaceFeatureSwitches.Confirmed(
+          switches: SidebarFeatureSwitches(enabled: voiceOnly ? ["composerVoiceOnly"] : []),
+          revision: 1)
+      },
       didFail: didFail, voiceCapture: capture)
   }
 }
