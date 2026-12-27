@@ -10,7 +10,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -20,6 +19,7 @@ import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsRowPlaceholder
 import ai.okou.android.SettingsSection
+import ai.okou.android.SettingsSwitchRowPlaceholder
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
@@ -65,7 +65,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -692,13 +691,6 @@ internal fun SettingsSwitchGroupPlaceholder(leading: Boolean) {
             }
             SettingsSwitchRowPlaceholder(leading = leading)
         }
-    }
-}
-
-@Composable
-internal fun SettingsSwitchRowPlaceholder(modifier: Modifier = Modifier, leading: Boolean) {
-    SettingsRowPlaceholder(modifier, leading) {
-        OkouSkeletonBlock(Modifier.size(width = 52.dp, height = 32.dp), cornerRadius = 16.dp)
     }
 }
 

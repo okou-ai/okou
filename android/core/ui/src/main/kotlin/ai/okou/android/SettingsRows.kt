@@ -13,6 +13,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowValue
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.designsystem.components.listsandrows.OkouToggleRow
+import ai.okou.android.designsystem.components.listsandrows.OkouToggleRowLayout
 import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
 import ai.okou.android.designsystem.components.listsandrows.okouRowClickable
 import ai.okou.android.designsystem.components.listsandrows.okouRowSelectable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +71,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -117,6 +120,12 @@ internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit)
     CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
 }
 
+private val PlaceholderIcon: @Composable () -> Unit = {
+    OkouRowLeading {
+        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
+    }
+}
+
 /** Keep the value beside or below the supporting line just as [SettingsRow] does. */
 @Composable
 fun SettingsRowPlaceholder(
@@ -128,14 +137,7 @@ fun SettingsRowPlaceholder(
     val stacked = value != null && settingsDetailsStacked()
     OkouListItem(
         modifier = modifier.fillMaxWidth(),
-        leadingContent =
-            if (leading) {
-                {
-                    OkouRowLeading {
-                        OkouSkeletonBlock(Modifier.size(okouLeadingSize(OkouIconSize.standard)))
-                    }
-                }
-            } else null,
+        leadingContent = PlaceholderIcon.takeIf { leading },
         supportingContent = {
             Column {
                 OkouSkeletonLine(
@@ -387,6 +389,23 @@ fun SettingsSwitchRow(
         leading = leading,
         detail = supportingText,
     )
+}
+
+/** Reserve one line in each of the actual switch row's text styles, without a toggle action. */
+@Composable
+fun SettingsSwitchRowPlaceholder(modifier: Modifier = Modifier, leading: Boolean) {
+    val measurer = rememberTextMeasurer()
+    OkouToggleRowLayout(
+        modifier = modifier.fillMaxWidth(),
+        leading = PlaceholderIcon.takeIf { leading },
+        enabled = false,
+        detail = { OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(164.dp)) },
+        toggle = {
+            OkouSkeletonBlock(Modifier.fillMaxWidth().height(32.dp), cornerRadius = 16.dp)
+        },
+    ) {
+        OkouMeasuredSkeletonLine(1f, measurer, Modifier.width(112.dp))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

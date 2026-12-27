@@ -95,6 +95,54 @@ class SharedSheetAndRowTest : CoreUiActivityFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h892dp-mdpi", fontScale = 2f)
+    fun switchRowsKeepTheirBoundsWhenShortLabelsArriveWithAndWithoutIcons() {
+        val loading = mutableStateOf(true)
+        compose.setOkouContent {
+            Column {
+                for (leading in listOf(false, true)) {
+                    SettingsGroup {
+                        repeat(3) { index ->
+                            if (index > 0) {
+                                SettingsDivider(
+                                    startInset =
+                                        if (leading) OkouListDefaults.DividerInsetWithLeading
+                                        else OkouListDefaults.DividerInset,
+                                )
+                            }
+                            val row = Modifier.testTag("switch-row")
+                            if (loading.value) {
+                                SettingsSwitchRowPlaceholder(row, leading)
+                            } else {
+                                SettingsSwitchRow(
+                                    title = "Web",
+                                    leading =
+                                        if (leading) ({ SettingsIcon(R.drawable.okou_ic_check) })
+                                        else null,
+                                    supportingText = "Search",
+                                    checked = true,
+                                    onCheckedChange = {},
+                                    modifier = row,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun bounds() =
+            compose.onAllNodesWithTag("switch-row", useUnmergedTree = true).let { rows ->
+                rows.assertCountEquals(6)
+                List(6) { rows[it].assertIsDisplayed().bounds() }
+            }
+        compose.onAllNodes(isToggleable() or hasClickAction()).assertCountEquals(0)
+        val before = bounds()
+        compose.runOnIdle { loading.value = false }
+        compose.onAllNodes(isToggleable() and isEnabled()).assertCountEquals(6)
+        assertEquals(before, bounds())
+    }
+
+    @Test
     fun placeholderValueFollowsTheLoadedRowsEdgeAtSmallWidthsAndLargeText() {
         val width = mutableStateOf(380.dp)
         val scale = mutableFloatStateOf(1f)

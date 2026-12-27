@@ -89,8 +89,9 @@ with destructive `Sign out` last.
     under reduced motion). Keep the license search field and the feature
     switch search and maintainer controls in place and disabled until data
     is available, including on a failed first read. Reserve the first feature
-    switch section heading with the same spacing as a loaded section. Show icon and
-    switch slots for data tools and total, bar and breakdown slots for
+    switch section heading with the same spacing as a loaded section. Match
+    each switch row with a title line, a description line and a switch slot.
+    Include the leading icon for data tools. Reserve the total, bar and breakdown slots for
     credit balances. Empty child pages use the shared empty state (`24dp`
     `OnSurfaceVariant` glyph on a `52dp` `state-hover` circle, `bodyLarge`
     Medium title, `bodyMedium` `OnSurfaceVariant` description, centered up to
@@ -312,9 +313,11 @@ ID is absent).
 
 - On Android, check that search and filter controls stay in place through
   loading, failure and success at large text sizes. Check that the first group
-  stays in place when its feature switch heading appears. Check data tools and
-  balance cards retain their row structure. The member balance placeholders
-  stay visible when profiles arrive before the credit amounts.
+  stays in place when its feature switch heading appears. Check successive
+  switch rows keep their bounds as short labels and descriptions arrive,
+  with or without icons. Check balance cards retain their row structure.
+  The member balance placeholders stay visible when profiles arrive before
+  the credit amounts.
 - Verify `Sign out` on both Android and iOS: destructive styling, `"Sign out of
   Okou?"` confirmation dialog, focus/state preservation after `Cancel`, and
   failure feedback when sign-out fails.
