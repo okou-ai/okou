@@ -693,7 +693,19 @@ internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoo
 /** Both fixtures end with a stopped turn. Earlier action bars are above the card. */
 internal fun ComposeRuleFixture.assertStoppedTurnClearance(): Matcher {
     val stopped = hasTestTag("conversation_stopped")
+    val header = hasTestTag("conversation_reply_header") and inTag("message_$HISTORY_LAST_EVENT")
     val actions = hasTestTag("conversation_reply_actions")
+    // The header can enter semantics before the card moves down by the header and its inset.
+    // Wait for placement independently of the clearance under test.
+    waitMainIdle("The stopped turn's header is laid out above its card") {
+        val nodes = compose.onAllNodes(header or stopped).fetchSemanticsNodes()
+        onIdle {
+            val title = nodes.singleOrNull(header::matches) ?: return@onIdle false
+            val card = nodes.single(stopped::matches)
+            title.size.height > 0 &&
+                title.positionInRoot.y + title.size.height <= card.positionInRoot.y
+        }
+    }
     val nodes = compose.onAllNodes(stopped or actions).fetchSemanticsNodes()
     // Reading absolute bounds in separate test queries can span a reverse-list reposition.
     val rowId = onIdle {

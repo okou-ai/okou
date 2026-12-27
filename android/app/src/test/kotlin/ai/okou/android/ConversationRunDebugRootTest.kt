@@ -129,20 +129,29 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     fun debugSwitchEnabledShowsLinkOnTextlessFailedAndStoppedTurnsWithProperClearance() {
         val failedRunId = "11111111-1111-4111-8111-111111111111"
         val stoppedRunId = "22222222-2222-4222-8222-222222222222"
-        openDebugChat(
-            expected = hasText(str(ConversationR.string.conversation_run_paused)),
-            events =
-                listOf(
-                    promptEvent(1, "Fail this run", failedRunId),
-                    terminalEvent(2, "run.failed", failedRunId),
-                    promptEvent(3, "Stop this run", stoppedRunId),
-                    terminalEvent(4, "run.cancelled", stoppedRunId, id = HISTORY_LAST_EVENT),
-                ),
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                promptEvent(1, "Fail this run", failedRunId),
+                terminalEvent(2, "run.failed", failedRunId),
+                promptEvent(3, "Stop this run", stoppedRunId),
+                terminalEvent(4, "run.cancelled", stoppedRunId, id = HISTORY_LAST_EVENT),
+            ),
         )
-        compose.onAllNodes(moreButtonMatcher).assertCountEquals(2)
-        // The workspace switches reach Compose after the settings model. Measure both
-        // edges in the layout with the two reply headers in place.
+        // Exercise the cold layout where the card is already visible when the headers arrive.
+        val switches = LatchGate()
+        app.transport.interceptCommandPath("/api/feature-switches/enabled") {
+            switches.hold()
+            null
+        }
+        releaseLatches(switches.release) {
+            openPersonalChat(hasText(str(ConversationR.string.conversation_run_paused)))
+            tag("conversation_reply_header").assertDoesNotExist()
+        }
+        waitForDebugState(true)
         compose.waitUntilNodeCount(hasTestTag("conversation_reply_header"), 2, 10_000)
+        compose.onAllNodes(moreButtonMatcher).assertCountEquals(2)
         val inStoppedRow = hasAnyAncestor(assertStoppedTurnClearance())
         openRunLogs(node(moreButtonMatcher and inStoppedRow))
         assertDebugIntent(stoppedRunId)
