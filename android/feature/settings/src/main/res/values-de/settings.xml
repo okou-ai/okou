@@ -152,6 +152,7 @@
     <string name="settings_auto_model_detail">Okou wählt ein verfügbares Modell</string>
     <string name="settings_model_plan_restricted">Durch Tarif eingeschränkt</string>
     <string name="settings_model_fast_usage">Fast Mode verbraucht das %1$s-Fache Ihres ChatGPT-Abokontingents.</string>
+    <string name="settings_model_fast_usage_generic">Fast Mode verbraucht mehr von Ihrem Abokontingent.</string>
     <string name="settings_model_save_failed">Die Änderung des Standardmodells konnte nicht bestätigt werden.</string>
     <string name="settings_model_effort">Denkaufwand</string>
     <string name="settings_model_effort_low">Niedrig</string>

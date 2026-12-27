@@ -340,7 +340,7 @@ private fun ModelForm(
 ) {
     val model = selected?.takeIf { it.canSelect }
     val efforts = model?.efforts.orEmpty()
-    val fastMultiplier = model?.fastMultiplier
+    val fastModel = model?.takeIf { it.supportsFast }
     val modelFocus = remember { FocusRequester() }
     // With a hardware keyboard the form opens on its first row, and a pick comes back to it.
     val inputMode = LocalInputModeManager.current
@@ -349,7 +349,7 @@ private fun ModelForm(
         if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
     val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), modelFocus, backFocus)
-    val speedFocus = rememberSettingsMenuFocus(fastMultiplier != null, modelFocus, backFocus)
+    val speedFocus = rememberSettingsMenuFocus(fastModel != null, modelFocus, backFocus)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
@@ -386,7 +386,7 @@ private fun ModelForm(
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
-        if (fastMultiplier != null) {
+        if (fastModel != null) {
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
             OkouValuePicker(
                 label = stringResource(R.string.settings_model_speed),
@@ -400,8 +400,15 @@ private fun ModelForm(
             )
         }
     }
-    if (fastMultiplier != null) {
-        val usage = fastMultiplier.toBigDecimal()
+    if (fastModel != null) FastUsageNote(fastModel.fastMultiplier)
+}
+
+@Composable
+private fun FastUsageNote(multiplier: Double?) {
+    if (multiplier == null) {
+        OkouSectionNote(stringResource(R.string.settings_model_fast_usage_generic))
+    } else {
+        val usage = multiplier.toBigDecimal()
         val value =
             NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
                 .apply { maximumFractionDigits = usage.scale().coerceAtLeast(0) }

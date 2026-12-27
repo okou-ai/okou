@@ -34,6 +34,7 @@ data class DefaultModelChoice(
     val efforts: List<ModelEffort>,
     val defaultEffort: ModelEffort?,
     val fastMultiplier: Double?,
+    val supportsFast: Boolean = false,
     val supportsUltrafast: Boolean = false,
     val reconnectRequired: Boolean = false,
     val provider: ModelProvider = ModelProvider.BUILT_IN,
@@ -57,17 +58,14 @@ private fun modelOptions(response: UserModelCatalog): DefaultModelOptions {
             val efforts = model.efforts.orEmpty()
             val defaultEffort = model.defaultEffort?.takeIf { it in efforts }
             val tiers = model.tiers.orEmpty()
-            val fastMultiplier =
-                model.fastMultiplier?.takeIf {
-                    canSelect && it.isFinite() && it > 0 && ModelTier.PRIORITY in tiers
-                }
             DefaultModelChoice(
                 model.id,
                 model.name,
                 canSelect,
                 efforts,
                 defaultEffort,
-                fastMultiplier,
+                fastMultiplier = model.fastMultiplier?.takeIf { it.isFinite() && it > 0 },
+                supportsFast = canSelect && ModelTier.PRIORITY in tiers,
                 supportsUltrafast = ModelTier.ULTRAFAST in tiers,
                 reconnectRequired = reconnectRequired,
                 provider = model.provider,
@@ -96,7 +94,7 @@ internal constructor(
         )
 
     internal fun withSupportedOptions(choice: DefaultModelChoice?): DefaultModelSave {
-        val tier = request.serviceTier?.takeIf { choice?.fastMultiplier != null }
+        val tier = request.serviceTier?.takeIf { choice?.supportsFast == true }
         // Eviction can leave the catalog unknown while a replacement read is in flight.
         val unsupported =
             request.modelSettingsPatch?.takeIf { choice != null && it.effort !in choice.efforts }
@@ -148,7 +146,7 @@ data class DefaultModelState(
 
     val fast: Boolean
         get() =
-            selected?.fastMultiplier != null &&
+            selected?.supportsFast == true &&
                 if (save != null) save.request.serviceTier != null
                 else record?.confirmed?.serviceTier != null
 
@@ -253,7 +251,7 @@ class DefaultModelSettings(
     fun fast(enabled: Boolean) {
         val value = mutable.value
         val choice = value.selected ?: return
-        if (!choice.canSelect || choice.fastMultiplier == null || enabled == value.fast) return
+        if (!choice.supportsFast || enabled == value.fast) return
         submit(choice, enabled)
     }
 

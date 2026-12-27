@@ -159,6 +159,7 @@
     <string name="settings_auto_model_detail">Okou chooses an available model</string>
     <string name="settings_model_plan_restricted">Plan restricted</string>
     <string name="settings_model_fast_usage">Fast mode uses %1$s× your ChatGPT subscription allowance.</string>
+    <string name="settings_model_fast_usage_generic">Fast mode uses more of your subscription allowance.</string>
     <string name="settings_model_save_failed">Couldn’t confirm the default model change.</string>
     <string name="settings_model_effort">Thinking effort</string>
     <string name="settings_model_effort_low">Low</string>

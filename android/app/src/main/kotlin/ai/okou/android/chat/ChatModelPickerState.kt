@@ -65,7 +65,7 @@ internal class ChatModelPickerState(
                     ChatArchiveChatThreadsItemServiceTier.PRIORITY -> ModelSpeed.Fast
                     null -> ModelSpeed.Standard
                 }
-            draftSelection?.fast == true && choice?.fastMultiplier != null -> ModelSpeed.Fast
+            draftSelection?.fast == true && choice?.supportsFast == true -> ModelSpeed.Fast
             else -> ModelSpeed.Standard
         }
 
@@ -174,7 +174,7 @@ internal fun DraftModelSelection.withModel(
         efforts =
             if (effort == null) efforts - choice.id
             else efforts + (choice.id to CreateThreadRequestReasoningEffort.valueOf(effort.name)),
-        fast = fast && choice.fastMultiplier != null,
+        fast = fast && choice.supportsFast,
     )
 
 internal fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
@@ -188,7 +188,7 @@ internal fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
         ResolvedDraftModel(
             model = selected,
             reasoningEffort = effort,
-            fast = selected != null && selection.fast && capability?.fastMultiplier != null,
+            fast = selection.fast && capability?.supportsFast == true,
         )
     }
 
@@ -338,10 +338,9 @@ private fun ChatOptionsModelPage(
                         when (picker.tier) {
                             ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
                                 choice.supportsUltrafast
-                            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
-                                choice.fastMultiplier != null
+                            ChatArchiveChatThreadsItemServiceTier.PRIORITY -> choice.supportsFast
                             // Another client may have selected a speed since we saw Standard.
-                            null -> choice.fastMultiplier != null || choice.supportsUltrafast
+                            null -> choice.supportsFast || choice.supportsUltrafast
                         }
                     conversationModel.chats.saveConversationModel(
                         conversationModel.confirmed.id,
@@ -353,7 +352,7 @@ private fun ChatOptionsModelPage(
             }
         },
         selectFast = { enabled ->
-            if (choice?.fastMultiplier != null) {
+            if (choice?.supportsFast == true) {
                 if (conversationModel == null) {
                     val draft = checkNotNull(picker.draftSelection)
                     composer.editDraftModel(target, draft.withModel(choice, fast = enabled))
