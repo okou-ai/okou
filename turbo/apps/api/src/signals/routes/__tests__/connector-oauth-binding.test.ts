@@ -222,8 +222,7 @@ function captureExchanges(challenges: string[] = []) {
   return codes;
 }
 
-test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
-  const actor = owner();
+async function enableConfirmation(actor: ApiTestUser) {
   const headers = bdd.authenticate(actor);
   await accept(
     switches.update({
@@ -234,6 +233,12 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
     }),
     [200],
   );
+  return headers;
+}
+
+test("a CLI attempt exposes only a confirmation link and expires without a new deadline", async () => {
+  const actor = owner();
+  const headers = await enableConfirmation(actor);
   const request = {
     params: { connectorSlug: "github" as const },
     headers,
@@ -265,6 +270,81 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
       [400],
     );
   });
+});
+
+test("automatic confirmation only identifies an account when reconnecting", async () => {
+  const actor = owner();
+  const headers = await enableConfirmation(actor);
+  const fixture = automaticMcpCatalogFixture("oauth");
+  const provider = mockAutomaticMcpOAuthProvider(context, {
+    registration: "cimd",
+    endpoint: fixture.endpoint,
+  });
+  const params = { connectorSlug: fixture.slug };
+  const confirm = async (account: ConnectorAccountMutationIntent) => {
+    const body = { authMethod: fixture.methodId, account };
+    const { body: pending } = await accept(
+      automatic.start({
+        headers,
+        params,
+        body,
+        extraHeaders: { "x-client-type": "CLI" },
+      }),
+      [200],
+    );
+    if (pending.result !== "authorization") {
+      throw new Error("Expected a confirmation link");
+    }
+    const id = pending.oauthAttemptId;
+    expect(pending.authorizationUrl).toBe(
+      `${origin}/connectors/oauth/confirm?attemptId=${id}`,
+    );
+    const approved = await accept(
+      automatic.start({
+        headers,
+        params,
+        body: { ...body, completion: { mode: "web", confirmationId: id } },
+        extraHeaders: { origin },
+      }),
+      [200],
+    );
+    if (approved.body.result !== "authorization") {
+      throw new Error("Expected browser authorization");
+    }
+    expect(approved.body.oauthAttemptId).toBe(id);
+    expect(approved.body.connectionId).toBe(pending.connectionId);
+    return {
+      ...approved.body,
+      cookie: approved.headers.get("set-cookie")?.split(";")[0] ?? "",
+    };
+  };
+
+  const added = await confirm({ intent: "add" });
+  expect(added.connectionId).toBeUndefined();
+  const staged = await stage(
+    { kind: "automatic" },
+    {
+      state: stateOf(added.authorizationUrl),
+      code: randomUUID(),
+      iss: provider.issuer,
+    },
+  );
+  const completed = await finish(
+    actor,
+    { kind: "return", ...staged },
+    { origin, cookie: added.cookie },
+  );
+  expect(completed.body).toMatchObject({ status: "success" });
+  const connectionId = await receipt(
+    actor,
+    added.oauthAttemptId,
+    fixture.target,
+  );
+  if (!connectionId) {
+    throw new Error("Missing automatic account receipt");
+  }
+  const reconnect = await confirm({ intent: "reconnect", connectionId });
+  expect(reconnect.connectionId).toBe(connectionId);
 });
 
 test("only an unbound pre-upgrade attempt may use the original callback", async () => {
@@ -300,18 +380,9 @@ test("only an unbound pre-upgrade attempt may use the original callback", async 
 
 test("pinned iOS uses browser Strava parameters for ten minutes while native clients retain the app flow", async () => {
   const actor = owner();
-  const headers = bdd.authenticate(actor);
+  const headers = await enableConfirmation(actor);
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_ID", "test-client");
   mockOptionalEnv("STRAVA_OAUTH_CLIENT_SECRET", "test-secret");
-  await accept(
-    switches.update({
-      headers,
-      body: {
-        switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-      },
-    }),
-    [200],
-  );
   const params = { connectorSlug: "strava" } as const;
   const account = { intent: "add" } as const;
   const body = {
@@ -403,16 +474,7 @@ test.each(["success", "error"] as const)(
     const actor = owner();
     const other = bdd.user();
     const codes = captureExchanges([]);
-    const headers = bdd.authenticate(actor);
-    await accept(
-      switches.update({
-        headers,
-        body: {
-          switches: { [FeatureSwitchKey.ConnectorOAuthConfirmation]: true },
-        },
-      }),
-      [200],
-    );
+    const headers = await enableConfirmation(actor);
     const params = { connectorSlug: "github" } as const;
     const account = { intent: "add" } as const;
     const started = await accept(
@@ -487,6 +549,7 @@ test.each(["success", "error"] as const)(
       throw new Error("Missing browser authorization");
     }
     expect(approved.body.oauthAttemptId).toBe(id);
+    expect(approved.body.connectionId).toBe(id);
     expect(codes).toHaveLength(0);
     const result = await stage(github, {
       ...(status === "success"

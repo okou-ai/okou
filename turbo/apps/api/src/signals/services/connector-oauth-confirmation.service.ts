@@ -222,13 +222,16 @@ export const confirmConnectorAuthorization$ = command(
       return badRequestMessage("Invalid or expired connector authorization");
     }
     set(setConnectorProofCookie$, id, proof.cookie);
+    // Built-in automatic OAuth assigns the account ID at publication.
+    const reservedId = family === "automatic" ? undefined : id;
     return {
       status: 200 as const,
       body: {
         result: "authorization" as const,
         authorizationUrl: approved.authorizationUrl,
         oauthAttemptId: id,
-        connectionId: account.intent === "add" ? id : account.connectionId,
+        connectionId:
+          account.intent === "add" ? reservedId : account.connectionId,
       },
     };
   },
