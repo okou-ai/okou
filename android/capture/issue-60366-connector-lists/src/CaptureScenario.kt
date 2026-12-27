@@ -4,6 +4,8 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.view.KeyEvent
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.*
@@ -56,7 +58,10 @@ class CaptureScenario {
                 }
             }
             fun hideIme() {
-                device.pressBackKey()
+                scenario.onActivity {
+                    WindowCompat.getInsetsController(it.window, it.window.decorView)
+                        .hide(WindowInsetsCompat.Type.ime())
+                }
                 awaitIme(scenario, false)
             }
             fun capture(name: String) {
@@ -77,8 +82,11 @@ class CaptureScenario {
             awaitIme(scenario, true)
             check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
             repeat(3) { check(device.pressKeyCode(KeyEvent.KEYCODE_X)) }
-            val edited = editor(requireFocus = true).text
-            check(edited.length == title.length + 3)
+            val edited =
+                nav.await(editText(true).focused(true)) {
+                        it.text.length == title.length + 3
+                    }
+                    .text
             save(true)
             awaitIme(scenario, true)
             capture("typing.png")
@@ -91,6 +99,7 @@ class CaptureScenario {
             repeat(3) { check(device.pressKeyCode(KeyEvent.KEYCODE_DEL)) }
             editor(requireFocus = true, expectedText = title)
             save(false)
+            awaitIme(scenario, true)
             hideIme()
 
             editor(expectedText = prefix).click()
