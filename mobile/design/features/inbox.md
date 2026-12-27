@@ -467,7 +467,8 @@ silent while preserving in-memory state.
     a complete listing. Keep the previous directory visible but unselectable
     during a read and after a failure. Allow retrying or opening a different
     folder. Send a typed path as entered, preserving spaces. Only a successful
-    read can make the returned path selectable.
+    read can make the returned path selectable. The absolute path must fit
+    the API limit of 1,024 Unicode code points and survive trimming unchanged.
   - Cancelling path entry restores the previous directory, error and retry
     target without another read. Ignore late results from the cancelled entry.
     Losing computer access clears both the listing and the edit.

@@ -53,8 +53,8 @@ sealed interface FolderRead {
 }
 
 internal fun String.validProjectPath(): Boolean =
-    length in 1..1024 &&
-        startsWith('/') &&
+    startsWith('/') &&
+        hasAtMostCodePoints(1024) &&
         this == trimJsWhitespace() &&
         none { it == '\u0000' || it == '\r' || it == '\n' }
 

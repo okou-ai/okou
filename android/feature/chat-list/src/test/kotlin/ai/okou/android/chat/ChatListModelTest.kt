@@ -1888,6 +1888,13 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun projectFolderPathLimitCountsUnicodeCodePoints() {
+        val path = "/📁" + "/folder".repeat(146)
+        assertTrue(path.validProjectPath())
+        assertFalse((path + "\u0301").validProjectPath())
+    }
+
+    @Test
     fun aFolderIsPartOfTheCreateAndMoveReceiptIdentity() {
         val writes = mutableListOf<CreateProjectRequest>()
         catchUpModelTest({
