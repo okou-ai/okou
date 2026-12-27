@@ -16,8 +16,6 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 const NOW = "2026-11-20T09:00:00.000Z";
 const DOWNLOAD_URL = "https://exports.example.test/okou-export.zip?sig=abc";
-const USER_CHANNEL = "user:test-user-123";
-const TOPIC = "userExportChanged";
 const pending = {
   id: "e0000000-0000-4000-a000-000000000a01",
   status: "pending",
@@ -42,7 +40,7 @@ function serveExport(initial: UserExportJob | null) {
   };
 }
 
-test("A new export reads the private download link on the owner's notification", async () => {
+test("A new export shows progress and offers its private download when revisited", async () => {
   const update = serveExport(null);
   context.mocks.api(userExportContract.post, ({ respond }) => {
     update(pending);
@@ -57,53 +55,33 @@ test("A new export reads the private download link on the owner's notification",
     completedAt: NOW,
     downloadUrl: DOWNLOAD_URL,
   });
-  context.mocks.ably.triggerOnChannel(USER_CHANNEL, TOPIC);
-  context.mocks.ably.triggerOnChannel(USER_CHANNEL, TOPIC);
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(screen.queryByText("Preparing your export")).toBeNull();
+  });
+  window.history.pushState(null, "", "/export");
+  window.dispatchEvent(new PopStateEvent("popstate"));
   const download = await screen.findByText("Download export");
   expect(download.closest("a")).toHaveAttribute("href", DOWNLOAD_URL);
 });
 
-test("A running export catches up on failure after a connection gap", async () => {
-  const update = serveExport({ ...pending, status: "running" });
-  await setupPage({ context, path: "/export" });
-  await screen.findByText("Preparing your export");
-  context.mocks.ably.triggerConnectionState("disconnected");
-  update({ ...pending, status: "failed", completedAt: NOW });
-  context.mocks.ably.triggerReconnect();
-  await expect(
-    screen.findByText("Export did not finish"),
-  ).resolves.toBeVisible();
-});
-
-test("A slow subscription leaves the first read available and catches up when attached", async () => {
-  const gate = context.mocks.ably.deferSubscribeOnChannel(USER_CHANNEL, TOPIC);
-  const update = serveExport(pending);
-  await setupPage({ context, path: "/export" });
-  await gate.started;
-  await screen.findByText("Preparing your export");
-  update({
+test("A failed export can be retried", async () => {
+  const update = serveExport({
     ...pending,
-    status: "completed",
+    status: "failed",
     completedAt: NOW,
-    downloadUrl: DOWNLOAD_URL,
   });
-  gate.attach();
-  await expect(screen.findByText("Download export")).resolves.toBeVisible();
-});
-
-test("Returning to the page recovers an export when the subscription failed", async () => {
-  const visibility = context.mocks.browser.visibilityState("visible");
-  const failed = context.mocks.ably.rejectSubscribe(TOPIC, "Unavailable");
-  const update = serveExport(pending);
+  context.mocks.api(userExportContract.post, ({ respond }) => {
+    update(pending);
+    return respond(202, { jobId: pending.id, status: "pending" });
+  });
   await setupPage({ context, path: "/export" });
-  await failed;
-  await screen.findByText("Preparing your export");
-  visibility.changeTo("hidden");
-  update({ ...pending, status: "failed", completedAt: NOW });
-  visibility.changeTo("visible");
+  await screen.findByText("Export did not finish");
+  click(screen.getByText("Export my data"));
   await expect(
-    screen.findByText("Export did not finish"),
-  ).resolves.toBeVisible();
+    screen.findByText("Preparing your export"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("a stale status cannot overwrite the completed export after returning to the page", async () => {

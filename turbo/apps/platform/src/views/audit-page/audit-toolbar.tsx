@@ -17,10 +17,8 @@ import { useTranslation } from "react-i18next";
 import {
   actionsForAuditType,
   AUDIT_TIME_RANGES,
-  formatConnectorSlug,
   formatShortId,
   parseAuditActionFilter,
-  parseResourceKey,
   type AuditActionFilter,
   type AuditFilters,
   type AuditResourceOption,
@@ -38,7 +36,6 @@ import {
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
 import {
-  auditDeviceFallback,
   auditFilterActionLabel,
   auditFilterResourceLabel,
   auditTimeRangeText,
@@ -57,33 +54,6 @@ function isAuditTimeRange(value: string): value is AuditTimeRange {
 
 function isAuditTypeFilter(value: unknown): value is AuditTypeFilter {
   return value === "all" || value === "connector" || value === "remote_device";
-}
-
-function resolveSelectedResourceLabel(
-  resourceKey: string,
-  options: readonly AuditResourceOption[],
-  allLabel: string,
-  fallbackConnector: string,
-): string {
-  if (resourceKey === "all") {
-    return allLabel;
-  }
-  const matched = options.find((option) => {
-    return option.key === resourceKey;
-  });
-  if (matched) {
-    return auditFilterResourceLabel(matched);
-  }
-  const parsed = parseResourceKey(resourceKey);
-  if (!parsed) {
-    return allLabel;
-  }
-  if (parsed.kind === "connector") {
-    return formatConnectorSlug(parsed.value);
-  }
-  return parsed.kind === "remote_device"
-    ? auditDeviceFallback(parsed.value)
-    : `${fallbackConnector} ${formatShortId(parsed.value, 4)}`;
 }
 
 type ChangeFilter = (change: AuditFilterChange) => void;
@@ -184,28 +154,26 @@ function ResourceFilterSelect({
   options,
 }: {
   readonly onChange: ChangeFilter;
-  readonly value: string;
+  readonly value: AuditResourceOption | null;
   readonly options: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
   const allLabel = t(($) => {
     return $.auditHistory.filters.allResources;
   });
-  const selectedLabel = resolveSelectedResourceLabel(
-    value,
-    options,
-    allLabel,
-    t(($) => {
-      return $.auditHistory.fallbacks.connector;
-    }),
-  );
-
+  const selected = options.find((option) => {
+    return option.key === value?.key;
+  });
   return (
     <Select
-      value={value}
-      onValueChange={(nextValue) => {
-        if (nextValue !== null) {
-          onChange({ resourceKey: nextValue });
+      value={value?.key ?? "all"}
+      onValueChange={(key) => {
+        if (key !== null) {
+          const resource =
+            options.find((option) => {
+              return option.key === key;
+            }) ?? null;
+          onChange({ resource, choices: resource ? options : [] });
         }
       }}
     >
@@ -216,7 +184,9 @@ function ResourceFilterSelect({
         })}
         className={FILTER_TRIGGER_CLASS}
       >
-        <SelectValue className="min-w-0 truncate">{selectedLabel}</SelectValue>
+        <SelectValue className="min-w-0 truncate">
+          {selected ? auditFilterResourceLabel(selected) : allLabel}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent align="end">
         <SelectItem value="all">{allLabel}</SelectItem>
@@ -380,7 +350,7 @@ export function AuditToolbar({
             />
             <ResourceFilterSelect
               onChange={onChange}
-              value={filters.resourceKey}
+              value={filters.resource}
               options={resourceOptions}
             />
           </div>

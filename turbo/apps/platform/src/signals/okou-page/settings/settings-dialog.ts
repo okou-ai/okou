@@ -3,7 +3,6 @@ import { watchMyInstructions$ } from "../../my-okou.ts";
 import {
   prepareAuditHistory$,
   refreshAuditHistory$,
-  closeAuditSection$,
 } from "../../audit-page/audit-page-signals.ts";
 import { workspaceComputers$ } from "../../external/feature-switch.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
@@ -148,13 +147,6 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   const sectionSignal = set(resetSection$, signal);
   const section = get(internalActiveSection$);
   if (section === "access-history") {
-    sectionSignal.addEventListener(
-      "abort",
-      () => {
-        set(closeAuditSection$);
-      },
-      { once: true },
-    );
     set(refreshAuditHistory$);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(watchMyInstructions$, sectionSignal);

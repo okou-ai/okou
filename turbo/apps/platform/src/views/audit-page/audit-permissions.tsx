@@ -14,7 +14,7 @@ import { now } from "../../lib/time.ts";
 import {
   auditPermissionConnectors$,
   auditPermissionQuery$,
-  retryAuditPermissions$,
+  reloadAuditPermissions$,
   setAuditPermissionQuery$,
   type AuditPermissionConnector,
 } from "../../signals/audit-page/audit-permissions.ts";
@@ -52,7 +52,7 @@ import {
 
 function PermissionError() {
   const { t } = useTranslation();
-  const retry = useSet(retryAuditPermissions$);
+  const retry = useSet(reloadAuditPermissions$);
   return (
     <div
       role="alert"
@@ -474,7 +474,7 @@ export function AuditPermissions({
   const connectors = useLoadable(auditPermissionConnectors$);
   const query = useGet(auditPermissionQuery$);
   const setQuery = useSet(setAuditPermissionQuery$);
-  const retry = useSet(retryAuditPermissions$);
+  const retry = useSet(reloadAuditPermissions$);
   const { devices, directory, expiry, deviceRows, hasDevices } = useDeviceRows(
     formatters,
     query,

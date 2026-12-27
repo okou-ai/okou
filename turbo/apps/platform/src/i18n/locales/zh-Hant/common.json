@@ -5736,7 +5736,7 @@
         "expiredTitle": "上次匯出已過期",
         "failedDescription": "如果一直這樣，請聯絡客服。",
         "failedTitle": "匯出未完成",
-        "preparingDescription": "這可能需要幾分鐘。你可以讓這個頁面一直開著。",
+        "preparingDescription": "匯出可能需要幾分鐘。請稍後重新整理頁面查看進度。",
         "preparingTitle": "正在準備匯出",
         "rateLimitedFallback": "冷卻結束後可以再次匯出。",
         "rateLimitedTitle": "最近已請求過匯出",

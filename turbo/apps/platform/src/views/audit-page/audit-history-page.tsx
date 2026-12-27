@@ -21,12 +21,10 @@ import {
   hasActiveAuditFilters,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  auditAppendedPage$,
   auditFilters$,
-  auditObservedResources$,
+  auditLoadedPages$,
   auditPage$,
   changeAuditFilters$,
-  type AuditFilterChange,
   loadMoreAuditEvents$,
   refreshAuditHistory$,
   showAuditPermissions$,
@@ -231,7 +229,6 @@ interface AuditPreview {
 
 function AuditHistoryBody({
   pageData,
-  appended,
   preview,
   isError,
   filtered,
@@ -241,7 +238,6 @@ function AuditHistoryBody({
   onClearFilters,
 }: {
   readonly pageData: AuditPageData | null;
-  readonly appended: AuditPageData | null;
   readonly preview: AuditPreview | null;
   readonly isError: boolean;
   readonly filtered: boolean;
@@ -278,9 +274,7 @@ function AuditHistoryBody({
       />
     );
   }
-  const events = appended
-    ? [...pageData.events, ...appended.events]
-    : pageData.events;
+  const { events } = pageData;
   return (
     <>
       <AuditResourceView
@@ -289,7 +283,7 @@ function AuditHistoryBody({
         formatters={formatters}
         onFilterByRun={onFilterByRun}
       />
-      <AuditLoadMore hasMore={(appended ?? pageData).nextCursor !== null} />
+      <AuditLoadMore hasMore={pageData.nextCursor !== null} />
       {preview && <AuditUpgradeCard isAdmin={preview.isAdmin} />}
     </>
   );
@@ -299,7 +293,7 @@ function AuditHistoryBody({
  * Settings > Audit Logs: identity checks and access changes, newest first.
  */
 export function AuditHistorySection() {
-  const pageSignal = useGet(pageSignal$);
+  const { t } = useTranslation();
 
   const permissionsEnabled =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
@@ -307,13 +301,11 @@ export function AuditHistorySection() {
   const showPermissions = useGet(showAuditPermissions$);
   const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
-  const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
   const browserFormatters = useGet(browserAuditFormatters$);
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
   const currentLoadable = useLoadable(auditPage$);
-  const appended = useGet(auditAppendedPage$);
   const org = useLastResolved(org$);
   const preview: AuditPreview | null =
     org?.tier === "limited-free-1" || org?.tier === "pro"
@@ -323,16 +315,15 @@ export function AuditHistorySection() {
   const retry = useSet(refreshAuditHistory$);
   const change = useSet(changeAuditFilters$);
   const pageData =
-    currentLoadable.state === "hasData" ? currentLoadable.data : null;
-  const observed = (appended ?? pageData)?.observed ?? observedResources;
-  const onChange = (update: AuditFilterChange) => {
-    change(update, observed, pageSignal);
-  };
-
+    useGet(auditLoadedPages$) ??
+    (currentLoadable.state === "hasData" ? currentLoadable.data : null);
   const resourceOptions = combineResourceOptions(
-    observed,
+    pageData?.events ?? [],
     devicesLoadable.state === "hasData" ? devicesLoadable.data : [],
-    filters.type,
+    filters,
+    t(($) => {
+      return $.auditHistory.fallbacks.connector;
+    }),
   );
   const isLoading = currentLoadable.state === "loading";
   const isError = currentLoadable.state === "hasError";
@@ -340,7 +331,7 @@ export function AuditHistorySection() {
   return (
     <div className="flex flex-col gap-6">
       <AuditToolbar
-        onChange={onChange}
+        onChange={change}
         permissionsEnabled={permissionsEnabled}
         filters={filters}
         resourceOptions={resourceOptions}
@@ -351,19 +342,18 @@ export function AuditHistorySection() {
         <div aria-busy={isLoading}>
           <AuditHistoryBody
             pageData={pageData}
-            appended={appended}
             preview={preview}
             isError={isError}
             filtered={hasActiveAuditFilters(filters)}
             formatters={formatters}
             onFilterByRun={(runId) => {
-              onChange({ runId });
+              change({ runId });
             }}
             onRetry={() => {
               retry();
             }}
             onClearFilters={() => {
-              onChange("clear");
+              change("clear");
             }}
           />
         </div>

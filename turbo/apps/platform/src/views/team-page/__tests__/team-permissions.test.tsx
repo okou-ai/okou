@@ -277,90 +277,64 @@ test("tool grants use the HTTP editor duration for groups and individual tools",
   ]);
 });
 
-test.each([
-  { source: "notification", failures: 0 },
-  { source: "recovered notification", failures: 0 },
-  { source: "rejected save", failures: 1 },
-])(
-  "a remote reset via $source removes a personal tool without losing other edits",
-  async ({ source, failures }) => {
-    const metadata = {
-      ...permissionMetadataFixture("gmail", "Gmail", [
-        "trash_message",
-        "create_filter",
-      ]),
-      supportsUnknownEndpoints: false,
-    };
-    const data = memberPolicies(context, metadata, [
-      { permission: "create_filter", action: "allow", expiresAt: null },
+test("a rejected save drops a removed personal tool without losing other edits", async () => {
+  const metadata = {
+    ...permissionMetadataFixture("gmail", "Gmail", [
+      "trash_message",
+      "create_filter",
+    ]),
+    supportsUnknownEndpoints: false,
+  };
+  const data = memberPolicies(context, metadata, [
+    { permission: "create_filter", action: "allow", expiresAt: null },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Gmail");
+  click(policyButton(permissionRow(dialog, "create_filter"), "Deny"));
+  click(policyButton(permissionRow(dialog, "trash_message"), "Allow"));
+
+  data.saved.delete("create_filter");
+  metadata.permissions = metadata.permissions.slice(0, 1);
+  metadata.permissionCount = 1;
+  const rejected: ApplyConnectorPermissions[] = [];
+  context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
+    if (
+      body.grants.some((grant) => {
+        return grant.permission === "create_filter";
+      })
+    ) {
+      rejected.push(body);
+      return respond(400, {
+        error: {
+          code: "BAD_REQUEST",
+          message: "Unknown connector permission",
+        },
+      });
+    }
+    data.changes.push(body);
+    return respond(200, { target: body.target, grants: [] });
+  });
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    expect(within(dialog).queryByText("create_filter")).toBeNull();
+    expect(
+      policyButton(permissionRow(dialog, "trash_message"), "Allow"),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+  expect(rejected).toHaveLength(1);
+  expect(data.changes).toHaveLength(0);
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    expect(data.changes).toStrictEqual([
+      {
+        target: { kind: "builtin", connectorSlug: "gmail" },
+        mode: "patch",
+        grants: [{ permission: "trash_message", action: "allow" }],
+      },
     ]);
-    const dialog = await openConnectorPermissions(context, "Gmail");
-    click(policyButton(permissionRow(dialog, "create_filter"), "Deny"));
-    click(policyButton(permissionRow(dialog, "trash_message"), "Allow"));
+  });
+});
 
-    data.saved.delete("create_filter");
-    metadata.permissions = metadata.permissions.slice(0, 1);
-    metadata.permissionCount = 1;
-    const rejected: ApplyConnectorPermissions[] = [];
-    if (source === "recovered notification") {
-      context.mocks.api(connectorCatalogContract.permissions, ({ respond }) => {
-        return respond(503, {
-          error: { code: "UNAVAILABLE", message: "Catalog unavailable" },
-        });
-      });
-      context.mocks.ably.trigger("connectorPermissionUpdated");
-      await within(dialog).findByText("Failed to load permission metadata");
-      context.mocks.api(connectorCatalogContract.permissions, ({ respond }) => {
-        return respond(200, { permissions: metadata });
-      });
-    }
-    if (source !== "rejected save") {
-      context.mocks.ably.trigger("connectorPermissionUpdated");
-    } else {
-      context.mocks.api(
-        connectorPermissionsContract.apply,
-        ({ body, respond }) => {
-          if (
-            body.grants.some((grant) => {
-              return grant.permission === "create_filter";
-            })
-          ) {
-            rejected.push(body);
-            return respond(400, {
-              error: {
-                code: "BAD_REQUEST",
-                message: "Unknown connector permission",
-              },
-            });
-          }
-          data.changes.push(body);
-          return respond(200, { target: body.target, grants: [] });
-        },
-      );
-      click(dialogAction(dialog, "Apply"));
-    }
-    await waitFor(() => {
-      expect(within(dialog).queryByText("create_filter")).toBeNull();
-      expect(
-        policyButton(permissionRow(dialog, "trash_message"), "Allow"),
-      ).toHaveAttribute("aria-pressed", "true");
-    });
-    expect(rejected).toHaveLength(failures);
-    expect(data.changes).toHaveLength(0);
-    click(dialogAction(dialog, "Apply"));
-    await waitFor(() => {
-      expect(data.changes).toStrictEqual([
-        {
-          target: { kind: "builtin", connectorSlug: "gmail" },
-          mode: "patch",
-          grants: [{ permission: "trash_message", action: "allow" }],
-        },
-      ]);
-    });
-  },
-);
-
-test("an in-flight refresh keeps bulk edits scoped to the tools originally shown", async () => {
+test("a rejected bulk edit stays scoped to the tools originally shown", async () => {
   const metadata = {
     ...permissionMetadataFixture("gmail", "Gmail", [
       "trash_message",
@@ -398,10 +372,19 @@ test("an in-flight refresh keeps bulk edits scoped to the tools originally shown
     action: "deny",
     expiresAt: null,
   });
-  context.mocks.ably.trigger("connectorPermissionUpdated");
-  await waitFor(() => {
-    expect(dialogAction(dialog, "Apply")).toBeDisabled();
+  context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
+    if (!refresh.settled()) {
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Permission catalog changed" },
+      });
+    }
+    data.changes.push(body);
+    return respond(200, { target: body.target, grants: [] });
   });
+  const apply = dialogAction(dialog, "Apply");
+  click(apply);
+  await screen.findByText("Permission catalog changed");
+  expect(apply).toBeDisabled();
   expect(
     allowDuration(permissionRow(dialog, "trash_message"), "trash_message"),
   ).toHaveTextContent("1h");

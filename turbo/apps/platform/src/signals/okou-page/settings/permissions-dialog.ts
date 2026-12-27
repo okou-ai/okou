@@ -285,10 +285,13 @@ function drawerChanges(
 // Resolve bulk edits against the names the member saw. Never extend an old
 // group or connector edit to a tool that arrived during the refresh.
 export const refreshPermissionDrawer$ = command(
-  ({ get, set }, after: PermissionDrawerSnapshot) => {
+  (
+    { get, set },
+    before: PermissionDrawerSnapshot,
+    after: PermissionDrawerSnapshot,
+  ) => {
     const current = get(internalPermissionDrawerUiState$);
-    const before = current.key;
-    if (!before || before.owner !== after.owner) {
+    if (current.key !== before) {
       return;
     }
     const changes = connectorPermissionDraftChanges(

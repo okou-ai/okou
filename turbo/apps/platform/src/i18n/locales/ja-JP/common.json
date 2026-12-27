@@ -5736,7 +5736,7 @@
         "expiredTitle": "前回のエクスポートの有効期限が切れました",
         "failedDescription": "エクスポートを完了できませんでした。",
         "failedTitle": "エクスポートが完了しませんでした",
-        "preparingDescription": "これには数分かかる場合があります。このページは開いたままにしておいても構いません。",
+        "preparingDescription": "数分かかる場合があります。ページを再読み込みすると進捗を確認できます。",
         "preparingTitle": "エクスポートの準備",
         "rateLimitedFallback": "クールダウンが終了したら、別のエクスポートを開始できます。",
         "rateLimitedTitle": "最近リクエストされたエクスポート",

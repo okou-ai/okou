@@ -12,9 +12,7 @@ import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { invalidateRemoteDeviceDirectory$ } from "../remote-devices.ts";
-import { resetSignal } from "../utils.ts";
 
 async function permissionDefaults(
   client: ApiClientFactory,
@@ -101,14 +99,10 @@ async function readDetails(
 }
 
 const reload$ = state(0);
-const invalidateConnectors$ = command(({ set }) => {
+export const reloadAuditPermissions$ = command(({ set }) => {
   set(reload$, (value) => {
     return value + 1;
   });
-});
-
-export const retryAuditPermissions$ = command(({ set }) => {
-  set(invalidateConnectors$);
   set(invalidateRemoteDeviceDirectory$);
 });
 
@@ -145,8 +139,6 @@ export const auditPermissionConnectors$ = computed(async (get) => {
     ];
   });
 });
-// The tab's search narrows the rows already loaded and clears when the tab
-// unmounts, so it never hides rows on a later visit.
 const query$ = state("");
 export const auditPermissionQuery$ = computed((get) => {
   return get(query$);
@@ -158,28 +150,3 @@ export const setAuditPermissionQuery$ = command(({ set }, query: string) => {
 export interface AuditPermissionConnector extends MemberConnectorOverviewEntry {
   readonly details$: Computed<ReturnType<typeof readDetails>>;
 }
-
-export const resetAuditPermissions$ = resetSignal();
-export const openAuditPermissions$ = command(({ set }, parent: AbortSignal) => {
-  const signal = set(resetAuditPermissions$, parent);
-  set(invalidateConnectors$);
-  signal.addEventListener(
-    "abort",
-    () => {
-      set(query$, "");
-    },
-    { once: true },
-  );
-  set(invalidateRemoteDeviceDirectory$);
-  for (const topic of [
-    "connector:changed",
-    "connectorAccountAccessChanged",
-    "connectorPermissionUpdated",
-  ]) {
-    set(
-      setAblyInvalidationLoop$,
-      { scope: "member", topic, invalidations: [invalidateConnectors$] },
-      signal,
-    );
-  }
-});

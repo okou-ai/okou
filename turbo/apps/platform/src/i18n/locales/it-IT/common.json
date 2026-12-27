@@ -5818,7 +5818,7 @@
         "expiredTitle": "L'esportazione precedente è scaduta",
         "failedDescription": "Non è stato possibile completare l’esportazione.",
         "failedTitle": "L'esportazione non è terminata",
-        "preparingDescription": "L'operazione può richiedere alcuni minuti. Puoi lasciare questa pagina aperta.",
+        "preparingDescription": "L’esportazione può richiedere alcuni minuti. Aggiorna la pagina per verificarne lo stato.",
         "preparingTitle": "Preparare l'esportazione",
         "rateLimitedFallback": "Puoi avviare un'altra esportazione al termine del periodo di recupero.",
         "rateLimitedTitle": "Esportazione richiesta di recente",

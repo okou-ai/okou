@@ -10,27 +10,6 @@ import { resolveInitialLocaleFallbackFromBrowser } from "../../../i18n/locale-fa
 import { isSupportedLocale } from "../../../i18n/resources.ts";
 import { accept } from "../../../lib/accept.ts";
 
-type WorkspacePreferences = ReturnType<typeof workspacePreferences>;
-
-interface ConfirmedPreferences {
-  readonly scope: symbol;
-  readonly reload: number;
-  readonly fields: Partial<WorkspacePreferences>;
-}
-
-interface PendingPreferenceSaves {
-  readonly scope: symbol;
-  readonly writes: readonly ReadonlySet<string>[];
-  readonly reconcile: boolean;
-}
-
-// Keep the identity of the client without retaining credentials or outstanding reads.
-const preferenceScope$ = computed((get) => {
-  get(apiClient$);
-  return Symbol();
-});
-const confirmedPreferences$ = state<ConfirmedPreferences | null>(null);
-const pendingPreferenceSaves$ = state<PendingPreferenceSaves | null>(null);
 const preferenceReload$ = state(0);
 
 function initialTimezone(): string {
@@ -69,10 +48,9 @@ function workspacePreferences(preferences: UserPreferences) {
   };
 }
 
-const initialUserPreferences$ = computed(async (get) => {
+export const userPreferences$ = computed(async (get) => {
   get(preferenceReload$);
-  const createClient = get(apiClient$);
-  const client = createClient(userPreferencesContract);
+  const client = get(apiClient$)(userPreferencesContract);
   const result = await accept(client.get(), [200, 409]);
   if (result.status === 200 && result.body.memoryInitialized) {
     return workspacePreferences(result.body);
@@ -86,56 +64,6 @@ const initialUserPreferences$ = computed(async (get) => {
   return workspacePreferences(initialized.body);
 });
 
-export const userPreferences$ = computed(async (get) => {
-  const confirmed = get(confirmedPreferences$);
-  const scope = get(preferenceScope$);
-  const reload = get(preferenceReload$);
-  const initial = await get(initialUserPreferences$);
-  return confirmed?.scope === scope && confirmed.reload === reload
-    ? { ...initial, ...confirmed.fields }
-    : initial;
-});
-
-function confirmedFields(
-  update: UpdateUserPreferencesRequest,
-  result: UserPreferences,
-): Partial<WorkspacePreferences> {
-  const timezone = update.timezone === undefined ? undefined : result.timezone;
-  const locale = update.locale === undefined ? undefined : result.locale;
-  if (timezone === null || locale === null) {
-    throw new Error("Preference write response omitted a written value");
-  }
-  if (
-    update.presentationFormat !== undefined &&
-    result.presentationFormat !== update.presentationFormat
-  ) {
-    throw new Error("Presentation format write was not confirmed");
-  }
-  if (update.debugRunDuration !== undefined && !result.debugRunUntil) {
-    throw new Error("Debug logging deadline was not confirmed");
-  }
-  // Other fields in the response may come from a pre-write snapshot.
-  return {
-    ...(timezone !== undefined && { timezone }),
-    ...(locale !== undefined && { locale }),
-    ...(update.sendMode !== undefined && { sendMode: result.sendMode }),
-    ...(update.cloudBrowserEnabledByDefault !== undefined && {
-      cloudBrowserEnabledByDefault: result.cloudBrowserEnabledByDefault,
-    }),
-    ...(update.theme !== undefined && { theme: result.theme }),
-    ...(update.colorTheme !== undefined && { colorTheme: result.colorTheme }),
-    ...(update.presentationFormat !== undefined && {
-      presentationFormat: result.presentationFormat,
-    }),
-    ...(update.forYouCoverId !== undefined && {
-      forYouCoverId: result.forYouCoverId,
-    }),
-    ...(update.debugRunDuration !== undefined && {
-      debugRunUntil: result.debugRunUntil,
-    }),
-  };
-}
-
 export const updateUserPreferenceWithOptions$ = command(
   async (
     { get, set },
@@ -144,12 +72,8 @@ export const updateUserPreferenceWithOptions$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const createClient = get(apiClient$);
-    const initialRead = get(initialUserPreferences$);
-    const scope = get(preferenceScope$);
-    const reload = get(preferenceReload$);
     const assertCurrent = options.assertCurrent;
-    const client = createClient(userPreferencesContract, {
+    const client = get(apiClient$)(userPreferencesContract, {
       getTokenGuard:
         assertCurrent &&
         (() => {
@@ -157,81 +81,25 @@ export const updateUserPreferenceWithOptions$ = command(
           return assertCurrent;
         }),
     });
-    const fields = Object.entries(update).flatMap(([key, value]) => {
-      return value === undefined ? [] : [key];
-    });
-    const write = new Set(fields);
-    const pending = get(pendingPreferenceSaves$);
-    const scoped = pending?.scope === scope ? pending : null;
-    const writes = scoped?.writes ?? [];
-    set(pendingPreferenceSaves$, {
-      scope,
-      writes: [...writes, write],
-      reconcile:
-        Boolean(scoped?.reconcile) ||
-        writes.some((other) => {
-          return fields.some((field) => {
-            return other.has(field);
-          });
-        }),
-    });
-
-    const save = (async () => {
-      const saved = await accept(
-        client.update({
-          body: update,
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: options.showErrorToast },
-      );
-      signal.throwIfAborted();
-      assertCurrent?.();
-      const confirmed = confirmedFields(update, saved.body);
-      if (
-        get(apiClient$) === createClient &&
-        get(initialUserPreferences$) === initialRead
-      ) {
-        const previous = get(confirmedPreferences$);
-        set(confirmedPreferences$, {
-          scope,
-          reload,
-          fields: {
-            ...(previous?.scope === scope && previous.reload === reload
-              ? previous.fields
-              : {}),
-            ...confirmed,
-          },
-        });
-      }
-    })();
-    await save.finally(() => {
-      const current = get(pendingPreferenceSaves$);
-      if (current?.scope === scope) {
-        const remaining = current.writes.filter((entry) => {
-          return entry !== write;
-        });
-        const reconcile =
-          current.reconcile || get(initialUserPreferences$) !== initialRead;
-        if (remaining.length > 0) {
-          set(pendingPreferenceSaves$, {
-            ...current,
-            writes: remaining,
-            reconcile,
-          });
-        } else {
-          set(pendingPreferenceSaves$, null);
-          // A refreshed baseline or competing commits need one authoritative
-          // read after all pending writes have finished.
-          if (reconcile && get(apiClient$) === createClient) {
-            set(confirmedPreferences$, null);
-            set(preferenceReload$, (version) => {
-              return version + 1;
-            });
-          }
-        }
-      }
+    const saved = await accept(
+      client.update({ body: update, fetchOptions: { signal } }),
+      [200],
+      signal,
+      { showErrorToast: options.showErrorToast },
+    );
+    signal.throwIfAborted();
+    assertCurrent?.();
+    if (
+      update.presentationFormat !== undefined &&
+      saved.body.presentationFormat !== update.presentationFormat
+    ) {
+      throw new Error("Presentation format write was not confirmed");
+    }
+    if (update.debugRunDuration !== undefined && !saved.body.debugRunUntil) {
+      throw new Error("Debug logging deadline was not confirmed");
+    }
+    set(preferenceReload$, (value) => {
+      return value + 1;
     });
   },
 );

@@ -5764,7 +5764,7 @@
         "expiredTitle": "Previous export expired",
         "failedDescription": "The export could not be completed.",
         "failedTitle": "Export did not finish",
-        "preparingDescription": "This can take a few minutes. You can leave this page open.",
+        "preparingDescription": "This can take a few minutes. Refresh the page to check the status.",
         "preparingTitle": "Preparing your export",
         "rateLimitedFallback": "You can start another export after the cooldown ends.",
         "rateLimitedTitle": "Export recently requested",

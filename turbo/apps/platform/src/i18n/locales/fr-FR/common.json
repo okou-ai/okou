@@ -5818,7 +5818,7 @@
         "expiredTitle": "L'exportation précédente a expiré",
         "failedDescription": "L’exportation n’a pas pu être terminée.",
         "failedTitle": "L'exportation n'a pas été terminée",
-        "preparingDescription": "Cela peut prendre quelques minutes. Vous pouvez laisser cette page ouverte.",
+        "preparingDescription": "L’export peut prendre quelques minutes. Actualisez la page pour vérifier son état.",
         "preparingTitle": "Préparation de votre exportation",
         "rateLimitedFallback": "Vous pouvez commencer une autre exportation après la fin du délai de refroidissement.",
         "rateLimitedTitle": "Exportation récemment demandée",

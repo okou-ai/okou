@@ -5764,7 +5764,7 @@
         "expiredTitle": "Der vorherige Export ist abgelaufen",
         "failedDescription": "Der Export konnte nicht abgeschlossen werden.",
         "failedTitle": "Der Export wurde nicht abgeschlossen",
-        "preparingDescription": "Dies kann einige Minuten dauern. Sie können diese Seite geöffnet lassen.",
+        "preparingDescription": "Das kann einige Minuten dauern. Aktualisiere die Seite, um den Status zu prüfen.",
         "preparingTitle": "Bereiten Sie Ihren Export vor",
         "rateLimitedFallback": "Nach Ablauf der Abklingzeit können Sie einen weiteren Export starten.",
         "rateLimitedTitle": "Export wurde kürzlich angefordert",

@@ -5736,7 +5736,7 @@
         "expiredTitle": "Ekspor sebelumnya kedaluwarsa",
         "failedDescription": "Ekspor tidak dapat diselesaikan.",
         "failedTitle": "Ekspor tidak selesai",
-        "preparingDescription": "Ini bisa memakan waktu beberapa menit. Anda dapat membiarkan halaman ini tetap terbuka.",
+        "preparingDescription": "Proses ini mungkin memerlukan beberapa menit. Muat ulang halaman untuk memeriksa statusnya.",
         "preparingTitle": "Menyiapkan ekspor Anda",
         "rateLimitedFallback": "Anda dapat memulai ekspor lain setelah masa tunggu berakhir.",
         "rateLimitedTitle": "Ekspor baru saja diminta",

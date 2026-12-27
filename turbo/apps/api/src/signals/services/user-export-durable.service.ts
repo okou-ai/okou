@@ -45,7 +45,6 @@ import {
   userExportZipEntryLayout,
 } from "../../lib/user-export-zip";
 import { writeDb$ } from "../external/db";
-import { publishUserExportChanged$ } from "../external/realtime";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   completeMultipartS3Upload,
@@ -1126,12 +1125,7 @@ const publishStep$ = command(
       `),
     );
     signal.throwIfAborted();
-    if (!publicationResult(outcome)) {
-      return false;
-    }
-    await set(publishUserExportChanged$, job.userId);
-    signal.throwIfAborted();
-    return true;
+    return publicationResult(outcome);
   },
 );
 
@@ -1292,7 +1286,7 @@ const finishUserExportAttempt$ = command(
             )
             .returning({ id: backgroundJobs.id }),
         );
-        const [failedExport] = await db
+        await db
           .with(leased, failed)
           .update(exportJobs)
           .set({
@@ -1306,12 +1300,8 @@ const finishUserExportAttempt$ = command(
               inArray(exportJobs.status, ["pending", "running"]),
               inArray(exportJobs.id, db.select({ id: failed.id }).from(failed)),
             ),
-          )
-          .returning({ userId: exportJobs.userId });
+          );
         signal.throwIfAborted();
-        if (failedExport) {
-          await set(publishUserExportChanged$, failedExport.userId);
-        }
       } else {
         await set(
           retryBackgroundJob$,

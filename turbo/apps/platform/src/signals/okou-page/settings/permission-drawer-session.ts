@@ -16,7 +16,6 @@ export interface PermissionDrawerChanges {
 
 /** The catalog and grants from one read of the open drawer. */
 export interface PermissionDrawerSnapshot {
-  readonly owner: symbol;
   readonly metadata: PlatformConnectorPermissionMetadata;
   /** A read-only drawer has no editable grants. */
   readonly grants: readonly PlatformUserPermissionGrant[] | null;

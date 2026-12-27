@@ -1,39 +1,25 @@
 import { command, computed, state } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { createConnectorPermissionsSignals } from "./connector-permissions.ts";
 
-const managedConnectorAccessSlugState$ = state<ConnectorSlug | null>(null);
+const target$ = state<{ kind: "builtin"; connectorSlug: ConnectorSlug } | null>(
+  null,
+);
+
+export const managedConnectorAccessTarget$ = computed((get) => {
+  return get(target$);
+});
 
 export const managedConnectorAccessSlug$ = computed((get) => {
-  return get(managedConnectorAccessSlugState$);
+  return get(target$)?.connectorSlug ?? null;
 });
 
 export const openConnectorAccessManagement$ = command(
-  ({ get, set }, connectorSlug: ConnectorSlug, signal: AbortSignal) => {
+  ({ set }, connectorSlug: ConnectorSlug, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(closeConnectorAccessManagement$);
-    set(managedConnectorAccessSlugState$, connectorSlug);
-    const next = get(managedConnectorAccessSignals$);
-    if (next) {
-      set(next.open$, signal);
-    }
+    set(target$, { kind: "builtin", connectorSlug });
   },
 );
 
-export const closeConnectorAccessManagement$ = command(({ get, set }) => {
-  const current = get(managedConnectorAccessSignals$);
-  if (current) {
-    set(current.close$);
-  }
-  set(managedConnectorAccessSlugState$, null);
-});
-
-export const managedConnectorAccessSignals$ = computed((get) => {
-  const connectorSlug = get(managedConnectorAccessSlug$);
-  return connectorSlug
-    ? createConnectorPermissionsSignals(
-        { target: { kind: "builtin", connectorSlug }, label: connectorSlug },
-        closeConnectorAccessManagement$,
-      )
-    : null;
+export const closeConnectorAccessManagement$ = command(({ set }) => {
+  set(target$, null);
 });

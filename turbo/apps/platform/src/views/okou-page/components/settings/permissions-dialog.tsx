@@ -1,11 +1,6 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import { useTranslation } from "react-i18next";
-import {
-  useGet,
-  useLastLoadable,
-  useLoadableState,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Dialog,
@@ -957,7 +952,6 @@ function LoadedPermissionsDrawerContent({
     }),
   );
   const readOnly = grants === null;
-  const refreshing = useLoadableState(session.snapshot$) === "loading";
   const uiState = permissionDrawerUiStateForKey(
     useGet(permissionDrawerUiState$),
     stateKey,
@@ -969,7 +963,6 @@ function LoadedPermissionsDrawerContent({
   const context = createPermissionDraftContext({ metadata, initialPolicies });
   const { draft, scrolled, expandedGroups, visibleCounts, search } = uiState;
   const saving = applyLoadable.state === "loading";
-  const busy = saving || refreshing;
 
   const effectiveExplicitGrants = draft.resetPending
     ? new Map<string, PlatformUserPermissionGrant>()
@@ -998,7 +991,7 @@ function LoadedPermissionsDrawerContent({
           scrolled={scrolled}
           showSelectAll={!groups && !searchActive}
           readOnly={readOnly}
-          saving={busy}
+          saving={saving}
           context={context}
           draft={draft}
           permissions={permissions}
@@ -1013,7 +1006,7 @@ function LoadedPermissionsDrawerContent({
           visibleCounts={visibleCounts}
           explicitGrants={effectiveExplicitGrants}
           readOnly={readOnly}
-          saving={busy}
+          saving={saving}
           search={search}
         />
         {context.supportsUnknownEndpoints && (
@@ -1023,16 +1016,18 @@ function LoadedPermissionsDrawerContent({
             draft={draft}
             explicitGrants={effectiveExplicitGrants}
             readOnly={readOnly}
-            saving={busy}
+            saving={saving}
           />
         )}
       </div>
 
       <PermissionsDrawerFooter
         readOnly={readOnly}
-        resetAvailable={resetAvailable && !refreshing}
+        resetAvailable={resetAvailable}
         saving={saving}
-        canApply={metadata.permissionCount > 0 && !busy && hasPermissionChanges}
+        canApply={
+          metadata.permissionCount > 0 && !saving && hasPermissionChanges
+        }
         onReset={() => {
           editDraft(stateKey, { kind: "restore-connector" });
         }}
@@ -1040,7 +1035,7 @@ function LoadedPermissionsDrawerContent({
           dismissDrawer(session);
         }}
         onApply={() => {
-          if (!busy) {
+          if (!saving) {
             detach(
               applyDrawer(session, stateKey, pageSignal),
               Reason.DomCallback,

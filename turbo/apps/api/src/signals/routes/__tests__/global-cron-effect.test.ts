@@ -134,10 +134,7 @@ import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksNotionRoutes } from "../webhooks-notion";
 import { workflowAutomationsRoutes } from "../workflow-automations";
-import {
-  captureAblyBatchPublications,
-  captureAblyPublications,
-} from "./helpers/ably-publications";
+import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -4411,8 +4408,6 @@ describe("user export publication", () => {
           primaryEmailAddressId: "primary",
           emailAddresses: [{ id: "primary", emailAddress: owner.email }],
         });
-        // A missed UI hint cannot roll back the ZIP or its email handoff.
-        const publications = captureAblyPublications(context, { reject: true });
         const headers = signIn(owner);
         const [first, second] = await Promise.all([
           accept(exportsApi.post({ headers, body: undefined }), [202]),
@@ -4425,13 +4420,6 @@ describe("user export publication", () => {
           }),
           [200],
         );
-        expect(
-          publications.filter(({ name }) => {
-            return name === "userExportChanged";
-          }),
-        ).toStrictEqual([
-          { channel: `user:${owner.userId}`, name: "userExportChanged" },
-        ]);
         expect(emails).toMatchObject([
           { subject: "Your data export is ready" },
         ]);

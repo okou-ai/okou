@@ -9,18 +9,10 @@ import type {
 } from "@okouai/api-contracts/contracts/audit-events";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHostKindSchema } from "@okouai/api-contracts/validators/computer-use";
-import { uuid } from "zod";
 
 export type AuditTypeFilter = "all" | AuditType;
 export type AuditActionFilter = "all" | AuditAction;
 export type AuditTimeRange = "any" | "24h" | "7d" | "30d";
-
-type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
-
-interface AuditResourceSelection {
-  readonly kind: AuditResourceKind;
-  readonly value: string;
-}
 
 interface DeviceOption {
   readonly kind: "remote_device";
@@ -38,6 +30,7 @@ export type AuditResourceOption =
   | {
       readonly kind: "connector" | "custom_connector";
       readonly key: string;
+      readonly id: string;
       readonly label: string;
       readonly deleted: boolean;
     };
@@ -46,7 +39,8 @@ export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
   readonly timeRange: AuditTimeRange;
-  readonly resourceKey: string;
+  readonly resource: AuditResourceOption | null;
+  readonly choices: readonly AuditResourceOption[];
   readonly runId: string | null;
 }
 
@@ -89,7 +83,8 @@ export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   type: "all",
   action: "all",
   timeRange: "any",
-  resourceKey: "all",
+  resource: null,
+  choices: [],
   runId: null,
 });
 
@@ -122,46 +117,16 @@ export function isActionCompatibleWithType(
   return actionsForAuditType(type).includes(action);
 }
 
-export function encodeResourceKey(kind: AuditResourceKind, value: string) {
-  return `${kind}:${value}`;
-}
-
-export function parseResourceKey(key: string): AuditResourceSelection | null {
-  if (key.startsWith("connector:")) {
-    const value = key.slice("connector:".length);
-    return value.length > 0 && value.length <= 64
-      ? { kind: "connector", value }
-      : null;
-  }
-  if (key.startsWith("custom_connector:")) {
-    const value = key.slice("custom_connector:".length);
-    return uuid().safeParse(value).success
-      ? { kind: "custom_connector", value }
-      : null;
-  }
-  if (key.startsWith("remote_device:")) {
-    const value = key.slice("remote_device:".length);
-    return uuid().safeParse(value).success
-      ? { kind: "remote_device", value }
-      : null;
-  }
-  return null;
-}
-
 export function isResourceCompatibleWithType(
-  resourceKey: string,
+  resource: AuditResourceOption | null,
   type: AuditTypeFilter,
 ): boolean {
-  if (resourceKey === "all" || type === "all") {
+  if (!resource || type === "all") {
     return true;
   }
-  const parsed = parseResourceKey(resourceKey);
-  if (!parsed || type === "security") {
-    return false;
-  }
-  return type === "remote_device"
-    ? parsed.kind === "remote_device"
-    : parsed.kind !== "remote_device";
+  return resource.kind === "remote_device"
+    ? type === "remote_device"
+    : type === "connector";
 }
 
 export function hasActiveAuditFilters(filters: AuditFilters): boolean {
@@ -169,7 +134,7 @@ export function hasActiveAuditFilters(filters: AuditFilters): boolean {
     filters.type !== "all" ||
     filters.action !== "all" ||
     filters.timeRange !== "any" ||
-    filters.resourceKey !== "all" ||
+    filters.resource !== null ||
     filters.runId !== null
   );
 }
@@ -257,42 +222,14 @@ function observeDevice(
   return { kind: "remote_device", key, id, currentName, snapshot };
 }
 
-export function mergeObservedResources(
-  existing: ReadonlyMap<string, AuditResourceOption>,
-  events: readonly AuditEvent[],
-  fallbackConnector: string,
-): ReadonlyMap<string, AuditResourceOption> {
-  let next: Map<string, AuditResourceOption> | null = null;
-  for (const event of events) {
-    const options = next ?? existing;
-    if (event.type === "remote_device" && event.deviceId) {
-      const key = encodeResourceKey("remote_device", event.deviceId);
-      const previous = options.get(key);
-      const device = observeDevice(event, event.deviceId, key, previous);
-      if (device !== previous) {
-        next ??= new Map(existing);
-        next.set(key, device);
-      }
-      continue;
-    }
-    const connector = event.customConnectorId ?? event.connectorSlug;
-    if (connector) {
-      const kind = event.customConnectorId ? "custom_connector" : "connector";
-      const key = encodeResourceKey(kind, connector);
-      const previous = options.get(key);
-      const label = auditConnectorName(event, fallbackConnector);
-      const deleted = isDeletedCustomConnector(event);
-      if (
-        previous?.kind !== kind ||
-        previous.label !== label ||
-        previous.deleted !== deleted
-      ) {
-        next ??= new Map(existing);
-        next.set(key, { key, kind, label, deleted });
-      }
-    }
-  }
-  return next ?? existing;
+export function auditDeviceOption(device: RemoteDirectoryDevice): DeviceOption {
+  return {
+    kind: "remote_device",
+    key: `remote_device:${device.id}`,
+    id: device.id,
+    currentName: device.displayName,
+    snapshot: null,
+  };
 }
 
 function resourceSortName(option: AuditResourceOption): string {
@@ -302,24 +239,44 @@ function resourceSortName(option: AuditResourceOption): string {
 }
 
 export function combineResourceOptions(
-  observed: ReadonlyMap<string, AuditResourceOption>,
+  events: readonly AuditEvent[],
   devices: readonly RemoteDirectoryDevice[],
-  type: AuditTypeFilter,
+  filters: AuditFilters,
+  fallbackConnector: string,
 ): readonly AuditResourceOption[] {
-  const merged = new Map(observed);
-  for (const device of devices) {
-    const key = encodeResourceKey("remote_device", device.id);
-    merged.set(key, {
-      key,
-      kind: "remote_device",
-      id: device.id,
-      currentName: device.displayName,
-      snapshot: null,
-    });
+  // A selected resource narrows the results, but the menu still offers its siblings.
+  const options = new Map<string, AuditResourceOption>();
+  for (const option of filters.choices) {
+    options.set(option.key, option);
   }
-  return [...merged.values()]
+  for (const event of events) {
+    if (event.type === "remote_device" && event.deviceId) {
+      const key = `remote_device:${event.deviceId}`;
+      options.set(
+        key,
+        observeDevice(event, event.deviceId, key, options.get(key)),
+      );
+    }
+    const id = event.customConnectorId ?? event.connectorSlug;
+    if (id) {
+      const kind = event.customConnectorId ? "custom_connector" : "connector";
+      const key = `${kind}:${id}`;
+      options.set(key, {
+        key,
+        kind,
+        id,
+        label: auditConnectorName(event, fallbackConnector),
+        deleted: isDeletedCustomConnector(event),
+      });
+    }
+  }
+  for (const device of devices) {
+    const option = auditDeviceOption(device);
+    options.set(option.key, option);
+  }
+  return [...options.values()]
     .filter((option) => {
-      return isResourceCompatibleWithType(option.key, type);
+      return isResourceCompatibleWithType(option, filters.type);
     })
     .sort((left, right) => {
       return resourceSortName(left).localeCompare(resourceSortName(right));

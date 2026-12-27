@@ -5736,7 +5736,7 @@
         "expiredTitle": "上次导出已过期",
         "failedDescription": "导出未能完成。",
         "failedTitle": "导出未完成",
-        "preparingDescription": "这可能需要几分钟。你可以让这个页面一直开着。",
+        "preparingDescription": "导出可能需要几分钟。请稍后刷新页面查看进度。",
         "preparingTitle": "正在准备导出",
         "rateLimitedFallback": "冷却结束后可以再次导出。",
         "rateLimitedTitle": "最近已请求过导出",
