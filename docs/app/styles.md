@@ -9,6 +9,24 @@ First-party CSS class selectors are not a second component API. New CSS modules,
 `<style>` elements, runtime stylesheet injection, and CSS-in-JS are subject to
 the same boundary because they otherwise bypass Tailwind and the token system.
 
+## Before overriding a component
+
+Start with the [shared component](../../turbo/packages/ui/src/components/ui/)
+and its props, slots and variants. Compare its implementation with the
+relevant shadcn `base-vega` example and the public API of the
+[installed Base UI version](../../turbo/pnpm-lock.yaml). Check whether an
+existing Tailwind utility or token already expresses the layout or style.
+
+Trace the failure from the caller through the wrapper to the rendered element.
+Remove the conflicting customization before adding another one. For example,
+if a menu loses focus on close, check whether its trigger stays mounted and
+receives the primitive's ref and props. Fix a dropped ref at the wrapper.
+Scheduling another `.focus()` can steal focus from the next dialog.
+
+When the standard behavior cannot meet a requirement, explain the gap in the
+code or PR. Keep the exception with the component that owns that behavior and
+verify both the exception and the ordinary path.
+
 ## Where to look
 
 Building something:
