@@ -142,6 +142,10 @@
       },
       {
         "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [["builtin", "slack"]]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
         "targets": [
           {
             "kind": "builtin",

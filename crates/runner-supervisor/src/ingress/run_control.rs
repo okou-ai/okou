@@ -12,6 +12,7 @@ use api_contracts::generated::constants::runners::{
 use runner_provider::{BrowserInvalidation, RunCancellationMode, RunControl};
 use runner_types::{ids::RunId, types::ConnectorRuntimeTarget};
 use serde::{Deserialize, Deserializer};
+use serde_json::value::RawValue;
 use uuid::{Uuid, Variant};
 
 use super::framing::{ContentEncodingPolicy, read_json_body, validate_json_control_request};
@@ -95,9 +96,10 @@ fn window_id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<i64>, D::Error> 
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Connector {
+struct Connector<'a> {
     run_ids: Vec<String>,
-    targets: Vec<Target>,
+    #[serde(borrow)]
+    targets: Vec<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -139,15 +141,20 @@ impl Target {
     }
 }
 
+// Serde structs and tagged enums also accept positional arrays. Both the
+// request envelope and each connector identity must be JSON objects.
+fn decode_object<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
+    if body.trim_ascii_start().first() != Some(&b'{') {
+        return None;
+    }
+    serde_json::from_slice(body).ok()
+}
+
 impl Batch {
     fn decode(route: BatchRoute, body: &[u8]) -> Option<Self> {
-        // Serde structs also accept positional arrays. Only JSON objects are valid here.
-        if body.trim_ascii_start().first() != Some(&b'{') {
-            return None;
-        }
         let (ids, action) = match route {
             BatchRoute::Cancel => {
-                let Cancel { run_ids, mode } = serde_json::from_slice(body).ok()?;
+                let Cancel { run_ids, mode } = decode_object(body)?;
                 let mode = match mode.as_str() {
                     "cooperative" => RunCancellationMode::Cooperative,
                     "hard" => RunCancellationMode::Hard,
@@ -156,7 +163,7 @@ impl Batch {
                 (run_ids, Action::Cancel(mode))
             }
             BatchRoute::ActiveInput => {
-                let ActiveInput { run_ids } = serde_json::from_slice(body).ok()?;
+                let ActiveInput { run_ids } = decode_object(body)?;
                 (run_ids, Action::ActiveInput)
             }
             BatchRoute::Browser => {
@@ -164,7 +171,7 @@ impl Batch {
                     run_ids,
                     instance_id,
                     primary_window_id,
-                } = serde_json::from_slice(body).ok()?;
+                } = decode_object(body)?;
                 let scope = match (instance_id, primary_window_id) {
                     (None, None) => BrowserInvalidation::Run,
                     (Some(id), None) => BrowserInvalidation::Instance(control_uuid(&id)?),
@@ -176,7 +183,7 @@ impl Batch {
                 (run_ids, Action::Browser(scope))
             }
             BatchRoute::Connector => {
-                let Connector { run_ids, targets } = serde_json::from_slice(body).ok()?;
+                let Connector { run_ids, targets } = decode_object(body)?;
                 if !(1..=CONNECTOR_RUNTIME_SYNC_TARGETS_MAX as usize).contains(&targets.len())
                     || run_ids.len() * targets.len() > RUNNER_CONTROL_MAX_TARGET_PAIRS as usize
                 {
@@ -184,7 +191,7 @@ impl Batch {
                 }
                 let targets = targets
                     .into_iter()
-                    .map(Target::validate)
+                    .map(|raw| decode_object::<Target>(raw.get().as_bytes())?.validate())
                     .collect::<Option<Vec<_>>>()?;
                 if targets.iter().collect::<HashSet<_>>().len() != targets.len() {
                     return None;
