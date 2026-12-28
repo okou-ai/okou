@@ -90,7 +90,7 @@ Tap to replace the toolbar without changing keyboard visibility. Show
 trailing edge, amber `Send recording` (`arrow-up`) and `Transcribe recording`
 (`check`). Show `Uploading recording…` or `Preparing text…` during processing.
 Disable ordinary Send while recording or converting. Transcription inserts
-editable text without sending audio. Keep both audio and current text on
+editable text without sending a voice message. Leave the text intact on
 silence, quota or conversion failure, or if the original selection changed.
 
 ### Voice clips
@@ -119,7 +119,15 @@ release over `150ms`. Hide the keyboard without shifting the mic or targets.
 Mirror `To text` and `Send` in RTL. Keep both circles in thumb reach, moving
 them inward or lower in short landscape or high positions. Match hit areas to
 the circles, give haptic feedback on crossing and keep the release hint clear
-of the finger. For You shows only `Release to transcribe`.
+of the finger.
+
+For You shows only `Release to transcribe`. Transcribe on release or at the
+time limit. Keep only the text on interruption or failure. For silence show
+`No speech detected.`
+
+In chats and reply forks, keep the clip if transcription fails, the quota
+runs out or the selection changes. For silence show
+`No speech detected. Your recording is saved.`
 
 | Release | Outcome |
 | --- | --- |
@@ -134,10 +142,13 @@ Keep full-length synced recordings. If local audio is lost, keep the chip
 removable and disable playback, conversion and retry.
 
 **iOS** labels the tap-only mic `Voice input` and records continuously without
-a countdown. Keep one draft chip above the composer. Recover interruptions or
-failed capture with `Recording saved` and `Recording paused. Use the saved
-recording when you're ready.` Allow sending or transcribing again. Show errors
-above the composer with `Open Settings` for denied access.
+a countdown. Keep one draft chip above the composer. If dictation finds no
+speech, show `No speech detected.` and discard the silent recording. After
+interruption, capture or transcription failure, quota denial or a changed
+selection, show `Recording saved` for retained audio and allow sending or
+transcribing again. For an interruption show `Recording paused. Use the saved
+recording when you're ready.` Show errors above the composer with
+`Open Settings` for denied access.
 
 ### Voice-only recording
 
@@ -218,8 +229,8 @@ the composer when composing inside a Project.
 - Check focus, toolbar reach and caret visibility with a short window, keyboard
   and large text. Check folding with reduced motion.
 - Accept a suggestion by touch or keyboard and confirm it remains editable.
-- Check microphone denial, interruption, the recording limit and a failed
-  transcription. Verify voice-only labels on restored clips.
+- Check microphone denial, interruption and the recording limit. Compare
+  silence with a failed transcription and check voice-only labels on saved clips.
 - Edit and remove adjacent quotes in RTL without losing intervening text.
 - Dismiss and reopen a pending fork. Check its destination and the source draft.
 - Reopen a pending Project with a folder and verify recovery after access loss.
