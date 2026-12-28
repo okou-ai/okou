@@ -44,18 +44,25 @@ export function createSessionTokenReader() {
     if (owner) {
       pending.set(owner, request);
     }
-    const [result] = await Promise.allSettled([request]);
-    if (owner && pending.get(owner) === request) {
-      pending.delete(owner);
-    }
+    const guarded =
+      window._okou?.guardClerkSession(request, (error) => {
+        signal?.throwIfAborted();
+        if (!isMissingSession(error)) {
+          return null;
+        }
+        // A late rejection must not retire the replacement account.
+        if (clerk.session?.id !== session.id) {
+          throw new DOMException("Session changed", "AbortError");
+        }
+        return missingSessionDetails(session);
+      }) ?? request;
+    const token = await guarded.finally(() => {
+      if (owner && pending.get(owner) === request) {
+        pending.delete(owner);
+      }
+    });
     signal?.throwIfAborted();
-    if (result.status === "fulfilled") {
-      return result.value;
-    }
-    if (isMissingSession(result.reason)) {
-      await recoverMissingSession(clerk, session);
-    }
-    throw result.reason;
+    return token;
   };
 }
 
@@ -118,27 +125,20 @@ function isMissingSession(error: unknown): boolean {
   );
 }
 
-async function recoverMissingSession(
-  clerk: BrowserClerk,
-  session: SignedInSessionResource,
-): Promise<never> {
-  // Never interrupt a new session for a late rejection from the previous one.
-  if (clerk.session?.id === session.id) {
-    await window._okou?.recoverClerkSession(
-      session.user.id,
-      session.lastActiveOrganizationId,
-      {
-        title: i18n.t(($) => {
-          return $.global.sessionChanged.title;
-        }),
-        description: i18n.t(($) => {
-          return $.global.sessionChanged.description;
-        }),
-        refresh: i18n.t(($) => {
-          return $.global.sessionChanged.refresh;
-        }),
-      },
-    );
-  }
-  throw new DOMException("Session no longer available", "AbortError");
+function missingSessionDetails(session: SignedInSessionResource) {
+  return {
+    userId: session.user.id,
+    orgId: session.lastActiveOrganizationId,
+    prompt: {
+      title: i18n.t(($) => {
+        return $.global.sessionChanged.title;
+      }),
+      description: i18n.t(($) => {
+        return $.global.sessionChanged.description;
+      }),
+      refresh: i18n.t(($) => {
+        return $.global.sessionChanged.refresh;
+      }),
+    },
+  };
 }

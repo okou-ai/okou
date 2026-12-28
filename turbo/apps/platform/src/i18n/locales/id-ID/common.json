@@ -139,6 +139,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Sudah punya akses?",
       "backToBrand": "Kembali ke {{brandName}}",
       "continue": "Lanjutkan",
       "description": "Artefak ini mungkin bersifat pribadi atau sudah tidak tersedia.",
@@ -148,10 +149,15 @@
       "signedInAs": "Masuk sebagai {{email}}",
       "signedInDescription": "Artefak ini mungkin tidak ada atau dibagikan ke akun atau organisasi lain.",
       "signIn": "Masuk",
+      "signInAnotherAccount": "Masuk dengan akun lain",
       "signInFailed": "Tidak dapat membuka halaman masuk.",
       "switchAccount": "Ganti akun",
       "switchAccountFailed": "Tidak dapat beralih akun. Coba lagi.",
+      "switchAction": "Beralih",
+      "switchingAccount": "Beralih akun…",
       "title": "Anda tidak dapat melihat artefak ini",
+      "tryAnotherAccount": "Coba akun lain",
+      "websiteAccessDenied": "tidak dapat mengakses situs ini.",
       "websiteAuthenticationDescription": "Masuk dengan akun yang memiliki akses ke situs web ini.",
       "websiteAuthenticationSignedInDescription": "Lanjutkan untuk memverifikasi akses dengan akun Anda saat ini.",
       "websiteAuthenticationTitle": "Verifikasi akses ke situs web ini",

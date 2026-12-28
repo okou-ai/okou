@@ -10,6 +10,7 @@ import {
   startPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 
 const context = testContext();
 
@@ -115,10 +116,11 @@ const accessPath =
   "/hosted-site-access?" +
   new URLSearchParams({ reason: "denied", url: site + journalPath });
 const accountReturn = "https://app.okou.ai" + accessPath + "&resume=1";
-function openReaderPage(quickSwitch: boolean) {
+function openReaderPage(quickSwitch: boolean, otherSession = "active") {
   const reader = {
     id: "reader",
     fullName: "Alex Rivera",
+    email: "alex@example.com",
     clientSessions: [
       {
         id: "reader-session",
@@ -127,7 +129,7 @@ function openReaderPage(quickSwitch: boolean) {
       },
       {
         id: "editor-session",
-        status: "active",
+        status: otherSession,
         user: {
           fullName: "Jamie Chen",
           primaryEmailAddress: { emailAddress: "jamie@example.com" },
@@ -160,6 +162,7 @@ test("a modal sign-in keeps the website return when the active workspace changes
   const trigger = await screen.findByText("Switch account", {
     selector: "button",
   });
+  expect(screen.queryByText("jamie@example.com")).toBeNull();
   click(trigger);
   await waitFor(() => {
     expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
@@ -184,10 +187,21 @@ test("a modal sign-in keeps the website return when the active workspace changes
 test("a denied reader selects a different active session without signing in again", async () => {
   const redirects = context.mocks.browser.locationReplace();
   await openReaderPage(true);
-  const account = await screen.findByText("jamie@example.com");
+  const account = (await screen.findByText("jamie@example.com")).closest(
+    "button",
+  );
+  expect(account).toHaveAccessibleName("Jamie Chen jamie@example.com Switch");
+  expect(
+    screen.getByRole("heading", { name: "Try another account" }),
+  ).toBeInTheDocument();
+  const main = screen.getByRole("main");
+  expect(main).toHaveTextContent("alex@example.com can’t access this website.");
+  expect(
+    screen.getByText("Try again", { selector: "a[href]" }),
+  ).toHaveAttribute("href", site + journalPath);
   expect(screen.queryByText("Alex Rivera")).toBeNull();
   expect(screen.queryByText("Former reader")).toBeNull();
-  click(account);
+  click(within(screen.getByRole("main")).getByText("Switch"));
   await waitFor(() => {
     expect(redirects.calls).toStrictEqual([accountReturn]);
   });
@@ -197,6 +211,45 @@ test("a denied reader selects a different active session without signing in agai
   expect(mockedClerk.openSignIn).not.toHaveBeenCalled();
 });
 
+test("a lone signed-in reader can use another login without a stale account choice", async () => {
+  await openReaderPage(true, "ended");
+  const add = await screen.findByText("Sign in with another account", {
+    selector: "button",
+  });
+  expect(screen.queryByText("jamie@example.com")).toBeNull();
+  expect(screen.getByText("alex@example.com")).toBeInTheDocument();
+  click(add);
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRedirectUrl: accountReturn }),
+    );
+  });
+  expect(mockedClerk.setActive).not.toHaveBeenCalled();
+});
+
+test("while switching, competing actions are unavailable until a failed switch settles", async () => {
+  const pending = createDeferredPromise<void>(
+    { rejection: "owner" },
+    context.signal,
+  );
+  await openReaderPage(true);
+  mockedClerk.setActive.mockImplementationOnce(() => {
+    return pending.promise;
+  });
+  const account = (await screen.findByText("Jamie Chen")).closest("button");
+  click(screen.getByText("jamie@example.com"));
+  await screen.findByText("Switching accounts…");
+  expect(account).toBeDisabled();
+  expect(
+    screen.getByText("Sign in with another account", { selector: "button" }),
+  ).toBeDisabled();
+  expect(screen.queryByText("Try again", { selector: "a[href]" })).toBeNull();
+  pending.reject(new Error("Session expired"));
+  await screen.findByRole("alert");
+  expect(account).toBeEnabled();
+  expect(screen.queryByText("Switching accounts…")).toBeNull();
+});
+
 test("a failed quick switch leaves the reader able to sign in to another account", async () => {
   await openReaderPage(true);
   mockedClerk.setActive.mockRejectedValueOnce(new Error("Session ended"));
@@ -204,7 +257,9 @@ test("a failed quick switch leaves the reader able to sign in to another account
   await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
     "Couldn’t switch accounts. Try again.",
   );
-  click(screen.getByText("Add account", { selector: "button" }));
+  click(
+    screen.getByText("Sign in with another account", { selector: "button" }),
+  );
   await waitFor(() => {
     expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
       expect.objectContaining({ forceRedirectUrl: accountReturn }),

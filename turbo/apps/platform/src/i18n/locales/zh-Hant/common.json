@@ -139,6 +139,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "已取得存取權限？",
       "backToBrand": "返回 {{brandName}}",
       "continue": "繼續",
       "description": "它可能是私有的，也可能已不再可用。",
@@ -148,10 +149,15 @@
       "signedInAs": "當前登入帳號：{{email}}",
       "signedInDescription": "它可能不存在，也可能分享給了其他帳號或組織。",
       "signIn": "登入",
+      "signInAnotherAccount": "登入其他帳號",
       "signInFailed": "無法開啟登入頁面。",
       "switchAccount": "切換帳號",
       "switchAccountFailed": "切換帳號失敗，請再試一次。",
+      "switchAction": "切換",
+      "switchingAccount": "正在切換帳號…",
       "title": "你沒有權限檢視這個成果",
+      "tryAnotherAccount": "換個帳號試試",
+      "websiteAccessDenied": "目前無法存取此網站。",
       "websiteAuthenticationDescription": "請使用有權存取此網站的帳號登入。",
       "websiteAuthenticationSignedInDescription": "繼續以目前帳號驗證存取權限。",
       "websiteAuthenticationTitle": "驗證此網站的存取權限",

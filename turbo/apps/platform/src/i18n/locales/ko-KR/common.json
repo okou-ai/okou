@@ -139,6 +139,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "이미 액세스 권한을 받으셨나요?",
       "backToBrand": "{{brandName}}(으)로 돌아가기",
       "continue": "계속",
       "description": "비공개이거나 더 이상 사용할 수 없을 수 있습니다.",
@@ -148,10 +149,15 @@
       "signedInAs": "{{email}} 계정으로 로그인됨",
       "signedInDescription": "존재하지 않거나 다른 계정 또는 조직에 공유되었을 수 있습니다.",
       "signIn": "로그인",
+      "signInAnotherAccount": "다른 계정으로 로그인",
       "signInFailed": "로그인 화면을 열 수 없습니다.",
       "switchAccount": "계정 전환",
       "switchAccountFailed": "계정을 전환할 수 없습니다. 다시 시도해 주세요.",
+      "switchAction": "전환",
+      "switchingAccount": "계정 전환 중…",
       "title": "이 아티팩트를 볼 수 없습니다",
+      "tryAnotherAccount": "다른 계정으로 시도해 보세요",
+      "websiteAccessDenied": "계정으로는 이 사이트에 액세스할 수 없습니다.",
       "websiteAuthenticationDescription": "이 웹사이트에 접근할 수 있는 계정으로 로그인하세요.",
       "websiteAuthenticationSignedInDescription": "계속하여 현재 계정의 접근 권한을 확인하세요.",
       "websiteAuthenticationTitle": "이 웹사이트 접근 권한 확인",

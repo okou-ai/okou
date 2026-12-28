@@ -46,12 +46,26 @@
             });
             window.location.replace(destination);
           },
-          async recoverClerkSession(userId, orgId, prompt) {
-            // Retire only this document. Signing out would also end the
-            // replacement session in other tabs.
-            if (!this.beginRecovery(prompt)) {
-              return;
+          async guardClerkSession(request, missingSession) {
+            try {
+              return await request;
+            } catch (error) {
+              const expired = missingSession(error);
+              if (!expired) {
+                throw error;
+              }
+              // Only this document can retire itself. The replacement session
+              // in another tab must remain signed in.
+              if (window._okou === this && this.beginRecovery(expired.prompt)) {
+                await this.recoverClerkSession(expired.userId, expired.orgId);
+              }
+              throw new DOMException(
+                "Session no longer available",
+                "AbortError",
+              );
             }
+          },
+          async recoverClerkSession(userId, orgId) {
             let client;
             try {
               client = await window.Clerk.client.reload();

@@ -140,6 +140,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Hai già accesso?",
       "backToBrand": "Torna a {{brandName}}",
       "continue": "Continua",
       "description": "Potrebbe essere privato o non più disponibile.",
@@ -149,10 +150,15 @@
       "signedInAs": "Accesso effettuato come {{email}}",
       "signedInDescription": "Potrebbe non esistere o essere condiviso con un altro account o un’altra organizzazione.",
       "signIn": "Accedi",
+      "signInAnotherAccount": "Accedi con un altro account",
       "signInFailed": "Impossibile aprire l’accesso.",
       "switchAccount": "Cambia account",
       "switchAccountFailed": "Impossibile cambiare account. Riprova.",
+      "switchAction": "Cambia",
+      "switchingAccount": "Cambio di account…",
       "title": "Non puoi visualizzare questo artefatto",
+      "tryAnotherAccount": "Prova con un altro account",
+      "websiteAccessDenied": "non ha accesso a questo sito.",
       "websiteAuthenticationDescription": "Accedi con un account che può accedere a questo sito web.",
       "websiteAuthenticationSignedInDescription": "Continua per verificare l’accesso con il tuo account attuale.",
       "websiteAuthenticationTitle": "Verifica l’accesso a questo sito web",

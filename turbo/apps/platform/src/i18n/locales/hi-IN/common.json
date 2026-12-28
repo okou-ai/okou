@@ -139,6 +139,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "ऐक्सेस मिल गया?",
       "backToBrand": "{{brandName}} पर वापस जाएँ",
       "continue": "जारी रखें",
       "description": "यह निजी हो सकता है या अब उपलब्ध नहीं है।",
@@ -148,10 +149,15 @@
       "signedInAs": "{{email}} के रूप में साइन इन हैं",
       "signedInDescription": "हो सकता है यह मौजूद न हो, या इसे किसी दूसरे खाते या संगठन के साथ शेयर किया गया हो।",
       "signIn": "साइन इन करें",
+      "signInAnotherAccount": "दूसरे खाते से साइन इन करें",
       "signInFailed": "साइन इन नहीं खुल सका।",
       "switchAccount": "खाता बदलें",
       "switchAccountFailed": "खाता नहीं बदला जा सका। फिर से कोशिश करें।",
+      "switchAction": "बदलें",
+      "switchingAccount": "खाता बदला जा रहा है…",
       "title": "आप यह आर्टिफ़ैक्ट नहीं देख सकते",
+      "tryAnotherAccount": "दूसरा खाता आज़माएँ",
+      "websiteAccessDenied": "को इस वेबसाइट का ऐक्सेस नहीं है।",
       "websiteAuthenticationDescription": "ऐसे खाते से साइन इन करें जिसे इस वेबसाइट का ऐक्सेस है।",
       "websiteAuthenticationSignedInDescription": "अपने मौजूदा खाते से ऐक्सेस की पुष्टि करने के लिए जारी रखें।",
       "websiteAuthenticationTitle": "इस वेबसाइट के ऐक्सेस की पुष्टि करें",
