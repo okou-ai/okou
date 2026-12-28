@@ -7,6 +7,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chat.trimJsWhitespace
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.markContentReadStart
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -1034,6 +1036,13 @@ class ConnectorModel(
             )
         if (!form.canSave) return false
         val target = ConnectorAccountTarget(selected, id)
+        val editor = renameEditor
+        fun canRename(current: ConnectorUiState) =
+            authorized() &&
+                renameEditor === editor &&
+                current.detail.failure != ConnectorReadFailure.Unavailable &&
+                current.currentAccount(id) == target
+
         return authorization.change(
             target,
             ConnectorResult.Renamed,
@@ -1046,7 +1055,17 @@ class ConnectorModel(
                 }
             },
         ) {
-            val saved = service.rename(target.target, id, form.name)
+            // Selection gates a pending send, but must not hide a response after dispatch.
+            val saved =
+                retryUnexecutedWrite(
+                    canWrite = authorized,
+                    awaitRetired = { mutableState.first { !canRename(it) } },
+                ) {
+                    service.rename(selected, id, form.name) {
+                        if (!canRename(mutableState.value))
+                            throw CancellationException("Rename target retired")
+                    }
+                }
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
     }

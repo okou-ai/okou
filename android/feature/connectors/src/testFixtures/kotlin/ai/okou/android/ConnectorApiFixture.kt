@@ -295,6 +295,7 @@ class ConnectorApiFixture(
     @Volatile var loseRenameReply = false
     @Volatile var loseDisconnectReply = false
     @Volatile var rejectRename = false
+    @Volatile var renameHandler: ((String?) -> MockResponse?)? = null
     @Volatile var renameReplyGate: CountDownLatch? = null
     @Volatile var impactCount = 2L
     @Volatile var failImpactReads = false
@@ -1493,6 +1494,9 @@ class ConnectorApiFixture(
                         renameRequests.incrementAndGet()
                         if (rejectRename) return rejected(503)
                         val name = requestBody.textOrNull("displayName")
+                        renameHandler?.invoke(name)?.let {
+                            return it
+                        }
                         account.name = name
                         if (loseRenameReply) rejected(503) else json(account.row(id))
                     }

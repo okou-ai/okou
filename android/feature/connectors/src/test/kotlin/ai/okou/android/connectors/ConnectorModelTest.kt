@@ -1239,22 +1239,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun anUnsentRenameRemainsEditableAndRefreshingDoesNotSendIt() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            fixture.rejectConnection = true
-            model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
-            assertTrue(model.awaitProblem(Problem.Network).canChangeAccounts)
-            assertEquals(0, fixture.renameRequests.get())
-
-            fixture.rejectConnection = false
-            model.resume()
-            assertEquals(0, fixture.renameRequests.get())
-            model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
-            model.await { it.action?.result == ConnectorResult.Renamed }
-            assertEquals(1, fixture.renameRequests.get())
-        }
-
-    @Test
     fun directAuthorizationKeepsThePreviousAccountsUntilItsReceiptIsConfirmed() {
         val clock = TestTimeSource()
         val overviewReply = CountDownLatch(1)
@@ -1347,7 +1331,13 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             model.await { it.connected.data != null }
             withLatch({ fixture.renameReplyGate = it }) {
+                val sent = CompletableDeferred<Unit>()
+                fixture.renameHandler = {
+                    sent.complete(Unit)
+                    null
+                }
                 model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
+                withTimeout(10.seconds) { sent.await() }
                 fixture.failAccountReads = true
                 fixture.accountRetryAfterSeconds = 0
                 model.select(slackTarget)
