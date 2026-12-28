@@ -19,6 +19,7 @@ import {
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
   cronExecuteWorkflowAutomationsContract,
+  cronProcessBackgroundJobsContract,
   cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
@@ -85,6 +86,10 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import {
+  captureCompletionPushes,
+  workerHost,
+} from "../../../__tests__/worker-host";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { MODEL_PROVIDER_TYPES } from "../../../lib/model-provider-config";
 import {
@@ -113,6 +118,7 @@ import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-threa
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
+import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -4990,15 +4996,16 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   } = createRunCompletionFixture(context);
 
   it(
-    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
+    "recalls a paused schedule on edit, recovers a missed completion push once and preserves loop and timeout outcomes",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
+      // The scheduler, cleanup and push recovery can advance other tenants' work.
       const app = await setupApp({
         context,
         routes: [
           ...cronCleanupSandboxesRoutes,
           ...cronExecuteWorkflowAutomationsRoutes,
+          ...cronProcessBackgroundJobsRoutes,
           ...workflowAutomationsRoutes,
         ],
         isolatePg: true,
@@ -5116,13 +5123,32 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce.id,
         }),
       );
-      await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(manualRun.sandboxToken),
-          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
+      // The manual Run finishes on the Worker, but its Tail arrives after cron.
+      const chat = createChatCallbacksApi(context);
+      chat.enableVapid();
+      await chat.registerPushSubscription(actor);
+      const host = workerHost();
+      const trace = captureCompletionPushes();
+      const receipt = await host.request("/api/webhooks/run/complete", {
+        method: "POST",
+        headers: {
+          ...sandboxHeaders(manualRun.sandboxToken),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          runId: manualRun.runId,
+          exitCode: 0,
+          completion: {},
         }),
-        [200],
-      );
+      });
+      expect(receipt.status).toBe(200);
+      const jobs = app(cronProcessBackgroundJobsContract);
+      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
+      await accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+      await host.tail([trace]);
+      await accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
+      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],

@@ -635,15 +635,15 @@ test("completion returns before summary generation and delivers the original rep
   ]);
 });
 
-test("the background jobs cron picks up a missed push once and checks current Web membership", async () => {
+test("completion checks current Web membership and browser ownership after an account switch", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const chat = createChatCallbacksApi(context);
   chat.enableVapid();
-  await chat.registerPushSubscription(member.actor);
+  const retained = await chat.registerPushSubscription(member.actor);
+  const transferred = await chat.registerPushSubscription(member.actor);
   const host = workerHost();
   const trace = captureCompletionPushes();
-  mockEnv("CRON_SECRET", "completion-push-test");
   async function complete(prompt: string) {
     const run = await member.launchChatRun({ prompt });
     const response = await host.request("/api/webhooks/run/complete", {
@@ -657,20 +657,32 @@ test("the background jobs cron picks up a missed push once and checks current We
     expect(response.status).toBe(200);
     run.trackedEntry.done = true;
   }
-  async function sweep() {
-    const response = await host.request("/api/cron/process-background-jobs", {
-      method: "GET",
-      headers: { authorization: "Bearer completion-push-test" },
-    });
-    expect(response.status).toBe(200);
-  }
+
   await complete("First request");
   expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
-  await sweep();
-  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
-  await host.tail([trace]);
-  await sweep();
-  expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+  const checking = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  context.mocks.clerk.organizations.getOrganizationMembershipList.mockImplementationOnce(
+    async () => {
+      checking.resolve();
+      await resume.promise;
+      return { data: [{ publicUserData: { userId: member.actor.userId } }] };
+    },
+  );
+  const delivery = host.tail([trace]);
+  await checking.promise;
+  await chat.registerPushSubscription(
+    createBddApi(context).user(),
+    transferred,
+  );
+  resume.resolve();
+  await delivery;
+  expect(
+    context.mocks.webpush.sendNotification.mock.calls.map(([target]) => {
+      return target.endpoint;
+    }),
+  ).toStrictEqual([retained]);
+
   await complete("Completion after removal");
   context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
     { data: [] },

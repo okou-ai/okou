@@ -14,12 +14,13 @@ import {
   isClerkSessionCheckUnavailable,
 } from "./native-push-session.service";
 import webpush, { WebPushError } from "web-push";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { projects } from "@okouai/db/schema/project";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
@@ -150,6 +151,8 @@ const loadUserPushTargets$ = command(
     { get },
     args: {
       readonly userId: string;
+      readonly orgId: string;
+      readonly threadId: string;
       readonly webConfigured: boolean;
       readonly apnsConfigured: boolean;
       readonly fcmConfigured: boolean;
@@ -157,13 +160,37 @@ const loadUserPushTargets$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const [web, ios, android] = await Promise.all([
-      args.webConfigured
-        ? db
-            .select()
+    // Read at delivery time, not Run admission: the user may mute a running chat.
+    const webSubscribed = args.webConfigured
+      ? exists(
+          db
+            .select({ id: pushSubscriptions.id })
             .from(pushSubscriptions)
-            .where(eq(pushSubscriptions.userId, args.userId))
-        : Promise.resolve([]),
+            .where(eq(pushSubscriptions.userId, args.userId)),
+        )
+      : sql`false`;
+    const [thread] = await db
+      .select({
+        webSubscribed: webSubscribed.mapWith(pgBooleanDecoder),
+        muted: chatThreads.muted,
+        hidden: chatThreads.hidden,
+        archived: chatThreads.archived,
+      })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, args.threadId),
+          eq(chatThreads.orgId, args.orgId),
+          eq(chatThreads.userId, args.userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!thread || thread.muted || thread.hidden || thread.archived) {
+      return undefined;
+    }
+
+    const [ios, android] = await Promise.all([
       args.apnsConfigured
         ? db
             .select()
@@ -188,17 +215,16 @@ const loadUserPushTargets$ = command(
         : Promise.resolve([]),
     ]);
     signal.throwIfAborted();
-    return { web, ios, android };
+    return { webSubscribed: thread.webSubscribed, ios, android };
   },
 );
 
 const sendWebPushTargets$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly userId: string;
       readonly orgId: string;
-      readonly subscriptions: readonly (typeof pushSubscriptions.$inferSelect)[];
       readonly status: PushDelivery["status"];
       readonly notification: PushNotification;
       readonly publicKey: string;
@@ -226,8 +252,15 @@ const sendWebPushTargets$ = command(
     ) {
       return;
     }
+    // A browser can register its existing endpoint for a different account
+    // while presence or membership is being checked.
+    const subscriptions = await get(db$)
+      .select()
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.userId, args.userId));
+    signal.throwIfAborted();
     await Promise.all(
-      args.subscriptions.map((subscription) => {
+      subscriptions.map((subscription) => {
         return set(
           sendWebSubscription$,
           {
@@ -297,11 +330,7 @@ function iosBadgeCutoff(
  * Each transport independently requires its own configured credentials.
  */
 export const sendUserPushNotifications$ = command(
-  async (
-    { get, set },
-    args: PushDelivery,
-    signal: AbortSignal,
-  ): Promise<void> => {
+  async ({ set }, args: PushDelivery, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
     const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
@@ -313,31 +342,12 @@ export const sendUserPushNotifications$ = command(
       return;
     }
 
-    // Read at delivery time, not Run admission: the user may mute a running chat.
-    const [thread] = await get(db$)
-      .select({
-        muted: chatThreads.muted,
-        hidden: chatThreads.hidden,
-        archived: chatThreads.archived,
-      })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.orgId, args.orgId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread || thread.muted || thread.hidden || thread.archived) {
-      return;
-    }
-
     const targets = await set(
       loadUserPushTargets$,
       {
         userId: args.userId,
+        orgId: args.orgId,
+        threadId: args.threadId,
         webConfigured,
         apnsConfigured,
         fcmConfigured,
@@ -346,9 +356,10 @@ export const sendUserPushNotifications$ = command(
     );
     signal.throwIfAborted();
     if (
-      targets.web.length === 0 &&
-      targets.ios.length === 0 &&
-      targets.android.length === 0
+      !targets ||
+      (!targets.webSubscribed &&
+        targets.ios.length === 0 &&
+        targets.android.length === 0)
     ) {
       return;
     }
@@ -400,14 +411,13 @@ export const sendUserPushNotifications$ = command(
             );
           })
         : []),
-      ...(publicKey && privateKey && targets.web.length > 0
+      ...(publicKey && privateKey && targets.webSubscribed
         ? [
             set(
               sendWebPushTargets$,
               {
                 userId: args.userId,
                 orgId: args.orgId,
-                subscriptions: targets.web,
                 status: args.status,
                 notification: args.notification,
                 publicKey,
@@ -748,7 +758,12 @@ const sendWebSubscription$ = command(
     if (statusCode === 410 || statusCode === 404) {
       await set(writeDb$)
         .delete(pushSubscriptions)
-        .where(eq(pushSubscriptions.id, subscription.id));
+        .where(
+          and(
+            eq(pushSubscriptions.id, subscription.id),
+            eq(pushSubscriptions.userId, subscription.userId),
+          ),
+        );
       signal.throwIfAborted();
       log.debug("Removed stale push subscription", {
         endpoint: subscription.endpoint,

@@ -289,8 +289,10 @@ export function createChatCallbacksApi(context: TestContext) {
       };
     },
 
-    async registerPushSubscription(actor: ApiTestUser): Promise<string> {
-      const endpoint = `https://push.example.test/send/${randomUUID()}`;
+    async registerPushSubscription(
+      actor: ApiTestUser,
+      endpoint = `https://push.example.test/send/${randomUUID()}`,
+    ): Promise<string> {
       await accept(
         pushSubscriptionsClient().register({
           headers: authenticate(context, actor),
