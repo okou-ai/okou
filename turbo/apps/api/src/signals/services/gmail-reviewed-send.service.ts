@@ -354,9 +354,14 @@ const saveApproval$ = command(
     },
     signal: AbortSignal,
   ) => {
+    // An unusable preflight prompt gives us no draft revision to compare.
+    const invalidPrompt =
+      args.kind === "gmail-reviewed-trash" && challenge.tool === "get_draft"
+        ? unverified
+        : stale;
     const request = gmailPromptSchema.safeParse(challenge.result).data;
     if (!request) {
-      return stale;
+      return invalidPrompt;
     }
     const params = request.inputRequests.approval_choice.params;
     const payload = mcpElicitationPayloadSchema.safeParse({
@@ -366,7 +371,7 @@ const saveApproval$ = command(
       requestedSchema: params.requestedSchema,
     }).data;
     if (!payload?.requestedSchema.required?.includes("approval_choice")) {
-      return stale;
+      return invalidPrompt;
     }
     const properties = payload.requestedSchema.properties;
     const field = properties.approval_choice;
@@ -375,7 +380,7 @@ const saveApproval$ = command(
       Object.keys(properties).length !== 1 ||
       !isSingleSelectEnumField(field)
     ) {
-      return stale;
+      return invalidPrompt;
     }
     const choices =
       mcpElicitationFieldOptions(field)?.map((option) => {
@@ -391,7 +396,7 @@ const saveApproval$ = command(
         );
       })
     ) {
-      return stale;
+      return invalidPrompt;
     }
     const requestId = randomUUID();
     const encryptedInvocation = await encryptPersistentSecretValue(

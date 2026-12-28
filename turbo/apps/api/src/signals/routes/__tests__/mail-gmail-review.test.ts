@@ -530,12 +530,15 @@ test("trashes only the bound draft message after restoring and consuming a one-t
   expect(box.rest).toStrictEqual([]);
 });
 
-test.each(["transport", "tool", "incomplete"])(
+test.each(["transport", "tool", "incomplete", "invalid read challenge"])(
   "an unverifiable Gmail draft blocks Trash before dispatch (%s)",
   async (failure) => {
     const box = await reviewMailbox(() => {
       if (failure === "transport") {
         return new HttpResponse(null, { status: 503 });
+      }
+      if (failure === "invalid read challenge") {
+        return { ...gmailSendApproval(), requestState: "" };
       }
       return failure === "tool"
         ? {
