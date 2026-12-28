@@ -22,7 +22,7 @@ import org.robolectric.annotation.*
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
-    internal val proactive = ProactiveSettingsApiFixture(feed.composer.chats)
+    internal val proactive = feed.composer.chats.installProactiveSettings()
     internal val summaryRequested = CountDownLatch(1)
     internal val releaseSummary = CountDownLatch(1)
     @Volatile internal var afterSourceResponse: suspend (ChatThreadMetadata?) -> Unit = {}

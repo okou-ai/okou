@@ -1086,7 +1086,7 @@ internal class WorkspaceSettingsResyncTest : WorkspaceSettingsModelTestFixture()
 
     @Test
     fun resyncRefreshesOpenProactiveSettings() = withSettingsSession { api ->
-        val fixture = ProactiveSettingsApiFixture(api)
+        val fixture = api.installProactiveSettings()
         val m = realtimeSettings(api, api.service, invalidations)
         val proactive = checkNotNull(m.proactive)
         proactive.show()

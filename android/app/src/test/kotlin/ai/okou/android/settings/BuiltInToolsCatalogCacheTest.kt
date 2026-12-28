@@ -254,36 +254,6 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
     }
 
     @Test
-    fun proactiveSettingsPersistedCacheUsesInjectedWallClock() = runChatApiTest { api ->
-        ProactiveSettingsApiFixture(api)
-        val cache = settingsCache(settingsFile("proactive.preferences_pb"))
-        val fixed = 1_700_000_000_456L
-        val m =
-            ProactiveSettingsModel(
-                backgroundScope,
-                api.service.proactivePreferences,
-                api.identity,
-                cache,
-                authorized = { true },
-                onSessionFailure = {},
-                notice = {},
-                nowMillis = { fixed },
-                clock = TimeSource.Monotonic,
-            )
-        m.show()
-        val _ = m.morningBrief.state.first { it.confirmed != null }
-        val actual =
-            cache
-                .load(
-                    api.identity,
-                    ProactiveSetting.MorningBrief.cacheKey,
-                    ProactivePreference.serializer(),
-                )
-                ?.readAt
-        assertEquals(fixed, actual)
-    }
-
-    @Test
     fun workspaceSettingsForwardsWallClockToDefaultModelRefresh() {
         val fixed = 1_700_000_000_789L
         var rejectEmail = false
@@ -477,8 +447,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             },
         ) { api, ws, _, auth ->
             SettingsApiFixture(api)
-            val proactiveFixture =
-                ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
+            val proactiveFixture = api.installProactiveSettings().apply { morningWriteStatus = 429 }
             val dm = ws.defaultModel
             dm.openOverview(requireRecord = true)
             val tools = checkNotNull(ws.builtInTools)

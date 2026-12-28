@@ -823,6 +823,7 @@ dependencies {
         add(testConfig, testFixtures(project(":feature:connectors")))
         add(testConfig, testFixtures(project(":feature:conversation")))
         add(testConfig, testFixtures(project(":feature:for-you")))
+        add(testConfig, testFixtures(project(":feature:settings")))
         add(testConfig, testFixtures(project(":feature:updates")))
         add(testConfig, libs.androidx.pdf.document.service)
         add(testConfig, libs.browser)
