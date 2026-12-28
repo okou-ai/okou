@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.141.0](https://github.com/okou-ai/okou/compare/ios-v0.140.1...ios-v0.141.0) (2026-12-28)
+
+
+### Features
+
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **release:** build pinned agent tools and finish testflight publication on upload ([#60467](https://github.com/okou-ai/okou/issues/60467)) ([8bef5cc](https://github.com/okou-ai/okou/commit/8bef5ccac66ef97ce9f888d5eb0315150beed72e))
+
 ## [0.140.1](https://github.com/okou-ai/okou/compare/ios-v0.140.0...ios-v0.140.1) (2026-12-28)
 
 

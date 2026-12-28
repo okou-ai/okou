@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1374.0](https://github.com/okou-ai/okou/compare/app-v0.1373.1...app-v0.1374.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **app:** keep image size picker visible when image generation is off ([#60495](https://github.com/okou-ai/okou/issues/60495)) ([3747af7](https://github.com/okou-ai/okou/commit/3747af723af904d2493f18071342b197d019b287))
+* **core:** preserve cancellation during node tunnel handshakes ([#60487](https://github.com/okou-ai/okou/issues/60487)) ([dc6ba9a](https://github.com/okou-ai/okou/commit/dc6ba9afb3dcb829c537e0cfc5a576c4bfe7186d))
+
+
+### Performance Improvements
+
+* **app:** defer gallery tooltips, hover videos, and off-stage slide iframes ([#59654](https://github.com/okou-ai/okou/issues/59654)) ([cdc91a2](https://github.com/okou-ai/okou/commit/cdc91a2eb4dadd5239565e1331412ad8a9c66145))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/connectors bumped to 3.38.4
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/ui bumped to 1.38.11
+
 ## [0.1373.1](https://github.com/okou-ai/okou/compare/app-v0.1373.0...app-v0.1373.1) (2026-12-28)
 
 
