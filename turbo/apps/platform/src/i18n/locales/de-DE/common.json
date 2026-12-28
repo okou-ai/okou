@@ -1605,6 +1605,7 @@
           "traffic": "Website-Traffic vergleichen"
         },
         "prompt": "{{task}}. Kläre, was ich erfahren möchte, vergleiche die Belege und fasse die wichtigsten Erkenntnisse mit Quellen zusammen.",
+        "start": "Recherche starten",
         "title": "Recherche"
       },
       "search": {

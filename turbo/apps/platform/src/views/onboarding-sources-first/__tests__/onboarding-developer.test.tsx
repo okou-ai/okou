@@ -340,7 +340,7 @@ test("developers can find people and explore topics from the Research card", asy
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
-  click(await findAction("button", "Explore", restored));
+  click(await findAction("button", "Start research", restored));
   await expect(
     screen.findByText("Compare website traffic"),
   ).resolves.toBeInTheDocument();

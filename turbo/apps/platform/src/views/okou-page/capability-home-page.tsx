@@ -128,9 +128,8 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Find people and Research open their Explore tray from anywhere on the card;
- * the Explore button along the bottom gives them the same anatomy as Create
- * and Workflow. On the developer landing Research also hosts Find people.
+ * Each card opens its suggestions from anywhere on its surface. The developer
+ * landing names both actions because Research also hosts Find people.
  */
 function ExploreCapabilityCard({
   signals,
@@ -177,7 +176,9 @@ function ExploreCapabilityCard({
           }}
         >
           {t(($) => {
-            return $.chat.capabilityHome.explore;
+            return showPeople
+              ? $.chat.capabilityHome.research.start
+              : $.chat.capabilityHome.explore;
           })}
         </Button>
         {showPeople && (

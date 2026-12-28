@@ -1619,6 +1619,7 @@
           "traffic": "Comparar tráfego de sites"
         },
         "prompt": "{{task}}. Esclareça o que quero aprender, compare as evidências e resuma os principais resultados com as fontes.",
+        "start": "Iniciar pesquisa",
         "title": "Pesquisar"
       },
       "search": {

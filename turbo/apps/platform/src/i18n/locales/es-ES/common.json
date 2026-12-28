@@ -1619,6 +1619,7 @@
           "traffic": "Comparar tráfico web"
         },
         "prompt": "{{task}}. Aclara qué quiero aprender, compara las pruebas y resume los hallazgos principales con sus fuentes.",
+        "start": "Iniciar investigación",
         "title": "Investigar"
       },
       "search": {

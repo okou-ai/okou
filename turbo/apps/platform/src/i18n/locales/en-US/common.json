@@ -1605,6 +1605,7 @@
           "traffic": "Compare website traffic"
         },
         "prompt": "{{task}}. Clarify what I want to learn, then compare the evidence and summarize key findings with sources.",
+        "start": "Start research",
         "title": "Research"
       },
       "search": {

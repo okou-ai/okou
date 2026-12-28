@@ -1619,6 +1619,7 @@
           "traffic": "Confrontare il traffico web"
         },
         "prompt": "{{task}}. Chiarisci cosa voglio sapere, confronta le prove e riassumi i risultati principali con le fonti.",
+        "start": "Avvia ricerca",
         "title": "Fai ricerche"
       },
       "search": {

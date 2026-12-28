@@ -1600,6 +1600,7 @@
           "traffic": "Bandingkan trafik situs"
         },
         "prompt": "{{task}}. Perjelas apa yang ingin saya pelajari, lalu bandingkan bukti dan rangkum temuan utama beserta sumbernya.",
+        "start": "Mulai riset",
         "title": "Riset"
       },
       "search": {
