@@ -1586,6 +1586,10 @@
     },
     "capabilityHome": {
       "back": "Alle Funktionen",
+      "build": {
+        "description": "Programmiere mit Okou in einem Ordner auf deinem Computer.",
+        "title": "Entwickeln"
+      },
       "capabilities": "Was kann Okou?",
       "create": {
         "description": "Mach aus deiner Idee etwas zum Teilen.",
@@ -1604,6 +1608,7 @@
           "traffic": "Website-Traffic vergleichen"
         },
         "prompt": "{{task}}. Kläre, was ich erfahren möchte, vergleiche die Belege und fasse die wichtigsten Erkenntnisse mit Quellen zusammen.",
+        "start": "Recherche starten",
         "title": "Recherche"
       },
       "search": {
@@ -4632,7 +4637,7 @@
         "copy": "Installiere Okou auf deinem Mac oder Linux-Rechner und melde dich mit diesem Konto an, um lokale Dateien zu bearbeiten. Das geht auch später.",
         "hint": "Nach dem Verbinden kannst du aus einem lokalen Ordner ein Projekt erstellen oder mit @ deinen Computer auswählen.",
         "mention": "Computer erwähnen",
-        "project": "Lokales Projekt erstellen",
+        "project": "Ordner auswählen",
         "registered": "{{name}} ist mit deinem Konto verknüpft",
         "title": "Verbinde deinen Computer"
       },

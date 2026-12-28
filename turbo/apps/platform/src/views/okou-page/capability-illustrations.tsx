@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Terminal } from "lucide-react";
 import { cn } from "@okouai/ui";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 
@@ -27,6 +28,7 @@ const brushes = Object.freeze({
  * into them, composed around an element that stays whole while the rest runs
  * off the card's edge:
  *
+ * - Build: a terminal with a prompt and cursor.
  * - Find people: three figures, the one in front stepped forward.
  * - Research: columns of data under a lens that really enlarges them.
  * - Create: a written page with a picture laid over it.
@@ -44,7 +46,7 @@ const brushes = Object.freeze({
  * the page slides out from behind the picture, a signal runs along the
  * arrows. Every motion is behind `motion-safe:`.
  */
-type CapabilityCard = "people" | "research" | "create" | "workflow";
+type CapabilityCard = "build" | "people" | "research" | "create" | "workflow";
 
 /* The flat paper and ink tones below the transparent brush images. */
 const PAPER =
@@ -99,6 +101,33 @@ function Shape({
         </span>
       )}
       {children}
+    </span>
+  );
+}
+
+function BuildCollage() {
+  return (
+    <span className="absolute block h-32 w-52 @2xl/cards:top-1/2 @2xl/cards:left-1/2 @2xl/cards:-translate-x-[45%] @2xl/cards:-translate-y-1/2 @2xl/cards:scale-80 @2xl/cards:@[430px]:scale-90 @max-2xl/cards:top-4 @max-2xl/cards:right-4 @max-2xl/cards:origin-top-right @max-2xl/cards:scale-75 @max-2xl/cards:@max-[580px]:scale-50 @max-[320px]:hidden">
+      <Shape
+        className="inset-0 rotate-6 rounded-2xl"
+        brush={brushes.greenStripe}
+        imageClassName="w-[320px] [--brush-x:50%] [--brush-y:50%] opacity-60 dark:opacity-25"
+      />
+      <Shape
+        className="inset-0 -translate-x-6 -rotate-6 rounded-2xl motion-safe:transition-transform motion-safe:duration-700 motion-safe:capability-active:-translate-x-8 motion-safe:capability-active:-rotate-9"
+        fill={PAPER_DEEP}
+      >
+        <span className="flex h-7 items-center gap-1.5 bg-(--capability-ink)/40 px-3">
+          <span className="size-2 rounded-full bg-(--capability-ink)" />
+          <span className="size-2 rounded-full bg-(--capability-ink)" />
+          <span className="size-2 rounded-full bg-(--capability-ink)" />
+        </span>
+        <Terminal
+          aria-hidden
+          className="mt-3 ml-5 size-16 text-(--capability-ink)"
+          strokeWidth={3}
+        />
+      </Shape>
     </span>
   );
 }
@@ -390,6 +419,11 @@ function WorkflowCollage() {
  * drawing that is gone before the copy.
  */
 const ART = {
+  build: {
+    Collage: BuildCollage,
+    ground:
+      "[--capability-paper:var(--okou-capability-workflow-paper)] [--capability-ink:var(--okou-capability-workflow-ink)] bg-[radial-gradient(55%_140%_at_85%_70%,color-mix(in_oklab,var(--capability-paper)_30%,var(--color-muted)),transparent_72%)]",
+  },
   people: {
     Collage: PeopleCollage,
     ground:

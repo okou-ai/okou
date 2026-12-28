@@ -1586,6 +1586,10 @@
     },
     "capabilityHome": {
       "back": "All capabilities",
+      "build": {
+        "description": "Code with Okou in a folder on your computer.",
+        "title": "Build"
+      },
       "capabilities": "Explore Okou capabilities",
       "create": {
         "description": "From your first idea to something ready to share.",
@@ -1604,6 +1608,7 @@
           "traffic": "Compare website traffic"
         },
         "prompt": "{{task}}. Clarify what I want to learn, then compare the evidence and summarize key findings with sources.",
+        "start": "Start research",
         "title": "Research"
       },
       "search": {
@@ -4632,7 +4637,7 @@
         "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
         "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
         "mention": "Mention your computer",
-        "project": "Create a local project",
+        "project": "Choose a folder",
         "registered": "{{name}} is linked to your account",
         "title": "Connect your computer"
       },

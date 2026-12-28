@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "Semua kemampuan",
+      "build": {
+        "description": "Tulis kode bersama Okou dalam folder di komputer Anda.",
+        "title": "Kembangkan"
+      },
       "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
         "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",
@@ -1599,6 +1603,7 @@
           "traffic": "Bandingkan trafik situs"
         },
         "prompt": "{{task}}. Perjelas apa yang ingin saya pelajari, lalu bandingkan bukti dan rangkum temuan utama beserta sumbernya.",
+        "start": "Mulai riset",
         "title": "Riset"
       },
       "search": {
@@ -4608,7 +4613,7 @@
         "copy": "Instal Okou di Mac atau komputer Linux dan masuk dengan akun ini untuk mengerjakan file lokal. Anda bisa melakukannya nanti.",
         "hint": "Setelah terhubung, buat proyek dari folder lokal atau ketik @ untuk memilih komputer Anda.",
         "mention": "Sebut komputer Anda",
-        "project": "Buat proyek lokal",
+        "project": "Pilih folder",
         "registered": "{{name}} tertaut ke akun Anda",
         "title": "Hubungkan komputer Anda"
       },
