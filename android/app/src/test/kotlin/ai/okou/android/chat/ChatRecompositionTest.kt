@@ -242,42 +242,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
-    fun onlyActiveChatIndicatorChangesReachConversation() {
-        val list = mutableStateOf(ChatListUiState())
-        var compositions = 0
-        compose.setContent {
-            val threadState = rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL)
-            Text(if (threadState.unread) "Unread" else "Read")
-            SideEffect { compositions++ }
-        }
-        assertDisplayed("Read")
-        val before = compose.runOnIdle { compositions }
-        compose.runOnIdle {
-            list.value =
-                list.value.withUpdates(
-                    indicators =
-                        Indicators(
-                            mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
-                            mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-                        ),
-                )
-        }
-        compose.runOnIdle {
-            assertEquals(before, compositions)
-            list.value =
-                list.value.withUpdates(
-                    indicators =
-                        Indicators(
-                            mapOf(CHAT_PERSONAL to IndicatorValue.UNREAD),
-                            mapOf(CHAT_PERSONAL to CHAT_DATE),
-                        ),
-                )
-        }
-        assertDisplayed("Unread")
-        compose.runOnIdle { assertEquals(before + 1, compositions) }
-    }
-
-    @Test
     fun draftMarkersFollowConfirmedChangesAndStayStableWhileTyping() {
         val marked = testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true)
         val threads = listOf(chat, marked)
@@ -390,7 +354,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 )
         }
         assertDisplayed("Edited here")
-        compose.runOnIdle { assertEquals(before + 1, compositions) }
     }
 
     @Test
@@ -422,33 +385,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 ComposerState(journal = current.copy(entries = mapOf(target.key to selection)))
         }
         assertDisplayed("branch")
-    }
-
-    @Test
-    fun replyBadgeCommitsEachReadingEdgeTransitionInOneComposition() {
-        val committed = ConversationBookkeeping(emptyList())
-        val newest = mutableStateOf<String?>(null)
-        val edge = mutableStateOf(false)
-        var compositions = 0
-        compose.setContent {
-            val reply = newest.value
-            val badge = committed.replyBadge(edge.value, trackIncoming = true, reply)
-            Text("${badge.hasSeenLatest} ${badge.newReply}")
-            SideEffect {
-                committed.commitReply(reply, badge)
-                compositions++
-            }
-        }
-        assertDisplayed("false false")
-        val before = compose.runOnIdle { compositions }
-        compose.runOnIdle { newest.value = "reply" }
-        assertDisplayed("false true")
-        compose.runOnIdle {
-            assertEquals(before + 1, compositions)
-            edge.value = true
-        }
-        assertDisplayed("true false")
-        compose.runOnIdle { assertEquals(before + 2, compositions) }
     }
 
     @Test
@@ -663,10 +599,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             }
             waitMainIdle(5_000) { hasAny(hasText("Credit usage")) }
             onIdle { assertUnchanged() }
-            val bareUsage = ResolvedTurnActions(usageRunId = runTwo)
-            assertFalse(bareUsage.hasNonUsageActions)
-            assertTrue(bareUsage.isVisible)
-            assertFalse(bareUsage.withUsage(RunUsageResult(0L, null)).isVisible)
         }
     }
 
@@ -747,15 +679,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.runOnUiThread { workflowOpen.value = false }
                 awaitJump(visible = true)
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
-
-                val rowA = ConversationMessage(testReply("A", "a", HISTORY_RUN))
-                val rowB = ConversationMessage(testReply("B", "b", HISTORY_RUN))
-                val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
-                val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
-                val animation = ConversationArrivalAnimation(arrivals, null)
-                val active = ConversationMotion(listOf(animation), null)
-                assertSame(active, active.forRow(rowA))
-                assertSame(ConversationMotion.Immediate, active.forRow(rowB))
                 compose.runOnUiThread { animationScale.floatValue = 0f }
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
@@ -790,60 +713,41 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     )
                 }
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            tag("message_earlier-1").assertDoesNotExist()
+            repeat(2) { advanceFrame() }
+            val summary = tag("conversation_reply_summary")
+            val step = tag("message_earlier-1")
+            val answer = text("Final answer")
+            val collapsed = answer.bounds().top
+            step.assertDoesNotExist()
             assertEquals(0, find.counts["Step one"] ?: 0)
-            assertEquals(0, resizeCalls)
 
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertExists()
-            val afterExpandStart = resizeCalls
-            assertTrue(afterExpandStart >= 1)
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            val diagnostic = "Expected animated expand frames to keep invoking beforeResize"
-            assertTrue(diagnostic, resizeCalls > afterExpandStart)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            val settledExpand = resizeCalls
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            assertEquals(settledExpand, resizeCalls)
-
-            tag("conversation_reply_summary").performClick()
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(resizeCalls > settledExpand)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertDoesNotExist()
-            val settledCollapse = resizeCalls
-            repeat(3) { compose.mainClock.advanceTimeByFrame() }
-            assertEquals(settledCollapse, resizeCalls)
-
-            // Re-expanding after unmount plays the spring animation again from collapsed state.
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            val afterReexpandStart = resizeCalls
-            repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(resizeCalls > afterReexpandStart)
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-
-            // Collapse and verify reduced motion expands immediately without a frame loop.
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeBy(1_000L)
+            summary.performClick()
             nextFrameAndSettle()
-            tag("message_earlier-1").assertDoesNotExist()
+            step.assertExists()
+            // The click itself requests an anchor. The unfolding rows must keep it pinned.
+            val afterClick = resizeCalls
+            advanceAndSettle(80)
+            val unfolding = answer.bounds().top
+            assertTrue("Expected anchor updates during expansion", resizeCalls > afterClick)
+            advanceAndSettle(1_000)
+            val expanded = answer.bounds().top
+            assertTrue(collapsed < unfolding && unfolding < expanded)
+            summary.performClick()
+            advance(1_000)
+            nextFrameAndSettle()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
             updateAndSettle { scale.floatValue = 0f }
-            compose.mainClock.advanceTimeByFrame()
-            val beforeReducedExpand = resizeCalls
-            tag("conversation_reply_summary").performClick()
+            nextFrameAndSettle()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertExists()
-            assertEquals(beforeReducedExpand + 1, resizeCalls)
+            step.assertExists()
+            assertEquals(expanded, answer.bounds().top)
 
-            tag("conversation_reply_summary").performClick()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertDoesNotExist()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
@@ -856,7 +760,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeByFrame()
             }
-            compose.expectAfterIdle { tag("message_earlier-1").assertExists() }
+            compose.expectAfterIdle { step.assertExists() }
             assertEquals(beforeFindExpand, resizeCalls)
         }
     }

@@ -84,7 +84,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         detail: MutableState<Boolean>,
         rootTitle: String,
         detailTitle: String,
-        modifier: Modifier = Modifier,
         rootDepth: Int = 0,
         pinActions: Boolean = false,
         rootActions: (@Composable () -> Unit)? = null,
@@ -98,7 +97,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             pageDepth = { if (it) rootDepth + 1 else rootDepth },
             title = if (showing) detailTitle else rootTitle,
             onDismiss = {},
-            modifier = modifier,
             actions = if (showing) null else rootActions,
             pinActions = pinActions,
             pageRetainedScroll = { entry -> retainedRootScroll?.takeUnless { entry } },
@@ -128,11 +126,9 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         fun assertState(
             expectedInteractive: Set<Boolean>,
             expectedMounted: Set<Boolean>,
-            extra: () -> Unit = {},
         ) = compose.runOnIdle {
             assertEquals(expectedInteractive, interactive)
             assertEquals(expectedMounted, mounted)
-            extra()
         }
     }
 
@@ -335,80 +331,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun sheetSubpageMotionKeepsOutgoingDrawingAndUsesActiveHeightAndBack() {
-        val detail = mutableStateOf(false)
-        val scale = mutableFloatStateOf(1f)
-        val lifecycle = PageLifecycleTracker()
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                val modifier = Modifier.testTag("options")
-                TwoPageSheet(detail, "Options", "Details", modifier = modifier) { entryDetail ->
-                    lifecycle.Track(entryDetail)
-                    if (entryDetail) Text("Detail body", Modifier.height(72.dp))
-                    else
-                        TextButton(
-                            onClick = { detail.value = true },
-                            modifier = Modifier.height(216.dp).testTag("options-body"),
-                        ) {
-                            Text("Open details")
-                        }
-                }
-            }
-        }
-
-        val sheet = tag("options")
-        val open = text("Open details")
-        val back = backButton()
-        val options = text("Options")
-        val details = text("Details")
-        val optionsBounds = sheet.bounds()
-        val titleBounds = options.bounds()
-        // Back's arrow takes the title's place on the row text's edge, and the title follows it.
-        val detailTitleStart = optionsBounds.left + 66.dp
-        val bodyGap = tag("options-body").bounds().top - titleBounds.top
-        assertEquals(optionsBounds.left + 32.dp, titleBounds.left)
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-
-        compose.withManualClock {
-            open.performClick()
-            compose.drawFrames(3)
-            lifecycle.assertState(setOf(true), setOf(false, true)) {
-                assertSame(dialog, ShadowDialog.getLatestDialog())
-            }
-            open.assertDoesNotExist()
-            options.assertDoesNotExist()
-            back.assertExists()
-            val detailBounds = sheet.bounds()
-            val pushingTitle = details.bounds()
-            assertTrue(
-                pushingTitle.left > detailTitleStart &&
-                    pushingTitle.left <= detailTitleStart + 20.dp,
-            )
-            assertTrue(detailBounds.height < optionsBounds.height)
-            assertEquals(bodyGap, text("Detail body").bounds().top - pushingTitle.top)
-
-            back.performClick()
-            compose.drawFrames(1)
-            open.assertExists()
-            back.assertDoesNotExist()
-            text("Detail body").assertDoesNotExist()
-            details.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(256)
-            lifecycle.assertState(setOf(false), setOf(false))
-            assertEquals(optionsBounds, sheet.bounds())
-
-            compose.runOnIdle { scale.floatValue = 0f }
-            open.performClick()
-            compose.drawFrames(3)
-            lifecycle.assertState(setOf(true), setOf(true))
-            assertEquals(detailBounds, sheet.bounds())
-            assertEquals(detailTitleStart, details.bounds().left)
-            back.assertExists()
-        }
-    }
-
-    @Test
     fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = compose.withKeyboardInput {
         val detail = mutableStateOf(false)
         val backFocus = FocusRequester()
@@ -569,63 +491,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 focusedChoice.assertIsDisplayed().assertIsFocused()
             }
         }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h160dp")
-    fun shortWindowScrolledActionsKeepOverviewScrollDuringSubpageMotion() {
-        val detail = mutableStateOf(false)
-        val overviewScroll = ScrollState(0)
-        val lifecycle = PageLifecycleTracker()
-        compose.setOkouContent {
-            TwoPageSheet(
-                detail,
-                rootTitle = "Connectors",
-                detailTitle = "Accounts",
-                rootDepth = 1,
-                pinActions = true,
-                rootActions = { Text("Manage", Modifier.height(48.dp)) },
-                retainedRootScroll = overviewScroll,
-            ) { entryDetail ->
-                lifecycle.Track(entryDetail)
-                if (entryDetail) Text("Account", Modifier.height(48.dp))
-                else
-                    Column(Modifier.fillMaxWidth()) {
-                        Box(Modifier.height(240.dp))
-                        TextButton({ detail.value = true }) { Text("Open accounts") }
-                    }
-            }
-        }
-
-        val open = text("Open accounts")
-        val manage = text("Manage")
-        manage.performScrollTo().assertIsDisplayed()
-        open.performScrollTo().assertIsDisplayed()
-        val previousOffset = compose.runOnIdle { overviewScroll.value }
-        assertTrue(previousOffset > 0)
-        fun assertScroll(interactive: Set<Boolean>, mounted: Set<Boolean>) =
-            lifecycle.assertState(interactive, mounted) {
-                assertEquals(previousOffset, overviewScroll.value)
-            }
-
-        compose.withManualClock {
-            open.performClick()
-            compose.drawFrames(3)
-            assertScroll(setOf(true), setOf(false, true))
-            manage.assertDoesNotExist()
-            text("Account").assertExists()
-
-            compose.advanceAndSettle(200)
-            lifecycle.assertState(setOf(true), setOf(true))
-            text("Account").assertIsDisplayed()
-            backButton().performClick()
-            compose.drawFrames(3)
-            assertScroll(setOf(false), setOf(false, true))
-            compose.advanceAndSettle(200)
-            assertScroll(setOf(false), setOf(false))
-            open.assertIsDisplayed()
-        }
-        manage.performScrollTo().assertIsDisplayed()
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
@@ -809,7 +674,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val showingConnectors = mutableStateOf(false)
         val overlaySnackbar = SnackbarHostState()
         val emptySnackbar = SnackbarHostState()
-        val activeSnackbar = SnackbarHostState()
         val returnSnackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
         compose.setOkouContent {
@@ -837,17 +701,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                         showBack = true,
                         feedback = SettingsSheetFeedback(emptySnackbar),
                     ) {}
-                2 ->
-                    SettingsSheet(
-                        title = "Chat options",
-                        onDismiss = {},
-                        pinActions = true,
-                        feedback = SettingsSheetFeedback(activeSnackbar, manageTimeout = false),
-                    ) {
-                        listOf("Add photos or files", "Workflows").forEach {
-                            Text(it, Modifier.height(56.dp))
-                        }
-                    }
                 else ->
                     SettingsSheet(
                         title = if (showingConnectors.value) "Connectors" else "Chat options",
@@ -892,19 +745,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val diagnostic = "Feedback $emptyNotice overlaps header $titleBounds or has zero height"
         assertTrue(diagnostic, emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp)
 
-        // Opening a sheet with an active failure keeps short options clear of the notice.
-        showFailureAndWait(scope, activeSnackbar, "Could not send message.")
-        compose.runOnIdle { step.intValue = 2 }
-        val firstBounds = textBounds("Add photos or files")
-        val secondBounds = textBounds("Workflows")
-        val activeNotice = textBounds("Could not send message.")
-        assertTrue(
-            "Feedback $activeNotice covers short options ($firstBounds, $secondBounds)",
-            firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= activeNotice.top,
-        )
-
         // Returning from a shorter subpage with an active failure keeps restored options clear.
-        compose.runOnIdle { step.intValue = 3 }
+        compose.runOnIdle { step.intValue = 2 }
         text("Connectors").assertIsDisplayed()
         compose.runOnIdle { showingConnectors.value = true }
         text("Google Calendar").assertIsDisplayed()

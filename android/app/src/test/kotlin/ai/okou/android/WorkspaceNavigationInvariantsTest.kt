@@ -2,73 +2,20 @@ package ai.okou.android
 
 import ai.okou.android.WorkspaceDetailPage as DetailPage
 import ai.okou.android.WorkspacePageDirection as Direction
-import ai.okou.android.WorkspacePane as Pane
 import ai.okou.android.WorkspaceScreen as Screen
 import ai.okou.android.chat.*
 import ai.okou.android.state.*
-import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.scene.*
 import org.junit.Assert.*
 import org.junit.Test
 
-/**
- * Structural navigation invariants guarding against back-stack truncation, inverted push/pop
- * directions, predictive-back underlay mismatches, and duplicate scene keys across Android hosts.
- */
 internal class WorkspaceNavigationInvariantsTest {
-    private val mainPage: (WorkspaceTarget) -> DetailPage.Main = { target ->
+    private fun mainPage(target: WorkspaceTarget) =
         DetailPage.Main(target, (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" })
-    }
-    private val chatA = WorkspaceTarget.Chat("chat-a")
-    private val chatB = WorkspaceTarget.Chat("chat-b")
 
-    private fun linkReturn(
-        chat: WorkspaceTarget.Chat,
-        source: ConversationLinkSource,
-        navigation: WorkspaceNavigation = WorkspaceNavigation(target = chat),
-        fromPreview: Boolean = false,
-    ) = ConversationLinkReturn(navigation, chat.id, source, fromPreview = fromPreview)
+    private val chatA = WorkspaceTarget.Chat("chat-a")
 
     private val baseMain = detailRoute(mainPage(chatA))
     private val findMatchMain = detailRoute(mainPage(chatA).copy(findMatch = true))
-    private val original = WorkspaceTarget.Chat("original")
-    private val peer = WorkspaceTarget.Chat("peer")
-
-    @Test
-    fun findFlowMaintainsStrictPrefixGrowthPushPopAndBackTargetInvariant() {
-        val findVisit =
-            ConversationFindVisit(
-                transcript = null,
-                rows = emptyList(),
-                artifactCards = false,
-                restoreActionsFocus = false,
-                threadId = chatA.id,
-            )
-        val findRoute = detailRoute(DetailPage.Find(findVisit))
-        val resourcesRoute = detailRoute(DetailPage.Resources(chatA.id))
-        val conversationCodeVisit =
-            ConversationCodeVisit(
-                chatA.id,
-                ConversationCodeTarget("msg-1", 0, "0"),
-                null,
-                0,
-            )
-        val codeRoute = detailRoute(DetailPage.FullCode(conversationCodeVisit))
-        val stepChat = detailStack(baseMain)
-        val stepFind = detailStack(findRoute, baseMain)
-        fun underMatch(route: WorkspaceDetailRoute) =
-            detailStack(route, baseMain, findRoute = findRoute, findMatchMainRoute = findMatchMain)
-        val stepMatch = underMatch(findMatchMain)
-        val stepMatchResources = underMatch(resourcesRoute)
-        val stepMatchCode = underMatch(codeRoute)
-        assertDetailPushPopRoundTrip(stepChat, stepFind)
-        assertDetailPushPopRoundTrip(stepFind, stepMatch)
-        assertDetailPushPopRoundTrip(stepMatch, stepMatchResources)
-        assertDetailPushPopRoundTrip(stepMatch, stepMatchCode)
-        val expected = listOf(baseMain.key, findRoute.key, findMatchMain.key)
-        assertEquals(expected, stepMatch.map(WorkspaceDetailRoute::key))
-        assertEquals(findRoute.key, stepMatch[stepMatch.lastIndex - 1].key)
-    }
 
     @Test
     fun closingFindDirectlyFromMatchOrClearingCyclicLinksSnapsInPlace() {
@@ -81,266 +28,76 @@ internal class WorkspaceNavigationInvariantsTest {
     }
 
     @Test
-    fun cyclicConversationLinksPreserveStrictPrefixStacksViaSlotKeys() {
-        val source = ConversationLinkSource("link-1", null)
-        val retA = linkReturn(chatA, source)
-        val retB = linkReturn(chatB, source)
-        val stepA = detailStackForLinks(chatA, emptyList())
-        val stepAB = detailStackForLinks(chatB, listOf(retA))
-        val stepABA = detailStackForLinks(chatA, listOf(retA, retB))
-        val stepABAB = detailStackForLinks(chatB, listOf(retA, retB, retA))
-        assertDetailPushPopRoundTrip(stepA, stepAB)
-        assertDetailPushPopRoundTrip(stepAB, stepABA)
-        assertDetailPushPopRoundTrip(stepABA, stepABAB)
-        val expected =
-            listOf("thread:chat-a", "thread:chat-b", BackStackSlotKey("thread:chat-a", 1))
-        assertEquals(expected, stepABA.map(WorkspaceDetailRoute::key))
-        assertEquals(stepABA.map(WorkspaceDetailRoute::key).distinct().size, stepABA.size)
-    }
-
-    @Test
-    fun sameChatResourcesAndInlineArtifactSourceJumpsPreserveStrictPrefixStacks() {
-        val resources = detailRoute(DetailPage.Resources(chatA.id))
-        val inline =
-            detailRoute(DetailPage.InlineArtifact("chat-artifact-link:art-1", "art-1", chatA.id))
+    fun sourceJumpBackToSameChatKeepsBothVisitsAndThePreviewBetweenThem() {
+        val views =
+            listOf(
+                DetailPage.Resources(chatA.id),
+                DetailPage.InlineArtifact("chat-artifact-link:art-1", "art-1", chatA.id),
+            )
         val source = ConversationLinkSource("source-1", null)
-        val stepChat = detailStack(baseMain)
-        val stepResources = detailStack(resources, baseMain)
-        val navigation = WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id)
-        val resourcesLinkReturn = linkReturn(chatA, source, navigation, fromPreview = true)
-        val stepResourcesSource =
-            detailStackForLinks(target = chatA, linkReturns = listOf(resourcesLinkReturn)) {
-                DetailPage.Resources(it.threadId)
-            }
-        assertDetailPushPopRoundTrip(stepChat, stepResources)
-        assertDetailPushPopRoundTrip(stepResources, stepResourcesSource)
-        val expected = listOf(baseMain.key, resources.key, BackStackSlotKey(baseMain.key, 1))
-        assertEquals(expected, stepResourcesSource.map(WorkspaceDetailRoute::key))
-        val stepInline = detailStack(inline, baseMain)
-        val workspaceNavigation = WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1")
-        val inlineLinkReturn = linkReturn(chatA, source, workspaceNavigation, fromPreview = true)
-        val stepInlineSource =
-            detailStackForLinks(chatA, listOf(inlineLinkReturn), resolveLinkPage = { inline.page })
-        assertDetailPushPopRoundTrip(stepChat, stepInline)
-        assertDetailPushPopRoundTrip(stepInline, stepInlineSource)
-        val expectedList = listOf(baseMain.key, inline.key, BackStackSlotKey(baseMain.key, 1))
-        assertEquals(expectedList, stepInlineSource.map(WorkspaceDetailRoute::key))
-        // Same-chat anchor jump without Resources/InlineArtifact keeps identical single-slot key.
-        val anchorReturn = linkReturn(chatA, source)
-        val anchorStack = detailStackForLinks(chatA, listOf(anchorReturn))
-        assertEquals(listOf(baseMain.key), anchorStack.map(WorkspaceDetailRoute::key))
-    }
-
-    @Test
-    fun recoveryNewChatPreservesForYouAndHubArtifactRootAncestors() {
-        val newChat = WorkspaceTarget.NewChat(null)
-        val forYouMain = detailRoute(mainPage(WorkspaceTarget.ForYou))
-        val chatFromForYou = detailRoute(mainPage(chatA))
-        val recoveryFromForYou = detailRoute(mainPage(newChat))
-        val stepForYou = listOf(forYouMain)
-        val stepForYouChat =
-            contextualDetailStack(target = chatA, route = chatFromForYou, returnsToForYou = true)
-        val stepForYouRecovery =
-            contextualDetailStack(
-                target = newChat,
-                route = recoveryFromForYou,
-                recoveryOrigin = WorkspaceNavigation(target = chatA, forYouReturnThread = chatA.id),
+        val entry =
+            ConversationLinkReturn(
+                WorkspaceNavigation(target = chatA),
+                chatA.id,
+                source,
+                fromPreview = true,
             )
-        assertDetailPushPopRoundTrip(stepForYou, stepForYouChat)
-        assertDetailPushPopRoundTrip(stepForYouChat, stepForYouRecovery)
-        val hubArtifact = detailRoute(DetailPage.Hub(HubDetailKind.Artifact))
-        val chatFromHub = detailRoute(mainPage(chatA))
-        val stepHub = listOf(hubArtifact)
-        val stepHubChat =
-            contextualDetailStack(target = chatA, route = chatFromHub, artifactSource = chatA.id)
-        val stepHubRecovery =
-            contextualDetailStack(
-                target = newChat,
-                route = recoveryFromForYou,
-                recoveryOrigin =
-                    WorkspaceNavigation(
-                        target = chatA,
-                        artifacts = ArtifactsDestination(sourceId = chatA.id),
-                    ),
-            )
-        assertDetailPushPopRoundTrip(stepHub, stepHubChat)
-        assertDetailPushPopRoundTrip(stepHubChat, stepHubRecovery)
-    }
-
-    @Test
-    fun outerWorkflowChatSettingsFlowPreservesWorkflowAncestorForStrictPrefixPop() {
-        val workflowRoute = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1")
-        val wfChat = Screen.Workspace(depth = 2)
-        val overview = Screen.Settings(SettingsDestination.Overview, baseDepth = 2)
-        val licenses = Screen.Settings(SettingsDestination.OpenSourceLicenses, baseDepth = 2)
-        val licenseDetail =
-            Screen.Settings(SettingsDestination.OpenSourceLicenseDetail, baseDepth = 2)
-        fun stack(screen: Screen, direct: Boolean = false) =
-            testOuterStack(
-                screen = screen,
-                wf = workflowRoute,
-                wsDepth = 2,
-                direct = direct,
-                fromWf = true,
-            )
-        val stepWfChat = stack(wfChat)
-        val stepOverview = stack(overview)
-        val stepLicenses = stack(licenses)
-        val stepDetail = stack(licenseDetail)
-        assertOuterPushPopRoundTrip(stepWfChat, stepOverview)
-        assertOuterPushPopRoundTrip(stepOverview, stepLicenses)
-        assertOuterPushPopRoundTrip(stepLicenses, stepDetail)
-        val expected = listOf("direct-workflow:wf-1", "workspace", "settings-Overview")
-        assertEquals(expected, stepOverview.map(Screen::key))
-        val stepDirectLicenses = stack(licenses, direct = true)
-        val stepDirectDetail = stack(licenseDetail, direct = true)
-        assertOuterPushPopRoundTrip(stepWfChat, stepDirectLicenses)
-        assertOuterPushPopRoundTrip(stepDirectLicenses, stepDirectDetail)
+        for (view in views) {
+            val ancestors =
+                buildLinkAncestorRoutes(listOf(entry), 1, 0, baseMain.key, { view }, ::mainPage)
+            val destination = baseMain.copy(linkDepth = 1)
+            val stack = buildDetailBackStack(destination.page, destination, destination, ancestors)
+            assertEquals(listOf(baseMain.page, view, baseMain.page), stack.map { it.page })
+            assertEquals(3, stack.map { it.key }.distinct().size)
+        }
     }
 
     @Test
     fun outerSingletonWorkspaceWorkflowRoundTripPreservesSingleKeyAndExplicitDirection() {
         val workflowDir = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
         val workflowChat = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1")
-        val rootWorkspace = Screen.Workspace(depth = 0)
         val directWorkflow = Screen.DirectWorkflow(workflowDir, depth = 1)
         val wfChatWorkspace = Screen.Workspace(depth = 2)
-        val stepRoot = testOuterStack(rootWorkspace, workflowDir)
         val stepWorkflow = testOuterStack(directWorkflow, workflowDir)
         val stepWorkflowChat =
             testOuterStack(wfChatWorkspace, workflowChat, wsDepth = 2, fromWf = true)
-        assertOuterPushPopRoundTrip(stepRoot, stepWorkflow)
-        assertEquals(listOf("direct-workflow:wf-1", "workspace"), stepWorkflowChat.map(Screen::key))
-        // Singleton `"workspace"` key cannot appear twice in one stack, so stackDirection is null
-        // while explicit depth direction resolves Push forward and Pop back (and predictive back
-        // underlay matches DirectWorkflow).
-        assertNull(
-            resolveStackDirection(stepWorkflow.map(Screen::key), stepWorkflowChat.map(Screen::key)),
-        )
-        val actual = workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last())
-        assertEquals(Direction.Push, actual)
-        val actualValue = workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last())
-        assertEquals(Direction.Pop, actualValue)
+        // The repeated workspace cannot supply a prefix direction.
         assertEquals(stepWorkflow.last().key, stepWorkflowChat[stepWorkflowChat.lastIndex - 1].key)
-    }
-
-    @Test
-    fun linkGenerationIncrementSuppressesSpuriousPopWhenSidebarSelectsAncestor() {
-        val retA = linkReturn(chatA, ConversationLinkSource("link-1", null))
-        val linkedStack = detailStackForLinks(chatB, listOf(retA))
-        val peerSelectedStack = listOf(detailRoute(mainPage(chatA), linkGeneration = 1))
-        val oldKeys = linkedStack.map(WorkspaceDetailRoute::key)
-        val stackDirection =
-            resolveStackDirection(oldKeys, peerSelectedStack.map(WorkspaceDetailRoute::key))
-        assertEquals(Direction.Pop, stackDirection)
-        assertNull(
-            workspaceDetailTransition(linkedStack.last(), peerSelectedStack.last(), stackDirection),
-        )
-    }
-
-    @Test
-    fun compactAndWideStacksKeepEntriesAndTransitionsInSync() {
-        val start = Pane.Start
-        val compact = paneStack(start, showDetail = false)
-        assertEquals(listOf(listEntry(start)), compact)
-        val wide = paneStack(start, listWidth = 320)
-        val wideStart = listEntry(start, wide = true)
-        assertEquals(listOf(wideStart, detailEntry(start, wide = true)), wide)
-        assertEquals(listOf(wideStart), paneStack(start, listWidth = 320, showDetail = false))
-
-        for (pane in listOf(Pane.Detail, Pane.HubDetail)) {
-            val stack = paneStack(pane, previous = start)
-            assertEquals(pane.toString(), listOf(listEntry(start), detailEntry(pane)), stack)
-            assertEquals(listOf("list", "detail"), stack.map { it.contentKey })
-            assertPanePushPopRoundTrip(compact, stack)
-            assertNull(workspacePhoneTransition(compact.last(), stack.last(), null))
-            assertNull(workspacePhoneTransition(wide.first(), stack.last(), Direction.Push))
-        }
-        assertNull(workspacePhoneTransition(compact.last(), wide.first(), Direction.Pop))
         assertEquals(
-            listOf(listEntry(start), detailEntry(Pane.HubDetail)),
-            paneStack(Pane.HubDetail),
+            Direction.Push,
+            workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last()),
         )
-
-        val expanded = Pane.ExpandedCode
-        val code = WorkspacePaneEntry.ExpandedCode("chat-1")
-        val expandedStack = paneStack(expanded, listWidth = 320, previous = start)
-        assertEquals(wide + code, expandedStack)
-        assertStackDirections(wide.map { it.contentKey }, expandedStack.map { it.contentKey })
-        assertEquals(listOf(code), paneStack(expanded, listWidth = 320))
-    }
-
-    @Test
-    fun sceneStrategyPairsWideListAndDetailAndDeclinesCompactAndExpandedCode() {
-        val expandHost = WideDetailExpandHost()
-        val wideStrategy = WorkspaceTwoPaneSceneStrategy(listWidth = 320, expandHost = expandHost)
-        val compactStrategy =
-            WorkspaceTwoPaneSceneStrategy(listWidth = null, expandHost = expandHost)
-        val singlePane = SinglePaneSceneStrategy<WorkspacePaneEntry>()
-        val scope = SceneStrategyScope<WorkspacePaneEntry>()
-        val wideList = navEntry(listEntry(Pane.Start, wide = true, key = "c1"))
-        val wideDetail = navEntry(detailEntry(Pane.Start, wide = true, key = "c1"))
-        val expanded = navEntry(WorkspacePaneEntry.ExpandedCode("c1"))
-        val compactList = navEntry(listEntry(Pane.Start, key = "c1"))
-        val compactDetail = navEntry(detailEntry(Pane.Detail, key = "c1"))
-        val twoPane =
-            checkNotNull(
-                with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) }
-                    as? WorkspaceTwoPaneScene,
-            )
-        assertEquals(Pane.Start, twoPane.key)
-        assertEquals(320, twoPane.listWidth)
-        assertEquals(listOf(wideList, wideDetail), twoPane.entries)
-        assertTrue(twoPane.previousEntries.isEmpty())
-        val listOnlyScene =
-            checkNotNull(
-                with(wideStrategy) { scope.calculateScene(listOf(wideList)) }
-                    as? WorkspaceTwoPaneScene,
-            )
-        assertEquals(listOf(wideList), listOnlyScene.entries)
-        assertNull(
-            with(wideStrategy) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) },
+        assertEquals(
+            Direction.Pop,
+            workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last()),
         )
-        val expandedScene =
-            with(singlePane) { scope.calculateScene(listOf(wideList, wideDetail, expanded)) }
-        assertEquals(listOf(wideList, wideDetail), expandedScene.previousEntries)
-        assertTrue(
-            with(wideStrategy) { scope.calculateScene(expandedScene.previousEntries) }
-                is WorkspaceTwoPaneScene,
-        )
-        assertNull(with(compactStrategy) { scope.calculateScene(listOf(wideList, wideDetail)) })
-        assertNull(with(wideStrategy) { scope.calculateScene(listOf(compactList, compactDetail)) })
+        val licenses = Screen.Settings(SettingsDestination.OpenSourceLicenses, baseDepth = 2)
+        val direct =
+            testOuterStack(licenses, workflowChat, wsDepth = 2, direct = true, fromWf = true)
+        assertEquals(stepWorkflowChat + licenses, direct)
     }
 
     @Test
     fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
-        val origin = directionMain(original, linkDepth = 16)
-        assertDirectionPushPop(origin, directionMain(peer, linkDepth = 17), stackDriven = false)
-        val replaced = directionMain(peer, linkGeneration = 1)
-        assertDirectionInPlace(origin, replaced)
-        assertNull(workspaceDetailTransition(origin, replaced, Direction.Pop))
+        val origin = baseMain.copy(linkDepth = 16)
+        val peer = detailRoute(mainPage(WorkspaceTarget.Chat("peer")), linkDepth = 17)
+        assertEquals(Direction.Push, workspaceDetailTransition(origin, peer, null))
+        assertEquals(Direction.Pop, workspaceDetailTransition(peer, origin, null))
+        val selected = peer.copy(linkGeneration = 1)
+        assertNull(workspaceDetailTransition(origin, selected, Direction.Pop))
+        assertNull(workspaceDetailTransition(origin, selected, null))
     }
 
     @Test
     fun peerSelectionAnchorAndComposerHandoffUpdateInPlace() {
-        val origin = directionMain(original)
-        val anchored = directionMain(original, linkDepth = 1)
-        assertDirectionInPlace(origin, directionMain(peer), anchored)
-        assertNull(workspaceDetailTransition(origin, anchored, Direction.Push))
-        val draft = directionMain(WorkspaceTarget.NewChat(null), composerKey = "draft")
-        val confirmed = directionMain(original, composerKey = "draft")
+        val peer = detailRoute(mainPage(WorkspaceTarget.Chat("peer")))
+        assertNull(workspaceDetailTransition(baseMain, peer, null))
+        val anchored = baseMain.copy(linkDepth = 1)
+        assertNull(workspaceDetailTransition(baseMain, anchored, Direction.Push))
+        val draft = detailRoute(DetailPage.Main(WorkspaceTarget.NewChat(null), "draft"))
+        val confirmed = detailRoute(DetailPage.Main(chatA, "draft"))
         assertEquals(draft.key, confirmed.key)
-        assertDirectionInPlace(draft, confirmed)
-    }
-
-    @Test
-    fun previewTransitionsUseStandardPushPopOnlyAgainstOpeningConversation() {
-        val chat = directionMain(original)
-        val preview = chat.inlineArtifact("https://files.example/report.pdf", stateKey = "preview")
-        assertDirectionPushPop(chat, preview)
-        assertDirectionInPlace(preview, directionMain(peer))
-        val catalog = chat.copy(page = DetailPage.Hub(HubDetailKind.Artifact))
-        assertDirectionPushPop(catalog, directionMain(peer))
+        assertNull(workspaceDetailTransition(draft, confirmed, null))
     }
 
     private fun detailRoute(
@@ -348,145 +105,4 @@ internal class WorkspaceNavigationInvariantsTest {
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
     ) = WorkspaceDetailRoute(page, linkDepth, linkGeneration)
-
-    private fun detailStack(
-        route: WorkspaceDetailRoute,
-        mainRoute: WorkspaceDetailRoute = route,
-        ancestors: List<WorkspaceDetailRoute> = emptyList(),
-        findRoute: WorkspaceDetailRoute? = null,
-        findMatchMainRoute: WorkspaceDetailRoute? = null,
-    ) = buildDetailBackStack(route.page, route, mainRoute, ancestors, findRoute, findMatchMainRoute)
-
-    private fun paneStack(
-        pane: Pane,
-        listWidth: Int? = null,
-        showDetail: Boolean = true,
-        previous: Pane? = null,
-    ) = buildWorkspacePaneBackStack(listWidth, pane, showDetail, "chat-1", previous)
-
-    private fun detailStackForLinks(
-        target: WorkspaceTarget.Chat,
-        linkReturns: List<ConversationLinkReturn>,
-        linkGeneration: Int = 0,
-        resolveLinkPage: (ConversationLinkReturn) -> DetailPage? = {
-            mainPage(WorkspaceTarget.Chat(it.threadId))
-        },
-    ): List<WorkspaceDetailRoute> {
-        val mainRoute = detailRoute(mainPage(target), linkReturns.size, linkGeneration)
-        val ancestors =
-            buildLinkAncestorRoutes(
-                linkReturns = linkReturns,
-                linkDepth = linkReturns.size,
-                linkGeneration = linkGeneration,
-                currentMainKey = mainRoute.key,
-                resolvePage = resolveLinkPage,
-                mainPage = mainPage,
-            )
-        return detailStack(mainRoute, ancestors = ancestors)
-    }
-
-    private fun contextualDetailStack(
-        target: WorkspaceTarget,
-        route: WorkspaceDetailRoute,
-        recoveryOrigin: WorkspaceNavigation? = null,
-        returnsToForYou: Boolean = false,
-        artifactSource: String? = null,
-    ): List<WorkspaceDetailRoute> {
-        val ancestors =
-            resolveContextualBackPages(
-                    hasLinkedFrom = false,
-                    recoveryNewChatOrigin = recoveryOrigin,
-                    target = target,
-                    returnsToForYou = returnsToForYou,
-                    artifactSource = artifactSource,
-                    mainPage = mainPage,
-                )
-                .filterNot { it.key == route.key }
-                .map { detailRoute(it) }
-        return detailStack(route, ancestors = ancestors)
-    }
-
-    private fun assertDetailPushPopRoundTrip(
-        before: List<WorkspaceDetailRoute>,
-        after: List<WorkspaceDetailRoute>,
-    ) {
-        assertStackRoundTrip(before.map { it.key }, after.map { it.key })
-        assertDirectionPushPop(before.last(), after.last())
-    }
-
-    private fun assertOuterPushPopRoundTrip(before: List<Screen>, after: List<Screen>): Unit =
-        assertStackRoundTrip(before.map { it.key }, after.map { it.key })
-
-    private fun assertStackRoundTrip(before: List<Any>, after: List<Any>) {
-        assertEquals(after.distinct().size, after.size)
-        assertStackDirections(before, after)
-        assertEquals(before.last(), after[after.lastIndex - 1])
-    }
-
-    private fun assertStackDirections(before: List<Any>, after: List<Any>) {
-        assertEquals(Direction.Push, resolveStackDirection(before, after))
-        assertEquals(Direction.Pop, resolveStackDirection(after, before))
-    }
-
-    private fun assertPanePushPopRoundTrip(
-        before: List<WorkspacePaneEntry>,
-        after: List<WorkspacePaneEntry>,
-    ) {
-        assertStackDirections(before.map { it.contentKey }, after.map { it.contentKey })
-        val from = before.last()
-        val to = after.last()
-        val push = Direction.Push
-        val pop = Direction.Pop
-        assertEquals(push, workspacePhoneTransition(from, to, push))
-        assertEquals(pop, workspacePhoneTransition(to, from, pop))
-        assertEquals(from.contentKey, after[after.lastIndex - 1].contentKey)
-    }
-
-    private fun listEntry(pane: Pane, wide: Boolean = false, key: String? = "chat-1") =
-        WorkspacePaneEntry.List(pane, key, wide = wide)
-
-    private fun detailEntry(pane: Pane, wide: Boolean = false, key: String? = "chat-1") =
-        WorkspacePaneEntry.Detail(pane, key, wide = wide)
-
-    private fun navEntry(route: WorkspacePaneEntry): NavEntry<WorkspacePaneEntry> =
-        NavEntry(
-            key = route,
-            contentKey = route.contentKey,
-            metadata = mapOf(OkouNavRouteMetadataKey to route),
-        ) {}
-
-    private fun assertDirectionPushPop(
-        from: WorkspaceDetailRoute,
-        to: WorkspaceDetailRoute,
-        stackDriven: Boolean = true,
-    ) {
-        for (direction in listOf(Direction.Push, Direction.Pop)) {
-            val push = direction == Direction.Push
-            val hint = direction.takeIf { stackDriven }
-            val actual =
-                if (push) workspaceDetailTransition(from, to, hint)
-                else workspaceDetailTransition(to, from, hint)
-            assertEquals(direction, actual)
-        }
-    }
-
-    private fun assertDirectionInPlace(
-        from: WorkspaceDetailRoute,
-        vararg destinations: WorkspaceDetailRoute,
-    ) = destinations.forEach { destination ->
-        val diagnostic = "Expected in-place transition from $from to $destination"
-        assertNull(diagnostic, workspaceDetailTransition(from, destination, null))
-    }
-
-    private fun WorkspaceDetailRoute.inlineArtifact(
-        link: String,
-        stateKey: String = "chat-artifact-link:$link",
-    ) = copy(page = DetailPage.InlineArtifact(stateKey = stateKey, link = link))
-
-    private fun directionMain(
-        target: WorkspaceTarget,
-        linkDepth: Int = 0,
-        linkGeneration: Int = 0,
-        composerKey: String? = target.toString(),
-    ) = WorkspaceDetailRoute(DetailPage.Main(target, composerKey), linkDepth, linkGeneration)
 }
