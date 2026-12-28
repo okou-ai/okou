@@ -50,7 +50,8 @@ conventions, see:
 | Chapter                                                   | Scope                                                                                     |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [Workspace](features/workspace.md)                        | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](features/inbox.md)                                | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
+| [Inbox](features/inbox.md)                                | Home controls, filters, chat and Project rows, gestures, chat management, and Undo        |
+| [Projects](features/projects.md)                          | Project forms, computer folders, moving chats, ordering, archiving, and deletion          |
 | [Workspace search](features/workspace-search.md)          | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
 | [For You](features/for-you.md)                            | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
 | [Conversation](features/conversation.md)                  | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |

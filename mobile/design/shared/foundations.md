@@ -141,6 +141,7 @@ tapped.
 | [Compact actions](components.md#tool-directories-and-actions) (Android) | Use SemiBold Subheadline (`15sp`) for compact action buttons, including preview recovery. |
 | [Personal instructions](../features/settings.md#personal-instructions) (Android) | Editable Markdown headings use Bold `titleLarge` for H1 and Bold `titleMedium` for H2–H6 so heading markers stay legible within the input. |
 | [Saved workflow recaps](../features/conversation-cards.md#workflow-recaps)                                                                      | Step titles use `bodyMedium` Medium (`500`) to separate them from descriptions. Use `labelMedium` for summary, connector, and output labels.                                                                        |
+| [Inbox filter capsule](../features/inbox.md#home-toolbar) | Use `Callout` Medium (`16`, `500`) for the active filter name so the scope stays legible beside the workspace name. |
 | [Status and Chats widget](../features/home-screen.md#status-and-chats-widget) | Android uses a `14sp` Bold summary, `12sp` muted clock and Bold unread titles. iOS uses SemiBold unread titles in compact rows. |
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                                                          | `SemiBold` (`600`), `0` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise.                                                                                                                   |
 | [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0` tracking, sized at `45%` of circle diameter with a `10`-unit floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
@@ -200,7 +201,10 @@ tapped.
     page inset `24pt`.
   - Subtle floating elevation (`8%` black, radius `16`, y `6`) only on floating
     suggestion panels over the transcript and selected segment lift (`8%`
-    black, radius `1.5`, y `1`); zero shadows on in-flow content.
+    black, radius `1.5`, y `1`). Keep in-flow content flat except for the
+    [For You deck](../features/for-you.md#detail-deck-and-dock). One shadow
+    under the whole stack (`6%` black, radius `10`, y `4`) separates the
+    layers from the page without darkening individual cards.
 
 ## Theme and color
 
@@ -348,7 +352,8 @@ workspace theme.
 | [Options preview variables & confirmation](../features/conversation-cards.md#options-preview-and-confirmation) | Template variables use `TertiaryContainer` / `OnTertiaryContainer` Medium on `FieldFill`; confirmed selections show a decorative `16` `OnSurfaceVariant` check with `OnSurfaceVariant` label. |
 | [Selected conversation share messages](../features/sharing.md#conversation-sharing) | Row uses `state-selected` with ordinary foregrounds and a `PrimaryAction` circular mark with `OnPrimaryAction` check. |
 | [Model account headers & allowance meters](../features/models.md#subscriptions-and-limits) | Active and standby headers share `GroupedRow` (selection shown solely by trailing check/spinner); allowance meters use `OnSurface` fill, warning orange at `<= 25%` remaining, and `Error` red at limit (`<= 24` hours reset expiry also uses `Error` Medium). |
-| [For You `Send to` chip, brush texture & sending bar](../features/for-you.md#detail-deck-and-dock) | `Send to` chip keeps `FloatingControl` with `OnSurface` label when read-only; corner brush tints `PrimaryAction` at `12%` light / `8%` dark; `2`-unit sending foot bar uses `PrimaryAction`. |
+| [For You scene](../features/for-you.md#detail-deck-and-dock) | Warm `GroupedBackground` with `brand-subtle` at `55%` at the top, `25%` at `42%` height and clear at the bottom. Tint the corner brush with `PrimaryAction` at `12%` light / `8%` dark. Use `OnSurface` at `72%` for the subtitle. While editing, cover the scene with the page color at `80%`. |
+| [For You actions](../features/for-you.md#directions-and-send-outcomes) | The read-only `Send to` chip keeps `FloatingControl` with an `OnSurface` label. Use `PrimaryAction` for the `2`-unit sending bar. |
 | [Session entry](../features/computers.md#session-entry) (Android) | `Desktop` uses `OnSurface` with a `Surface` label. `Terminal` uses `FloatingControl` with `OnSurface` text. |
 | [Remote Computers & Sessions highlights (iOS)](../features/remote-sessions.md#remote-desktop) | iOS uses `PrimaryAction` amber on Mini Map viewport frame, `Live usage` meters, Control Center selected controls, active pointer toggle, and armed/locked modifier labels. |
 | [App update preparing/downloading action](../platform/android/app-updates.md#action-and-progress-appearance) | `FloatingControl` fill with `OnSurface` label plus a `2dp` bottom `Running` progress bar on `SecondaryContainer`. |

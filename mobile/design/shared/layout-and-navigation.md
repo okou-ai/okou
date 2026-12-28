@@ -128,7 +128,7 @@ live in [Workspace](../features/workspace.md#sign-in).
 | Element | Shared specification |
 | --- | --- |
 | Page | `Background` edge-to-edge, `24` page insets, content centered vertically below the brand and capped at the `440` readable width. |
-| Brand | The OKOU wordmark, `96` wide in `OnBackground`, at the top leading edge (on iOS wrapped in a `>= 44pt` `Okou home` link; first-party sign-in uses its centered `76`/`60` hierarchy per [Workspace](../features/workspace.md#sign-in)). |
+| Brand | Place the `96`-wide OKOU wordmark in `OnBackground` at the top leading edge. On iOS wrap it in a `>= 44pt` `Okou home` link. [Sign-in](../features/workspace.md#sign-in) has its own wordmark layout. |
 | Titles and body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart. The page scrolls when text scales up. |
 | Actions | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below the actions. |
 | Load failure | The shared `52` round mark (`user-round-x`) over the failure heading, muted explanation, and recovery actions. |
