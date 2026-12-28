@@ -714,29 +714,41 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     )
                 }
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            tag("message_earlier-1").assertDoesNotExist()
+            repeat(2) { advanceFrame() }
+            val summary = tag("conversation_reply_summary")
+            val step = tag("message_earlier-1")
+            val answer = text("Final answer")
+            val collapsed = answer.bounds().top
+            step.assertDoesNotExist()
             assertEquals(0, find.counts["Step one"] ?: 0)
 
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertExists()
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            assertTrue("Expected an animated resize on expansion", resizeCalls > 0)
-            tag("conversation_reply_summary").performClick()
-            compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            tag("message_earlier-1").assertDoesNotExist()
+            summary.performClick()
+            nextFrameAndSettle()
+            step.assertExists()
+            // The click itself requests an anchor. The unfolding rows must keep it pinned.
+            val afterClick = resizeCalls
+            advanceAndSettle(80)
+            val unfolding = answer.bounds().top
+            assertTrue("Expected anchor updates during expansion", resizeCalls > afterClick)
+            advanceAndSettle(1_000)
+            val expanded = answer.bounds().top
+            assertTrue(collapsed < unfolding && unfolding < expanded)
+            summary.performClick()
+            advance(1_000)
+            nextFrameAndSettle()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
             updateAndSettle { scale.floatValue = 0f }
-            compose.mainClock.advanceTimeByFrame()
-            tag("conversation_reply_summary").performClick()
+            nextFrameAndSettle()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertExists()
+            step.assertExists()
+            assertEquals(expanded, answer.bounds().top)
 
-            tag("conversation_reply_summary").performClick()
+            summary.performClick()
             repeat(3) { nextFrameAndSettle() }
-            tag("message_earlier-1").assertDoesNotExist()
+            step.assertDoesNotExist()
+            assertEquals(collapsed, answer.bounds().top)
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
@@ -749,7 +761,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeByFrame()
             }
-            compose.expectAfterIdle { tag("message_earlier-1").assertExists() }
+            compose.expectAfterIdle { step.assertExists() }
             assertEquals(beforeFindExpand, resizeCalls)
         }
     }

@@ -274,7 +274,9 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
         val url = "https://a.okou.io/abc1234567.png"
         val raw = "Open $url"
-        assertTrue(bareLinks("Result\u00A0$url\u3000下一步").single().terminated)
+        val separated = bareLinks("Result\u00A0$url\u3000下一步").single()
+        assertEquals(url, separated.destination)
+        assertTrue(separated.terminated)
         assertFalse(hasStreamingUrlBoundary(raw, raw.length))
         assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
         for (suffix in listOf(" ", "\n", ")", "）", "】", ". Next", "。 ")) assertTrue(
