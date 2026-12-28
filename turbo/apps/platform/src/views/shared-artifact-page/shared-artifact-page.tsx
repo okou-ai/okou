@@ -322,7 +322,6 @@ export function SharedArtifactPage({
           {artifact !== null ? (
             <ArtifactPreviewBody
               artifact={undefined}
-              framedPresentation
               // Escape leaves fullscreen through a document listener, which a
               // cross-origin frame would swallow, so the frame keeps the focus
               // it took on mount instead of claiming it again on the switch.
