@@ -170,7 +170,7 @@ async function printSearchResults(args: {
           ? `okou connector skill ${connector.slug}`
           : undefined,
         guidance: ordinaryGmail
-          ? "The gmail connector supports workflow triggers and user-approved attachment access. " +
+          ? "Existing Gmail workflow triggers keep their original connection. " +
             (gmailMcp
               ? "Use google-gmail-mcp for agent tasks."
               : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")

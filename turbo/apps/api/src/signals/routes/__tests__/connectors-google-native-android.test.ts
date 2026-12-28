@@ -23,6 +23,8 @@ import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 const context = testContext();
 const APP_ORIGIN = "https://app.okou.ai";
@@ -379,6 +381,36 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     }
   });
 
+  it.each([
+    ["google-gmail-mcp", undefined],
+    ["google-workspace-drive-mcp", "drive"],
+    ["google-workspace-slides-mcp", "presentations"],
+  ] as const)(
+    "negotiates the correct OAuth route and scopes for eligible %s members",
+    async (slug, scope) => {
+      mockGoogleEnv();
+      const member = newMember();
+      await updateFeatureSwitchesForUser(context, member, {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      });
+      const started = await startAndroidGoogleOAuth(member, slug);
+      if (scope) {
+        expect(started.nativeAppAuthorization).toMatchObject({
+          provider: "google",
+          scopes: [
+            "https://www.googleapis.com/auth/" + scope,
+            "https://www.googleapis.com/auth/userinfo.email",
+          ],
+        });
+      } else {
+        expect(started.nativeAppAuthorization).toBeUndefined();
+      }
+      expect(started.authorizationUrl).toContain(
+        "https://accounts.google.com/o/oauth2/v2/auth",
+      );
+    },
+  );
+
   it("omits google nativeAppAuthorization for non-Google connectors and non-Android callers", async () => {
     mockGoogleEnv();
     mockOptionalEnv("NOTION_OAUTH_CLIENT_ID", "notion-client-id");
@@ -387,12 +419,6 @@ describe("Android Google AuthorizationClient native OAuth", () => {
 
     const notionStarted = await startAndroidGoogleOAuth(member, "notion");
     expect(notionStarted.nativeAppAuthorization).toBeUndefined();
-
-    const gmailMcpStarted = await startAndroidGoogleOAuth(
-      member,
-      "google-gmail-mcp",
-    );
-    expect(gmailMcpStarted.nativeAppAuthorization).toBeUndefined();
 
     const webGmail = await startAndroidGoogleOAuth(member, "gmail", {
       nativeCallback: undefined,
