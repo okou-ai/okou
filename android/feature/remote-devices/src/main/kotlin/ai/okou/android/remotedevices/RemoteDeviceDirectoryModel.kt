@@ -848,10 +848,7 @@ class RemoteDeviceDirectoryModel(
             updatePending = {
                 copy(pendingSharingDeviceIds = pendingSharingDeviceIds.withPending(deviceId, it))
             },
-            onResult = { result ->
-                reconcileSharingEditor(deviceId)
-                source.result = result
-            },
+            onResult = { source.result = it },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
                 when {
@@ -869,9 +866,15 @@ class RemoteDeviceDirectoryModel(
                 ::isCurrent,
                 reverify = isSharingAudienceExpanded(form.confirmed, form.audience),
             ) {
-                service.setSharing(deviceId, form.audience)
+                source.writeInFlight = true
+                try {
+                    service.setSharing(deviceId, form.audience)
+                    updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
+                } finally {
+                    source.writeInFlight = false
+                    reconcileSharingEditor(deviceId)
+                }
             }
-            updateConfirmedDevice(deviceId) { it.copy(sharing = form.audience) }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidate = false)
         }
@@ -1303,7 +1306,7 @@ class RemoteDeviceDirectoryModel(
         val sharingEditor = editor as? ComputerEditor.Sharing ?: return
         if (deviceId != null && sharingEditor.deviceId != deviceId) return
         val state = mutableState.value
-        if (sharingEditor.deviceId in state.pendingSharingDeviceIds) return
+        if (sharingEditor.writeInFlight) return
         val confirmed = state.deviceById(sharingEditor.deviceId)?.sharing ?: return
         sharingEditor.reconcile(
             confirmed = confirmed,
