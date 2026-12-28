@@ -120,6 +120,29 @@ async fn relayed_trees() -> TestResult {
 }
 
 #[tokio::test]
+async fn root_link_supports_a_symlinked_destination_parent() -> TestResult {
+    async fn check(session: &IrohSession, home: &Path) -> TestResult {
+        fs::create_dir(home.join("dir"))?;
+        symlink("dir", home.join("alias"))?;
+        symlink("../missing", home.join("source"))?;
+        session
+            .transfer_tree(Upload, &home.join("source"), "~/alias/uploaded")
+            .await?;
+        session
+            .transfer_tree(Download, &home.join("alias/downloaded"), "~/alias/uploaded")
+            .await?;
+        for name in ["uploaded", "downloaded"] {
+            assert_eq!(
+                fs::read_link(home.join("dir").join(name))?,
+                Path::new("../missing")
+            );
+        }
+        Ok(())
+    }
+    with_file_grant(Vec::new(), check).await
+}
+
+#[tokio::test]
 async fn tree_refuses_link_traversal_and_unsupported_inputs() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
         fs::create_dir_all(home.join("source/inner"))?;

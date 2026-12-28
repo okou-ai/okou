@@ -3,11 +3,12 @@ use super::{
     TransferError, check_location, check_name, files, frame, native, stream,
 };
 use crate::node::files::transfer::{Destination, FileAttributes, Offer, Plan, verify_version};
-use futures_util::{StreamExt, TryStreamExt};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat, symlinkat};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::PathBuf};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -55,10 +56,7 @@ struct Link {
 impl Link {
     fn publish(self) -> files::Result<()> {
         let name = self.path.file_name().ok_or(Error::PermissionDenied)?;
-        check_location(
-            self.path.parent().ok_or(Error::PermissionDenied)?,
-            &self.parent,
-        )?;
+        native::check_parent(&self.path, &self.parent)?;
         match symlinkat(self.target.as_str(), &self.parent, name) {
             Ok(()) => Ok(()),
             Err(rustix::io::Errno::EXIST)
@@ -116,7 +114,11 @@ impl Tree {
         Ok((path, dir.handle.try_clone()?))
     }
 
-    fn prepare(&mut self, entries: Vec<Entry>) -> files::Result<Pending> {
+    fn prepare(
+        &mut self,
+        entries: Vec<Entry>,
+        cancelled: &CancellationToken,
+    ) -> files::Result<Pending> {
         if entries.is_empty()
             || entries.len() > MAX_ENTRIES
             || (entries.len() > 1
@@ -137,6 +139,7 @@ impl Tree {
                     }
                     let (path, parent) = self.target(name)?;
                     let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
+                    native::check_active(cancelled)?;
                     let created = match mkdirat(&parent, leaf, attrs.mode | Mode::RWXU) {
                         Ok(()) => true,
                         Err(rustix::io::Errno::EXIST) => false,
@@ -291,32 +294,41 @@ async fn receive_batch(
         .await
         .map_err(io::Error::other)??;
     }
-    // Each file keeps its own precondition and sync. A later failure cannot
-    // roll back an already published sibling.
-    let mut commits = futures_util::stream::iter(staged)
-        .map(|(stage, file)| async move {
-            stage.finish(Some(file.attributes()?)).await?;
-            Ok::<_, Error>(file.stamp.size)
-        })
-        .buffer_unordered(PUBLICATIONS);
-    while let Some(bytes) = commits.try_next().await? {
-        stats.bytes += bytes;
+    let mut files = staged.into_iter().map(|(stage, file)| async move {
+        stage.finish(Some(file.attributes()?)).await?;
+        Ok::<_, Error>(file.stamp.size)
+    });
+    let mut commits: FuturesUnordered<_> = files.by_ref().take(PUBLICATIONS).collect();
+    while let Some(result) = commits.next().await {
+        match result {
+            Ok(bytes) => stats.bytes += bytes,
+            Err(error) => {
+                // A blocking rename can outlive its future. Stop scheduling new
+                // files and settle in-flight writes before reporting partial success.
+                while commits.next().await.is_some() {}
+                return Err(error.into());
+            }
+        }
+        if let Some(next) = files.next() {
+            commits.push(next);
+        }
     }
     let caches = caches.cloned();
-    tokio::task::spawn_blocking(move || {
+    native::run_change(move |cancelled| {
         for link in pending.links {
+            native::check_active(cancelled)?;
             link.publish()?;
         }
         for dir in pending.finished {
+            native::check_active(cancelled)?;
             dir.finish()?;
         }
         if let Some(caches) = caches {
             caches.invalidate();
         }
-        Ok::<_, Error>(())
+        Ok(())
     })
-    .await
-    .map_err(io::Error::other)??;
+    .await?;
     stats.batches += 1;
     Ok(())
 }
@@ -337,10 +349,11 @@ async fn receive(
             Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
             Batch::Entries(entries) => entries,
         };
-        let (next, pending) =
-            tokio::task::spawn_blocking(move || tree.prepare(entries).map(|p| (tree, p)))
-                .await
-                .map_err(io::Error::other)??;
+        let (next, pending) = native::run_change(move |cancelled| {
+            let pending = tree.prepare(entries, cancelled)?;
+            Ok((tree, pending))
+        })
+        .await?;
         tree = next;
         receive_batch(io, pending, caches, &mut stats).await?;
         frame::write_json(io, &stream::COMMITTED).await?;
@@ -357,6 +370,11 @@ pub(super) async fn tree(
 ) -> Result<Stats, TransferError> {
     let result = receive(&mut io, path, caches).await;
     if let Err(error) = &result {
+        if let Some(caches) = caches.cloned() {
+            tokio::task::spawn_blocking(move || caches.invalidate())
+                .await
+                .map_err(io::Error::other)?;
+        }
         let failed = serde_json::json!({"code":"transfer_failed","message":error.to_string(),"partial":true});
         let _ = frame::write_json(&mut io, &stream::Receipt::Failure { failed }).await;
     }

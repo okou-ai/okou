@@ -13,7 +13,6 @@ use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -95,13 +94,8 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, directory: &fs::File) -> files::Result<()> {
-    let current = fs::symlink_metadata(path)?;
-    let pinned = directory.metadata()?;
-    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-        return Err(Error::Conflict(Conflict::DirectoryChanged));
-    }
-    Ok(())
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
+    native::check_location(&fs::symlink_metadata(path)?, handle)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {
@@ -142,10 +136,8 @@ impl Drop for Activity {
         let mut record = std::mem::take(&mut self.record);
         let caches = self.caches.take();
         tokio::task::spawn_blocking(move || {
-            // Cancellation or a failed batch can leave some published entries.
-            if record.status != "succeeded"
-                && let Some(caches) = caches
-            {
+            // A cancelled receiver can leave some published entries.
+            if let Some(caches) = caches {
                 caches.invalidate();
             }
             record.finished_at = Some(now_iso8601());
@@ -189,6 +181,8 @@ pub(super) fn accept(
         } else {
             send::tree(io, path).await
         };
+        // The receiver already invalidated caches before returning its result.
+        activity.caches = None;
         if let Ok(stats) = &result {
             activity.record.bytes_transferred = Some(stats.bytes);
             activity.record.status = "succeeded";

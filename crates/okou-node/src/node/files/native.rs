@@ -161,7 +161,7 @@ fn pin_parent(parent: &Path) -> io::Result<fs::File> {
         .open(parent)
 }
 
-fn check_active(cancelled: &CancellationToken) -> Result<()> {
+pub(super) fn check_active(cancelled: &CancellationToken) -> Result<()> {
     if cancelled.is_cancelled() {
         return Err(Error::PermissionDenied);
     }
@@ -170,7 +170,7 @@ fn check_active(cancelled: &CancellationToken) -> Result<()> {
 
 // Dropping a request detaches a blocking task, even if it is still queued.
 // Check on the worker and between steps. Once committed, always retire caches.
-async fn run_change<T: Send + 'static>(
+pub(super) async fn run_change<T: Send + 'static>(
     change: impl FnOnce(&CancellationToken) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let cancelled = CancellationToken::new();
@@ -579,14 +579,7 @@ impl StagedFile {
     ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
-        let parent = target
-            .parent()
-            .ok_or(Error::BadRequest("Expected a parent"))?;
-        let current = fs::metadata(parent)?;
-        let pinned = self.directory.metadata()?;
-        if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
-            return Err(Error::Conflict(Conflict::DirectoryChanged));
-        }
+        check_parent(target, &self.directory)?;
         // As with PUT replacements, only grant access after syncing the bytes
         // and checking that the destination directory is still current.
         if matches!(mode, WriteMode::Create)
@@ -656,6 +649,22 @@ impl From<Native<'_>> for HostUpload {
             labels: native.labels,
         }
     }
+}
+
+pub(super) fn check_location(current: &fs::Metadata, handle: &fs::File) -> Result<()> {
+    let pinned = handle.metadata()?;
+    if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
+        return Err(Error::Conflict(Conflict::DirectoryChanged));
+    }
+    Ok(())
+}
+
+pub(super) fn check_parent(target: &Path, directory: &fs::File) -> Result<()> {
+    let parent = target
+        .parent()
+        .ok_or(Error::BadRequest("Expected a parent"))?;
+    // Like pin_parent, resolve parent links but never follow the target itself.
+    check_location(&fs::metadata(parent)?, directory)
 }
 
 pub(super) fn pin_destination(path: &Path) -> Result<fs::File> {

@@ -59,6 +59,103 @@ async fn cache_is_invalidated_before_the_receipt_and_interrupted_batch_keeps_old
 }
 
 #[tokio::test]
+async fn partial_failure_exposes_the_committed_file_before_the_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    fs::write(path.join("occupied"), b"keep").unwrap();
+    let caches = Caches {
+        index: Default::default(),
+        pages: Default::default(),
+    };
+    assert!(
+        caches
+            .index
+            .search(path, "fresh", 10)
+            .await
+            .items
+            .is_empty()
+    );
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        let link = json!({"type":"link","name":"occupied","target":"fresh"});
+        frame::write_json(
+            &mut peer,
+            &vec![dir(), file("fresh"), link, json!({"type":"leave"})],
+        )
+        .await
+        .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["partial"], true);
+        assert_eq!(fs::read(path.join("fresh")).unwrap(), b"one");
+        assert_eq!(fs::read(path.join("occupied")).unwrap(), b"keep");
+        assert_eq!(caches.index.search(path, "fresh", 10).await.items.len(), 1);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, path.to_owned(), Some(&caches)), send);
+    assert!(result.is_err());
+}
+
+#[test]
+fn cancelling_a_queued_batch_prevents_directory_creation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("root");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &vec![dir()]).await.unwrap();
+        // Keep the only blocking worker busy until the transfer is cancelled.
+        let (release, gate) = std::sync::mpsc::channel();
+        let worker = tokio::task::spawn_blocking(move || gate.recv());
+        let transfer = receive::tree(io, path.clone(), None);
+        assert!(futures_util::poll!(Box::pin(transfer)).is_pending());
+        release.send(()).unwrap();
+        worker.await.unwrap().unwrap();
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+    });
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn root_link_rejects_a_redirected_parent_at_commit() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let alias = root.join("alias");
+    for name in ["first", "second"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    symlink("first", &alias).unwrap();
+    let (mut peer, io) = duplex(1024);
+    let send = async {
+        frame::write_json(
+            &mut peer,
+            &json!([{"type":"link","name":"","target":"relative"}]),
+        )
+        .await
+        .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        symlink("second", root.join("new")).unwrap();
+        fs::rename(root.join("new"), &alias).unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(reply["failed"]["partial"], true);
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, alias.join("link"), None), send);
+    assert!(
+        matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("directory_changed"))
+    );
+    for name in ["first", "second"] {
+        assert_eq!(fs::read_dir(root.join(name)).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
 async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
     for entries in [
         vec![dir(), file("../outside")],
