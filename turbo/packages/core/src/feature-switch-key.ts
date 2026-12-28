@@ -60,7 +60,6 @@ export enum FeatureSwitchKey {
   PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
-  ProjectGitStatus = "projectGitStatus",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
   ImagePanelThumbnails = "imagePanelThumbnails",

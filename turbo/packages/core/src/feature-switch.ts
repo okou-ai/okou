@@ -147,12 +147,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Let agents create inline forms and option cards in chat.",
     enabled: true,
   },
-  [FeatureSwitchKey.ProjectGitStatus]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show Git status under local projects and a shortcut to review changes in the chat header.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatMediaQuote]: {
     maintainer: "bingjie@okou.ai",
     description: "Quote images and website cards in chat replies.",
