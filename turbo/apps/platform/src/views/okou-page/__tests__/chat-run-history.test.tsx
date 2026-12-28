@@ -1132,6 +1132,27 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
   expect(screen.queryByText("Live updates paused")).toBeNull();
 });
 
+test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {
+  const reports = captureDiagnosticsReports();
+  const network = context.mocks.browser.networkState(true);
+  const { panel, node } = await openProgress(true);
+  node.crash();
+  await panel.findByText("Live updates paused");
+
+  const dial = node.stallNextDial();
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  await dial.started;
+  dial.timeOut();
+  await panel.findByText("Live statistics are unavailable.");
+  expect(panel.queryByText("Live updates paused")).toBeNull();
+  expect(reports).toMatchObject([
+    { type: "exception", error: { name: "NodeSubscriptionError" } },
+    { message: dialTimeoutMessage },
+  ]);
+});
+
 test("statistics share the warm stream but leave tasks and subagents in Run activity", async () => {
   const { panel, send, update, user } = await openProgress(true);
   expect(panel.queryByText("Plan")).toBeNull();
