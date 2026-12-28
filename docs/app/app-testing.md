@@ -328,8 +328,9 @@ During the test, await the operation or its observable completion instead.
 Read the actual App and API URLs from the PR's deployment checks and job output
 in [the Turbo workflow](../../.github/workflows/turbo.yml). Check the deployed
 source revision before testing. The public App preview uses `<ref>-app.omby.ai`.
-Its API uses `okou-api-preview-<ref>.vm0.workers.dev`, where `<ref>` is
-`pr-<number>` or `staging`. Each origin has its own cookie scope.
+Its API uses `<ref>-api.omby.ai`, where `<ref>` is `pr-<number>` or `staging`.
+Older builds can still use `okou-api-preview-<ref>.vm0.workers.dev`.
+Only use the exact matching reference. Each origin has its own cookie scope.
 
 For a protected preview, obtain its automation bypass value from an authorized
 team credential source. In the same browser profile used for testing, first

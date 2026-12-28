@@ -1,6 +1,6 @@
 import {
   okouAppPreviewJobRef,
-  okouApiWorkerPreviewJobRef,
+  okouApiPreviewJobRef,
 } from "@okouai/core/platform-service-origin";
 
 const VERCEL_PROTECTION_BYPASS_NAME = "x-vercel-protection-bypass";
@@ -8,6 +8,7 @@ const PREVIEW_BYPASS_COOKIE_MAX_AGE_SECONDS = 60 * 60;
 interface PreviewBypassCookieLocation {
   readonly hostname: string;
   readonly protocol: string;
+  readonly port?: string;
   readonly search: string;
 }
 
@@ -42,9 +43,12 @@ function previewBypassForTarget(
   if (
     !sourceRef ||
     location.protocol !== "https:" ||
+    location.port ||
     url.protocol !== "https:" ||
     url.port ||
-    okouApiWorkerPreviewJobRef(url.hostname) !== sourceRef
+    url.username ||
+    url.password ||
+    okouApiPreviewJobRef(url.hostname) !== sourceRef
   ) {
     return null;
   }

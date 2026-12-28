@@ -12,11 +12,7 @@ struct DesktopConfiguration: Decodable {
   var isDevelopmentPreview: Bool {
     Bundle.main.bundleIdentifier == "ai.okou.desktop.dev" && clerkPublishableKey.hasPrefix("pk_test_")
   }
-  var usePreviewGateway: Bool {
-    guard isDevelopmentPreview, let host = platformUrl.host else { return false }
-    return ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_GATEWAY_FOR"] == host
-  }
-  var apiURL: URL { ServiceOrigin.api(for: platformUrl, usePreviewGateway: usePreviewGateway) }
+  var apiURL: URL { ServiceOrigin.api(for: platformUrl, usePreviewGateway: isDevelopmentPreview) }
   static func load() throws -> DesktopConfiguration {
     guard let url = Bundle.main.url(forResource: "desktop-runtime-config", withExtension: "json")
     else {
@@ -30,6 +26,18 @@ struct DesktopConfiguration: Decodable {
       throw DesktopFailure("invalid_configuration", "Invalid Desktop runtime configuration")
     }
     return value
+  }
+  func profile() throws -> DesktopProfile {
+    guard let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String,
+      !name.isEmpty, let bundleID = Bundle.main.bundleIdentifier
+    else { throw DesktopFailure("invalid_configuration", "Desktop bundle metadata is missing") }
+    let support = URL.applicationSupportDirectory
+    let previewID =
+      isDevelopmentPreview
+      ? ProcessInfo.processInfo.environment["OKOU_DESKTOP_PREVIEW_PROFILE"] : nil
+    return try DesktopProfile(
+      directory: support.appendingPathComponent(name), bundleIdentifier: bundleID,
+      previewID: previewID)
   }
 }
 
@@ -56,7 +64,9 @@ final class DesktopModel: ObservableObject {
   @Published var organizationID: String?
   @Published var organization: String?
   @Published var organizations: [(id: String, name: String)] = []
-  @Published var showWorkspaces = false
+  @Published var showWorkspaces = false {
+    didSet { if oldValue != showWorkspaces { didChange?() } }
+  }
   @Published var signingIn = false
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
@@ -102,13 +112,36 @@ final class DesktopModel: ObservableObject {
   }
   private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
+  private let profile: DesktopProfile
   let preferences: Preferences
   private let permissionsProvider = DesktopPermissions()
   let api: APIClient
   let version: String
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
-  private let chat: DesktopChat
+  let chat: DesktopChat
+  enum ChatPane { case opening, failure, permissions, chrome }
+  @Published var chatPane: ChatPane = .opening
+  var showChat: (() -> Void)?
+  var chatIdentity: DesktopSessionIdentity? {
+    guard workspaceReady, !preparing, !showWorkspaces else { return nil }
+    return sessionCoordinator.state.webChatIdentity
+  }
+  private var localConnectionKey: String? {
+    guard let identity = lastSessionIdentity, let org = identity.organizationId else { return nil }
+    return "localHost.\(identity.userId).\(org)"
+  }
+  var localConnectionId: String? {
+    runtime.hostId ?? localConnectionKey.flatMap { preferences.string($0) }
+  }
+  var chatComputer: DesktopChat.Computer {
+    DesktopChat.Computer(
+      name: deviceName, version: version, connectionId: localConnectionId,
+      status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
+      chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
+      canCheckForUpdates: canCheckForUpdates, busy: busy,
+      access: accessState?.accessLabel(at: accessNow))
+  }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
   private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
@@ -130,15 +163,15 @@ final class DesktopModel: ObservableObject {
   }
   var ready: Bool { workspaceReady && permissionsReady }
   var windowModes: [WindowMode] {
-    WindowMode.visible(computersAvailable: computersAvailable)
+    chatIdentity == nil ? WindowMode.visible(computersAvailable: computersAvailable) : [.logs, .settings]
   }
   func canShow(_ mode: WindowMode) -> Bool {
     guard !preparing, workspaceReady else { return false }
     switch mode {
-    case .status: return permissionsReady || computersAvailable
+    case .status: return chatIdentity == nil && (permissionsReady || computersAvailable)
     // Viewing another computer does not require permission to capture this Mac.
     case .computers: return computersAvailable
-    case .logs, .settings: return permissionsReady
+    case .logs, .settings: return permissionsReady || chatIdentity != nil
     }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
@@ -157,19 +190,16 @@ final class DesktopModel: ObservableObject {
     ][runtime.status] ?? runtime.status
   }
 
-  init(configuration: DesktopConfiguration, profileDirectory: URL? = nil) throws {
+  init(configuration: DesktopConfiguration, profile: DesktopProfile) throws {
     self.configuration = configuration
-    guard let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String,
+    self.profile = profile
+    guard
       let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String,
-      !appName.isEmpty, !version.isEmpty
+      !version.isEmpty
     else { throw DesktopFailure("invalid_configuration", "Desktop bundle metadata is missing") }
     self.version = version
-    let directory =
-      profileDirectory
-      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent(appName)
-    preferences = try Preferences(directory: directory)
+    preferences = try Preferences(directory: profile.directory)
     compatibility = DesktopCompatibility(
       version: version,
       minimumSupportedVersion: preferences.string("desktopMinimumSupportedVersion"),
@@ -188,7 +218,7 @@ final class DesktopModel: ObservableObject {
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
     chat = DesktopChat(
-      previewCredential: previewCredential, usePreviewGateway: configuration.usePreviewGateway)
+      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -215,6 +245,9 @@ final class DesktopModel: ObservableObject {
         let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
+        if let id = state.hostId, let key = self.localConnectionKey, self.preferences.string(key) != id {
+          try? self.preferences.set(key, .string(id))
+        }
         self.runtime = state
         if onlineChanged && self.chromeAvailable { self.updateChromeConnection() }
         if accessChanged {
@@ -239,7 +272,7 @@ final class DesktopModel: ObservableObject {
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
-        if identityChanged || !state.canAuthenticateHost { self.chat.stop() }
+        if identityChanged || state.webChatIdentity == nil { self.chat.stop() }
         let lostComputers = self.computersAvailable && !state.computersAvailable
         self.computersAvailable = state.computersAvailable
         if identityChanged || lostComputers || !state.canAuthenticateHost {
@@ -279,7 +312,6 @@ final class DesktopModel: ObservableObject {
         }
       })
   }
-  static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
   // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
   static var helpersDirectoryURL: URL {
     Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
@@ -290,14 +322,16 @@ final class DesktopModel: ObservableObject {
   static var agentDesktopHelperURL: URL {
     helpersDirectoryURL.appendingPathComponent("agent-desktop-macos-helper")
   }
-  static func configureAuthentication(_ configuration: DesktopConfiguration) {
+  static func configureAuthentication(
+    _ configuration: DesktopConfiguration, profile: DesktopProfile
+  ) {
     // Start a new login after Electron migration. Native releases reuse this
     // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
       options: .init(
         keychainConfig: .init(
-          service: authKeychainService, prefersDataProtectionForDeviceToken: true)))
+          service: profile.keychainService, prefersDataProtectionForDeviceToken: true)))
   }
   func start() {
     applyKeepAwake()
@@ -310,7 +344,7 @@ final class DesktopModel: ObservableObject {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
       if alreadyRequired && compatibility.required { beginRequiredUpgrade() }
-      Self.configureAuthentication(configuration)
+      Self.configureAuthentication(configuration, profile: profile)
       sessionStarted = true
       await sessionCoordinator.start()
       guard !Task.isCancelled else { return }
@@ -361,6 +395,7 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    chat.stop()
     onboarding?.stop()
     onboarding = nil
     computers.reset()
@@ -423,7 +458,8 @@ final class DesktopModel: ObservableObject {
       onAccess: { [weak inventory = computers.inventory] id in inventory?.recordAccess(to: id) })
   }
   private func updateOnboarding(_ state: DesktopSessionState, identityChanged: Bool) {
-    let available = state.canAuthenticateHost && state.onboardingAvailable && !compatibility.required
+    let available = state.canAuthenticateHost && state.onboardingAvailable
+      && state.webChatIdentity == nil && !compatibility.required
     if identityChanged || !available || antigravityAvailable != state.antigravityAvailable {
       onboarding?.stop()
       onboarding = nil
@@ -507,31 +543,23 @@ final class DesktopModel: ObservableObject {
       }
     }
   }
-  /// Only the Status page button changes destination. The menu still opens Desktop.
   func openOkou(project: DesktopOnboarding?, onOpened: @escaping () -> Void) {
-    guard let identity = sessionCoordinator.state.webChatIdentity else {
-      if let project {
-        project.openOkou()
-      } else if NSWorkspace.shared.open(configuration.platformUrl) {
-        onOpened()
-      } else {
-        error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
-      }
-      return
-    }
-    func openChat(_ destination: URL, _ didOpen: @escaping () -> Void) {
-      chat.open(
-        identity: identity, destination: destination, source: clerkSession,
-        onOpened: didOpen,
-        onFailure: { [weak self] in
-          self?.error = String(localized: "Couldn’t open the Okou chat window.")
-        })
-    }
     if let project {
-      project.openOkou(inChat: openChat)
+      project.openOkou()
+    } else if NSWorkspace.shared.open(configuration.platformUrl) {
+      onOpened()
     } else {
-      openChat(configuration.platformUrl, onOpened)
+      error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
     }
+  }
+  func openChat(
+    onRequest: @escaping (DesktopChatRequest) -> Void,
+    onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
+  ) {
+    guard let identity = chatIdentity else { return }
+    chat.open(
+      identity: identity, destination: configuration.platformUrl, source: clerkSession,
+      onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
@@ -608,8 +636,10 @@ final class DesktopModel: ObservableObject {
     await host.updatePermissions(value)
     didChange?()
     if wasReady && !permissionsReady {
-      if windowMode == .logs || windowMode == .settings { setWindowMode(.status) }
-      computers.reset()
+      if chatIdentity == nil {
+        if windowMode == .logs || windowMode == .settings { setWindowMode(.status) }
+        computers.reset()
+      }
       await host.stop()
     } else if permissionsReady && !preparing && !busy {
       Task { await startHostIfSupported() }
@@ -659,7 +689,10 @@ final class DesktopModel: ObservableObject {
       guard let updates = await chromeNode.configureChrome(registration) else { return }
       for await status in updates {
         guard let self, !Task.isCancelled else { return }
-        if self.chromeProfiles != status.profiles { self.chromeProfiles = status.profiles }
+        if self.chromeProfiles != status.profiles {
+          self.chromeProfiles = status.profiles
+          self.didChange?()
+        }
         if self.chromeNotice != status.notice { self.chromeNotice = status.notice }
       }
     }
@@ -756,6 +789,10 @@ final class DesktopModel: ObservableObject {
   func openThread(id: String) {
     let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
+    if chatIdentity != nil {
+      chat.showThread(trimmed)
+      return
+    }
     let url = configuration.platformUrl
       .appendingPathComponent("chats")
       .appendingPathComponent(trimmed)

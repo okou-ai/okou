@@ -134,13 +134,22 @@ test("closed PR cleanup verifies the Host Worker's authority before removing any
     CLOUDFLARE_ACCOUNT_ID: account,
     CLOUDFLARE_API_TOKEN: "test",
   };
-  await assert.rejects(main("cleanup"), /does not belong/);
-  assert.deepEqual(removed, []);
-  origin = previewOrigin(ref);
-  await main("cleanup");
-  assert.deepEqual(removed, [
-    `okou-host-preview-${ref}`,
-    `okou-api-preview-${ref}`,
-    `okou-api-preview-${ref}-chat-tail`,
-  ]);
+  for (origin of [
+    previewOrigin("staging"),
+    "https://okou-api-preview-pr-60217.vm0.workers.dev",
+  ]) {
+    await assert.rejects(main("cleanup"), /does not belong/);
+    assert.deepEqual(removed, []);
+  }
+  for (origin of [
+    previewOrigin(ref),
+    `https://okou-api-preview-${ref}.vm0.workers.dev`,
+  ]) {
+    await main("cleanup");
+    assert.deepEqual(removed.splice(0), [
+      `okou-host-preview-${ref}`,
+      `okou-api-preview-${ref}`,
+      `okou-api-preview-${ref}-chat-tail`,
+    ]);
+  }
 });

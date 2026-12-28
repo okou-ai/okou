@@ -1509,7 +1509,7 @@ it.each(["https://demo.okou.app", "https://www.customer-example.net"])(
   },
 );
 
-const previewApi = "https://okou-api-preview-pr-60216.vm0.workers.dev";
+const previewApi = "https://pr-60216-api.omby.ai";
 const previewOrigin = "https://renamed--pr-60216.sites.vm7.io";
 function previewEnvironment(): Env {
   return {

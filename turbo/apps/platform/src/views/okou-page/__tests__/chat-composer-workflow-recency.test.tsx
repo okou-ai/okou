@@ -944,24 +944,20 @@ test("Disposing the app cancels an accepted use before another account opens its
       return respond(200, { workflowIds: [id("zulu")] });
     },
   );
-  try {
-    await sendWorkflow(await openPage(firstPage), "delta");
-    const write = await started.promise;
-    expect(write.aborted).toBeFalsy();
-    disposeFirstPage();
-    expect(write.aborted).toBeTruthy();
-    mockRemote([id("echo")]);
-    await setupPage({
-      context: nextPage,
-      path: `/chats/${THREAD_ID}`,
-      auth: {
-        user: { id: "second-user", fullName: "Second User" },
-        session: { token: "second-token", id: "second-session" },
-      },
-    });
-    await openMenu(await findComposerEditor());
-    expect(workflowNames()).toStrictEqual(ordered("echo"));
-  } finally {
-    response.resolve();
-  }
+  await sendWorkflow(await openPage(firstPage), "delta");
+  const write = await started.promise;
+  expect(write.aborted).toBeFalsy();
+  disposeFirstPage();
+  expect(write.aborted).toBeTruthy();
+  mockRemote([id("echo")]);
+  await setupPage({
+    context: nextPage,
+    path: `/chats/${THREAD_ID}`,
+    auth: {
+      user: { id: "second-user", fullName: "Second User" },
+      session: { token: "second-token", id: "second-session" },
+    },
+  });
+  await openMenu(await findComposerEditor());
+  expect(workflowNames()).toStrictEqual(ordered("echo"));
 });

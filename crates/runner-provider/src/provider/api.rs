@@ -375,8 +375,31 @@ impl JobProvider for ApiProvider {
             .json(&serde_json::json!({ "runId": run_id }))
             .send("deferred run heartbeat")
             .await;
-        if !response.is_ok_and(|response| response.status().is_success()) {
-            warn!(%run_id, "deferred Run heartbeat failed");
+        match response.map(|response| response.status()) {
+            Ok(status) if status.is_success() => {}
+            Ok(status) => {
+                // The API refreshes a held cancelled slot before returning 404.
+                // A missing live slot also returns 404, and a hard stop can be local.
+                if status == StatusCode::NOT_FOUND
+                    && let Some(handle) = self.cancel_tokens.handle(run_id).await
+                    && handle.signals().cooperative_user().is_cancelled()
+                {
+                    return;
+                }
+                warn!(
+                    %run_id,
+                    failure_kind = "http_status",
+                    status = status.as_u16(),
+                    "deferred Run heartbeat failed"
+                );
+            }
+            Err(ProviderError::ApiTransport(error)) => warn!(
+                %run_id,
+                failure_kind = error.failure_kind.as_str(),
+                failure_cause = error.failure_cause.as_str(),
+                "deferred Run heartbeat failed"
+            ),
+            Err(_) => warn!(%run_id, failure_kind = "local", "deferred Run heartbeat failed"),
         }
     }
 

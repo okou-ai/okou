@@ -14,19 +14,24 @@ function requiredEnvironmentValue(
 }
 
 export function clerkCoreHtmlPlugin(): Plugin {
+  let preview: string;
+  let production: string;
   return {
     name: "platform-clerk-core-html",
     configResolved(config) {
-      requiredEnvironmentValue(
+      preview = requiredEnvironmentValue(
         config.env,
         "VITE_CLERK_PUBLISHABLE_KEY_PREVIEW",
       );
-      requiredEnvironmentValue(config.env, "VITE_CLERK_PUBLISHABLE_KEY_PROD");
+      production = requiredEnvironmentValue(
+        config.env,
+        "VITE_CLERK_PUBLISHABLE_KEY_PROD",
+      );
     },
     transformIndexHtml: {
       order: "pre",
       handler(html) {
-        return transformClerkCoreScriptUrls(html);
+        return transformClerkCoreScriptUrls(html, { production, preview });
       },
     },
   };

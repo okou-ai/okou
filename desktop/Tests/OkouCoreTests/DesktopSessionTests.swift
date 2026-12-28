@@ -157,6 +157,20 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
+    let id = UUID().uuidString
+    for action in ["desktop", "terminal"] {
+      XCTAssertEqual(
+        DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#)?.connectionId, id)
+      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","connectionId":"../file"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","connectionId":"\#(id)"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"grant"}"#))
+  }
+
+
   @MainActor
   func testDesktopFeaturesFollowLabChangesWithoutChangingHostAccess() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)

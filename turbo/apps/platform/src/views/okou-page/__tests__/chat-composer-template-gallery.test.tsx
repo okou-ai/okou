@@ -133,19 +133,35 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
   click(await findAction("button", "Preview template " + deck.title));
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 4");
+  const stageSlideIndices = () => {
+    return Array.from(
+      modal.querySelectorAll<HTMLIFrameElement>("iframe[data-slide-index]"),
+    ).map((frame) => {
+      return Number(frame.dataset.slideIndex);
+    });
+  };
+  await waitFor(() => {
+    expect(stageSlideIndices()).toStrictEqual([0, 1]);
+  });
+  expect(modal.querySelectorAll("iframe:not([data-slide-index])")).toHaveLength(
+    0,
+  );
   await expect(
     findAction("button", "Preview previous slide", modal),
   ).resolves.toBeDisabled();
   click(await findAction("button", "Preview next slide", modal));
   await within(modal).findByText("2 / 4");
+  expect(stageSlideIndices()).toStrictEqual([0, 1, 2]);
   const stage = await within(modal).findByRole("group", {
     name: deck.title + " slide preview",
   });
   stage.focus();
   await userEvent.keyboard("{ArrowRight}");
   await within(modal).findByText("3 / 4");
+  expect(stageSlideIndices()).toStrictEqual([1, 2, 3]);
   click(await findAction("button", "Preview slide 4", modal));
   await within(modal).findByText("4 / 4");
+  expect(stageSlideIndices()).toStrictEqual([2, 3]);
   stage.focus();
   await userEvent.keyboard("{ArrowRight}");
   expect(within(modal).getByText("4 / 4")).toBeVisible();
@@ -172,7 +188,7 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
   const firstThumbnail = () => {
     return getAction("button", "Preview slide 1", modal).querySelector(
       "iframe",
-    )!;
+    );
   };
   const activeSlide = () => {
     return within(modal).getByTitle<HTMLIFrameElement>(
@@ -184,12 +200,18 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
     return doc.defaultView!.getComputedStyle(doc.querySelector("section")!)
       .backgroundColor;
   };
+  // Default theme relies on static thumbnail images without mounting iframes.
+  expect(firstThumbnail()).toBeNull();
+
+  // Selecting a non-default theme mounts filmstrip iframes so thumbnails reflect it.
+  click(getAction("button", "Deep dive", modal));
   await waitFor(() => {
-    expect(background(firstThumbnail())).toBe("#FFFFFF");
+    expect(firstThumbnail()).not.toBeNull();
+    expect(background(firstThumbnail()!)).toBe("#0E2A33");
   });
 
   // Model the gap before the browser has parsed the replacement document's head.
-  const thumbnail = firstThumbnail();
+  const thumbnail = firstThumbnail()!;
   const doc = thumbnail.contentDocument!;
   const head = doc.head;
   head.remove();
@@ -197,14 +219,15 @@ test("the active slide changes theme during a thumbnail reload and the thumbnail
   expect(within(modal).getByText("2 / 2")).toBeInTheDocument();
   await waitFor(() => {
     expect(activeSlide().contentDocument!.body).toHaveTextContent("Budget");
-    expect(background(activeSlide())).toBe("#FFFFFF");
+    expect(background(activeSlide())).toBe("#0E2A33");
   });
-  click(getAction("button", "Deep dive", modal));
-  expect(background(activeSlide())).toBe("#0E2A33");
+  click(getAction("button", "Mint lab", modal));
+  const mintBg = background(activeSlide());
+  expect(mintBg).not.toBe("#0E2A33");
 
   doc.documentElement.prepend(head);
   fireEvent.load(thumbnail);
-  expect(background(firstThumbnail())).toBe("#0E2A33");
+  expect(background(firstThumbnail()!)).toBe(mintBg);
 });
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);

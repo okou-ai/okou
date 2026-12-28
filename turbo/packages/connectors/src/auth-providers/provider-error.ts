@@ -44,7 +44,11 @@ const RESPONSE_DIAGNOSTIC_CODES = Object.freeze([
 interface ProviderResponseDiagnostics {
   readonly stage: "token" | "profile";
   readonly reason:
-    "invalid_json" | "invalid_schema" | "provider_error" | "identity_mismatch";
+    | "invalid_json"
+    | "invalid_schema"
+    | "provider_error"
+    | "missing_access_token"
+    | "identity_mismatch";
   readonly invalidFields?: readonly string[];
   readonly providerCode?: string;
   readonly httpStatus?: number;

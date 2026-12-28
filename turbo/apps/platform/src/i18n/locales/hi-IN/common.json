@@ -6489,6 +6489,32 @@
       "privateState": "केवल आप इसे देख और उपयोग कर सकते हैं"
     }
   },
+  "thisMac": {
+    "chrome": "Chrome एक्सटेंशन",
+    "chromeHint": "बैकग्राउंड में Chrome का इस्तेमाल करें",
+    "connected": "कनेक्ट है",
+    "connecting": "कनेक्ट हो रहा है…",
+    "description": "Okou क्लाउड में काम करता है। किसी डिवाइस के ऐप्लिकेशन और फ़ाइलें इस्तेमाल करने के लिए उसे कनेक्ट करें।",
+    "disabled": "बंद है",
+    "disconnecting": "कनेक्शन हट रहा है…",
+    "error": "कनेक्शन में त्रुटि",
+    "goOffline": "ऑफ़लाइन जाएँ",
+    "goOnline": "ऑनलाइन जाएँ",
+    "granted": "दोनों अनुमतियाँ दी गई हैं",
+    "install": "इंस्टॉल करें…",
+    "logs": "लॉग",
+    "manage": "मैनेज करें",
+    "needsSetup": "सेटअप ज़रूरी है",
+    "openDesktop": "रिमोट डेस्कटॉप खोलें",
+    "openTerminal": "टर्मिनल खोलें",
+    "others": "मेरे अन्य डिवाइस",
+    "permissionHint": "स्क्रीन रिकॉर्डिंग और ऐक्सेसिबिलिटी की अनुमति दें",
+    "setUp": "सेट अप करें",
+    "setUpChrome": "Chrome सेट अप करें",
+    "title": "यह Mac",
+    "updates": "अपडेट देखें…",
+    "version": "v{{version}}"
+  },
   "usage": {
     "displayNames": {
       "avatar": "अवतार",
