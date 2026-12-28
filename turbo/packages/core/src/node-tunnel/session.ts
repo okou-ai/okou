@@ -252,6 +252,15 @@ export interface NativeTunnelLink {
   open(): Promise<StreamChannel>;
 }
 
+interface TunnelSessionOptions {
+  readonly ticket: string;
+  readonly client: NodeTunnelClientInfo;
+  readonly expectedNodeId: string;
+  readonly expectedEndpointId: string;
+  readonly relayRegions?: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+}
+
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
   readonly networkStats?: NodeTunnelSession["networkStats"];
@@ -322,22 +331,24 @@ class TunnelSessionImpl implements NodeTunnelSession {
   }
 
   async handshake(
-    ticket: string,
-    client: NodeTunnelClientInfo,
-    expectedNodeId: string,
-    expectedEndpointId: string,
+    options: TunnelSessionOptions,
+    cancelled: Promise<never>,
   ): Promise<void> {
-    this.control = await this.link.open();
+    const { ticket, client, expectedNodeId, expectedEndpointId, signal } =
+      options;
+    this.control = await Promise.race([this.link.open(), cancelled]);
+    signal.throwIfAborted();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
-    const message = await this.request({
+    const reply = this.request({
       type: "hello",
       ...(this.networkStats ? { watchRelay: true } : {}),
       versions: [IROH_CONTROL_VERSION, IROH_CONTROL_VERSION],
       ticket,
       client,
     });
+    const message = await Promise.race([reply, cancelled]);
     if (message.type === "error") throw controlError(message);
     const welcome =
       message.type === "welcome"
@@ -451,31 +462,26 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
 export async function startTunnelSession(
   link: NativeTunnelLink,
-  options: {
-    readonly ticket: string;
-    readonly client: NodeTunnelClientInfo;
-    readonly expectedNodeId: string;
-    readonly expectedEndpointId: string;
-    readonly relayRegions?: Readonly<Record<string, string>>;
-    readonly signal: AbortSignal;
-  },
+  options: TunnelSessionOptions,
 ): Promise<NodeTunnelSession> {
   const session = new TunnelSessionImpl(
     link,
     new Map(Object.entries(options.relayRegions ?? {})),
   );
+  let cancel!: (reason: unknown) => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = reject;
+  });
   const onAbort = () => {
+    // Settle the active wait before close rejects it with a transport error.
+    cancel(options.signal.reason);
     session.close("aborted", "abort");
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
   try {
     options.signal.throwIfAborted();
-    await session.handshake(
-      options.ticket,
-      options.client,
-      options.expectedNodeId,
-      options.expectedEndpointId,
-    );
+    await session.handshake(options, cancelled);
+    options.signal.throwIfAborted();
     return session;
   } catch (error) {
     session.close("handshake failed", "abort");

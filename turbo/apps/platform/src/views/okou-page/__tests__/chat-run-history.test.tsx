@@ -30,6 +30,7 @@ import {
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { mockNow, now } from "../../../lib/time.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
@@ -604,6 +605,33 @@ function speedSample(value: number) {
     },
   };
 }
+
+test("dismissing statistics during the handshake releases the tunnel and allows a clean reopen", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const run = crypto.randomUUID();
+  const node = mockLiveDiagnostics(run, speedSample(24));
+  const hello = node.withholdNextWelcome();
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const message = await screen.findByText("Reading order");
+  const button = await findEnabledButton("Thinking...", transcript(message));
+  const user = userEvent.setup({ delay: null });
+  await user.click(button);
+  await hello;
+  await user.click(message);
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+
+  await user.click(button);
+  const panel = within(await screen.findByRole("dialog"));
+  await panel.findByText("24.0 t/s");
+  expect(node.activeConnections()).toBe(1);
+  expect(sentry.reports).toStrictEqual([]);
+});
 
 test("a new run never displays the previous run's speed with a stale Thread publisher", async () => {
   const first = crypto.randomUUID();
