@@ -229,6 +229,7 @@ internal class ConversationHistoryReadStateTest {
             assertEquals(HISTORY_RUN, model.output.target.value?.runId)
             val second = model.beginCurrentVisit()
             val target = model.output.target.value
+            assertEquals(HISTORY_RUN, target?.runId)
             assertEquals(ChatListSource.Network, model.state.source)
             model.endVisit(first)
             assertEquals(target, model.output.target.value)
