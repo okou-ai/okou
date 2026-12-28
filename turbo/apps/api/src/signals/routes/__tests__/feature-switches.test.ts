@@ -145,14 +145,15 @@ describe("/api/feature-switches", () => {
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
-    for (const extraHeaders of [
+    const registeredOnlyClients: readonly Record<string, string>[] = [
       {
         [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
         [CLIENT_VERSION_HEADER]:
           androidClientCompatibility.minimumSupportedVersion,
       },
       { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
-    ]) {
+    ];
+    for (const extraHeaders of registeredOnlyClients) {
       const enabled = await accept(
         api().enabled({ headers, extraHeaders }),
         [200],
