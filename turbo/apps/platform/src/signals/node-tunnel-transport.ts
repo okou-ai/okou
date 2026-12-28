@@ -190,10 +190,19 @@ export const listChromeProfiles$ = command(
       chromeProfiles: true,
     });
     if (signal.aborted) {
+      cancel();
+      signal.throwIfAborted();
+    }
+
+    // Discovery owns this session even while the profile stream is opening.
+    function cancel() {
       session.close("Chrome profile discovery cancelled");
     }
-    signal.throwIfAborted();
+    signal.addEventListener("abort", cancel, { once: true });
     return await readChromeProfiles(session, signal).finally(() => {
+      signal.removeEventListener("abort", cancel);
+      // A reset can reject a pending read with a transport error.
+      signal.throwIfAborted();
       session.close("Chrome profile discovery finished");
     });
   },

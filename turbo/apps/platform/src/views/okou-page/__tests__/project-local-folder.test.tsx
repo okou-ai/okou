@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
 import {
@@ -897,7 +896,6 @@ test.each(["Retry", "device notification", "both"])(
       },
     );
     await projectEditor(context, [local], {
-      featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
       path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
     });
     await screen.findByText("Could not read changes");
@@ -946,7 +944,6 @@ test("Git reports a bridge outage once and recovers on a host change", async () 
   context.store.set(setPureBrowserIrohDialer$, dial);
   await projectEditor(context, [local], {
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
   });
   await screen.findByText("Computer unavailable");
   context.mocks.ably.trigger("computerUseHostsChanged");
@@ -1147,42 +1144,10 @@ test("a Git link over the artifact library resolves the project binding without 
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
     path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
   });
   await findFastControl("button", /find\.ts/);
   expect(location.pathname).toBe("/artifacts");
-});
-
-test("with Git shortcuts off an expanded local project still shows its chats without fetching a summary", async () => {
-  showProjectRows();
-  installDesktopDevice();
-  const local = {
-    ...project("Website"),
-    connectionId: CONNECTION_ID,
-    path: HOME + "/dev/site",
-  };
-  const thread = chatListThread(905, "Change the page", {
-    projectId: local.id,
-  });
-  mockChatLifecycle(context, { threadId: thread.id });
-  const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
-    fs({ path }) {
-      throw new Error("Unexpected filesystem request " + path);
-    },
-  });
-  await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
-    threads: [thread],
-    path: "/chats/" + thread.id,
-  });
-  await findFastControl("link", "Change the page");
-  expect(
-    queryFastControl("button", "Open local workspace for Website"),
-  ).toBeNull();
-  expect(queryFastControl("button", "Website local")).toBeNull();
-  expect(node.fsSessionTickets()).toHaveLength(0);
 });
 
 test("opens an independent Git panel connection and reuses it for the patch and file", async () => {
@@ -1322,9 +1287,7 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
       return { status: 404, body: { error: { code: "not_found" } } };
     },
   });
-  await projectEditor(context, folders, {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
-  });
+  await projectEditor(context, folders);
   for (const index of [0, 1, 2]) {
     const header = await findFastControl(
       "button",
@@ -1384,7 +1347,6 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
@@ -1484,7 +1446,6 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     },
   ];
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
     chat: { threadId: thread.id, chatEvents },
@@ -1562,7 +1523,6 @@ test("opening Git from Side Chat replaces it with its own Project while the main
     },
   });
   await projectEditor(context, [website, docs], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [main, side],
     path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
   });

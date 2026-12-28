@@ -1064,7 +1064,7 @@ function ChatThreadEmojiPreview() {
           </span>
         </>
       ) : (
-        <span className="text-xs text-muted-foreground/70">
+        <span className="text-xs text-muted-foreground">
           {t(($) => {
             return $.chat.thread.pickEmoji;
           })}
@@ -1225,7 +1225,7 @@ function ChatThreadEmojiSection({
           {label}
         </span>
         {shortcutHint && (
-          <span className="text-[11px] text-muted-foreground/70">
+          <span className="text-[11px] text-muted-foreground">
             {shortcutHint}
           </span>
         )}
@@ -1297,7 +1297,7 @@ function ChatThreadEmojiGrid({
             {shortcutDigit !== null && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-0 right-0.5 text-[9px] leading-none text-muted-foreground/60"
+                className="pointer-events-none absolute bottom-0 right-0.5 text-[9px] leading-none text-muted-foreground"
               >
                 {shortcutDigit}
               </span>
@@ -2614,7 +2614,7 @@ function formatCompactDuration(totalSeconds: number): string {
 }
 
 const RUN_SECTION_LABEL_CLASS =
-  "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground/50";
+  "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
   "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
 
@@ -2882,7 +2882,7 @@ function RunWorkSectionRow({
           aria-hidden
           size={16}
           className={cn(
-            "ml-1 shrink-0 text-muted-foreground/70 transition-transform",
+            "ml-1 shrink-0 text-muted-foreground transition-transform",
             expanded && "rotate-90",
           )}
         />
@@ -5692,14 +5692,11 @@ function RunLogsAction({ runId }: { runId: string }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={label}
-          className={cn(
-            buttonVariants({
-              variant: "quiet",
-              size: "icon-xs",
-              iconSize: "sm",
-            }),
-            "text-muted-foreground/60",
-          )}
+          className={buttonVariants({
+            variant: "quiet",
+            size: "icon-xs",
+            iconSize: "sm",
+          })}
         >
           <ChartLine />
         </a>
@@ -5745,7 +5742,6 @@ function UserMessageActions({
                 iconSize="sm"
                 showTooltip
                 onClick={onClick}
-                className="text-muted-foreground/60"
                 aria-label={t(($) => {
                   return $.chat.actions.copyMessage;
                 })}
@@ -6944,11 +6940,7 @@ function RunWorkSectionContent({
   section,
   main,
 }: RunWorkSectionProps) {
-  const model = useLastResolved(featureSwitches$)?.[
-    FeatureSwitchKey.ChatReplyModelAvatar
-  ]
-    ? group.runModel
-    : undefined;
+  const model = group.runModel;
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
@@ -7237,7 +7229,7 @@ function UsageChip({
         render={
           <button
             type="button"
-            className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground/70 hover:bg-state-hover hover:text-foreground transition-colors duration-150"
+            className="relative inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground transition-colors duration-150 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
             aria-label={`${ariaLabel} ${total}`}
           >
             <Coins size={16} />
@@ -7380,7 +7372,7 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
       <ChevronRight
         aria-hidden
         size={16}
-        className="shrink-0 text-muted-foreground/60"
+        className="shrink-0 text-muted-foreground"
       />
     </>
   );
@@ -7476,7 +7468,7 @@ function RelatedArtifactsDialog({
                 variant="quiet"
                 size="xs"
                 iconSize="sm"
-                className="gap-1.5 px-2 text-xs text-muted-foreground/60 tabular-nums"
+                className="gap-1.5 px-2 text-xs tabular-nums"
                 aria-label={triggerLabel}
                 data-testid="chat-run-related-artifacts-trigger"
               >
@@ -7566,7 +7558,6 @@ function PagedGroupPrimaryActions({
                     size="icon-xs"
                     iconSize="sm"
                     onClick={onClick}
-                    className="text-muted-foreground/60"
                     aria-label={t(($) => {
                       return $.chat.actions.copyMessage;
                     })}
@@ -7595,7 +7586,6 @@ function PagedGroupPrimaryActions({
             variant="quiet"
             size="icon-xs"
             iconSize="sm"
-            className="text-muted-foreground/60"
             aria-label={t(($) => {
               return $.chat.fork.fromHere;
             })}

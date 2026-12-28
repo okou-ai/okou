@@ -35,7 +35,11 @@ data class PendingText(
     @Transient val attachmentFiles: Map<String, File> = emptyMap(),
     val firstInput: PendingFirstInput? = null,
     val directionDispatchAtMillis: Long? = null,
+    @Transient internal val retryAt: TimeMark? = null,
 ) {
+    internal val resumesWithConnection: Boolean
+        get() = started != null || firstInput != null
+
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             attachmentReferences.ifEmpty {

@@ -336,6 +336,8 @@ ID is absent).
   the modes reversed. In `System`, change the device theme with a draft
   selected in Personal instructions. Verify that the menu follows the new
   theme when reopened and that the draft and selection survive the change.
+  Check both long press and secondary click. Use the keyboard to dismiss the
+  dropdown, verify focus returns to the editor, then reopen it and copy text.
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify

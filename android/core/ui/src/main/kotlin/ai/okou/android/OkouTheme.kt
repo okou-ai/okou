@@ -245,7 +245,7 @@ fun OkouTheme(
                 LocalOkouAnimationClock provides animationClock,
             ) {
                 if (ownAnimationClock != null) OkouAnimationClockDriver(ownAnimationClock)
-                WithButtonFocusOutline(colors.onSurface, content = content)
+                WithButtonFocusOutline(colors.onSurface) { ProvideTextSelectionDropdown(content) }
             }
         },
     )

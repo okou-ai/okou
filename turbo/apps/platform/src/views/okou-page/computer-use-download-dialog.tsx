@@ -1,4 +1,3 @@
-import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { computerAllowance$ } from "../../signals/remote-devices.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -193,7 +192,6 @@ export function ComputerInstallOptions({
 }
 
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
-  const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
   const allowance = useLastResolved(computerAllowance$);
   if (allowance && allowance.used >= allowance.limit) {
@@ -210,13 +208,13 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
       <DialogHeader>
         <DialogTitle>
           {t(($) => {
-            return separate ? $.computers.connect : $.remoteDevices.addNode;
+            return $.computers.connect;
           })}
         </DialogTitle>
       </DialogHeader>
       <DialogBody>
         <ComputerInstallOptions downloadUrl={downloadUrl} />
-        {separate && allowance && (
+        {allowance && (
           <p className="mt-4 text-xs text-muted-foreground">
             {t(
               ($) => {

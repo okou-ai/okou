@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import {
   prepareNarrowPanelScroll$,
@@ -9,16 +10,12 @@ import {
   expandWorkspacePanel$,
   openThreadArtifacts$,
 } from "./panel-coordinator.ts";
-import {
-  panelCollapsed$,
-  panelShortcutEnabled$,
-  panelSession$,
-} from "./panel-location.ts";
+import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 
 export const canToggleWorkspacePanel$ = computed((get) => {
   return (
-    get(panelShortcutEnabled$) &&
+    !get(mobileChatViewport$) &&
     Boolean(get(panelSession$) || get(currentChatThreadId$))
   );
 });

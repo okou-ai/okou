@@ -14,6 +14,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -71,6 +73,7 @@ class ChatComposerModel(
     val workspaceFiles: ComposerWorkspaceFiles? = null,
     val skillWorkspaces: ComposerSkillWorkspaces? = null,
     skillInvalidations: Flow<ChatChanges> = emptyFlow(),
+    foreground: StateFlow<Boolean> = MutableStateFlow(true),
     templateImageCategories: suspend () -> Boolean = { false },
 ) : ViewModel() {
     val acceptsAttachments = service?.attachmentService != null
@@ -91,6 +94,7 @@ class ChatComposerModel(
             recovery,
             history,
             sendActions,
+            foreground = foreground,
             onWorkflowsAccepted = onWorkflowsAccepted,
             onMessageAccepted = onMessageAccepted,
         )

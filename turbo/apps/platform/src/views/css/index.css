@@ -29,8 +29,6 @@
   initial-value: 0px;
 }
 
-@custom-variant pointer-coarse (@media (pointer: coarse));
-
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a
    viewport breakpoint keeps the full-width layout in a box that cannot hold

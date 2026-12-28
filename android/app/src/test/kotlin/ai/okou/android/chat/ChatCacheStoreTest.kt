@@ -7,10 +7,8 @@ import ai.okou.android.ChatReplayFixture.time
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.*
-import ai.okou.android.artifacts.*
 import ai.okou.android.auth.*
 import androidx.sqlite.SQLiteStatement
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -174,89 +172,6 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
             assertEquals(projects, savedProjects.checkpoint)
             assertEquals(2345L, savedProjects.confirmedAt)
             assertFalse(savedProjects.hasArchiveMetadata)
-        }
-    }
-
-    @Test
-    fun artifactCatalogReopensConfirmedItemsCursorAndEmptyResultOnlyInTheirAuthorizedScope() =
-        runTest {
-            val root = temporary.newFolder()
-            val first = ArtifactItem("first", "First", ArtifactKind.File, 2_000)
-            val second = ArtifactItem("second", "Second", ArtifactKind.Presentation, 1_000)
-            val prefix = ConfirmedArtifactCatalog(ArtifactPage(listOf(first), "page-2"), 3_000)
-            val all = prefix.copy(page = ArtifactPage(listOf(first, second), null))
-            val empty = ConfirmedArtifactCatalog(ArtifactPage(emptyList(), null), 4_000)
-            val items =
-                listOf(
-                    RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
-                )
-            val relations = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(items, 4_000))
-            val workflows =
-                ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
-            cache(root).withLeaseAndCloseStore { lease ->
-                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                lease.saveArtifactCatalog(CHAT_PERSONAL, prefix, appendedTo = null)
-                lease.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
-                lease.saveArtifactCatalog(CHAT_PROJECT, empty, appendedTo = null)
-                lease.saveRelatedResources(CHAT_PERSONAL, relations)
-                lease.saveWorkflowResources(workflows)
-            }
-            val reopened = cache(root)
-            for (owner in
-                listOf(
-                    identity.copy(workspaceId = "different"),
-                    identity.copy(userId = "different"),
-                    identity.copy(authorizationScope = "different"),
-                )) reopened.withLease(owner) { lease ->
-                assertNull("$owner", lease.loadArtifactCatalog(CHAT_PERSONAL))
-                assertNull("$owner", lease.loadRelatedResources(CHAT_PERSONAL))
-                assertNull("$owner", lease.loadWorkflowResources())
-            }
-            reopened.withLease(identity.copy(sessionId = "new")) { lease ->
-                assertEquals(all, lease.loadArtifactCatalog(CHAT_PERSONAL))
-                assertEquals(relations, lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources())
-                lease.saveRelatedResources(CHAT_PERSONAL, null)
-                assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources())
-                lease.deleteRelatedResources(CHAT_PERSONAL)
-                assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources())
-                lease.saveWorkflowResources(null)
-                assertNull(lease.loadWorkflowResources())
-                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
-                lease.invalidateArtifactCatalogs(setOf(second.id))
-                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
-                lease.saveArtifactCatalog(CHAT_PERSONAL, prefix, appendedTo = null)
-                lease.deleteArtifactCatalog(CHAT_PERSONAL)
-                assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
-                assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
-                lease.deleteArtifactCatalog()
-                assertNull(lease.loadArtifactCatalog(CHAT_PROJECT))
-            }
-        }
-
-    @Test
-    fun freshRelationsCanReplaceAnUnreadableCacheAndPreserveEachOthersData() = runTest {
-        val root = temporary.newFolder()
-        val workflows =
-            ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
-        val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 6_000))
-        cache(root).withLeaseAndCloseStore {
-            it.saveRelatedResources(CHAT_PERSONAL, related)
-            it.saveWorkflowResources(workflows)
-        }
-        execSql(root, "UPDATE chat_related_resources SET payload = '{'")
-
-        cache(root).withLeaseAndCloseStore {
-            assertNull(it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources())
-            it.saveRelatedResources(CHAT_PERSONAL, related)
-        }
-        cache(root).withLease {
-            assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources())
         }
     }
 

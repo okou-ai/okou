@@ -94,12 +94,10 @@ export function groupProjectThreadIds(
 function projectGroupRows({
   project,
   expanded,
-  showProjectGit,
   threadIds,
 }: {
   project: Project;
   expanded: boolean;
-  showProjectGit: boolean;
   threadIds: readonly string[];
 }): ChatThreadListRow[] {
   const projectId = project.id;
@@ -114,7 +112,7 @@ function projectGroupRows({
     },
   ];
   if (expanded) {
-    if (showProjectGit && project.connectionId && project.path) {
+    if (project.connectionId && project.path) {
       rows.push({
         kind: "project-git",
         key: `project-git:${projectId}`,
@@ -145,7 +143,6 @@ export function buildChatThreadListRows({
   projectThreads,
   threadIds,
   hideEmptyProjects,
-  showProjectGit,
 }: {
   projects: readonly Project[];
   expandedProjectIds: ReadonlySet<string>;
@@ -155,7 +152,6 @@ export function buildChatThreadListRows({
   threadIds: readonly string[];
   /** A filtered list omits Projects without a matching chat. */
   hideEmptyProjects: boolean;
-  showProjectGit: boolean;
 }): readonly ChatThreadListRow[] {
   const projectThreadIds = groupProjectThreadIds(projectThreads);
   const rows: ChatThreadListRow[] = [];
@@ -166,7 +162,6 @@ export function buildChatThreadListRows({
     }
     rows.push(
       ...projectGroupRows({
-        showProjectGit,
         project,
         expanded: expandedProjectIds.has(project.id),
         threadIds: ids,

@@ -18,7 +18,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -38,8 +37,16 @@ private fun jsonObj(vararg pairs: Pair<String, JsonElement>) = JsonObject(pairs.
 private fun jp(value: String) = JsonPrimitive(value)
 
 private fun withDefaultModel(
-    block: suspend TestScope.(ChatListApiFixture, DefaultModelApiFixture) -> Unit,
-) = runChatApiTest { api -> block(api, DefaultModelApiFixture(api)) }
+    block: suspend TestScope.(SettingsTestApi, DefaultModelApiFixture) -> Unit,
+) {
+    val fixture = DefaultModelApiFixture(MockApiCommands())
+    runSettingsApiTest({ fixture.commands.commandResponse(it) }) { api -> block(api, fixture) }
+}
+
+private inline fun TestScope.expectAfter(millis: Long, expectation: () -> Unit) {
+    advanceAndRun(millis)
+    expectation()
+}
 
 private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
     DefaultModelStore(
@@ -48,25 +55,6 @@ private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
         },
         scope,
     )
-
-private fun ChatListApiFixture.onCommand(
-    handle: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-) {
-    val prev = commandResponse
-    commandResponse = { handle(it, prev) }
-}
-
-private fun ChatListApiFixture.failWrites(
-    status: Int,
-    after: Boolean = false,
-    whenWrite: () -> Boolean,
-) = onCommand { req, prev ->
-    val isPut = req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH
-    if (after) {
-        val res = prev(req)
-        if (isPut && whenWrite()) "{}".toJsonResponse(status) else res
-    } else if (isPut && whenWrite()) "{}".toJsonResponse(status) else prev(req)
-}
 
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
     val settings = preference.getValue("modelSettings").jsonObject
@@ -84,15 +72,15 @@ private fun DefaultModelApiFixture.updatedAt(time: String) {
     preference = JsonObject(preference + ("updatedAt" to jp(time)))
 }
 
-private fun WorkspaceSession.onModels(fn: suspend () -> UserModelCatalog) =
-    object : WorkspaceSession by this {
+private fun DefaultModelService.onModels(fn: suspend () -> UserModelCatalog) =
+    object : DefaultModelService by this {
         override suspend fun userModels() = fn()
     }
 
-private fun WorkspaceSession.onUpdate(
+private fun DefaultModelService.onUpdate(
     fn: suspend (DefaultModelPreferenceUpdate) -> DefaultModelPreference,
 ) =
-    object : WorkspaceSession by this {
+    object : DefaultModelService by this {
         override suspend fun updateDefaultModelPreference(update: DefaultModelPreferenceUpdate) =
             fn(update)
     }
@@ -124,11 +112,11 @@ internal abstract class DefaultModelSettingsTestFixture {
     @get:Rule val temporary = TemporaryFolder()
 
     protected fun TestScope.model(
-        api: ChatListApiFixture,
+        api: SettingsTestApi,
         store: DefaultModelStore = temporary.modelStore(backgroundScope),
         scope: CoroutineScope = backgroundScope,
         identity: WorkspaceIdentity = api.identity,
-        service: WorkspaceSession = api.service,
+        service: DefaultModelService = api.service,
         onFailure: (Exception) -> Unit = { throw it },
     ) =
         DefaultModelSettings(
@@ -286,7 +274,9 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         withDefaultModel { api, fixture ->
             val rejectWrites = AtomicBoolean(false)
             val failedWrite = gate()
-            api.failWrites(503) { rejectWrites.get() }
+            fixture.commands.interceptCommandPath(PREF_PATH, "PUT") {
+                if (rejectWrites.get()) "{}".toJsonResponse(503) else null
+            }
             val file = temporary.newFolder().resolve("default-model.preferences_pb")
             val process = SupervisorJob(backgroundScope.coroutineContext[Job])
             val storageScope = CoroutineScope(backgroundScope.coroutineContext + process)
@@ -328,7 +318,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                         "${api.identity.workspaceStorageKey()}-${api.identity.authorizationScope}",
                     )
                 prefs.edit { values ->
-                    val record = parseJsonObject(checkNotNull(values[key]))
+                    val record = Json.parseToJsonElement(checkNotNull(values[key])).jsonObject
                     assertFalse("edit" in record)
                     val oldEdit =
                         jsonObj(
@@ -412,12 +402,10 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         }
 
     @Test
-    fun coldCatalogRetryConfirmsTheDefaultOnRecovery() = withDefaultModel { api, _ ->
+    fun coldCatalogRetryConfirmsTheDefaultOnRecovery() = withDefaultModel { api, fixture ->
         val reads = AtomicInteger()
-        api.onCommand { req, prev ->
-            if (req.requestUrl?.encodedPath == MODELS_PATH && reads.incrementAndGet() == 1)
-                "{}".toJsonResponse(503)
-            else prev(req)
+        fixture.commands.interceptCommandPath(MODELS_PATH, "GET") {
+            if (reads.incrementAndGet() == 1) "{}".toJsonResponse(503) else null
         }
         val m = model(api) { assertEquals(503, (it as ApiFailure.Http).status) }
         m.openOverview()
@@ -502,7 +490,11 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
 
     @Test
     fun ambiguousAutoSaveRollsBackUntilNormalSync() = withDefaultModel { api, fixture ->
-        api.failWrites(503, after = true) { fixture.writes.size == 1 }
+        val save = fixture.commands.commandResponse
+        fixture.commands.interceptCommandPath(PREF_PATH, "PUT") { request ->
+            val response = save(request)
+            if (fixture.writes.size == 1) "{}".toJsonResponse(503) else response
+        }
         val m = model(api) { assertEquals(503, (it as ApiFailure.Http).status) }
         assertEquals(GPT, m.openWithModels().selected?.id)
         m.select(null)
@@ -640,26 +632,22 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         }
 
     @Test
-    fun modelCatalogPropagatesEveryProviderIntoChoices() = runTest {
-        ChatListApiFixture().use { api ->
-            api.onCommand { req, prev ->
-                if (req.requestUrl?.encodedPath == MODELS_PATH) {
-                    """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}"""
-                        .toJsonResponse()
-                } else prev(req)
-            }
-            val m = model(api)
-            m.openOverview()
-            val choices = checkNotNull(m.await { it.options != null }.options).choices
-            val expected =
-                mapOf(
-                    "okou-pro" to Provider.BUILT_IN,
-                    "gpt-5" to Provider.CODEX,
-                    "claude-sonnet" to Provider.CLAUDE,
-                    "gemini-3" to Provider.ANTIGRAVITY,
-                )
-            assertEquals(expected, choices.associate { it.id to it.provider })
+    fun modelCatalogPropagatesEveryProviderIntoChoices() = withDefaultModel { api, fixture ->
+        fixture.commands.interceptCommandPath(MODELS_PATH, "GET") {
+            """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}"""
+                .toJsonResponse()
         }
+        val m = model(api)
+        m.openOverview()
+        val choices = checkNotNull(m.await { it.options != null }.options).choices
+        val expected =
+            mapOf(
+                "okou-pro" to Provider.BUILT_IN,
+                "gpt-5" to Provider.CODEX,
+                "claude-sonnet" to Provider.CLAUDE,
+                "gemini-3" to Provider.ANTIGRAVITY,
+            )
+        assertEquals(expected, choices.associate { it.id to it.provider })
     }
 
     @Test
@@ -1143,7 +1131,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
                 assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             }
-            expectCurrent { assertEquals("auto", m.ui.selectedModel) }
+            runCurrent()
+            assertEquals("auto", m.ui.selectedModel)
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             assertTrue(fixture.writes.isEmpty())
@@ -1265,7 +1254,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertEquals(GPT, m.ui.selectedModel)
                 saveGate.release.complete(Unit)
             }
-            expectCurrent { assertAllNull(m.ui.pending, m.ui.saveFeedback) }
+            runCurrent()
+            assertAllNull(m.ui.pending, m.ui.saveFeedback)
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", m.ui.selectedModel)
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
@@ -1484,7 +1474,8 @@ internal class DefaultModelAccessTest : DefaultModelSettingsTestFixture() {
             assertTrue(m.ui.catalogUnavailable)
             assertAllNull(m.ui.pending, m.ui.options, m.ui.record)
         }
-        expectCurrent { assertAllNull(m.ui.options, m.ui.record) }
+        runCurrent()
+        assertAllNull(m.ui.options, m.ui.record)
         assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 
