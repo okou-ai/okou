@@ -502,7 +502,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     LaunchedEffect(connectors, pendingCreatedCustom?.id) {
         if (connectors != null && pendingCreatedCustom != null) {
             connectors.consumeCreatedCustomConnector(pendingCreatedCustom.id)
-            state.actions.selectCreatedCustomConnector(pendingCreatedCustom)
+            state.hubActions.selectCreatedCustomConnector(pendingCreatedCustom)
         }
     }
     val activeConnectorFilter = hub.connectorBrowseFilter.takeIf { hub.searchActive }
@@ -825,7 +825,7 @@ internal fun WorkspaceNavigationEffects(
                 if (chats == null) return@LaunchedEffect
                 if (entry.consume() == null) return@LaunchedEffect
                 actions.dismissOverlaysForDeepLink()
-                actions.openSearch()
+                state.hubActions.openSearch()
             }
             AppEntryAction.NewChat,
             AppEntryAction.VoiceInput,
@@ -1098,6 +1098,7 @@ internal fun rememberWorkspaceBackNavigation(
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
+    val hubActions = state.hubActions
     val hub = state.hub
     val navigation = state.navigation
     val settings = navigation.settings
@@ -1344,15 +1345,15 @@ internal fun rememberWorkspaceBackNavigation(
             !hub.workspaceActive -> null
             expandedCode -> WorkspacePaneBack(WorkspacePane.Start, actions::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubArtifactDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeArtifactDetail)
             phoneHubBack == HubDetailKind.Connector &&
                 !connectorPermissionsOpen &&
                 !connectorEditorOwnsBack ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeConnectorDetail)
             phoneHubBack == HubDetailKind.Computer ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubComputerDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeComputerDetail)
             phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
-                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
+                WorkspacePaneBack(WorkspacePane.Start, hubActions::closeWorkflowDetail)
             phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
             else -> null
         }
@@ -1462,13 +1463,13 @@ internal fun WorkspaceBackHandlers(
             when (backNavigation.fallbackBackStep) {
                 WorkspaceFallbackBackStep.CloseCodeReader -> state.actions.closeCodeReader()
                 WorkspaceFallbackBackStep.CloseHubArtifactDetail ->
-                    state.actions.closeHubArtifactDetail()
+                    state.hubActions.closeArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
-                    state.actions.closeHubConnectorDetail()
+                    state.hubActions.closeConnectorDetail()
                 WorkspaceFallbackBackStep.CloseHubComputerDetail ->
-                    state.actions.closeHubComputerDetail()
-                WorkspaceFallbackBackStep.ShowAllSearch -> state.actions.searchBack()
-                WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
+                    state.hubActions.closeComputerDetail()
+                WorkspaceFallbackBackStep.ShowAllSearch -> state.hubActions.searchBack()
+                WorkspaceFallbackBackStep.CloseSearch -> state.hubActions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }
         }

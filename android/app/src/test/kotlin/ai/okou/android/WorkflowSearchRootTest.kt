@@ -206,6 +206,30 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h800dp")
+    fun wideSearchRetainsAWorkflowInItsDirectoryAndClearsItOnSwitchingAway() {
+        app.gate.countDown()
+        openSearch("elease")
+        val title = app.fixture.releaseTitle
+        awaitAnyMatch(searchHit(title)).performClick()
+        awaitTag("workflow_detail_title").assertTextContains(title)
+
+        selectTab("Workflows")
+        assertSearchState("Workflows", "elease")
+        awaitTag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
+        tag("workflow_detail_title").assertTextContains(title)
+
+        selectTab("Chats")
+        assertSearchState("Chats", "elease")
+        tag("workflow_detail_title").assertDoesNotExist()
+        selectTab("Workflows")
+        assertDisplayedWithout(
+            awaitTag("workflow_row_$WORKFLOW_RELEASE"),
+            tag("workflow_detail_title"),
+        )
+    }
+
+    @Test
     @KeyboardInput
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
     fun wideAllSearchBackReturnsToTheWorkflowResult() {
