@@ -596,25 +596,6 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun skeletonLinesReserveTextHeight() {
-        compose.mainClock.autoAdvance = false
-        renderThemed {
-            val measurer = rememberTextMeasurer()
-            Column {
-                Box(Modifier.width(200.dp).testTag("line_slot")) {
-                    OkouSkeletonLine(MaterialTheme.typography.headlineSmall.lineHeight)
-                }
-                Box(Modifier.width(200.dp).testTag("measured_slot")) {
-                    OkouMeasuredSkeletonLine(0.5f, measurer)
-                }
-            }
-        }
-        assertTrue(tag("line_slot").bounds().height >= 30.dp)
-        assertTrue(tag("measured_slot").bounds().height >= 14.dp)
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouActionButtonInACardRowTakesCardMetricsAndKeepsPendingFocus() {
         val pending = mutableStateOf(false)
         var clicks = 0
@@ -649,7 +630,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun disabledCheckRowRetainsSelectionAndDimsItsLabelAndDetail() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledCheckRowKeepsTheCheckmarkUntilSelectionChanges() {
         val selected = mutableStateOf(false)
         val enabled = mutableStateOf(true)
         var clicks = 0
@@ -664,16 +646,30 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             )
         }
         val row = tag("radio").assertIsEnabled().assertIsNotSelected()
+        // The trailing check is the only visible selection cue, even for a restricted model.
+        fun hasCheckmark(): Boolean {
+            val pixels = row.captureToImage().toPixelMap()
+            val start = pixels.width - with(compose.density) { 40.dp.roundToPx() }
+            val ground = pixels[start, pixels.height / 2]
+            return (start until pixels.width).any { x ->
+                (pixels.height / 4 until pixels.height * 3 / 4).any { y ->
+                    !isRgbClose(pixels[x, y], ground, 0.04f)
+                }
+            }
+        }
         assertTextColor(defaultColors.onSurface, "Model option")
         compose.runOnIdle { selected.value = true }
         row.assertIsEnabled().assertIsSelected()
+        assertTrue("Selected option should show a check", hasCheckmark())
         compose.runOnIdle { enabled.value = false }
         row.assertIsNotEnabled().assertIsSelected()
+        assertTrue("Restricted option lost its check", hasCheckmark())
         row.performTouchInput { click() }
         assertEquals(0, clicks)
         assertTextColor(disabledContent, "Model option", "Restricted for this plan")
         compose.runOnIdle { selected.value = false }
         row.assertIsNotEnabled().assertIsNotSelected()
+        assertFalse("Previous selection still shows a check", hasCheckmark())
     }
 
     @Test

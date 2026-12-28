@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.*
 import kotlin.math.abs
 import org.junit.*
@@ -35,12 +37,10 @@ internal class OkouShimmerTest {
 
         val clock =
             compose.setAnimationContent(platformScale) {
-                Column {
-                    repeat(3) { index ->
-                        OkouSkeletonBlock(
-                            Modifier.width(160.dp).height(32.dp).testTag("skeleton_$index"),
-                        )
-                    }
+                Column(Modifier.width(160.dp)) {
+                    OkouSkeletonBlock(Modifier.size(160.dp, 32.dp).testTag("block"))
+                    OkouSkeletonLine(32.sp, Modifier.testTag("line"))
+                    OkouMeasuredSkeletonLine(0.5f, rememberTextMeasurer())
                     Box(
                         Modifier.size(160.dp, 32.dp)
                             .background(OkouLightColors.fillHover)
@@ -51,7 +51,8 @@ internal class OkouShimmerTest {
             }
 
         val expectedSkeleton = OkouLightColors.tokens.skeleton
-        val block = compose.onNodeWithTag("skeleton_0")
+        compose.onNodeWithTag("line").assertHeightIsEqualTo(32.dp)
+        val block = compose.onNodeWithTag("block")
         assertEquals(expectedSkeleton, sampleCenter(block))
         compose.mainClock.advanceTimeBy(800L)
         assertEquals(expectedSkeleton, sampleCenter(block))
