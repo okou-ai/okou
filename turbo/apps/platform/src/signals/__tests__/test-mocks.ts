@@ -486,6 +486,16 @@ export function createTestMocks(getSignal: () => AbortSignal) {
           restoreWindowProperty(window, "isSecureContext", original);
         });
       },
+      fullscreenElement: (element: HTMLElement): void => {
+        const original = defineWindowProperty(
+          document,
+          "fullscreenElement",
+          element,
+        );
+        restoreOnAbort(getSignal(), () => {
+          restoreWindowProperty(document, "fullscreenElement", original);
+        });
+      },
       fedCm: (options: BrowserFedCmOptions = {}): void => {
         const secureContextDescriptor = defineWindowProperty(
           window,

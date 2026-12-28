@@ -123,7 +123,9 @@ const DropdownMenuContent = React.forwardRef<
       </DropdownMenuPortal>
     );
     return localPortal ? (
-      <div ref={host} className="contents">
+      // Keep the portal out of flex layout so opening on mouse down cannot
+      // move the trigger out from under the pointer before mouse up.
+      <div ref={host} className="absolute">
         {portal}
       </div>
     ) : (
