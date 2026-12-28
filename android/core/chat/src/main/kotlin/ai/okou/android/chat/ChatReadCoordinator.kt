@@ -31,14 +31,19 @@ class ChatReadCoordinator : AutoCloseable {
     }
 
     fun markUnread(threadId: String) {
-        visits.remove(threadId)
-        stopPending(threadId)
+        // Undo may finish validation after a new visit has already queued a read behind it.
+        val write = manual.getValue(threadId)
+        fun precedesWrite(visit: Visit) = visit.openedDuring !== write
+        visits[threadId]?.takeIf(::precedesWrite)?.close()
+        stopPending(threadId, ::precedesWrite)
     }
 
-    fun stopPending(threadId: String) {
+    fun stopPending(threadId: String) = stopPending(threadId) { true }
+
+    private inline fun stopPending(threadId: String, shouldStop: (Visit) -> Boolean) {
         val queue = queues[threadId] ?: return
-        queue.replaceNext(null)
-        queue.active?.stop()
+        queue.next?.let { if (shouldStop(it.visit)) queue.replaceNext(null) }
+        queue.active?.let { if (shouldStop(it.visit)) it.stop() }
     }
 
     fun observeHistory(threadId: String, boundary: HistoryReadBoundary?) {
@@ -60,6 +65,8 @@ class ChatReadCoordinator : AutoCloseable {
         private val threadId: String,
         private val workspaceScope: CoroutineScope,
     ) : AutoCloseable {
+        internal val openedDuring: Job? = manual[threadId]
+
         fun display(
             boundary: HistoryReadBoundary,
             onAdmitted: () -> (() -> Unit)?,

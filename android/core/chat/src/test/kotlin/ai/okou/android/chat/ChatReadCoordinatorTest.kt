@@ -67,6 +67,40 @@ internal class ChatReadCoordinatorTest {
     }
 
     @Test
+    fun reopeningDuringUndoKeepsTheQueuedReadAndLaterDisplays() = runTest {
+        val writes = mutableListOf<String>()
+        val response = CompletableDeferred<Unit>()
+        val unread = CompletableDeferred<Unit>()
+        val original = reads.beginVisit("chat", this)
+        original.display(first) {
+            writes += "first"
+            response.await()
+        }
+        runCurrent()
+        val manual = reads.beginManualWrite("chat")
+        launch {
+            reads.awaitSubmission("chat")
+            // Undo checks its target after the earlier submission completes.
+            reads.markUnread("chat")
+            writes += "undo"
+            unread.await()
+            manual.close()
+        }
+        runCurrent()
+        original.close()
+        val reopened = reads.beginVisit("chat", this)
+        reopened.display(first) { writes += "reopened" }
+        response.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("first", "undo"), writes)
+        unread.complete(Unit)
+        runCurrent()
+        reopened.display(second) { writes += "later" }
+        runCurrent()
+        assertEquals(listOf("first", "undo", "reopened", "later"), writes)
+    }
+
+    @Test
     fun aReopenedChatWaitsForManualCompletionWhileAnotherChatCanWrite() = runTest {
         val writes = mutableListOf<String>()
         val manual = reads.beginManualWrite("a")
