@@ -129,6 +129,20 @@ producer. It has no public URLs, schedules or tail consumers. Keep the channel
 and launch snapshot compatible with serving and rollback API versions.
 Rolling back to a producer without the binding stops delivery.
 
+## Video posters
+
+The same private tail receives completed video file IDs on
+`okou.video.poster.v1`. Its `MEDIA` binding takes an R2 stream for the verified
+revision and requests a 640-pixel-wide JPEG at one second. The API stores it
+as an owner-scoped system file. Ordinary attachments resolve the poster by
+file ID. A current Library publication also receives the thumbnail and a
+catalog change notification. The gallery switch only controls presentation.
+
+The provider must support the codec and duration. Empty inputs and files of
+100 MB or larger are skipped. Delivery and extraction are best effort. A
+missing poster leaves upload, playback and download available. Neither
+deployment nor rollback needs a migration or a historical backfill.
+
 ## Preview API deployment
 
 The Turbo workflow deploys an API Worker and its private chat tail for each same-repository PR,

@@ -15,6 +15,7 @@ import {
   privateArtifactRecord$,
   type PrivateArtifactRecord,
 } from "./private-artifact-storage.service";
+import { sharedFileCover$ } from "./video-poster.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import { nowDate } from "../../lib/time";
@@ -239,7 +240,12 @@ export const resolveInvitedArtifactFile$ = command(
       return null;
     }
     const signed = await set(signArtifactFileUrls$, file, signal);
-    const previewImageUrl = artifact.thumbnail?.url ?? null;
+    const previewImageUrl = await set(
+      sharedFileCover$,
+      file,
+      artifact.thumbnail?.url,
+      signal,
+    );
     const sizeBytes = completedPrivateAttachmentSize(file);
     return {
       ...signed,

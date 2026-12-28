@@ -76,6 +76,7 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
 
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
+  readonly media?: RequestRuntime["storage"]["MEDIA"];
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
 }) {
   const executionContext: ExecutionContext = {
@@ -100,6 +101,7 @@ export function workerHost(options?: {
       return worker.tail(traces, {
         ...bindings,
         CHAT_LAUNCH_PRODUCER: "api-test",
+        MEDIA: options?.media,
       });
     },
     async request(path: string, init: RequestInit): Promise<Response> {
