@@ -29,7 +29,7 @@ extension ComputerClient {
         let channel = try await ComputerChannel.connect(path: path)
         try await channel.open(
           grant, operation: operation, displaySwitch: features.contains("displaySwitch"),
-          quality: quality)
+          quality: quality, controller: features.contains("desktopHandoff") ? .mac : nil)
         return channel
       }
       try Task.checkCancellation()
@@ -54,6 +54,7 @@ extension ComputerClient {
   public func view(
     _ computer: RemoteComputer, control: Bool = false, quality: DesktopQuality = .fullHD,
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void = { _ in },
+    confirm: @escaping @MainActor @Sendable (String) async -> Bool = { _ in false },
     connected: @escaping @MainActor @Sendable (ComputerInput) throws -> Void,
     resetVideo: @escaping @MainActor @Sendable () -> Void,
     decode: @escaping @Sendable (Data, Int, Bool) async throws -> Void
@@ -62,6 +63,11 @@ extension ComputerClient {
       screen, features, path, grantID, stop in
       let switching = features.contains("displaySwitch")
       let privacy = switching && features.contains("privacyScreen")
+      let inherited =
+        switching && features.contains("desktopHandoff")
+        ? try await ComputerMux.setup(seconds: 65, abort: stop) {
+          try await screen.claimDesktop { await confirm($0.name) }
+        } : nil
       // Linux may wait for the owner to approve screen sharing.
       let format = try await ComputerMux.setup(seconds: 90, abort: stop) {
         try await screen.negotiate(
@@ -76,7 +82,7 @@ extension ComputerClient {
         ? await ViewerClipboard(path: path, desktop: grantID) : nil
       let input = await ComputerInput(
         format: format, control: control, clipboard: clipboard, quality: quality,
-        privacyHost: privacy ? computer.id : nil, write: screen.write,
+        privacyHost: privacy ? computer.id : nil, inherited: inherited, write: screen.write,
         disconnected: stop)
       try await connected(input)
       var needsCatalog = switching

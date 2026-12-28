@@ -337,6 +337,12 @@ export function createDesktopSignals() {
       }
     }),
     retry$,
+    answerHandoff$: command(({ get }, accepted: boolean) => {
+      const phase = get(status$);
+      if (typeof phase === "object" && phase.kind === "confirm") {
+        phase.answer(accepted);
+      }
+    }),
     toggle$: command(({ get }) => {
       get(current$)?.control(get(status$) === "watching");
     }),

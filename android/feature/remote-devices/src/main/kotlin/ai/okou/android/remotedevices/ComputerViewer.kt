@@ -4,6 +4,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.core.ui.R as UiR
@@ -288,7 +289,7 @@ private fun ComputerViewer(
         if (page is ComputerViewerState.Recovery) {
             topBar("") {}
             ViewerError(
-                page.reason,
+                page,
                 resumed,
                 resetResolution =
                     if (
@@ -318,11 +319,42 @@ private fun ComputerViewer(
         }
         when (session) {
             is TerminalSession -> TerminalViewer(session, topBar)
-            is DesktopSession ->
+            is DesktopSession -> {
+                val request = session.handoff.collectAsStateWithLifecycle().value
+                if (request != null) {
+                    OkouConfirmationDialog(
+                        title = stringResource(R.string.computer_viewer_take_over),
+                        confirm = stringResource(R.string.computer_viewer_take_over),
+                        onDismiss = { viewer.retire(attempt) },
+                        onConfirm = { request.confirmed.complete(Unit) },
+                        secure = true,
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.computer_viewer_handoff,
+                                stringResource(request.owner.label),
+                                device.displayName,
+                            ),
+                        )
+                    }
+                }
                 DesktopViewer(session, active?.fullscreen == true, viewer::toggleFullscreen, topBar)
+            }
         }
     }
 }
+
+private val DesktopController.label: Int
+    @StringRes
+    get() =
+        when (this) {
+            DesktopController.Mac -> R.string.computers_setup_mac
+            DesktopController.Phone -> R.string.computer_viewer_iphone
+            DesktopController.Tablet -> R.string.computer_viewer_ipad
+            DesktopController.Browser -> R.string.computer_viewer_browser
+            DesktopController.Android -> R.string.computer_viewer_android
+            DesktopController.Other -> R.string.computer_viewer_other_device
+        }
 
 internal val ViewerFailure.label: Int
     @StringRes
@@ -336,7 +368,7 @@ internal val ViewerFailure.label: Int
 
 @Composable
 private fun ViewerError(
-    failure: ViewerFailure,
+    page: ComputerViewerState.Recovery,
     enabled: Boolean,
     resetResolution: (() -> Unit)?,
     reconnect: () -> Unit,
@@ -347,7 +379,12 @@ private fun ViewerError(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            stringResource(failure.label),
+            if (page.replacedBy != null)
+                stringResource(
+                    R.string.computer_viewer_replaced,
+                    stringResource(page.replacedBy.label),
+                )
+            else stringResource(page.reason.label),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )

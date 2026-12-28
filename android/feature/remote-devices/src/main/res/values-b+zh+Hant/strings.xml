@@ -113,6 +113,11 @@
     <string name="computer_viewer_terminal">終端機</string>
     <string name="computer_viewer_connecting">正在連線…</string>
     <string name="computer_viewer_disconnected">已中斷連線</string>
+    <string name="computer_viewer_browser">網頁瀏覽器</string>
+    <string name="computer_viewer_other_device">另一台裝置</string>
+    <string name="computer_viewer_handoff">%1$s 正在遠端連線至 %2$s，接管後該裝置將中斷連線。</string>
+    <string name="computer_viewer_take_over">接管</string>
+    <string name="computer_viewer_replaced">%1$s 已接管這台電腦。</string>
     <string name="computer_viewer_reconnect">重新連線</string>
     <string name="computer_viewer_denied">你沒有此工作階段的存取權。</string>
     <string name="computer_viewer_unsupported">這台電腦不支援這種工作階段。</string>

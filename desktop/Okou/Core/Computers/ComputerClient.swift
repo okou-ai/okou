@@ -49,6 +49,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
 
 public enum ComputerFailure: LocalizedError {
   case denied, unsupported, disconnected, invalidVideo, unavailable
+  case replaced(String)
 
   public var errorDescription: String? {
     switch self {
@@ -57,6 +58,7 @@ public enum ComputerFailure: LocalizedError {
     case .disconnected: "The remote connection ended. Check your network and reconnect."
     case .invalidVideo:
       "Couldn’t display the remote screen. Check Screen Recording on that computer."
+    case .replaced(let device): "\(device) took control of this desktop."
     case .unavailable: "This computer is unavailable. Check that it’s online and try again."
     }
   }

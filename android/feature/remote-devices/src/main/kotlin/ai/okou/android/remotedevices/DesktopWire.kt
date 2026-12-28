@@ -24,17 +24,46 @@ internal data class DisplaySpec(val width: Int, val height: Int, val codec: Int)
         get() = width.toFloat() / height
 }
 
+internal enum class DesktopController {
+    Mac,
+    Phone,
+    Tablet,
+    Browser,
+    Android,
+    Other;
+
+    companion object {
+        fun decode(code: Int): DesktopController =
+            entries.getOrNull(code - 1) ?: throw SessionException(ViewerFailure.Unsupported)
+    }
+}
+
+private suspend fun ComputerStream.claimDesktop(confirm: suspend (DesktopController) -> Unit) {
+    val owner = handshake { read(1).single().toInt() }
+    if (owner == 0) return
+    handshake(timeoutMillis = 60_000) { confirm(DesktopController.decode(owner)) }
+    handshake {
+        write(byteArrayOf(1))
+        // The host retains the cover. Android has no local cover preference to restore.
+        require(read(1).single().toInt() in 0..4)
+    }
+}
+
 internal suspend fun ComputerStream.negotiateDesktop(
     codecs: Int,
     limit: CaptureLimit = CaptureLimit.FullHd,
     displaySwitch: Boolean = false,
+    confirm: (suspend (DesktopController) -> Unit)? = null,
 ): DisplaySpec {
     handshake {
         if (codecs == 0 || !read(4).contentEquals("OKS2".encodeToByteArray())) {
             throw SessionException(ViewerFailure.Unsupported)
         }
-        write(byteArrayOf((codecs or limit.bits or (if (displaySwitch) 32 else 0)).toByte()))
+        val flags = codecs or limit.bits or (if (displaySwitch) 32 else 0)
+        if (displaySwitch && confirm != null) write(byteArrayOf((flags or 128).toByte(), 5))
+        else write(byteArrayOf(flags.toByte()))
     }
+    if (displaySwitch && confirm != null) claimDesktop(confirm)
     // The host allows 90 seconds for capture setup, including the Wayland consent dialog.
     val header = ByteBuffer.wrap(handshake(timeoutMillis = 90_000) { read(6) })
     val width = header.short.toInt() and 0xffff
@@ -106,6 +135,12 @@ internal suspend fun ComputerStream.readDesktopPacket(
             kind == 3 && length in 1..65536 -> read(length)
             kind == 4 && displaySwitch && length in 16..(16 + 64 * 9) && (length - 16) % 9 == 0 ->
                 return readDisplays(read(length))
+            kind == 6 && displaySwitch && length == 2 -> read(length)
+            kind == 7 && displaySwitch && length == 1 ->
+                throw SessionException(
+                    ViewerFailure.Disconnected,
+                    DesktopController.decode(read(1).single().toInt()),
+                )
             (kind == 1 || kind == 2) && length in 1..(16 * 1024 * 1024) ->
                 return VideoFrame(kind == 1, read(length))
             else -> throw SessionException(ViewerFailure.Unsupported)

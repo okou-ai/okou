@@ -461,10 +461,32 @@ the legacy transport default, 1 requests 1920 × 1080, 2 requests 2560 × 1440 a
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Bit 5 opts into display switching only when
 `welcome.screenFeatures` includes `displaySwitch`. Bit 6 requires bit 5
-and the advertised `videoFeedback` feature. Keep bit 7 zero.
+and the advertised `videoFeedback` feature. Bit 7 requires bit 5 and
+`desktopHandoff` (Mac). Keep unsupported bits zero.
 The viewer defaults to 1080p and offers 1080p, 1440p and 4K. Changing the
 ceiling requires a fresh desktop stream unless the host supports command 9
 below. Bandwidth feedback never changes it.
+
+A Mac admits one remote desktop at a time, including view-only mode.
+Terminal and resource streams are independent. A legacy viewer can open an
+idle desktop but cannot displace an existing viewer.
+
+With bit 7 the viewer appends a device class byte to its flags (1 Mac,
+2 iPhone, 3 iPad, 4 browser, 5 Android). These are display hints only.
+Before the display header the node returns one byte:
+
+- 0 means the desktop was idle. Continue to the header.
+- 1–5 name the current viewer, 6 means another or legacy device. Keep
+  the current viewer running until the newcomer explicitly confirms with
+  byte 1. Close to cancel. A 60-second timeout or an intervening handoff
+  invalidates the prompt. A successful replacement adds one byte before
+  the header with the live privacy style (including off). Do not apply
+  saved preferences over it.
+
+The previous bit-7 viewer receives downstream kind 7 with a single device
+class byte, then disconnects without automatic retry. No ACK is required.
+The host retains its cover, releases held input, drains stale output and
+renegotiates video. The new viewer uses its own authorization and clipboard.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -541,8 +563,8 @@ closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
 Only Mac hosts advertising `privacyScreen` accept these extensions, and only
 on a desktop stream with display switching enabled. They share the existing
-grant, revocation checks and helper lifetime. No extension packets are sent
-to a viewer that never requests a cover.
+grant and revocation checks. During a handoff the helper and its local
+cover outlive the old viewer, but the grant does not transfer.
 
 - Command 8 takes a u8 style. Values 0 through 4 mean off, work, cloud,
   magnifier and solid black. The helper covers all local displays and filters

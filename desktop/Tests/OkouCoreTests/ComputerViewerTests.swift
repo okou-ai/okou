@@ -542,6 +542,41 @@ extension ComputerViewerTests {
     XCTAssertEqual(display.height, 2160)
   }
 
+  func testHandoffNegotiationOverridesSavedCoverAndStopsOnReplacement() async throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(2, forKey: "viewer.privacyScreen.\(host)")
+    for style in [PrivacyScreen.off, .black] {
+      let data = try ComputerChannel.packet(["type": "opened"]) + Data("OKS2".utf8)
+      let wire = Wire(data + Data([2, style.rawValue, 7, 0, 0, 0, 1, 2]))
+      try await wire.channel.open(
+        .init(id: session, ticket: "screen"), displaySwitch: true, controller: .mac)
+      let inherited = try await wire.channel.claimDesktop { owner in
+        XCTAssertEqual(owner, .phone)
+        return true
+      }
+      let input = ComputerInput(
+        format: format, control: false, privacyHost: host, inherited: inherited, defaults: defaults,
+        write: wire.channel.write, disconnected: { XCTFail("Unexpected disconnect") })
+      defer { input.close() }
+      input.present()
+      XCTAssertTrue(input.controlling)
+      XCTAssertEqual(input.privacyScreen, style)
+      XCTAssertNil(input.pendingPrivacy)
+      do {
+        try await wire.channel.receivePicture(
+          first: false, displaySwitch: true, cursor: { _ in }, display: { _, _ in },
+          acknowledge: { XCTFail("Unexpected ACK") })
+        XCTFail("The old viewer must exit")
+      } catch ComputerFailure.replaced(let device) {
+        XCTAssertEqual(device, "iPhone")
+      }
+      let sent = await wire.output
+      XCTAssertEqual(Array(sent.dropFirst()), [Data([0xab, 1]), Data([1])])
+    }
+  }
+
   func testPrivacyNeedsHostConfirmationAndLocalExitPreservesThePreference() async throws {
     let suite = UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

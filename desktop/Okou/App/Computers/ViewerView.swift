@@ -49,6 +49,19 @@ struct ViewerView<Navigation: View>: View {
         ProgressView("Connecting…")
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      .alert(
+        "Take over \(session.computer.name)?",
+        isPresented: Binding(get: { session.handoff != nil }, set: { _ in }),
+        presenting: session.handoff
+      ) { request in
+        Button("Cancel", role: .cancel) {
+          request.answer.yield(false)
+          directory.disconnect()
+        }
+        Button("Take over") { request.answer.yield(true) }
+      } message: { request in
+        Text("\(request.device) is connected. Taking over will disconnect it.")
+      }
   }
 
   private var toolbar: some View {

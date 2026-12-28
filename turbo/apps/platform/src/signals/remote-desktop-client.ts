@@ -22,7 +22,14 @@ import type {
 } from "@okouai/core/node-tunnel/session";
 import { monitorDesktop, type DesktopStats } from "./remote-desktop-stats.ts";
 
+import {
+  claimDesktop,
+  replacement,
+  type DesktopHandoff,
+} from "./remote-desktop-handoff.ts";
+
 export type DesktopPhase =
+  | DesktopHandoff
   | "connecting"
   | "connectionFailed"
   | "watching"
@@ -94,8 +101,15 @@ type Send = ReturnType<typeof sender>["send"];
 async function negotiate(
   channel: Channel,
   resolution: CaptureHeight,
-  switching: boolean,
-  feedback: boolean,
+  {
+    switching,
+    feedback,
+    handoff,
+  }: {
+    switching: boolean;
+    feedback: boolean;
+    handoff: ((phase: DesktopPhase) => void) | undefined;
+  },
   signal: AbortSignal,
 ) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
@@ -108,7 +122,15 @@ async function negotiate(
     (switching ? 32 : 0) |
     (feedback ? 64 : 0);
   signal.throwIfAborted();
-  await channel.write(Uint8Array.of(flags));
+  await channel.write(
+    handoff ? Uint8Array.of(flags | 128, 4) : Uint8Array.of(flags),
+  );
+  const inherited = handoff
+    ? await claimDesktop(channel, handoff, signal)
+    : undefined;
+  if (inherited === false) {
+    return undefined;
+  }
   const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
   const height = header.getUint16(2);
@@ -123,7 +145,13 @@ async function negotiate(
   ) {
     throw new Error("Invalid desktop display");
   }
-  return { codec, width, height, localCursor: header.getUint8(5) === 1 };
+  return {
+    codec,
+    width,
+    height,
+    inherited,
+    localCursor: header.getUint8(5) === 1,
+  };
 }
 
 const probeBytes = 28 * 1024;
@@ -149,12 +177,17 @@ function acknowledgePicture(elapsed?: number) {
   return elapsed === undefined ? Uint8Array.of(0) : displayCommand(7, elapsed);
 }
 
+function validCatalogSize(size: number) {
+  return size >= 16 && size <= 16 + 64 * 9 && (size - 16) % 9 === 0;
+}
+
 async function receiveFrames(
   channel: Channel,
   video: {
     configure: ((next: DesktopDisplays) => void) | undefined;
     privacy: ((data: Uint8Array) => void) | undefined;
     feedback: boolean;
+    replaced(phase: DesktopHandoff): void;
     picture(data: ArrayBuffer, key: boolean, elapsed?: number): void;
     shape(data: Uint8Array<ArrayBuffer>): void;
   },
@@ -172,16 +205,15 @@ async function receiveFrames(
       const shape = await channel.read(size);
       lifetime.throwIfAborted();
       video.shape(shape);
-    } else if (
-      kind === 4 &&
-      video.configure &&
-      size >= 16 &&
-      size <= 16 + 64 * 9 &&
-      (size - 16) % 9 === 0
-    ) {
+    } else if (kind === 4 && video.configure && validCatalogSize(size)) {
       const next = readDisplays(await channel.read(size));
       lifetime.throwIfAborted();
       video.configure(next);
+    } else if (kind === 7 && size === 1) {
+      const phase = await replacement(channel);
+      lifetime.throwIfAborted();
+      video.replaced(phase);
+      return;
     } else if (kind === 6 && video.privacy && size === 2) {
       const status = await channel.read(size);
       lifetime.throwIfAborted();
@@ -331,6 +363,8 @@ interface DesktopOptions {
 }
 
 interface SurfaceOptions {
+  readonly inherited: PrivacyStyle | undefined;
+  replaced(phase: DesktopHandoff): void;
   readonly width: number;
   readonly height: number;
   readonly element: HTMLElement;
@@ -535,7 +569,7 @@ function desktopTargets(
 
 function displayControls(
   options: DesktopOptions,
-  { switching, send, feedback, stop }: SurfaceOptions,
+  { switching, send, feedback, stop, inherited }: SurfaceOptions,
   video: {
     current(): ReturnType<typeof startSurface> | undefined;
     retire(): void;
@@ -545,13 +579,13 @@ function displayControls(
   const privacy =
     switching &&
     options.session.welcome.screenFeatures?.includes("privacyScreen")
-      ? privacyScreen(send, options.rememberPrivacy)
+      ? privacyScreen(send, options.rememberPrivacy, inherited)
       : undefined;
   let resolution = options.resolution;
   const targets = desktopTargets((catalog) => {
     options.displays({ ...catalog, privacy: privacy?.status, resolution });
   });
-  if (options.savedPrivacy) {
+  if (inherited === undefined && options.savedPrivacy) {
     privacy?.request(options.savedPrivacy);
   }
 
@@ -631,7 +665,7 @@ async function streamDesktop(
   const { width, height, codec, send, switching } = settings;
   let signal = options.resetSurface();
   const traffic = desktopTraffic(channel, { width, height, codec });
-  let controlling = !options.watching;
+  let controlling = settings.inherited !== undefined || !options.watching;
   const { targets, commands, receivePrivacy, recover } = displayControls(
     options,
     settings,
@@ -718,6 +752,7 @@ async function streamDesktop(
     channel,
     {
       feedback: settings.feedback,
+      replaced: settings.replaced,
       configure: switching ? configure : undefined,
       privacy: receivePrivacy,
       shape(data) {
@@ -761,14 +796,19 @@ export async function runDesktopClient(
     const feedback =
       switching &&
       session.welcome.screenFeatures?.includes("videoFeedback") === true;
-    const { codec, width, height, localCursor } = await negotiate(
+    const handoff =
+      switching && session.welcome.screenFeatures?.includes("desktopHandoff");
+    const format = await negotiate(
       channel,
       resolution,
-      switching,
-      feedback,
+      { switching, feedback, handoff: handoff ? update : undefined },
       lifetime,
     );
     lifetime.throwIfAborted();
+    if (!format) {
+      failure = "disconnected";
+      return;
+    }
     // OKS2 selects the in-stream video channel with a zero-length offer.
     await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
@@ -780,14 +820,15 @@ export async function runDesktopClient(
         options,
         {
           element,
-          localCursor,
+          ...format,
           session,
           send,
-          codec,
           switching,
           feedback,
-          width,
-          height,
+          replaced(phase) {
+            failure = phase;
+            stop();
+          },
           stop,
         },
         channel,

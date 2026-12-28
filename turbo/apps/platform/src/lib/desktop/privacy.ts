@@ -13,8 +13,12 @@ export interface DesktopPrivacy {
 export function privacyScreen(
   send: (data: Uint8Array<ArrayBuffer>) => void,
   remember: (style: PrivacyStyle) => void,
+  current: PrivacyStyle = "off",
 ) {
-  let status: DesktopPrivacy = { current: "off", last: "work" };
+  let status: DesktopPrivacy = {
+    current,
+    last: current === "off" ? "work" : current,
+  };
   return {
     get status() {
       return status;

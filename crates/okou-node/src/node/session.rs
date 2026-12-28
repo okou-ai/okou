@@ -630,7 +630,7 @@ async fn serve_stream(
                     None,
                     ActivityLabels::new(Some("Native desktop"), None, None),
                 );
-            let capture = super::screen::serve(stream, streams, connection);
+            let capture = super::screen::serve(stream, streams, connection, &ctx.desktops);
             tokio::select! {
                 result = capture => result?,
                 _ = stopped => {},

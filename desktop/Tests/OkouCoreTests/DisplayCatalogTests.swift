@@ -10,6 +10,16 @@ final class DisplayCatalogTests: XCTestCase {
     id: 88, bounds: CGRect(x: -1080, y: 0, width: 1080, height: 1920), pixelWidth: 1080,
     rotation: 90)
 
+  func testHandoffRetiresTheOldEpochAndStartsOnThePrimaryDisplay() {
+    var catalog = DisplayCatalog()
+    _ = catalog.update([main, left], primary: main.id)
+    _ = catalog.update([main, left], primary: main.id, requested: 2)
+    XCTAssertEqual(catalog.current, left)
+    catalog.handoff()
+    XCTAssertEqual(catalog.current, main)
+    XCTAssertEqual(Array(catalog.packet(flags: 41).prefix(8)), [0, 0, 0, 3, 0, 0, 0, 0])
+  }
+
   func testRefreshDoesNotRedirectInputOrRecycleTargets() {
     var catalog = DisplayCatalog()
     XCTAssertTrue(catalog.update([main], primary: main.id))

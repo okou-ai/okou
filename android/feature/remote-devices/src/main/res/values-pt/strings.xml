@@ -119,6 +119,11 @@
     <string name="computer_viewer_terminal">Terminal</string>
     <string name="computer_viewer_connecting">Conectando…</string>
     <string name="computer_viewer_disconnected">Conexão interrompida</string>
+    <string name="computer_viewer_browser">Navegador da Web</string>
+    <string name="computer_viewer_other_device">Outro dispositivo</string>
+    <string name="computer_viewer_handoff">%1$s tem uma conexão com %2$s. Se você assumir o controle, essa conexão será encerrada.</string>
+    <string name="computer_viewer_take_over">Assumir o controle</string>
+    <string name="computer_viewer_replaced">%1$s assumiu o controle desta área de trabalho.</string>
     <string name="computer_viewer_reconnect">Reconectar</string>
     <string name="computer_viewer_denied">Você não tem acesso a esta sessão.</string>
     <string name="computer_viewer_unsupported">Este computador não suporta esse tipo de sessão.</string>

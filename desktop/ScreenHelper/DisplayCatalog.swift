@@ -60,6 +60,13 @@ struct DisplayCatalog {
     epoch += 1
   }
 
+  mutating func handoff() {
+    selection = 0
+    active = sources.first { $0.value.id == primary }?.key ?? 0
+    // Ignore failure callbacks from the previous viewer's capture.
+    restart()
+  }
+
   func packet(flags: Int) -> Data {
     var data = Data()
     func append<T: FixedWidthInteger>(_ value: T) {

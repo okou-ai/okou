@@ -113,6 +113,11 @@
     <string name="computer_viewer_terminal">ターミナル</string>
     <string name="computer_viewer_connecting">接続中…</string>
     <string name="computer_viewer_disconnected">接続が切れました</string>
+    <string name="computer_viewer_browser">ウェブブラウザ</string>
+    <string name="computer_viewer_other_device">別のデバイス</string>
+    <string name="computer_viewer_handoff">%1$s が %2$s に接続中です。操作を引き継ぐと、その接続が切断されます。</string>
+    <string name="computer_viewer_take_over">操作を引き継ぐ</string>
+    <string name="computer_viewer_replaced">%1$s がこのデスクトップの操作を引き継ぎました。</string>
     <string name="computer_viewer_reconnect">再接続</string>
     <string name="computer_viewer_denied">このセッションへのアクセス権がありません。</string>
     <string name="computer_viewer_unsupported">このコンピュータではこの種類のセッションを開けません。</string>

@@ -15,6 +15,47 @@ final class ComputerPrivacyTests: XCTestCase {
       ]))
   }
 
+  func testHandoffConfirmsBeforeVideoAndConsumesReplacementWithoutAck() async throws {
+    let peer = DesktopPeer(Data([1, 4, 7, 0, 0, 0, 1, 3]))
+    let inherited = try await peer.channel.claimDesktop { owner in
+      XCTAssertEqual(owner, .mac)
+      return true
+    }
+    let privacy = ComputerPrivacy(
+      saved: .cloud, inherited: inherited,
+      remember: { _ in XCTFail("An inherited cover is not a new preference") }, locked: {})
+    XCTAssertEqual(privacy.current, .black)
+    XCTAssertEqual(privacy.last, .black)
+    XCTAssertNil(privacy.pending)
+    do {
+      try await peer.channel.receivePicture(
+        first: false, displaySwitch: true, display: { _, _ in XCTFail("Stale video") },
+        acknowledge: { XCTFail("Unexpected ACK") })
+      XCTFail("A replacement must end the viewer")
+    } catch ComputerConnectionFailure.replaced(let device) {
+      XCTAssertEqual(device, .tablet)
+    }
+    let sent = await peer.received
+    XCTAssertEqual(sent, Data([1]))
+  }
+
+  func testIdleAndDeclinedClaimsSendNoConfirmation() async throws {
+    let idle = DesktopPeer(Data([0]))
+    let style = try await idle.channel.claimDesktop { _ in
+      XCTFail("Idle host should not prompt")
+      return false
+    }
+    XCTAssertNil(style)
+    let peer = DesktopPeer(Data([2]))
+    do {
+      _ = try await peer.channel.claimDesktop { _ in false }
+      XCTFail("Cancelled handoff started a viewer")
+    } catch is CancellationError {
+      let sent = await peer.received
+      XCTAssertTrue(sent.isEmpty)
+    }
+  }
+
   func testCoverCanRestartCaptureBeforeConfirmationAndQualityKeepsTheStream() async throws {
     // A status is followed by the first picture. Only that picture earns an ACK.
     let peer = DesktopPeer(Data([6, 0, 0, 0, 2, 4, 0, 1, 0, 0, 0, 1, 42]))

@@ -1,7 +1,10 @@
 //! One screen protocol. The helper writes a display header followed
 //! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
+mod handoff;
 mod iroh_rate;
 use bytes::Buf;
+pub(super) use handoff::Hub;
+use handoff::{HANDOFF, Helper, Request, Seat};
 use iroh_rate::IrohRate;
 use std::io;
 use std::process::Stdio;
@@ -42,6 +45,8 @@ pub(super) fn features() -> Vec<String> {
         "pixelScroll".into(),
         #[cfg(target_os = "macos")]
         "privacyScreen".into(),
+        #[cfg(target_os = "macos")]
+        "desktopHandoff".into(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         "clipboard".into(),
     ];
@@ -55,7 +60,10 @@ pub(super) fn features() -> Vec<String> {
 }
 
 fn validate_flags(flags: u8) -> io::Result<()> {
-    if flags > 0x7f || flags & (AVC | HEVC) == 0 || (flags & FEEDBACK != 0 && flags & SWITCH == 0) {
+    if (flags & HANDOFF != 0 && !cfg!(target_os = "macos"))
+        || flags & (AVC | HEVC) == 0
+        || (flags & (FEEDBACK | HANDOFF) != 0 && flags & SWITCH == 0)
+    {
         return Err(invalid());
     }
     Ok(())
@@ -192,11 +200,53 @@ pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
     connection: iroh::endpoint::Connection,
+    hub: &Hub,
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     stream.flush().await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
     validate_flags(flags)?;
+    let mut seat = if cfg!(target_os = "macos") {
+        Some(hub.claim(&mut stream, flags & HANDOFF != 0).await?)
+    } else {
+        None
+    };
+    let mut process = match seat.as_mut().and_then(|seat| seat.helper.take()) {
+        Some(process) => process,
+        None => {
+            // Legacy, fixed-geometry helpers cannot own a privacy screen or restart in place.
+            if let Some(seat) = &mut seat
+                && seat.replacing
+            {
+                stream.write_u8(0).await?;
+                seat.replacing = false;
+            }
+            spawn_helper()?
+        }
+    };
+    let request = serve_after_flags(
+        &mut stream,
+        flags,
+        &mut process.input,
+        &mut process.output,
+        streams,
+        connection,
+        seat,
+    )
+    .await?;
+    if let Some(request) = request {
+        request
+            .finish(
+                (flags & SWITCH != 0).then_some(process),
+                stream,
+                flags & HANDOFF != 0,
+            )
+            .await?;
+    }
+    Ok(())
+}
+
+fn spawn_helper() -> io::Result<Helper> {
     let mut child = helper()?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -216,7 +266,11 @@ pub(super) async fn serve(
             let _ = child.kill().await;
         }
     });
-    serve_after_flags(stream, flags, input, output, streams, connection).await
+    Ok(Helper {
+        input,
+        output,
+        _lifetime: _guard,
+    })
 }
 
 async fn serve_after_flags(
@@ -226,10 +280,24 @@ async fn serve_after_flags(
     mut output: impl AsyncRead + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
     connection: iroh::endpoint::Connection,
-) -> io::Result<()> {
-    input.write_all(format!("{flags}\n").as_bytes()).await?;
-    let mut header = [0; 5];
-    timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
+    mut seat: Option<Seat>,
+) -> io::Result<Option<Request>> {
+    let switching_viewer = seat.as_ref().is_some_and(|seat| seat.replacing);
+    let flags = flags & !HANDOFF;
+    let header = if switching_viewer {
+        let (style, header) = timeout(
+            Duration::from_secs(10),
+            handoff::restart(&mut input, &mut output, flags),
+        )
+        .await??;
+        stream.write_u8(style).await?;
+        header
+    } else {
+        input.write_all(format!("{flags}\n").as_bytes()).await?;
+        let mut header = [0; 5];
+        timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
+        header
+    };
     let (header, size, _, local_cursor) = decode_header(header, flags)?;
     stream.write_all(&header).await?;
     stream.write_u8(u8::from(local_cursor)).await?;
@@ -251,9 +319,9 @@ async fn serve_after_flags(
     input.write_all(b"V\n").await?;
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
-        _ = clipboard(streams) => Ok(()),
-        result = events(reader, input, size, pending, requests, feedback, switch.then_some(current)) => result,
-        result = frames(output, writer, sent, next_frame, switch.then_some(geometry), probes) => result,
+        _ = clipboard(streams) => Ok(None),
+        result = events(reader, input, size, pending, requests, feedback, switch.then_some(current)) => result.map(|()| None),
+        result = frames(output, writer, sent, next_frame, switch.then_some(geometry), probes, seat.as_mut().map(|seat| &mut seat.requests)) => result,
     }
 }
 
@@ -354,9 +422,22 @@ async fn frames(
     next_frame: mpsc::Sender<()>,
     geometry: Option<watch::Sender<(u32, Size)>>,
     mut probes: Option<watch::Receiver<Instant>>,
-) -> io::Result<()> {
+    mut handoff: Option<&mut mpsc::Receiver<Request>>,
+) -> io::Result<Option<Request>> {
     loop {
-        let kind = output.read_u8().await?;
+        // Never interrupt a partial helper packet or split a viewer packet.
+        let kind = if let Some(requests) = &mut handoff {
+            tokio::select! {
+                biased;
+                Some(request) = requests.recv() => {
+                    if request.cancelled() { continue; }
+                    return Ok(Some(request));
+                }
+                kind = output.read_u8() => kind?,
+            }
+        } else {
+            output.read_u8().await?
+        };
         let len = output.read_u32().await?;
         if !matches!(kind, KEY | DELTA | CURSOR | DISPLAYS | PRIVACY)
             || (kind == PRIVACY && (geometry.is_none() || len != 2))
@@ -552,6 +633,7 @@ mod tests {
             mpsc::channel(1).0,
             Some(geometry),
             None,
+            None,
         )
         .await;
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -635,7 +717,7 @@ mod tests {
         let (input, mut commands) = duplex(64);
         let (mut helper, output) = duplex(64);
         let (_sender, streams) = mpsc::channel(1);
-        let capture = serve_after_flags(host, flags, input, output, streams, server.clone());
+        let capture = serve_after_flags(host, flags, input, output, streams, server.clone(), None);
         let client = async {
             helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
             let mut header = [0; 6];
@@ -714,7 +796,7 @@ mod tests {
             .await
             .unwrap();
         let (next, requests) = mpsc::channel(1);
-        let send = frames(output, writer, sent, next, None, None);
+        let send = frames(output, writer, sent, next, None, None, None);
         let receive = events(
             reader,
             input,
@@ -755,7 +837,7 @@ mod tests {
         let (sent, mut pending) = mpsc::channel(MAX_PENDING);
         let (next, mut requests) = mpsc::channel(4);
         let (schedule, probes) = watch::channel(Instant::now());
-        let send = frames(output, writer, sent, next, None, Some(probes));
+        let send = frames(output, writer, sent, next, None, Some(probes), None);
         let produce = async {
             for len in [64, 8192, 8192, 32_768] {
                 helper.write_u8(DELTA).await.unwrap();
@@ -806,6 +888,7 @@ mod tests {
                 writer,
                 mpsc::channel(1).0,
                 mpsc::channel(1).0,
+                None,
                 None,
                 None
             )

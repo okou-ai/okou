@@ -129,6 +129,7 @@ pub struct NodeContext {
     #[cfg(not(target_os = "android"))]
     pub(super) directory_pages: Arc<super::files::DirectoryPages>,
     pub(super) terminals: super::terminal::Hub,
+    pub(super) desktops: super::screen::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     #[cfg(target_os = "macos")]
     pub(crate) screen_check: std::sync::OnceLock<crate::doctor::mac::ScreenChecks>,
@@ -186,6 +187,7 @@ impl NodeContext {
             directory_pages: Default::default(),
             terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
+            desktops: Default::default(),
             native_screen: watch::channel(false).0,
             #[cfg(target_os = "macos")]
             screen_check: Default::default(),

@@ -35,6 +35,24 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
     private val mac = MutableStateFlow(false)
     val isMac = mac.asStateFlow()
 
+    class Handoff(val owner: DesktopController) {
+        val confirmed = CompletableDeferred<Unit>()
+    }
+
+    private val pendingHandoff = MutableStateFlow<Handoff?>(null)
+    val handoff = pendingHandoff.asStateFlow()
+
+    private suspend fun confirm(owner: DesktopController) {
+        val request = Handoff(owner)
+        pendingHandoff.value = request
+        try {
+            request.confirmed.await()
+            targets.setControl(true)
+        } finally {
+            pendingHandoff.value = null
+        }
+    }
+
     fun setControl(enabled: Boolean) = targets.setControl(enabled)
 
     private val surface = CompletableDeferred<Surface>()
@@ -57,7 +75,13 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
             CaptureLimit.entries.associateWith { choice ->
                 decoders.codecs(choice.width, choice.height)
             }
-        val initial = stream.negotiateDesktop(codecs.getValue(limit), limit, welcome.displaySwitch)
+        val initial =
+            stream.negotiateDesktop(
+                codecs.getValue(limit),
+                limit,
+                welcome.displaySwitch,
+                confirm = if (welcome.desktopHandoff) ::confirm else null,
+            )
         limits.value = codecs.filterValues { it and initial.codec != 0 }.keys.toList()
         spec.value = initial
         val output = handshake { surface.await() }

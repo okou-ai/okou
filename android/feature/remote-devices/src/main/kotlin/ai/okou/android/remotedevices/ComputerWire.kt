@@ -53,7 +53,10 @@ internal enum class ViewerFailure {
     Disconnected,
 }
 
-internal class SessionException(val failure: ViewerFailure) : IOException()
+internal class SessionException(
+    val failure: ViewerFailure,
+    val replacedBy: DesktopController? = null,
+) : IOException()
 
 /** One reader and one serialized writer. Reads return exactly [size] bytes or fail. */
 internal interface ComputerStream {
@@ -86,6 +89,7 @@ internal data class ComputerWelcome(
     val clipboard: Boolean = false,
     val desktopLink: DesktopLink? = null,
     val displaySwitch: Boolean = false,
+    val desktopHandoff: Boolean = false,
 )
 
 internal interface DesktopLink {
@@ -156,6 +160,8 @@ internal suspend fun ComputerStream.hello(
         welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("clipboard")) == true,
         displaySwitch =
             welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("displaySwitch")) == true,
+        desktopHandoff =
+            welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("desktopHandoff")) == true,
     )
 }
 

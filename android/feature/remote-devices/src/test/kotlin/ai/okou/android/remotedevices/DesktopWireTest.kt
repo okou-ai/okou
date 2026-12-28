@@ -18,6 +18,30 @@ internal class DesktopWireTest {
     private val header = "OKS2".encodeToByteArray() + activeSize + byteArrayOf(1, 0)
 
     @Test
+    fun handoffKeepsTheCoverAndEndsWithoutAcknowledgingAReplacement() = runTest {
+        val stream =
+            WireFixture(
+                "OKS2".encodeToByteArray() +
+                    byteArrayOf(1, 4) +
+                    activeSize +
+                    byteArrayOf(1, 0) +
+                    byteArrayOf(6, 0, 0, 0, 2, 0, 2, 7, 0, 0, 0, 1, 2),
+            )
+        val display =
+            stream.negotiateDesktop(Avc, displaySwitch = true) { owner ->
+                assertEquals(DesktopController.Mac, owner)
+                assertArrayEquals(byteArrayOf(169.toByte(), 5), stream.sent)
+            }
+        assertEquals(DisplaySpec(320, 180, Avc), display)
+        val error = runCatching {
+            stream.readDesktopPacket(true) { error("Unexpected ACK") }
+        }
+            .exceptionOrNull()
+        assertEquals(DesktopController.Phone, (error as? SessionException)?.replacedBy)
+        assertArrayEquals(byteArrayOf(169.toByte(), 5, 1, 0, 0, 0, 0), stream.sent)
+    }
+
+    @Test
     fun screenSharingConsentHasItsOwnDeadlineAfterCodecSelection() = runTest {
         suspend fun negotiate(helloMillis: Long = 0, consentMillis: Long = 0): DisplaySpec {
             val wire = WireFixture(header)
