@@ -13,6 +13,7 @@ export const WEBSITE_EXAMPLE_CATEGORIES = [
   "booking",
   "services",
   "shop",
+  "holiday",
 ] as const;
 
 export type WebsiteExampleCategory =
@@ -59,7 +60,10 @@ export const WEBSITE_EXAMPLE_PURPOSES = {
   "serif-stack": "product",
   "sticker-pop": "product",
   "warm-cards": "product",
-} as const satisfies Record<string, Exclude<WebsiteExampleCategory, "all">>;
+} as const satisfies Record<
+  string,
+  Exclude<WebsiteExampleCategory, "all" | "holiday">
+>;
 
 export function hasWebsiteExampleCopy(
   slug: string,
@@ -79,28 +83,41 @@ export function createWebsiteExampleSignals(
       selection: {
         readonly template: GenerationTemplateRequest;
         readonly attachment: ComposerTemplateAttachment;
-      },
+      } | null,
       prompt: string,
       keepOpen: boolean,
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
-      // Only replace the chip inserted by the previous example, even if the
-      // draft also contains a manually attached template with the same ID.
+      // Only replace or clear the chip inserted by the previous example, even
+      // if the draft also contains a manually attached template with the same ID.
       const previous = get(lastChip$);
       const previousPos = previous
         ? findChildren(editor.state.doc, (node) => {
             return node === previous;
           })[0]?.pos
         : undefined;
-      if (previousPos !== undefined) {
-        editor.commands.setNodeSelection(previousPos);
+      if (selection === null) {
+        if (previousPos !== undefined && previous) {
+          editor
+            .chain()
+            .deleteRange({
+              from: previousPos,
+              to: previousPos + previous.nodeSize,
+            })
+            .run();
+        }
+        set(lastChip$, null);
       } else {
-        editor.commands.focus("end");
+        if (previousPos !== undefined) {
+          editor.commands.setNodeSelection(previousPos);
+        } else {
+          editor.commands.focus("end");
+        }
+        const position = editor.state.selection.from;
+        set(insertTemplate$, selection.template, selection.attachment);
+        set(lastChip$, editor.state.doc.nodeAt(position));
       }
-      const position = editor.state.selection.from;
-      set(insertTemplate$, selection.template, selection.attachment);
-      set(lastChip$, editor.state.doc.nodeAt(position));
       await set(usePrompt$, prompt, keepOpen, signal);
     },
   );

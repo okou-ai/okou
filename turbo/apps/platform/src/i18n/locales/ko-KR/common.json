@@ -2927,6 +2927,7 @@
       "categories": {
         "all": "전체",
         "booking": "예약",
+        "holiday": "홀리데이",
         "product": "제품 사이트",
         "services": "상담",
         "shop": "쇼핑"

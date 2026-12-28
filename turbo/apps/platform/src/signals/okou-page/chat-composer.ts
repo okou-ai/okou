@@ -34,10 +34,22 @@ export interface ComposerImagePreview {
   readonly attachment: ComposerTemplateAttachment;
 }
 
-export type ComposerWebsitePreview = BuiltinWebsiteTemplateItem & {
-  readonly examplePrompt?: string;
+export interface ComposerHolidayWebsitePreview {
+  readonly title: string;
+  readonly previewUrl: string;
+  readonly previewImageUrl: string;
+  readonly examplePrompt: string;
+  readonly referencePrompt: string;
+  readonly iframeAllow?: string;
   readonly fromPage?: boolean;
-};
+}
+
+export type ComposerWebsitePreview =
+  | (BuiltinWebsiteTemplateItem & {
+      readonly examplePrompt?: string;
+      readonly fromPage?: boolean;
+    })
+  | ComposerHolidayWebsitePreview;
 
 function createBasicComposerUiSignals() {
   const internalModelPickerOpen$ = state(false);

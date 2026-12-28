@@ -2987,6 +2987,7 @@
       "categories": {
         "all": "Todos",
         "booking": "Reservas",
+        "holiday": "Fiestas",
         "product": "Sitios de producto",
         "services": "Consultoría",
         "shop": "Compras"

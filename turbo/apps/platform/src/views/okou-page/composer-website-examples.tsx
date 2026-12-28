@@ -3,9 +3,14 @@ import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  buildAllHolidayWebsites,
+  type HolidayWebsiteEntry,
+} from "./holiday-website-catalog.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
   WEBSITE_EXAMPLE_CATEGORIES,
@@ -68,11 +73,13 @@ export function ComposerWebsiteExamples({
     category,
     query,
   );
+  const waitingForCatalog = category !== "holiday" && isLoading;
+  const catalogFailed = category !== "holiday" && catalog === null;
 
   return (
     <section
       aria-label={copy.title}
-      aria-busy={isLoading || undefined}
+      aria-busy={waitingForCatalog || undefined}
       className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
       <TemplateCategoryFilter
@@ -91,7 +98,7 @@ export function ComposerWebsiteExamples({
         >
           <TemplateCategoryBody page={page}>
             <div className="@container">
-              {isLoading ? (
+              {waitingForCatalog ? (
                 <div className={EXAMPLE_GRID}>
                   {templateCardSkeletons({
                     columns: 4,
@@ -99,7 +106,7 @@ export function ComposerWebsiteExamples({
                     ratio: "aspect-video",
                   })}
                 </div>
-              ) : catalog === null ? (
+              ) : catalogFailed ? (
                 <BuiltinTemplateError />
               ) : matches.length === 0 && page ? (
                 <TemplateSearchEmpty message={copy.empty} />
@@ -127,19 +134,17 @@ export function ComposerWebsiteExamples({
                   onViewportMount={bindPreviews}
                   onContentCommit={commitPreviews}
                   contentRevision={matches
-                    .map(({ item }) => {
-                      return item.slug;
+                    .map(({ revisionKey }) => {
+                      return revisionKey;
                     })
                     .join(",")}
                 >
-                  {matches.map(({ item, title, prompt }) => {
+                  {matches.map((match) => {
                     return (
                       <WebsiteExampleCard
                         page={!!page}
-                        key={item.id}
-                        item={item}
-                        title={title}
-                        prompt={prompt}
+                        key={match.key}
+                        match={match}
                         useLabel={copy.use}
                         signals={signals}
                       />
@@ -155,16 +160,34 @@ export function ComposerWebsiteExamples({
   );
 }
 
+type WebsiteExampleMatch =
+  | {
+      readonly kind: "catalog";
+      readonly key: string;
+      readonly revisionKey: string;
+      readonly item: BuiltinWebsiteTemplateItem;
+      readonly title: string;
+      readonly prompt: string;
+    }
+  | {
+      readonly kind: "holiday";
+      readonly key: string;
+      readonly revisionKey: string;
+      readonly site: HolidayWebsiteEntry;
+      readonly referencePrompt: string;
+    };
+
 /**
- * The catalog's websites that have example copy, under the chosen purpose,
- * that answer the search (see `matchesTemplateQuery`) by their example title
- * or their template's title, slug, description, example prompt or purpose.
+ * The catalog's websites that have example copy, plus the curated holiday
+ * websites under the `holiday` category (and `all`), that answer the search
+ * (see `matchesTemplateQuery`) by title, slug, description, example prompt or
+ * category label.
  */
 function useWebsiteExampleMatches(
   websites: readonly BuiltinWebsiteTemplateItem[],
   category: WebsiteExampleCategory,
   query: string,
-) {
+): readonly WebsiteExampleMatch[] {
   const { t } = useTranslation();
   const copy = t(
     ($) => {
@@ -172,25 +195,81 @@ function useWebsiteExampleMatches(
     },
     { returnObjects: true },
   );
-  return websites.flatMap((item) => {
-    if (!hasWebsiteExampleCopy(item.slug)) {
-      return [];
-    }
-    const example = copy.items[item.slug];
-    const purpose = WEBSITE_EXAMPLE_PURPOSES[item.slug];
-    if (category !== "all" && category !== purpose) {
-      return [];
-    }
-    return matchesTemplateQuery(query, example.title, [
-      item.title,
-      item.slug,
-      item.description,
-      example.prompt,
-      copy.categories[purpose],
-    ])
-      ? [{ item, title: example.title, prompt: example.prompt }]
-      : [];
-  });
+  const holidayCopy = t(
+    ($) => {
+      return $.chat.holidayTemplates;
+    },
+    { returnObjects: true },
+  );
+  const catalogMatches: WebsiteExampleMatch[] =
+    category === "holiday"
+      ? []
+      : websites.flatMap((item) => {
+          if (!hasWebsiteExampleCopy(item.slug)) {
+            return [];
+          }
+          const example = copy.items[item.slug];
+          const purpose = WEBSITE_EXAMPLE_PURPOSES[item.slug];
+          if (category !== "all" && category !== purpose) {
+            return [];
+          }
+          return matchesTemplateQuery(query, example.title, [
+            item.title,
+            item.slug,
+            item.description,
+            example.prompt,
+            copy.categories[purpose],
+          ])
+            ? [
+                {
+                  kind: "catalog" as const,
+                  key: item.id,
+                  revisionKey: item.slug,
+                  item,
+                  title: example.title,
+                  prompt: example.prompt,
+                },
+              ]
+            : [];
+        });
+  const holidayMatches: WebsiteExampleMatch[] =
+    category !== "all" && category !== "holiday"
+      ? []
+      : buildAllHolidayWebsites(holidayCopy).flatMap((site) => {
+          const seasonLabels = site.seasons.map((season) => {
+            return holidayCopy[season];
+          });
+          if (
+            !matchesTemplateQuery(query, site.title, [
+              site.slug,
+              site.description,
+              site.sample,
+              copy.categories.holiday,
+              ...seasonLabels,
+            ])
+          ) {
+            return [];
+          }
+          const reference = t(
+            ($) => {
+              return $.chat.holidayTemplates.reference;
+            },
+            {
+              title: site.title,
+              url: site.previewUrl,
+            },
+          );
+          return [
+            {
+              kind: "holiday" as const,
+              key: `holiday-website:${site.slug}`,
+              revisionKey: `holiday-${site.slug}`,
+              site,
+              referencePrompt: `${reference} ${site.sample}`,
+            },
+          ];
+        });
+  return [...catalogMatches, ...holidayMatches];
 }
 
 function WebsiteExampleSearch({
@@ -223,16 +302,12 @@ function WebsiteExampleSearch({
 }
 
 function WebsiteExampleCard({
-  item,
-  title,
-  prompt,
+  match,
   useLabel,
   page,
   signals,
 }: {
-  readonly item: BuiltinWebsiteTemplateItem;
-  readonly title: string;
-  readonly prompt: string;
+  readonly match: WebsiteExampleMatch;
   readonly useLabel: string;
   readonly page: boolean;
   readonly signals: ComposerSignals;
@@ -240,6 +315,59 @@ function WebsiteExampleCard({
   const preview = useSet(signals.template.previewRecommendation$);
   const choose = useSet(signals.taskChips.websiteExamples.choose$);
   const lifetime = useViewSignal();
+  if (match.kind === "holiday") {
+    const { site, referencePrompt } = match;
+    const coverUrl = r2ImageTransformUrl(site.previewImageUrl, {
+      width: 416,
+      height: 234,
+    });
+    return (
+      <TemplateSuggestionCard
+        page={page}
+        previewTitle={site.title}
+        onPreview={() => {
+          preview({
+            type: "website",
+            item: {
+              title: site.title,
+              previewUrl: site.previewUrl,
+              previewImageUrl: site.previewImageUrl,
+              examplePrompt: site.sample,
+              referencePrompt,
+              ...(site.iframeAllow === undefined
+                ? {}
+                : { iframeAllow: site.iframeAllow }),
+              fromPage: page,
+            },
+          });
+        }}
+        title={site.title}
+        label={site.title}
+        description={site.sample}
+        ratio="aspect-video"
+        onSelect={() => {
+          detach(
+            choose(null, referencePrompt, page, lifetime),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        <TemplateCoverImage
+          coverUrl={coverUrl}
+          previewVideoUrl={site.previewVideoUrl}
+        />
+        {!page && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex [@media(hover:hover)]:group-hover/tile:inline-flex"
+          >
+            {useLabel} <ArrowUpRight size={13} />
+          </span>
+        )}
+      </TemplateSuggestionCard>
+    );
+  }
+  const { item, title, prompt } = match;
   const selection = websitePreview(item);
   return (
     <TemplateSuggestionCard

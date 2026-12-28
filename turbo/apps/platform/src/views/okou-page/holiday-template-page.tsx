@@ -8,112 +8,22 @@ import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { holidayRideRef$ } from "../../signals/okou-page/holiday-ride.ts";
-import {
-  newYearAsset,
-  newYearCards,
-  newYearSites,
-  newYearWebsiteOrder,
-} from "./new-year-templates.ts";
+import { newYearAsset, newYearCards } from "./new-year-templates.ts";
 import {
   HolidayCards,
   holidayAsset,
   christmasCards,
 } from "./holiday-cards.tsx";
+import {
+  buildChristmasWebsites,
+  buildNewYearWebsites,
+} from "./holiday-website-catalog.ts";
 import { HolidayWebsites } from "./holiday-websites.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TemplateSearchEmpty } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
-
-const gesturePermissions = "camera 'src'; fullscreen 'src'";
-const studioSites = [
-  { slug: "tree", iframeAllow: gesturePermissions },
-  { slug: "train" },
-  { slug: "fireworks", iframeAllow: gesturePermissions },
-  { slug: "booth", iframeAllow: "camera 'src'" },
-  { slug: "tinsel" },
-  { slug: "together", iframeAllow: "clipboard-write 'src'" },
-] as const;
-
-// Each WebP is the first decoded frame of the same clip. Playground calls
-// Snow Together "snow" and features a different game in place of Tinsel Mirrors.
-function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
-  if (slug === "tinsel") {
-    const base = platformStaticAssetUrl(
-      "views/okou-page/assets/christmas-tinsel-mirrors-cc79cc769dcb",
-    );
-    return {
-      previewUrl: `${base}/index.html`,
-      previewImageUrl: `${base}/tinsel.webp`,
-      previewVideoUrl: `${base}/tinsel.mp4`,
-    };
-  }
-  const previewUrl = holidayAsset(`${slug}/index.html`);
-  const name = slug === "together" ? "snow" : slug;
-  const base = new URL(
-    `/web/assets/christmas/playground-373236ac6646/${name}`,
-    previewUrl,
-  ).href;
-  return {
-    previewUrl,
-    previewImageUrl: `${base}.webp`,
-    previewVideoUrl: `${base}.mp4`,
-  };
-}
-
-function buildNewYearWebsites(copy: {
-  readonly newYearSites: Record<
-    (typeof newYearSites)[number]["id"],
-    {
-      readonly title: string;
-      readonly description: string;
-      readonly sample: string;
-    }
-  >;
-  readonly fireworks: {
-    readonly title: string;
-    readonly description: string;
-    readonly sample: string;
-  };
-  readonly train: {
-    readonly title: string;
-    readonly description: string;
-    readonly sample: string;
-  };
-  readonly together: {
-    readonly title: string;
-    readonly description: string;
-    readonly sample: string;
-  };
-}) {
-  return newYearWebsiteOrder.flatMap((id) => {
-    const newSite = newYearSites.find((site) => {
-      return site.id === id;
-    });
-    if (newSite) {
-      return [{ ...newSite, ...copy.newYearSites[newSite.id] }];
-    }
-    const reused = studioSites.find((site) => {
-      return site.slug === id;
-    });
-    if (
-      !reused ||
-      (id !== "fireworks" && id !== "train" && id !== "together")
-    ) {
-      return [];
-    }
-    return [
-      {
-        ...reused,
-        slug: `new-year-${reused.slug}`,
-        ...copy[id],
-        ...studioPreview(reused.slug),
-        item: undefined,
-      },
-    ];
-  });
-}
 
 type HolidayMode = "christmas" | "newYear" | "both";
 
@@ -402,14 +312,7 @@ export function HolidayTemplatePage({
     newYear
       ? buildNewYearWebsites(copy)
       : [
-          ...studioSites.map((site) => {
-            return {
-              ...site,
-              ...copy[site.slug],
-              ...studioPreview(site.slug),
-              item: undefined,
-            };
-          }),
+          ...buildChristmasWebsites(copy),
           ...(catalog?.websites ?? [])
             .filter((site) => {
               return site.slug.startsWith("holiday-");
