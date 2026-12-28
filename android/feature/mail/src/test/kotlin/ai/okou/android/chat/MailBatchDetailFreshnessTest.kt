@@ -35,7 +35,12 @@ class MailBatchDetailFreshnessTest {
         verifyRetryAfterBack(disconnected)
     }
 
-    private fun verifyRetryAfterBack(latest: MailDraft) = mailTest {
+    private fun verifyRetryAfterBack(latest: MailDraft) {
+        verifyRetryAfterBack(latest, null)
+        for (action in MailDraftModel.Write.entries) verifyRetryAfterBack(latest, action)
+    }
+
+    private fun verifyRetryAfterBack(latest: MailDraft, action: MailDraftModel.Write?) = mailTest {
         val original = fixture[firstMailId]
         // The single card keeps the manual retry alive after leaving the batch detail.
         fixture.readFailure = httpError(409, "GMAIL_DRAFT_READ_TIMEOUT")
@@ -48,12 +53,18 @@ class MailBatchDetailFreshnessTest {
         withHeldRead({ model.retryTimedOutDraft(firstMailId) }) {
             model.selectBatchDraft(mailBatchId, null)
             deactivate(firstMailId)
-            assertNextConfirmation(original, SummaryArrival.AfterBack)
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            val displayed = batchDrafts().selectedBatchDrafts(review().selectedIds) { row(it) }
+            assertEquals(listOf(firstMailId to original.toReviewDraft()), displayed)
+            if (action != null) model.openBatchConfirmation(mailBatchId, action, displayed)
+            val previous = review().dialog
+            assertEquals(action, previous?.action)
 
-            // A sibling change refreshes the header and dismisses the old confirmation.
+            // The new header must supersede the retry whether or not it closes a dialog.
             fixture[firstMailId] = latest
             step { fixture.emitDraftChange(secondMailId) }
             assertNull(review().dialog)
+            if (previous != null) step { model.confirmBatch(mailBatchId, previous) }
             assertEquals(latest.toReviewDraft(), row().summary)
             assertTrue(firstMailId in model.retrying.value)
         }
@@ -61,6 +72,8 @@ class MailBatchDetailFreshnessTest {
         assertEquals(latest, entryOf(firstMailId).draft)
         assertFalse(firstMailId in model.retrying.value)
         assertTrue(row(secondMailId).canSend)
+        assertTrue(fixture.batchSends.isEmpty())
+        assertTrue(fixture.deletes.isEmpty())
         assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
     }
 

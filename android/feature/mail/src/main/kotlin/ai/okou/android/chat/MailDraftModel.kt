@@ -656,7 +656,7 @@ class MailDraftModel(
                 refresh(id)
             } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
                 // The first detail response will tell us which provider owns this draft.
-                draftReads[id]?.changedConnectorSlugs?.addAll(changes.mailConnectorSlugs)
+                draftReads[id]?.observeConnectorChanges(changes.mailConnectorSlugs)
             }
         }
     }
@@ -1812,7 +1812,6 @@ class MailDraftModel(
             } else {
                 incoming
             }
-        draftReads[memberId]?.observeBatchStatus(member?.status, summary.status)
         // A cancelled preflight still holds its reservation. Keep the row busy, but let a
         // fresh stream update it on resume. Only a submitted write needs its result protected.
         val dispatched = existing?.busy == true && hasDispatchedWrite(memberId)
@@ -1828,14 +1827,17 @@ class MailDraftModel(
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
                 gmailReview = summary.gmailReview,
             )
+        val recheck = !resolved && !dispatched && decision == ReviewDecision.RecheckDetail
+        // Record the overlap before dismissing a confirmation can change how we publish the row.
+        draftReads[memberId]?.observeBatchStatus(
+            member?.status,
+            summary.status,
+            acceptedHeaderBatchId = batchId.takeUnless { dispatched || recheck },
+        )
         val retired = retireApproval(memberId, summary)
-        if (!resolved && !dispatched && decision == ReviewDecision.RecheckDetail) {
+        if (recheck) {
             recheckBatchDetail(batchId, memberId, summary.status)
             return
-        }
-        // Dismissing a confirmation can leave a timed-out draft's manual retry in flight.
-        if (!dispatched && summary.status == MailDraftStatus.DRAFT) {
-            draftReads[memberId]?.batchesWithDraftHeaders?.add(batchId)
         }
         if (resolved || retired && !hasDispatchedWrite(memberId)) {
             publishReview(memberId, summary, resolvedWrite = resolved, sourceBatchId = batchId)
@@ -2105,8 +2107,8 @@ class MailDraftModel(
     }
 
     private inner class DraftRead(private val id: String) {
-        val changedConnectorSlugs = mutableSetOf<String>()
-        val batchesWithDraftHeaders = mutableSetOf<String>()
+        private val changedConnectorSlugs = mutableSetOf<String>()
+        private val batchesWithDraftHeaders = mutableSetOf<String>()
         private val batchStatuses = EnumSet.noneOf(MailDraftStatus::class.java)
         private var approvalWaiter: CompletableDeferred<Unit>? = null
         val request =
@@ -2143,7 +2145,18 @@ class MailDraftModel(
             waiter.await()
         }
 
-        fun observeBatchStatus(previous: MailDraftStatus?, status: MailDraftStatus) {
+        fun observeConnectorChanges(slugs: Set<String>) {
+            changedConnectorSlugs.addAll(slugs)
+        }
+
+        fun observeBatchStatus(
+            previous: MailDraftStatus?,
+            status: MailDraftStatus,
+            acceptedHeaderBatchId: String? = null,
+        ) {
+            if (status == MailDraftStatus.DRAFT && acceptedHeaderBatchId != null) {
+                batchesWithDraftHeaders.add(acceptedHeaderBatchId)
+            }
             // Only a transition back from send progress is evidence of a rollback.
             // An unchanged DRAFT header must not hide a send discovered by this GET.
             if (status != MailDraftStatus.DRAFT || previous?.isInFlight == true) {
