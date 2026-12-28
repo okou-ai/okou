@@ -72,10 +72,10 @@ PLUMBING_PATTERNS = (
     (
         "raw API/wire JSON field",
         re.compile(
-            r"`(?:"
+            r"\b(?:"
             r"updatedAt|createdAt|deletedAt|threadId|eventId|clientEventId"
             r"|connectionId|accountIds|mailDraftId|batchId"
-            r")`"
+            r")\b"
         ),
     ),
     (
@@ -356,7 +356,12 @@ def violations(repo_root: Path) -> list[str]:
         text = doc.read_text(encoding="utf-8")
         # Strip real Markdown link destinations (including wrapped links) before plumbing scans.
         prose_text = _strip_link_destinations(_mask_fences(text))
-        is_feature_or_platform = len(rel.parts) >= 3 and rel.parts[2] in ("features", "platform")
+        # developer-options.md legitimately owns the iOS Settings -> Developer entry for the Design System Catalog.
+        check_debug_catalog = (
+            len(rel.parts) >= 3
+            and rel.parts[2] in ("features", "platform")
+            and rel.parts[2:] != ("features", "developer-options.md")
+        )
         for lineno, prose in enumerate(prose_text.splitlines(), 1):
             heading_match = HEADING_RE.match(prose)
             if heading_match:
@@ -371,7 +376,7 @@ def violations(repo_root: Path) -> list[str]:
                     errors.append(
                         f"{rel}:{lineno}: disallowed {kind} `{match.group(0)}` in design spec"
                     )
-            if is_feature_or_platform:
+            if check_debug_catalog:
                 for kind, pattern in CATALOG_ONLY_PATTERNS:
                     for match in pattern.finditer(prose):
                         errors.append(

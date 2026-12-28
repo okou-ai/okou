@@ -116,7 +116,7 @@ three cross-app rules rather than an ad-hoc button on every screen:
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` attempts total) and
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
   foreground attempt if `Retry-After` exceeds `60s`). Failed read surfaces
-  currently offer a quiet `Try again` or `Retry` action on empty/error screens,
+  offer a quiet `Try again` or `Retry` action on empty/error screens,
   inline load-error rows, and sync-failure feedback, and `Check status` on
   unconfirmed or unavailable interactive cards.
 
@@ -132,7 +132,7 @@ three cross-app rules rather than an ad-hoc button on every screen:
 
 ### Full-screen media skeletons
 
-Currently implemented on Android. The [image](../features/media-viewers.md#image-viewer),
+On Android, the [image](../features/media-viewers.md#image-viewer),
 [video](../features/media-viewers.md#video-and-audio-playback),
 [PDF](../features/media-viewers.md#pdf-viewer), and
 [presentation](../features/media-viewers.md#presentation-viewer)

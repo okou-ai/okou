@@ -438,6 +438,7 @@ class DesignDocsAuditTest(unittest.TestCase):
                     "# Mobile design\n\n"
                     "Debug Catalogs live in `docs/`.\n"
                     "- [Shared](shared/components.md)\n"
+                    "- [Developer options](features/developer-options.md)\n"
                     "- [Feature](features/f.md)\n"
                     "- [Android](platform/android/u.md)\n"
                 ),
@@ -445,9 +446,13 @@ class DesignDocsAuditTest(unittest.TestCase):
                     "# Components\n\n"
                     "For the Debug Catalog, see the platform engineering guide.\n"
                 ),
+                "mobile/design/features/developer-options.md": (
+                    "# Developer options\n\n"
+                    "Pushes the live interactive Design System Catalog inside Settings.\n"
+                ),
                 "mobile/design/features/f.md": (
                     "# Feature\n\n"
-                    "Compare `updatedAt` and `threadId` before checking that neither sends a PUT.\n"
+                    "Compare `updatedAt` and threadId before checking that neither sends a PUT.\n"
                     "Avoid `POST` and HTTP GET or PATCH requests.\n"
                     "Compare examples in the Chat catalog and Debug Catalog.\n"
                     "Ordinary prose words like put, patch, get, delete, and `.patch` stay allowed.\n"
@@ -461,8 +466,8 @@ class DesignDocsAuditTest(unittest.TestCase):
         errors = audit.violations(root)
         joined = "\n".join(errors)
         for forbidden in (
-            "raw API/wire JSON field ``updatedAt``",
-            "raw API/wire JSON field ``threadId``",
+            "raw API/wire JSON field `updatedAt`",
+            "raw API/wire JSON field `threadId`",
             "raw HTTP protocol verb `PUT`",
             "raw HTTP protocol verb ``POST``",
             "raw HTTP protocol verb `HTTP GET`",
@@ -475,6 +480,7 @@ class DesignDocsAuditTest(unittest.TestCase):
             self.assertIn(forbidden, joined)
         self.assertNotIn("mobile/design/README.md", joined)
         self.assertNotIn("mobile/design/shared/components.md", joined)
+        self.assertNotIn("mobile/design/features/developer-options.md", joined)
         self.assertNotIn("Ordinary prose words", joined)
         self.assertEqual(10, len(errors), errors)
 

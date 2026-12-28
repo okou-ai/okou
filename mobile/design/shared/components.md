@@ -276,16 +276,15 @@ Platform surface treatments:
     fills deepen over `150ms`. Compact buttons (`44`–`48` tall, one line) fit
     two side-by-side actions cleanly on cards and sheets; full-height (`52`)
     buttons serve a screen's main full-width action.
-- **Directory cards, headers & segment controls:** Directory entries render as
-  cards with a `44`-unit logo tile (`64` on detail views, `27%` corner radius),
-  title and description, and a `32`-unit trailing control showing `+` while not
-  added and the `16`-unit disclosure chevron once added. Directory pages with a
-  creation or setup entry keep a fixed `>= 48`-tall header action row (trailing
-  `New`, `Connect`, or `Import` text action aligned to the `16` outer edge)
-  reachable across loading, empty, and error states and hidden only on zero
-  search matches. Page-level list switches (such as `Connected` / `Discover` or
-  `Discover` / `Custom`) use a `48`-unit full-width capsule segment control with
-  equal segments and a `2`-unit inset selected pill in `segment-selected`.
+- **Directory cards, headers & segment controls:** Directory entries use the
+  [Catalog cards](#catalog-cards) geometry below (`64`-unit logo tile on detail
+  views). Directory pages with a creation or setup entry keep a fixed
+  `>= 48`-tall header action row (trailing `New`, `Connect`, or `Import` text
+  action aligned to the `16` outer edge) reachable across loading, empty, and
+  error states and hidden only on zero search matches. Page-level list switches
+  (such as `Connected` / `Discover` or `Discover` / `Custom`) use a `48`-unit
+  full-width capsule segment control with equal segments and a `2`-unit inset
+  selected pill in `segment-selected`.
 - **Status indicators & copyable code snippets:** Status badges pair a small
   status indicator with text (color never acts alone). Inline read-only
   commands or URLs (such as OAuth callback URLs or CLI install commands) render
