@@ -36,6 +36,7 @@ import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,6 +46,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -2033,7 +2035,7 @@ internal class ChatComposerOwner(
         for (op in operations.values.toList()) {
             val pending = mutable.value.journal?.entries?.get(op.key)?.pending ?: continue
             if (
-                (pending.started == null && pending.firstInput == null) ||
+                !pending.resumesWithConnection ||
                     pending.threadId != threadId ||
                     pending.eventId !in evidence.persistedIds ||
                     !current(op)
@@ -2068,8 +2070,7 @@ internal class ChatComposerOwner(
         mutable.value.journal?.entries?.forEach { (key, entry) ->
             if (key in operations) return@forEach
             val pending = entry.pending ?: return@forEach
-            if (pending.started != null || pending.firstInput != null)
-                begin(connection, key)?.let(::dispatch)
+            if (pending.resumesWithConnection) begin(connection, key)?.let(::dispatch)
         }
     }
 
@@ -2093,7 +2094,7 @@ internal class ChatComposerOwner(
         val entry = checkNotNull(journal.entries[key])
         check(entry.pending?.eventId == pending.eventId)
         val next = entry.copy(pending = pending)
-        if (pending.started == null && pending.firstInput == null) put(key, next)
+        if (!pending.resumesWithConnection) put(key, next)
         else {
             mutable.value =
                 state.copy(journal = journal.copy(entries = journal.entries + (key to next)))
@@ -2106,6 +2107,11 @@ internal class ChatComposerOwner(
                 try {
                     val entry = checkNotNull(mutable.value.journal?.entries?.get(op.key))
                     val pending = checkNotNull(entry.pending)
+                    // A replacement job inherits the remaining server delay.
+                    pending.retryAt?.let {
+                        delay(-it.elapsedNow())
+                        requireCurrent(op)
+                    }
                     if (op.key.startsWith(SuggestionDraftPrefix))
                         deliverSuggestion(op, pending, custom = entry.suggestionOption == "custom")
                     else if (pending.firstInput != null) deliverFirstInput(op)
@@ -2143,12 +2149,15 @@ internal class ChatComposerOwner(
             // A newly attached connection can resume an already dispatched input.
             if (pending.stage != TextStage.Prepared) awaitDeliveryForeground(op)
             val retry = attempt(pending) ?: return
+            val afterSeconds = retry.afterSeconds
+            if (afterSeconds != null && afterSeconds > 0 && pending.resumesWithConnection) {
+                // The attempt may have advanced the stage or restricted the input to readback.
+                val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+                val deadline = store.sendClock.markNow() + afterSeconds.seconds
+                updatePending(op.key, latest.copy(retryAt = deadline))
+            }
             retryIndex =
-                awaitContinuousForegroundRetry(
-                    retryIndex,
-                    retry.afterSeconds,
-                    op.connection.foreground,
-                )
+                awaitContinuousForegroundRetry(retryIndex, afterSeconds, op.connection.foreground)
         }
     }
 
@@ -2432,16 +2441,18 @@ internal class ChatComposerOwner(
     ): PendingText {
         val create = pending.create ?: return pending
         if (pending.stage !in setOf(TextStage.Prepared, TextStage.Creating)) return pending
-        val creating =
-            if (pending.stage == TextStage.Creating) pending
-            else stage(op, pending, TextStage.Creating)
+        val retrying = pending.stage == TextStage.Creating
+        val creating = if (retrying) pending else stage(op, pending, TextStage.Creating)
         durable(op, creating)
-        if (pending.stage == TextStage.Creating) awaitDeliveryForeground(op)
+        if (retrying) awaitDeliveryForeground(op)
         val created = createThread(create)
         requireCurrent(op)
         if (created.id != pending.threadId || created.projectId != create.projectId)
             throw ApiFailure.IncompatibleResponse()
-        return stage(op, creating, TextStage.Created)
+        val prepared = stage(op, creating, TextStage.Created)
+        // Keep the confirmed chat without recording a message dispatch while paused.
+        if (retrying) awaitDeliveryForeground(op)
+        return prepared
     }
 
     private suspend fun readInput(

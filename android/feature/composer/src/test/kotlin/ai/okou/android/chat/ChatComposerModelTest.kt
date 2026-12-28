@@ -27,6 +27,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -344,7 +345,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
 
     protected fun check(
         blockedDisk: Boolean = false,
-        sendClock: TestTimeSource = TestTimeSource(),
+        sendClock: TimeSource? = null,
         storageDispatcher: (CoroutineDispatcher) -> CoroutineDispatcher = { it },
         wallMillis: () -> Long = System::currentTimeMillis,
         authorized: () -> Boolean = { true },
@@ -365,7 +366,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                     ApplicationProvider.getApplicationContext(),
                     if (blockedDisk) temporary.newFile() else temporary.newFolder(),
                     storageDispatcher(dispatcher),
-                    sendClock,
+                    sendClock ?: testScheduler.timeSource,
                     wallMillis,
                 )
             val owners = mutableListOf<ViewModelStore>()
@@ -408,7 +409,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
 
     protected fun checkOpened(
         target: ComposerTarget = existing,
-        sendClock: TestTimeSource = TestTimeSource(),
+        sendClock: TimeSource? = null,
         action: suspend TestScope.(Service, ComposerJournalStore, ChatComposerModel) -> Unit,
     ) =
         check(sendClock = sendClock) { service, store, create ->
@@ -1729,6 +1730,28 @@ internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
 
 internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture() {
     @Test
+    fun replacingTheConnectionWhilePausedKeepsTheFirstInputServerDeadline() =
+        check { service, _, create ->
+            val original = openModel(create, homeTarget)
+            service.firstWrite = { throw httpError(503, retryAfter = 9) }
+            editAndSend(original, homeTarget, "Original")
+            val request = service.firstInputs.single()
+            advanceAndRun(1_000)
+            runStep { foreground.value = false }
+            val replacement = openModel(create, homeTarget, replace = true)
+            service.firstWrite = { AcceptedInput(it.clientThreadId) }
+            advanceAndRun(4_000)
+            runStep { foreground.value = true }
+            advanceAndRun(3_999)
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(request), service.firstInputs)
+            advanceAndRun(1)
+            assertEquals(listOf(request.eventKey), service.observations)
+            assertEquals(listOf(request, request), service.firstInputs)
+            assertEquals(request.clientThreadId, replacement.entry(homeTarget).createdThreadId)
+        }
+
+    @Test
     fun existingChatWaitsForForegroundAndAcceptsAnInFlightReplayInBackground() =
         checkOpened { service, _, model ->
             val receipt = service.gate()
@@ -1778,7 +1801,7 @@ internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture
 
     @Test
     fun presetWaitsForForegroundBetweenRetriedChatCreationAndSending() =
-        check(wallMillis = { 10_000L }) { service, _, createModel ->
+        check(wallMillis = { 10_000L }) { service, store, createModel ->
             val model = createModel(false, identity)
             val create = service.create
             val created = service.gate()
@@ -1795,6 +1818,9 @@ internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture
             runStep { foreground.value = false }
             runStep { created.complete(Unit) }
             assertTrue(service.requests.isEmpty())
+            val saved = checkNotNull(store.journal().entries[cardTarget.key]?.pending)
+            assertEquals(TextStage.Created, saved.stage)
+            assertNull(saved.directionDispatchAtMillis)
             runStep { foreground.value = true }
             assertEquals(original.clientThreadId, service.requests.single().threadId)
             assertEquals(Disposition.Accepted, result.await()?.disposition)
