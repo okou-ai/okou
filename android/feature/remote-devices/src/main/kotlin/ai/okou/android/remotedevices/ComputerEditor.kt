@@ -35,6 +35,8 @@ internal sealed class ComputerEditor(val deviceId: String) {
     }
 
     class Sharing(deviceId: String, val currentUserId: String? = null) : ComputerEditor(deviceId) {
+        // Only an outstanding request needs its draft preserved until the response arrives.
+        var writeInFlight = false
         var draft by mutableStateOf<SharingDraft?>(null)
             private set
 

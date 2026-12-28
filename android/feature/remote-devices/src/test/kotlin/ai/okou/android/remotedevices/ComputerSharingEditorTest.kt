@@ -318,6 +318,49 @@ internal class ComputerSharingEditorTest : ComputerSharingFixture() {
     }
 
     @Test
+    fun matchingAudienceDuringReverificationRetiresTheEditBeforeItCanReopenSharing() =
+        runHarness { h ->
+            val device = ownedDevice()
+            val session = openSharing(h, device)
+            session.select(SharingAudienceMode.Organization)
+            val prompt = CompletableDeferred<Unit>()
+            h.service.reverifyHandler = { prompt.await() }
+            runStep { session.save() }
+            assertEquals(1, h.service.reverifyCalls)
+
+            remoteUpdate(h, device, Organization)
+            remoteUpdate(h, device, Private)
+            runStep { prompt.complete(Unit) }
+
+            assertTrue(h.service.sharingCalls.isEmpty())
+            assertEquals(Cancelled, session.editor.result)
+            session.assertMode(SharingAudienceMode.Private, canSave = false)
+            assertTrue(h.ui.pendingSharingDeviceIds.isEmpty())
+        }
+
+    @Test
+    fun matchingAudienceDuringBackoffStopsTheRetryEvenIfTheOriginalAudienceReturns() =
+        runHarness { h ->
+            val device = ownedDevice()
+            val session = openSharing(h, device)
+            session.select(SharingAudienceMode.Organization)
+            h.service.setSharingHandler = { _, _ -> throw httpError(429, retryAfter = 9) }
+            runStep { session.save() }
+            assertEquals(listOf(device.id to Organization), h.service.sharingCalls)
+
+            remoteUpdate(h, device, Organization)
+            remoteUpdate(h, device, Private)
+            h.service.setSharingHandler = { _, _ -> }
+            advanceTimeBy(9_000)
+            runCurrent()
+
+            assertEquals(listOf(device.id to Organization), h.service.sharingCalls)
+            assertEquals(Cancelled, session.editor.result)
+            session.assertMode(SharingAudienceMode.Private, canSave = false)
+            assertTrue(h.ui.pendingSharingDeviceIds.isEmpty())
+        }
+
+    @Test
     fun losingSharingAccessDuringReverificationCancelsTheWrite() = runHarness { h ->
         val device = ownedDevice()
         val session = openSharing(h, device)
