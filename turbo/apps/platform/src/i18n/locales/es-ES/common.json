@@ -1598,7 +1598,7 @@
     "capabilityHome": {
       "back": "Todas las funciones",
       "build": {
-        "description": "Elige una carpeta local y pídele a Okou que corrija un error o añada una función.",
+        "description": "Elige una carpeta local y empieza a programar con Okou.",
         "title": "Desarrollar"
       },
       "capabilities": "¿Qué puede hacer Okou?",

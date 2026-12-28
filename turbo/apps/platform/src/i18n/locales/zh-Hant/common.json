@@ -1579,7 +1579,7 @@
     "capabilityHome": {
       "back": "返回所有功能",
       "build": {
-        "description": "選取電腦上的專案資料夾，讓 Okou 幫你修正錯誤或加入新功能。",
+        "description": "選取電腦上的專案資料夾，和 Okou 一起寫程式。",
         "title": "開發"
       },
       "capabilities": "Okou 能做什麼",

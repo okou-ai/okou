@@ -1584,7 +1584,7 @@
     "capabilityHome": {
       "back": "All capabilities",
       "build": {
-        "description": "Choose a folder on your computer, then ask Okou to fix a bug or add a feature.",
+        "description": "Choose a folder on your computer, then start coding with Okou.",
         "title": "Build"
       },
       "capabilities": "Explore Okou capabilities",

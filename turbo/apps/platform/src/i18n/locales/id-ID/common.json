@@ -1579,7 +1579,7 @@
     "capabilityHome": {
       "back": "Semua kemampuan",
       "build": {
-        "description": "Pilih folder di komputer Anda, lalu minta Okou memperbaiki bug atau menambahkan fitur.",
+        "description": "Pilih folder di komputer Anda, lalu mulai menulis kode bersama Okou.",
         "title": "Kembangkan"
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",
