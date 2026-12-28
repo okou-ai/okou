@@ -1,33 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactChatSourceRequest
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConversationFindTarget
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.HistoryMessage
 import ai.okou.android.chat.ProjectMoveFocus
-import ai.okou.android.chat.ProvisionalChat
-import ai.okou.android.chat.SearchMessageAnchor
-import ai.okou.android.chat.SearchMessageHit
-import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
-import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.startFork
-import ai.okou.android.chat.triggerFocusMessage
-import ai.okou.android.remotedevices.activeCloudChatRowKey
-import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.ConversationLinkReturn
-import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -38,10 +20,7 @@ import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.inlineArtifactPageKey
 import androidx.compose.runtime.Stable
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Stable
 internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
@@ -97,14 +76,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun retainWorkflowPage(id: String): Boolean =
         state.workflowRoute.id == id || state.workflowChatReturns.any { it.route.id == id }
 
-    fun retainInlineArtifactPage(stateKey: String): Boolean =
-        state.navigation.inlineArtifactPageKey() == stateKey ||
-            state.linkReturns.any { it.navigation.inlineArtifactPageKey() == stateKey }
-
-    fun retainResourcesPage(threadId: String): Boolean =
-        state.navigation.chatResourcesId == threadId ||
-            state.linkReturns.any { it.navigation.chatResourcesId == threadId }
-
     fun removeSavedWorkflowDetail(id: String?) {
         if (id != null && state.workflowChatReturns.none { it.route.id == id }) {
             chrome.workflowPageState.removeState("workflow:$id")
@@ -121,68 +92,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun retireLinkPages(links: List<ConversationLinkReturn>) {
-        val keys =
-            collectRetiredLinkPageKeys(
-                retired = links,
-                currentNavigation = state.navigation,
-                remainingReturns = state.linkReturns,
-            )
-        for (id in keys.resourcesThreadIds) {
-            chrome.resourcesPageState.removeState(resourcesPageKey(id))
-        }
-        for (key in keys.inlineArtifactKeys) {
-            chrome.inlineArtifactPageState.removeState(key)
-        }
-    }
-
-    fun clearConversationLinks() {
-        state.recoveryNewChatOrigin = null
-        chrome.conversationNavigationErrors.clear()
-        chrome.chatDocumentReturn.clearPending()
-        if (state.linkReturns.isNotEmpty()) {
-            val retired = state.linkReturns
-            state.linkReturns = emptyList()
-            state.linkDepth = 0
-            state.linkGeneration++
-            retireLinkPages(retired)
-        }
-        state.linkPosition = null
-        chrome.linkFocusKey = null
-    }
-
-    fun openChatArtifact(link: String, focusKey: String?, visit: ArtifactPreviewVisit? = null) {
-        platform.cancelNotificationRouting()
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        chrome.chatDocumentReturn.clearPending()
-        models.chatArtifacts?.showArtifactVisit(visit)
-        state.navigation =
-            state.navigation.copy(chatArtifactLink = link, chatArtifactFocusKey = focusKey)
-    }
-
-    fun clearChatArtifactFocus() {
-        state.navigation =
-            state.navigation.copy(chatArtifactLink = null, chatArtifactFocusKey = null)
-    }
-
-    fun clearConversationReturnFocus() {
-        chrome.restoreModelAccountsFailureId = null
-        chrome.restoreConversationActionsThreadId = null
-    }
-
-    fun closeFind(returnToActions: Boolean = false) {
-        val find = state.findVisit ?: return
-        if (find.inputFocused) {
-            platform.focus.clearFocus()
-            platform.keyboard?.hide()
-        }
-        if (returnToActions && find.restoreActionsFocus) {
-            chrome.restoreConversationActionsThreadId = find.threadId.takeIf { it.isNotEmpty() }
-        }
-        state.findHost.visit = null
-    }
-
     fun clearWorkflowDraftReturn(draftReturn: WorkflowDraftAction?) {
         val route = state.workflowRoute
         if (
@@ -196,53 +105,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun cancelWorkflowDraftHandoff() {
         clearWorkflowDraftReturn(models.workflows?.cancelDraftHandoff()?.draftReturn)
-    }
-
-    fun closeResources(
-        returnToActions: Boolean = false,
-        returnToCard: Boolean = false,
-        preservePage: Boolean = false,
-    ) {
-        models.composer?.closeDraftPreview(restoreFocus = false)
-        val nav = state.navigation
-        if (nav.chatArtifactLink != null) {
-            val pageKey = nav.inlineArtifactPageKey()
-            val savedFocus = nav.chatArtifactFocusKey.takeIf { returnToCard }
-            val inlineLinkFocus =
-                savedFocus?.takeIf { it.startsWith("link/") }?.removePrefix("link/")
-            if (inlineLinkFocus != null) chrome.linkFocusKey = inlineLinkFocus
-            state.navigation =
-                nav.copy(
-                    chatArtifactLink = null,
-                    chatArtifactFocusKey = if (inlineLinkFocus != null) null else savedFocus,
-                )
-            if (!preservePage) {
-                chrome.chatDocumentReturn.clearPending()
-                models.chatArtifacts?.showArtifactVisit(null)
-                models.chatArtifacts?.select(null)
-                if (
-                    pageKey != null &&
-                        state.linkReturns.none { it.navigation.inlineArtifactPageKey() == pageKey }
-                ) {
-                    chrome.inlineArtifactPageState.removeState(pageKey)
-                }
-            }
-        }
-        val updatedNav = state.navigation
-        if (!returnToCard && updatedNav.chatArtifactFocusKey != null) {
-            state.navigation = updatedNav.copy(chatArtifactFocusKey = null)
-        }
-        val resourcesThread = state.navigation.chatResourcesId ?: return
-        chrome.restoreConversationActionsThreadId = resourcesThread.takeIf { returnToActions }
-        state.navigation = state.navigation.copy(chatResourcesId = null, chatAutomations = false)
-        if (!preservePage) {
-            chrome.chatDocumentReturn.clearPending()
-            models.chatArtifacts?.showArtifactVisit(null)
-            models.chatArtifacts?.select(null)
-            if (state.linkReturns.none { it.navigation.chatResourcesId == resourcesThread }) {
-                chrome.resourcesPageState.removeState(resourcesPageKey(resourcesThread))
-            }
-        }
     }
 
     fun closeCodeReader() {
@@ -318,8 +180,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun returnToWorkflows() {
         if (!state.chatFromWorkflows) return
-        clearConversationLinks()
-        clearConversationReturnFocus()
+        state.conversationActions.clearConversationLinks()
+        state.conversationActions.clearConversationReturnFocus()
         models.composer?.closeDraftPreview(restoreFocus = false)
         if (state.workflowOrigin.artifacts?.sourceId != null) {
             finishWorkflowArtifactSource(restore = true)
@@ -328,386 +190,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         changeWorkflowRoute(workflowReturnRoute(state.workflowRoute, state.listWidth != null))
     }
 
-    fun returnToList() {
-        clearConversationLinks()
-        closeResources()
-        clearConversationReturnFocus()
-        val returningThreadId = (state.navigation.target as? WorkspaceTarget.Chat)?.id
-        val search = returnSearchRoute(state.navigation.search, state.listWidth != null)
-        if (
-            returningThreadId != null &&
-                state.navigation.search == SearchRoute.ReturnOnBack &&
-                search.isOpen &&
-                state.activeHubSearch.type == WorkspaceSearchType.Computers &&
-                state.computersDirectory.deviceId == null
-        ) {
-            chrome.computersReturnFocus.returningFrom(
-                activeCloudChatRowKey(returningThreadId),
-                previousIndex = chrome.computersOpeningRow?.index,
-                rowOffset = chrome.computersOpeningRow?.offset,
-            )
-            chrome.computersOpeningRow = null
-        }
-        state.hubActions.resetSearchOnExit(search)
-        state.navigation =
-            state.navigation.copy(
-                target = WorkspaceTarget.List,
-                search = search,
-                searchMessageAnchor = null,
-                forYouReturnThread = null,
-            )
-    }
-
     fun finishRenameFocus(request: WorkspaceRenameTarget) {
         models.namePresentation?.finishFocus(request)
-    }
-
-    fun openConversation(
-        threadId: String,
-        destination: WorkspaceTarget,
-        fromSearch: Boolean,
-        fromLink: Boolean = false,
-        searchMessageAnchor: SearchMessageAnchor? = null,
-        keepAttachmentVisit: Boolean = false,
-        leftWorkflowChat: Boolean = false,
-    ) {
-        platform.cancelNotificationRouting()
-        if (!fromLink) clearConversationLinks()
-        if (!keepAttachmentVisit) closeResources(preservePage = fromLink)
-        // Close Find while the source chat is still the current target.
-        closeFind()
-        val leavingArtifactSource = state.navigation.artifacts?.sourceId != null && !fromLink
-        if (leavingArtifactSource) {
-            state.hubActions.leaveArtifactSource()
-        }
-        val search =
-            resolveConversationSearchRoute(
-                currentSearch = state.navigation.search,
-                fromSearch = fromSearch,
-                fromLink = fromLink,
-                leavingArtifactSource = leavingArtifactSource,
-                wide = state.listWidth != null,
-            )
-        if (fromSearch) {
-            state.hubActions.clearDetailsForChat()
-        }
-        state.hubActions.resetSearchOnExit(search, leftWorkflowChat = leftWorkflowChat)
-        chrome.conversations.open(threadId)
-        if (destination is WorkspaceTarget.NewChat) {
-            chrome.conversations.open(ComposerTarget(projectId = destination.projectId).key)
-        }
-        clearConversationReturnFocus()
-        val currentNav = state.navigation
-        state.navigation =
-            currentNav.copy(
-                target = destination,
-                settings = null,
-                settingsReturnDirectly = false,
-                search = search,
-                artifacts = currentNav.artifacts.takeUnless { fromLink },
-                searchMessageAnchor = searchMessageAnchor,
-                forYouReturnThread = null,
-            )
-    }
-
-    fun openChat(
-        chat: ConfirmedChat,
-        fromSearch: Boolean = false,
-        fromLink: Boolean = false,
-        keepAttachmentVisit: Boolean = false,
-        refreshIfSame: Boolean = false,
-        leftWorkflowChat: Boolean = false,
-    ) {
-        val history = models.history ?: return
-        val pending =
-            models.composer?.uiState?.value?.pendingNewChat(chat.id).takeIf { models.chats != null }
-        val destination =
-            if (pending == null) WorkspaceTarget.Chat(chat.id)
-            else WorkspaceTarget.NewChat(pending.projectId)
-        openConversation(
-            threadId = chat.id,
-            destination = destination,
-            fromSearch = fromSearch,
-            fromLink = fromLink,
-            keepAttachmentVisit = keepAttachmentVisit,
-            leftWorkflowChat = leftWorkflowChat,
-        )
-        if (models.chats != null && pending == null) models.composer?.acknowledge(chat.id)
-        history.open(chat, refreshIfSame = refreshIfSame)
-    }
-
-    fun returnFromLink(chatUnavailable: Boolean = false): Boolean {
-        if (state.linkReturns.isEmpty()) return false
-        val pop =
-            popLinkReturn(
-                current = state.linkReturns,
-                currentDepth = state.linkDepth,
-                currentNavigation = state.navigation,
-            )
-        state.linkReturns = pop.remaining
-        state.linkDepth = pop.nextDepth
-        closeFind()
-        closeResources()
-        clearConversationReturnFocus()
-        state.linkPosition = pop.restorePosition
-        chrome.linkFocusKey = pop.restoreFocusKey
-        val returnedToDocument =
-            if (pop.source.fromPreview) {
-                val preview = pop.source.preview
-                if (preview != null) models.chatArtifacts?.showArtifactVisit(preview)
-                chrome.chatDocumentReturn.completeReturn(
-                    origin = pop.source.documentOrigin,
-                    chatUnavailable = chatUnavailable,
-                    fallbackArtifactId = pop.fallbackArtifactId,
-                )
-            } else {
-                false
-            }
-        state.navigation = pop.nextNavigation
-        models.listState.value.threads.visibleChat(pop.source.threadId)?.let {
-            models.authorizedHistory?.open(it)
-        }
-        return returnedToDocument
-    }
-
-    fun showConversationNavigationError(threadId: String, message: String) {
-        chrome.conversationNavigationErrors.add(ConversationNavigationError(threadId, message))
-    }
-
-    fun reportNotificationRunUnavailable(
-        chatTarget: WorkspaceTarget.Chat?,
-        position: ConversationLinkPosition,
-        threadId: String,
-    ) {
-        if (state.navigation.target == chatTarget && state.linkPosition === position) {
-            state.linkPosition = null
-            showConversationNavigationError(threadId, platform.strings.missingMessage)
-        }
-    }
-
-    fun resolveSearchMessage(
-        chatTarget: WorkspaceTarget.Chat?,
-        anchor: SearchMessageAnchor,
-        found: Boolean,
-        threadId: String,
-    ) {
-        val nav = state.navigation
-        if (nav.target == chatTarget && nav.searchMessageAnchor == anchor) {
-            state.navigation = nav.copy(searchMessageAnchor = null)
-            if (!found) {
-                showConversationNavigationError(threadId, platform.strings.missingMessage)
-            }
-        }
-    }
-
-    fun reportBrowserUnavailable(threadId: String) {
-        showConversationNavigationError(threadId, platform.strings.browserUnavailable)
-    }
-
-    fun openConversationWebLink(url: String, threadId: String?) {
-        val opened = openWebLink(platform.context, url, platform.authenticatedWebOpener)
-        if (!opened && threadId != null) {
-            reportBrowserUnavailable(threadId)
-        }
-    }
-
-    fun openConversationBrowser(threadId: String, title: String) {
-        val url = conversationBrowserSessionUrl(threadId)
-        if (!openWebLink(platform.context, url, platform.authenticatedWebOpener, title)) {
-            reportBrowserUnavailable(threadId)
-        }
-    }
-
-    fun returnFromUnavailableLink(source: ConversationLinkReturn, confirmed: Boolean = false) {
-        if (state.linkReturns.lastOrNull() !== source) return
-        resolveUnavailableTriggerLink(
-                source = source,
-                destination = state.linkPosition?.destination,
-                currentTarget = state.navigation.target,
-                confirmed = confirmed,
-            )
-            ?.let { chrome.unavailableTriggerLinks += it }
-        val returnedToDocument = returnFromLink(chatUnavailable = source.fromPreview)
-        if (source.fromPreview && returnedToDocument) {
-            return
-        }
-        showConversationNavigationError(source.threadId, platform.strings.linkUnavailable)
-    }
-
-    fun openMessageLink(
-        link: ConversationLink,
-        source: ConversationLinkSource,
-        fromArtifact: Boolean = false,
-        documentOrigin: ArtifactDocumentChatOrigin? = null,
-    ) {
-        val target = state.target
-        val thread = state.liveActiveThread()
-        when (link) {
-            is ConversationLink.Mail -> {
-                val threadId = (target as? WorkspaceTarget.Chat)?.id
-                if (!openMailLink(platform.context, link.uri) && threadId != null) {
-                    showConversationNavigationError(threadId, platform.strings.mailAppUnavailable)
-                }
-            }
-            is ConversationLink.Workflow -> {
-                val current = thread ?: return
-                if (
-                    link in chrome.unavailableTriggerLinks ||
-                        !models.workflows?.state?.value.allowsTriggerLinks
-                ) {
-                    showConversationNavigationError(current.id, platform.strings.linkUnavailable)
-                    return
-                }
-                chrome.linkFocusKey = null
-                openWorkflows(link.workflowId, WorkflowTab.Automations, triggerSource = source)
-            }
-            is ConversationLink.Web -> {
-                val artifactLink =
-                    if (
-                        !fromArtifact &&
-                            state.navigation.chatResourcesId == null &&
-                            triggerFocusMessage(source.key) == null
-                    ) {
-                        models.chatArtifacts?.parseArtifact(link)?.previewLink
-                    } else null
-                if (artifactLink != null) {
-                    openChatArtifact(artifactLink, "link/${source.key}")
-                } else {
-                    openConversationWebLink(
-                        link.url.toString(),
-                        (target as? WorkspaceTarget.Chat)?.id,
-                    )
-                }
-            }
-            is ConversationLink.Chat -> {
-                val current = thread ?: return
-                val destination = models.listState.value.threads.visibleChat(link.threadId)
-                if (destination == null) {
-                    showConversationNavigationError(current.id, platform.strings.linkUnavailable)
-                    return
-                }
-                if (destination.id == current.id && link.anchor == null && !fromArtifact) return
-                val preview = models.chatArtifacts?.previewVisit.takeIf { fromArtifact }
-                val entry =
-                    ConversationLinkReturn(
-                        navigation = state.navigation,
-                        threadId = current.id,
-                        source = source,
-                        fromPreview = fromArtifact,
-                        preview = preview,
-                        documentOrigin = documentOrigin.takeIf { fromArtifact },
-                    )
-                val pushed =
-                    pushLinkReturn(
-                        current = state.linkReturns,
-                        currentDepth = state.linkDepth,
-                        entry = entry,
-                    )
-                state.linkReturns = pushed.kept
-                state.linkDepth = pushed.nextDepth
-                if (fromArtifact) chrome.chatDocumentReturn.clearPending()
-                retireLinkPages(pushed.retired)
-                state.linkPosition =
-                    ConversationLinkPosition(
-                        destination =
-                            link.anchor?.let { ConversationFindTarget(it.id, null, it.isRun) },
-                    )
-                chrome.linkFocusKey = null
-                platform.focus.clearFocus()
-                platform.keyboard?.hide()
-                openChat(destination, fromLink = true)
-            }
-        }
-    }
-
-    fun showArtifactSource(request: ArtifactChatSourceRequest) {
-        platform.cancelNotificationRouting()
-        openMessageLink(
-            request.chat,
-            ConversationLinkSource("", null),
-            fromArtifact = true,
-            documentOrigin = request.origin,
-        )
-    }
-
-    fun openSearchMessage(hit: SearchMessageHit) {
-        val activeChats = models.chats ?: return
-        val result =
-            activeChats.uiState.value.threads.firstOrNull {
-                it.id == hit.threadId && it.hidden != true
-            } ?: return
-        val leftWorkflowChat = leaveWorkflowChat()
-        openConversation(
-            threadId = result.id,
-            destination = WorkspaceTarget.Chat(result.id),
-            fromSearch = true,
-            searchMessageAnchor = SearchMessageAnchor(hit.seqId, hit.sourceRange),
-            leftWorkflowChat = leftWorkflowChat,
-        )
-        models.composer?.acknowledge(result.id)
-        checkNotNull(models.history).open(result)
-    }
-
-    fun openProvisionalChat(chat: ProvisionalChat) {
-        val leftWorkflowChat = leaveWorkflowChat()
-        val entry =
-            models.composer?.uiState?.value?.journal?.entries?.entries?.firstOrNull {
-                it.key.startsWith("new:") && it.value.createdThreadId == chat.threadId
-            }
-        val pending = models.composer?.uiState?.value?.pendingNewChat(chat.threadId)
-        val destination =
-            resolveProvisionalChatDestination(
-                threadId = chat.threadId,
-                pendingNewChatProjectId = pending?.projectId,
-                hasPendingNewChat = pending != null,
-                journalEntryKey = entry?.key,
-            )
-        openConversation(
-            chat.threadId,
-            destination,
-            fromSearch = false,
-            leftWorkflowChat = leftWorkflowChat,
-        )
-    }
-
-    suspend fun startComputerChat(deviceId: String, name: String): Boolean {
-        val composer = models.composer ?: return false
-        val projectId = (state.target as? WorkspaceTarget.NewChat)?.projectId
-        if (!state.workspaceReady || state.computersDirectory.deviceId != deviceId) return false
-        if (composer.prefillComputer(deviceId, name, projectId) != ComposerPrefillResult.Ready)
-            return false
-        if (models.composer !== composer || state.computersDirectory.deviceId != deviceId)
-            return false
-        state.hubActions.closeSearchNow()
-        startNewChat(projectId, resetDestination = false)
-        return true
-    }
-
-    fun startNewChat(projectId: String?, resetDestination: Boolean = true) {
-        val activeComposer = models.composer ?: return
-        platform.cancelNotificationRouting()
-        val leftWorkflowChat = leaveWorkflowChat()
-        clearConversationLinks()
-        closeResources()
-        clearConversationReturnFocus()
-        val leavingArtifactSource = state.navigation.artifacts?.sourceId != null
-        if (leavingArtifactSource) {
-            state.hubActions.leaveArtifactSource()
-        }
-        if (resetDestination) activeComposer.beginNew(projectId)
-        chrome.conversations.open(ComposerTarget(projectId = projectId).key)
-        val search =
-            resolveStartNewChatSearchRoute(
-                currentSearch = state.navigation.search,
-                leavingArtifactSource = leavingArtifactSource,
-            )
-        state.hubActions.resetSearchOnExit(search, leftWorkflowChat = leftWorkflowChat)
-        state.navigation =
-            state.navigation.copy(
-                target = WorkspaceTarget.NewChat(projectId),
-                search = search,
-                searchMessageAnchor = null,
-            )
     }
 
     fun dismissOverlaysForDeepLink() {
@@ -728,9 +212,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.hubActions.resetDirectories()
         dismissComposerOptionsFor(shareOriginComposerKey)
         models.connectors?.select(null)
-        clearConversationLinks()
-        closeResources()
-        closeFind()
+        state.conversationActions.closeConversationPages()
         state.codeReading.close()
         chrome.confirmingProjectDelete = null
         models.namePresentation?.editor?.let { models.namePresentation?.dismiss(it) }
@@ -738,7 +220,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             models.namePresentation?.dismissProjectCreation(editor, models.chats)
         }
         chrome.focusSearch = false
-        clearConversationReturnFocus()
+        state.conversationActions.clearConversationReturnFocus()
         state.restoreForYouEntry = false
         chrome.restoreShareFocus = false
         models.sharing?.let { owner -> owner.visit.value?.let(owner::close) }
@@ -781,38 +263,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.workflowDraftError = null
     }
 
-    fun returnFromArtifactSource(chatUnavailable: Boolean = false) {
-        if (state.navigation.artifacts?.sourceId == null) return
-        state.linkPosition = null
-        closeResources()
-        closeFind()
-        clearConversationReturnFocus()
-        state.codeReading.close()
-        val nav = state.navigation
-        chrome.hubChatReturn.completeReturn(
-            origin = nav.artifacts?.documentOrigin,
-            chatUnavailable = chatUnavailable,
-            fallbackArtifactId = state.detailHubArtifactId,
-        )
-        state.navigation =
-            nav.copy(
-                artifacts =
-                    nav.artifacts
-                        ?.takeIf { it.searchResultId != null }
-                        ?.copy(sourceId = null, documentOrigin = null),
-            )
-    }
-
-    fun returnFromUnavailableDocumentLink(sourceId: String) {
-        if (state.navigation.artifacts?.sourceId != sourceId) return
-        returnFromArtifactSource(chatUnavailable = true)
-    }
-
     fun back(step: WorkspaceBackStep) {
         platform.cancelNotificationRouting()
         val nav = state.navigation
         when (step) {
-            WorkspaceBackStep.CloseFind -> closeFind(returnToActions = true)
+            WorkspaceBackStep.CloseFind ->
+                state.conversationActions.closeFind(returnToActions = true)
             WorkspaceBackStep.ReturnFindToResults -> {
                 val find = state.findVisit
                 if (find?.target != null) {
@@ -833,30 +289,23 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             }
             is WorkspaceBackStep.ReturnFromLink -> {
                 if (state.linkDepth == step.expectedDepth) {
-                    returnFromLink()
+                    state.conversationActions.returnFromLink()
                 }
             }
-            is WorkspaceBackStep.ReturnFromRecoveryNewChat -> {
-                if (state.recoveryNewChatOrigin == null) return
-                state.recoveryNewChatOrigin = null
-                state.navigation = step.origin
-                val threadId = (step.origin.target as? WorkspaceTarget.Chat)?.id
-                threadId?.let(chrome.conversations::open)
-                threadId
-                    ?.let { models.listState.value.threads.visibleChat(it) }
-                    ?.let { models.authorizedHistory?.open(it) }
-            }
+            is WorkspaceBackStep.ReturnFromRecoveryNewChat ->
+                state.conversationActions.returnFromRecoveryNewChat(step.origin)
             WorkspaceBackStep.ReturnToForYou ->
                 state.navigation =
                     nav.copy(target = WorkspaceTarget.ForYou, forYouReturnThread = null)
             WorkspaceBackStep.ExitForYouToList -> {
                 state.restoreForYouEntry = true
-                returnToList()
+                state.conversationActions.returnToList()
             }
-            WorkspaceBackStep.ReturnFromArtifactSource -> returnFromArtifactSource()
+            WorkspaceBackStep.ReturnFromArtifactSource ->
+                state.conversationActions.returnFromArtifactSource()
             WorkspaceBackStep.CloseSearch -> state.hubActions.closeSearch()
             WorkspaceBackStep.ReturnToWorkflows -> returnToWorkflows()
-            WorkspaceBackStep.ReturnToList -> returnToList()
+            WorkspaceBackStep.ReturnToList -> state.conversationActions.returnToList()
         }
     }
 
@@ -928,9 +377,10 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                     chatFromWorkflows = chatFromWorkflows,
                 )
             ) {
-                DeleteActiveChatFallback.ReturnFromArtifactSource -> returnFromArtifactSource()
+                DeleteActiveChatFallback.ReturnFromArtifactSource ->
+                    state.conversationActions.returnFromArtifactSource()
                 DeleteActiveChatFallback.ReturnToWorkflows -> returnToWorkflows()
-                DeleteActiveChatFallback.ReturnToList -> returnToList()
+                DeleteActiveChatFallback.ReturnToList -> state.conversationActions.returnToList()
                 null -> Unit
             }
         }
@@ -954,10 +404,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openForYou() {
         platform.cancelNotificationRouting()
         val leftWorkflowChat = leaveWorkflowChat()
-        clearConversationLinks()
-        closeResources()
-        closeFind()
-        clearConversationReturnFocus()
+        state.conversationActions.closeConversationPages()
+        state.conversationActions.clearConversationReturnFocus()
         if (state.navigation.artifacts?.sourceId != null) {
             state.hubActions.leaveArtifactSource()
         }
@@ -971,37 +419,10 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
     }
 
-    fun openArtifactSourceFromHub(request: ArtifactChatSourceRequest) {
-        val source = request.chat
-        leaveWorkflowChat()
-        clearConversationLinks()
-        closeResources()
-        closeFind()
-        clearConversationReturnFocus()
-        state.codeReading.close()
-        chrome.hubChatReturn.clearPending()
-        state.linkPosition =
-            source.anchor?.let {
-                ConversationLinkPosition(
-                    destination = ConversationFindTarget(it.id, null, it.isRun),
-                )
-            }
-        chrome.conversations.open(source.threadId)
-        val nav = state.navigation
-        state.navigation =
-            nav.copy(
-                artifacts =
-                    (nav.artifacts ?: ArtifactsDestination()).copy(
-                        sourceId = source.threadId,
-                        documentOrigin = request.origin,
-                    ),
-            )
-    }
-
     fun openSettings() {
         platform.cancelNotificationRouting()
         chrome.restoreSettingsFocus = true
-        clearConversationReturnFocus()
+        state.conversationActions.clearConversationReturnFocus()
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.navigation =
@@ -1012,7 +433,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun openSettingsPage(page: SettingsDestination) {
-        clearConversationReturnFocus()
+        state.conversationActions.clearConversationReturnFocus()
         val current = state.navigation
         val keepReturnDirectly =
             (current.settings == SettingsDestination.CreditBalance &&
@@ -1026,31 +447,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 settings = page,
                 settingsReturnDirectly = keepReturnDirectly && current.settingsReturnDirectly,
             )
-    }
-
-    suspend fun openUsageChat(threadId: String): String? {
-        if (models.listOwner == null) return platform.strings.missingChat
-        val chat =
-            models.threadsState.value.visibleChat(threadId)
-                ?: run {
-                    val chats = models.chats ?: return platform.strings.missingChat
-                    val resolved = chats.resolveThread(threadId)
-                    if (
-                        models.chats !== chats ||
-                            models.listOwner == null ||
-                            state.navigation.settings != SettingsDestination.CreditUsage
-                    ) {
-                        return null
-                    }
-                    when (resolved) {
-                        is ThreadResolution.Found -> resolved.chat
-                        ThreadResolution.Missing -> return platform.strings.missingChat
-                        ThreadResolution.ReadFailed -> return platform.strings.historyFailed
-                    }
-                }
-        val leftWorkflowChat = leaveWorkflowChat()
-        openChat(chat, leftWorkflowChat = leftWorkflowChat)
-        return null
     }
 
     fun openModelAccountsRecovery(failureId: String) {
@@ -1072,46 +468,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 settings = SettingsDestination.CreditBalance,
                 settingsReturnDirectly = true,
             )
-    }
-
-    fun openRecoveryNewChat(projectId: String?) {
-        val origin = state.navigation
-        startNewChat(projectId)
-        state.recoveryNewChatOrigin = origin
-    }
-
-    fun openResources(threadId: String, automations: Boolean = false) {
-        platform.cancelNotificationRouting()
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        state.navigation =
-            state.navigation.copy(chatResourcesId = threadId, chatAutomations = automations)
-    }
-
-    fun openFind(selected: ConfirmedChat) {
-        platform.cancelNotificationRouting()
-        val find = state.findVisit
-        if (find != null) {
-            platform.focus.clearFocus()
-            find.returnToResults()
-        } else {
-            val history = models.authorizedHistory
-            val transcript =
-                history?.uiState?.value?.takeIf { it.thread?.id == selected.id }?.transcript
-            val rows = history?.checkpoint(selected.id)?.rows.orEmpty()
-            state.findHost.visit =
-                ConversationFindVisit(
-                    transcript,
-                    rows,
-                    models.chatArtifacts != null,
-                    restoreActionsFocus = true,
-                    imageNames = models.chatArtifacts?.inlineImages?.names(selected.id),
-                    threadId = selected.id,
-                    actionOrgId = models.actionOrgId,
-                    actionUserId = models.actionUserId,
-                    awaitingSnapshot = transcript == null,
-                )
-        }
     }
 
     fun openFork(
@@ -1155,46 +511,4 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.workflowConnectionReturn = null
         state.workflowConnectorVisit = WorkflowConnectorVisit(slug, ruleId)
     }
-
-    fun openListChat(chat: ConfirmedChat) {
-        val leftWorkflowChat =
-            if (state.target != WorkspaceTarget.Chat(chat.id)) leaveWorkflowChat() else false
-        openChat(chat, leftWorkflowChat = leftWorkflowChat)
-    }
-
-    /** Back from the list to the chat it was opened from, or to New chat without one, as on iOS. */
-    fun returnToChat() {
-        val last = chrome.conversations.lastId
-        val chat = last?.let(models.listState.value.threads::visibleChat)
-        if (chat != null) openListChat(chat)
-        else
-            startNewChat(
-                last?.takeIf { it.startsWith("new:") }?.removePrefix("new:")?.ifEmpty { null },
-                resetDestination = false,
-            )
-    }
-
-    fun openHubChat(chat: ConfirmedChat) {
-        val leftWorkflowChat = leaveWorkflowChat()
-        openChat(chat, fromSearch = true, leftWorkflowChat = leftWorkflowChat)
-    }
-
-    fun openCloudActiveChat(chat: ConfirmedChat) {
-        val rowKey = activeCloudChatRowKey(chat.id)
-        val row =
-            chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                it.key == rowKey
-            }
-        val openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
-        openHubChat(chat)
-        if (models.listOwner != null) {
-            chrome.computersOpeningRow = openingRow
-        }
-    }
 }
-
-internal fun conversationBrowserSessionUrl(
-    threadId: String,
-    webOrigin: String = BuildConfig.WEB_ORIGIN,
-): HttpUrl =
-    webOrigin.toHttpUrl().newBuilder().addPathSegment("browsers").addPathSegment(threadId).build()
