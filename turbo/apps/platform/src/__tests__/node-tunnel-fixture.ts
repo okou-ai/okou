@@ -73,6 +73,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
   let withholdWelcome: (() => void) | undefined;
+  let resetSubscription: ((onClose: () => void) => void) | undefined;
 
   const target = {
     nodeId: options.nodeId,
@@ -141,10 +142,12 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
 
   function createNode() {
     let sessionTicket: string | undefined;
+    let onSessionClose: (() => void) | undefined;
     return new TestNode(
       {
         onClose(closed) {
           active.delete(closed);
+          onSessionClose?.();
         },
         control(message) {
           if (message.type === "hello") {
@@ -196,6 +199,12 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
                   }).parse(header).operation,
               }
             : openSchema.parse(header);
+          if (target === agentTarget || target === "svc:resources") {
+            resetSubscription = (onClose) => {
+              onSessionClose = onClose;
+              stream.reset();
+            };
+          }
           if (target === agentTarget && options.diagnostics) {
             await stream.accept();
             const reader = stream.body().readable.getReader();
@@ -365,6 +374,13 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     },
     activeConnections() {
       return active.size;
+    },
+    // Reset just the stream. The client closes the session during cleanup.
+    resetSubscription(onClose: () => void) {
+      if (!resetSubscription) {
+        throw new Error("No subscription to reset");
+      }
+      resetSubscription(onClose);
     },
     withholdNextWelcome() {
       const hello = context.mocks.deferred<void>();

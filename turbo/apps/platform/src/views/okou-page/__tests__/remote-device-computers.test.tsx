@@ -178,11 +178,16 @@ test.each(["control dial", "resource stream opening"])(
   },
 );
 
-test.each(["opening", "streaming"])(
-  "a lost resource stream during %s reports once and recovers on the next subscription",
-  async (phase) => {
+test.each([
+  { phase: "opening", switchTabs: false },
+  { phase: "streaming", switchTabs: false },
+  { phase: "streaming", switchTabs: true },
+])(
+  "a resource failure during $phase reports once and recovers (switch tabs on release: $switchTabs)",
+  async ({ phase, switchTabs }) => {
     const { reports } = context.mocks.sentry();
     initSentry();
+    const visibility = context.mocks.browser.visibilityState("visible");
     let subscriptions = 0;
     const node = mockResourceDevice(false, () => {
       subscriptions++;
@@ -199,7 +204,14 @@ test.each(["opening", "streaming"])(
     );
     if (phase === "streaming") {
       await details.findByRole("meter", { name: "CPU" });
-      node.crash();
+      if (switchTabs) {
+        node.resetSubscription(() => {
+          visibility.changeTo("hidden");
+          visibility.changeTo("visible");
+        });
+      } else {
+        node.crash();
+      }
     }
     await waitFor(() => {
       expect(subscriptions).toBe(2);

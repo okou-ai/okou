@@ -8,6 +8,7 @@ import {
 import { openNodeExec } from "../exec";
 import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
 import { nodeTunnelFetch, type NodeTunnelRequest } from "../http";
+import { openResourceStream } from "../resources";
 import {
   type NativeTunnelLink,
   NodeTunnelError,
@@ -128,6 +129,31 @@ describe("Control session ownership", () => {
     const next = await pool.acquire(NODE_ID, resources.signal, open);
     expect(dials).toBe(2);
     next.release();
+  });
+  it("cancels a resource read without failing the shared control session", async () => {
+    const link = fakeNode(async (stream) => {
+      await stream.accept();
+      await new Response(stream.body().readable).text();
+      stream.send(
+        encoder.encode(
+          "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {}\n\n",
+        ),
+      );
+    });
+    const session = await start(link);
+    const owner = new AbortController();
+    const body = await openResourceStream(session, owner.signal);
+    if (!body || body instanceof Error) {
+      throw new Error("Missing resource stream");
+    }
+    const chunks = body[Symbol.asyncIterator]();
+    await expect(chunks.next()).resolves.toMatchObject({ done: false });
+    const pending = chunks.next();
+    owner.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await session.reauth("next");
+    expect(session.welcome.ticketExp).toBe(42);
+    session.close();
   });
   it("keeps an admitted desktop alive when a sibling cannot renew", async () => {
     let time = 0;

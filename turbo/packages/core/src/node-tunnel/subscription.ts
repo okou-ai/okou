@@ -26,11 +26,14 @@ export function createNodeSubscription(
   signal: AbortSignal,
 ) {
   function failure(phase: SubscriptionPhase, cause: unknown) {
-    if (cause instanceof NodeTunnelError) {
+    // A local reset can also reject with a protocol error. Decide ownership
+    // here, before releasing the session can trigger another cancellation.
+    const ownerClosed = signal.aborted;
+    if (!ownerClosed && cause instanceof NodeTunnelError) {
       return cause;
     }
     return new NodeSubscriptionError(
-      { service, phase, owner_closed: signal.aborted },
+      { service, phase, owner_closed: ownerClosed },
       cause,
     );
   }

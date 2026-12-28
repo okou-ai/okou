@@ -873,7 +873,7 @@ test.each(["online", "chat event"])(
   },
 );
 
-test("returning to a tab while its statistics stream closes reconnects the same run once", async () => {
+test("returning to a tab reconnects once and reports only a stream failure that preceded the tab switch", async () => {
   const { reports } = context.mocks.sentry();
   initSentry();
   const visibility = context.mocks.browser.visibilityState("visible");
@@ -902,14 +902,34 @@ test("returning to a tab while its statistics stream closes reconnects the same 
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByText("10.0 t/s");
 
-  mockNow(now() + 60_000, context.signal);
-  visibility.changeTo("hidden");
-  visibility.changeTo("visible");
+  const switchTabs = () => {
+    mockNow(now() + 60_000, context.signal);
+    visibility.changeTo("hidden");
+    visibility.changeTo("visible");
+  };
+  switchTabs();
 
   await panel.findByText("20.0 t/s");
   expect(connections).toBe(2);
   expect(node.activeConnections()).toBe(1);
   expect(reports).toStrictEqual([]);
+
+  node.resetSubscription(switchTabs);
+  await panel.findByText("30.0 t/s");
+  expect(connections).toBe(3);
+  expect(node.activeConnections()).toBe(1);
+  expect(reports).toMatchObject([
+    {
+      type: "exception",
+      error: {
+        diagnostics: {
+          service: "svc:agent:context",
+          phase: "streaming",
+          owner_closed: false,
+        },
+      },
+    },
+  ]);
 });
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {

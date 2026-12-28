@@ -114,13 +114,10 @@ const connect$ = command(
       return session.close("Run diagnostics stopped");
     };
     signal.addEventListener("abort", close, { once: true });
-    let ended = false;
-    const consume = async () => {
-      const service = "svc:agent:context";
-      const subscription = createNodeSubscription(service, signal);
-      const stream = await subscription.open(
-        session.openStream(service, { signal }),
-      );
+    const service = "svc:agent:context";
+    const subscription = createNodeSubscription(service, signal);
+    const requestDiagnostics = async () => {
+      const stream = await session.openStream(service, { signal });
       signal.throwIfAborted();
       const request = activity
         ? Uint8Array.of(RUN_ACTIVITY_REQUEST, HARNESS_VERSION_REQUEST)
@@ -129,9 +126,15 @@ const connect$ = command(
       await writer.write(request).finally(() => {
         writer.releaseLock();
       });
+      return stream.readable;
+    };
+    let ended = false;
+    const consume = async () => {
+      const body = await subscription.open(requestDiagnostics());
+      signal.throwIfAborted();
       const decoder = new TextDecoder();
       let pending = "";
-      for await (const value of subscription.read(stream.readable)) {
+      for await (const value of subscription.read(body)) {
         signal.throwIfAborted();
         const lines = (pending + decoder.decode(value, { stream: true })).split(
           "\n",
@@ -153,8 +156,7 @@ const connect$ = command(
     await consume().finally(() => {
       signal.removeEventListener("abort", close);
       close();
-      signal.throwIfAborted();
-      if (!ended) {
+      if (!ended && !signal.aborted) {
         set(target.pause$);
       }
     });
