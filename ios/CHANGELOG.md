@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.142.1](https://github.com/okou-ai/okou/compare/ios-v0.142.0...ios-v0.142.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** verify uploads from batched main pushes ([#60646](https://github.com/okou-ai/okou/issues/60646)) ([bf02d42](https://github.com/okou-ai/okou/commit/bf02d42c3a5f6066b4e6aa96165c8f106c213b18))
+* **mobile:** keep mixed gallery photos and video posters aligned ([#60656](https://github.com/okou-ai/okou/issues/60656)) ([bbd3a01](https://github.com/okou-ai/okou/commit/bbd3a012e4b4db944efc4d575109cdf9726f27ba))
+
 ## [0.142.0](https://github.com/okou-ai/okou/compare/ios-v0.141.2...ios-v0.142.0) (2026-12-28)
 
 

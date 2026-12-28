@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.60.4](https://github.com/okou-ai/okou/compare/desktop-v1.60.3...desktop-v1.60.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** capture hang context and verify Sparkle debug symbols ([#60509](https://github.com/okou-ai/okou/issues/60509)) ([f2b8d99](https://github.com/okou-ai/okou/commit/f2b8d99a4e6d6a3907fe55d593e49c2ce0139d63))
+* **desktop:** center the disconnected remote desktop view in standalone windows ([#60674](https://github.com/okou-ai/okou/issues/60674)) ([772e792](https://github.com/okou-ai/okou/commit/772e792c35db39957df8ee1128d15116b9cd72f3))
+* **desktop:** restore copy link in the mac chat window ([#60686](https://github.com/okou-ai/okou/issues/60686)) ([bf6ab27](https://github.com/okou-ai/okou/commit/bf6ab275a74822cc407fdc7889b2a23d06aad623))
+* **desktop:** return home before closing chat with cmd+w ([#60672](https://github.com/okou-ai/okou/issues/60672)) ([8a494b1](https://github.com/okou-ai/okou/commit/8a494b19e25ec1c3c275e0eb2ceaa8f1bb986a12))
+
 ## [1.60.3](https://github.com/okou-ai/okou/compare/desktop-v1.60.2...desktop-v1.60.3) (2026-12-28)
 
 
