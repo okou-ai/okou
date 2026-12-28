@@ -345,6 +345,9 @@ data class ConnectorSavedAccount(
 ) {
     val identity: String? = identities.firstOrNull()
 
+    internal val savedLabel: String?
+        get() = displayName ?: identity
+
     fun matches(query: String): Boolean =
         displayName?.contains(query, ignoreCase = true) == true ||
             identities.any { it.contains(query, ignoreCase = true) }

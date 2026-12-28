@@ -137,12 +137,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             editor.draft.input.setTextAndPlaceCursorAtEnd(raw)
             val form = editor.draft.form("工作日历", true, CONNECTOR_ACCOUNT_NAME_LIMIT)
             editor.applyPreset("Work")
-            model.submitRename(editor, form)
+            model.submitRename(editor, form, "Account")
             assertNull(editor.submitted)
             assertEquals("Work", editor.draft.input.text.toString())
 
             editor.draft.input.setTextAndPlaceCursorAtEnd(raw)
-            model.submitRename(editor, form)
+            model.submitRename(editor, form, "Account")
             val saved = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals(limitName, saved.account(CONNECTOR_CALENDAR, id).displayName)
             assertEquals(limitName, editor.submitted)
@@ -150,6 +150,43 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             assertEquals(TextRange(raw.length), editor.draft.input.selection)
             assertEquals(1, fixture.renameRequests.get())
         }
+
+    @Test
+    fun manualRenameRechecksTheLocalizedLabelAfterTheSavedNameIsCleared() {
+        val id = "30000000-0000-4000-8000-000000000001"
+        val target = ConnectorTarget.Custom(NAMING_CUSTOM_HTTP_ID)
+        val fallback = "Cuenta"
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(billingConnector(NAMING_CUSTOM_HTTP_ID))
+                fixture.addCustomAccount(id, NAMING_CUSTOM_HTTP_ID, name = "Finance", email = "")
+            },
+        ) { fixture, model ->
+            model.select(target)
+            model.await { it.accounts.data?.singleOrNull()?.displayName == "Finance" }
+            model.openRename(id, fallback)
+            val editor = checkNotNull(model.renameEditor)
+            val raw = "\uFEFFCuenta "
+            editor.draft.input.setTextAndPlaceCursorAtEnd(raw)
+            val form = editor.draft.form("Finance", true, CONNECTOR_ACCOUNT_NAME_LIMIT)
+            assertTrue(form.canSave)
+
+            fixture.addCustomAccount(id, NAMING_CUSTOM_HTTP_ID, name = null, email = "")
+            model.invalidateExternalChange(target, id)
+            model.await { it.accounts.data?.any { it.id == id && it.displayName == null } == true }
+            assertSame(editor, model.renameEditor)
+            model.submitRename(editor, form, fallback)
+            assertNull(editor.submitted)
+            assertEquals(raw, editor.draft.input.text.toString())
+            assertEquals(0, fixture.renameRequests.get())
+
+            editor.draft.input.setTextAndPlaceCursorAtEnd("Work")
+            val next = editor.draft.form(fallback, true, CONNECTOR_ACCOUNT_NAME_LIMIT)
+            model.submitRename(editor, next, fallback)
+            model.await { it.accounts.data?.singleOrNull()?.displayName == "Work" }
+            assertEquals(1, fixture.renameRequests.get())
+        }
+    }
 
     @Test
     fun builtinAddEmitsAddedAccountAndAllowsNamingEqualToIdentity() =
@@ -170,13 +207,13 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             editor.applyPreset("Work")
             val preset = editor.namingForm()
             editor.applyPreset("Work")
-            model.submitRename(editor, preset)
+            model.submitRename(editor, preset, "Account")
             assertNull(editor.submitted)
             assertEquals("", editor.draft.input.text.toString())
 
             // Naming an unnamed account to its own identity still writes displayName.
             editor.draft.input.setTextAndPlaceCursorAtEnd("\uFEFFgmail@example.com ")
-            model.submitRename(editor, editor.namingForm())
+            model.submitRename(editor, editor.namingForm(), "Account")
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals(1, fixture.renameRequests.get())
             val actual = renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName
@@ -235,7 +272,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             assertTrue(model.openPostConnectNaming(httpAccountId))
             val editor = checkNotNull(model.renameEditor)
             editor.applyPreset("Company")
-            model.submitRename(editor, editor.namingForm())
+            model.submitRename(editor, editor.namingForm(), "Account")
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals("Company", renamed.accounts.data?.single()?.displayName)
             model.closeRename(editor)
@@ -278,7 +315,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
 
             editor.applyPreset("Work")
-            model.submitRename(editor, editor.namingForm())
+            model.submitRename(editor, editor.namingForm(), "Account")
             val afterNotFound = model.await {
                 model.renameEditor == null &&
                     it.action == null &&
