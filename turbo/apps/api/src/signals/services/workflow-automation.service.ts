@@ -2749,7 +2749,7 @@ const createChatRunFinishedEventAutomationForWorkflow$ = command(
       return {
         kind: "bad-request",
         message:
-          "A workflow cannot watch run-finished events from its own chat thread",
+          "A skill cannot watch run-finished events from its own chat thread",
       };
     }
     const created = await set(insertEventAutomation$, {

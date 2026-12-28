@@ -1443,6 +1443,7 @@
       },
       "lastRun": "Letzte Ausführung",
       "loadFailed": "Automatisierungen konnten nicht geladen werden",
+      "manualStart": "Für diesen Skill wurde ein manueller Start angefordert.",
       "match": "Übereinstimmen",
       "matchSummary": {
         "allInboundMessages": "Alle eingehenden Nachrichten",
@@ -1476,6 +1477,7 @@
       "runsIn": "Läuft in {{timezone}}",
       "save": "Automatisierung speichern",
       "schedule": "Zeitplan",
+      "scheduledStart": "Dieser Skill wurde wie geplant gestartet.",
       "starting": "Wird gestartet...",
       "status": "Status",
       "title": "Automatisierungen",

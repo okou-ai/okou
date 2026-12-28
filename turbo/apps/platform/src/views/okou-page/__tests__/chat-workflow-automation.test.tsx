@@ -519,6 +519,46 @@ test("chat-capability-workflows-003 completed, legacy and pending triggers rende
   expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
 
+test("Stored manual and scheduled runs use skill labels without rewriting user quotes", async () => {
+  const manual = "A manual run of this workflow was requested.";
+  const scheduled = "This workflow started on schedule.";
+  function run(seqId: number, text: string): MockChatEventInput[] {
+    const runId = crypto.randomUUID();
+    return [
+      {
+        ...promptEvent({ id: crypto.randomUUID(), runId, seqId, text }),
+        content: null,
+        eventType: "input.automation",
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text },
+            { type: "automation", workflowName: "receipt-audit", workflowId },
+          ],
+        },
+      },
+      completedEvent({ id: crypto.randomUUID(), runId, seqId: seqId + 1 }),
+    ];
+  }
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      ...run(1, manual),
+      ...run(3, scheduled),
+      promptEvent({ id: "user-quote", runId: "quote", seqId: 5, text: manual }),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+  });
+  await screen.findByText("A manual run of this skill was requested.");
+  expect(
+    screen.getByText("This skill started on schedule."),
+  ).toBeInTheDocument();
+  expect(screen.getByText(manual)).toBeInTheDocument();
+});
+
 function deck(title: string, id: string) {
   return {
     type: "template" as const,

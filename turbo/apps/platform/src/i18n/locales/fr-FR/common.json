@@ -1456,6 +1456,7 @@
       },
       "lastRun": "Dernière exécution",
       "loadFailed": "Impossible de charger les automatisations",
+      "manualStart": "Une exécution manuelle de cette skill a été demandée.",
       "match": "Correspondance",
       "matchSummary": {
         "allInboundMessages": "Tous les messages entrants",
@@ -1489,6 +1490,7 @@
       "runsIn": "Exécutions dans {{timezone}}",
       "save": "Enregistrer l'automatisation",
       "schedule": "Planification",
+      "scheduledStart": "Cette skill a démarré à l’heure prévue.",
       "starting": "Démarrage...",
       "status": "Statut",
       "title": "Automatisations",
@@ -2784,7 +2786,7 @@
           },
           "inbox": {
             "description": "Triez vos messages et préparez des brouillons à relire.",
-            "prompt": "Classe mes nouveaux messages Gmail par degré d’urgence et prépare des brouillons pour ceux qui nécessitent une réponse. Je relirai et enverrai moi-même les réponses. Avant d’activer le workflow, confirme avec moi les messages à inclure et les règles de tri.",
+            "prompt": "Classe mes nouveaux messages Gmail par degré d’urgence et prépare des brouillons pour ceux qui nécessitent une réponse. Je relirai et enverrai moi-même les réponses. Avant d’activer l’automatisation, confirme avec moi les messages à inclure et les règles de tri.",
             "templateTitle": "Trier Gmail et préparer des réponses",
             "title": "Traiter les e-mails prioritaires"
           },

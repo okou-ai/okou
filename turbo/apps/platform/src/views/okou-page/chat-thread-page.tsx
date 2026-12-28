@@ -169,7 +169,10 @@ import type {
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { answerText } from "../../signals/chat-page/chat-question-answer.ts";
-import { isChatEventContentTextType } from "@okouai/api-contracts/contracts/chat-events";
+import {
+  AUTOMATION_RUN_TEXT,
+  isChatEventContentTextType,
+} from "@okouai/api-contracts/contracts/chat-events";
 import {
   messageDocumentToDisplayText,
   messageDocumentToPrompt,
@@ -6592,6 +6595,28 @@ function UserMessageTextActions({
   );
 }
 
+function automationDisplayText(
+  t: TFunction<"common">,
+  message: UserMessageDocument | undefined,
+) {
+  const text = messageDocumentToDisplayText(message);
+  switch (text) {
+    case AUTOMATION_RUN_TEXT.scheduled: {
+      return t(($) => {
+        return $.chat.automations.scheduledStart;
+      });
+    }
+    case AUTOMATION_RUN_TEXT.manual: {
+      return t(($) => {
+        return $.chat.automations.manualStart;
+      });
+    }
+    default: {
+      return text?.trim();
+    }
+  }
+}
+
 function WorkflowUserMessage({
   event,
   thread,
@@ -6599,6 +6624,7 @@ function WorkflowUserMessage({
   event: EnrichedChatEvent & ChatInputEvent;
   thread: ChatPanelSignals;
 }) {
+  const { t } = useTranslation();
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const { avatarColumn } = useGet(chatReplyLayout$);
@@ -6610,8 +6636,7 @@ function WorkflowUserMessage({
   }
   const { part } = renderPart;
   const workflowBody =
-    messageDocumentToDisplayText(event.userMessage)?.trim() ||
-    part.automationBrief?.trim();
+    automationDisplayText(t, event.userMessage) || part.automationBrief?.trim();
   const body = workflowBody ? (
     <ChatUserMessageBubble className="whitespace-pre-wrap transition-colors duration-150">
       <div className="px-4 py-3">{workflowBody}</div>

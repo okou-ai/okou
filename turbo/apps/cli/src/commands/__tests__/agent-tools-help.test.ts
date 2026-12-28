@@ -109,7 +109,7 @@ describe("agent-facing operational CLI help", () => {
     expect(request).toContain("verbatim with all query parameters");
   });
 
-  it("explains independent chat runs and durable workflow automation", async () => {
+  it("explains independent chat runs and durable skill automation", async () => {
     const create = await helpFor(chatCommand, ["create"]);
     expect(create).toContain("does not start a run");
     expect(create).toContain("first message must be self-contained");
@@ -121,10 +121,10 @@ describe("agent-facing operational CLI help", () => {
     const messages = await helpFor(chatCommand, ["messages"]);
     expect(messages).toContain("point-in-time read/sync");
     expect(messages).toContain("not one run ID");
-    expect(messages).toContain("workflow's automation thread");
+    expect(messages).toContain("skill's automation thread");
 
     const workflow = await helpFor(workflowCommand);
-    expect(workflow).toContain("persist a durable workflow through the API");
+    expect(workflow).toContain("persist a durable skill through the API");
     expect(workflow).toContain("--dir uploads supplementary files only");
     expect(workflow).toContain("will not persist or sync back");
     expect(workflow).toContain("ScheduleWakeup");

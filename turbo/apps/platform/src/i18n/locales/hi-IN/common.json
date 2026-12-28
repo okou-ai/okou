@@ -1443,6 +1443,7 @@
       },
       "lastRun": "अंतिम रन",
       "loadFailed": "ऑटोमेशन लोड नहीं हो सके",
+      "manualStart": "इस स्किल को मैन्युअल रूप से चलाने का अनुरोध किया गया।",
       "match": "मिलान",
       "matchSummary": {
         "allInboundMessages": "सभी आने वाले संदेश",
@@ -1476,6 +1477,7 @@
       "runsIn": "{{timezone}} में रन करता है",
       "save": "ऑटोमेशन सहेजें",
       "schedule": "अनुसूची",
+      "scheduledStart": "यह स्किल तय समय पर शुरू हुई।",
       "starting": "प्रारंभ...",
       "status": "स्थिति",
       "title": "ऑटोमेशन",
@@ -4251,7 +4253,7 @@
           },
           "tavily-web-research-pipeline": {
             "description": "वेब पर खोजें और निष्कर्षों को Notion में संकलित करें",
-            "title": "Tavily से वेब रिसर्च का वर्कफ़्लो"
+            "title": "Tavily से वेब रिसर्च की प्रक्रिया"
           },
           "tl-dv-meeting-recap": {
             "description": "मीटिंग रिकॉर्डिंग को कार्रवाई आइटम के साथ Notion में संक्षेपित किया गया है",

@@ -408,7 +408,7 @@ describe("chat-run-finished workflow automations", () => {
       [400],
     );
     expect(selfAttempt.body.error.message).toBe(
-      "A workflow cannot watch run-finished events from its own chat thread",
+      "A skill cannot watch run-finished events from its own chat thread",
     );
   });
 

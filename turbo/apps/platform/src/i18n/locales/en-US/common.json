@@ -1443,6 +1443,7 @@
       },
       "lastRun": "Last run",
       "loadFailed": "Could not load automations",
+      "manualStart": "A manual run of this skill was requested.",
       "match": "Match",
       "matchSummary": {
         "allInboundMessages": "All inbound messages",
@@ -1476,6 +1477,7 @@
       "runsIn": "Runs in {{timezone}}",
       "save": "Save automation",
       "schedule": "Schedule",
+      "scheduledStart": "This skill started on schedule.",
       "starting": "Starting...",
       "status": "Status",
       "title": "Automations",

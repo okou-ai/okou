@@ -1456,6 +1456,7 @@
       },
       "lastRun": "Última execução",
       "loadFailed": "Não foi possível carregar as automações",
+      "manualStart": "Foi solicitada uma execução manual desta skill.",
       "match": "Correspondência",
       "matchSummary": {
         "allInboundMessages": "Todas as mensagens recebidas",
@@ -1489,6 +1490,7 @@
       "runsIn": "Executa em {{timezone}}",
       "save": "Salvar automação",
       "schedule": "Agendamento",
+      "scheduledStart": "Esta skill foi iniciada no horário agendado.",
       "starting": "Iniciando...",
       "status": "Status",
       "title": "Automações",

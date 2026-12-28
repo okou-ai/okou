@@ -1439,6 +1439,7 @@
       },
       "lastRun": "Eksekusi terakhir",
       "loadFailed": "Tidak dapat memuat otomatisasi",
+      "manualStart": "Ada permintaan untuk menjalankan skill ini secara manual.",
       "match": "Cocokkan",
       "matchSummary": {
         "allInboundMessages": "Semua pesan masuk",
@@ -1472,6 +1473,7 @@
       "runsIn": "Eksekusi di {{timezone}}",
       "save": "Simpan otomatisasi",
       "schedule": "Jadwal",
+      "scheduledStart": "Skill ini mulai berjalan sesuai jadwal.",
       "starting": "Memulai...",
       "status": "Status",
       "title": "Otomatisasi",
@@ -2724,13 +2726,13 @@
           },
           "inbox": {
             "description": "Urutkan email dan siapkan draf balasan untuk ditinjau.",
-            "prompt": "Urutkan email masuk di Gmail berdasarkan urgensi dan siapkan draf balasan untuk email yang perlu dijawab. Saya sendiri yang akan meninjau dan mengirim balasannya. Sebelum mengaktifkan alur kerja, konfirmasikan email yang perlu disertakan dan aturan pengurutannya dengan saya.",
+            "prompt": "Urutkan email masuk di Gmail berdasarkan urgensi dan siapkan draf balasan untuk email yang perlu dijawab. Saya sendiri yang akan meninjau dan mengirim balasannya. Sebelum mengaktifkan otomatisasi, konfirmasikan email yang perlu disertakan dan aturan pengurutannya dengan saya.",
             "templateTitle": "Atur Gmail dan siapkan draf balasan",
             "title": "Prioritaskan email penting"
           },
           "invoices": {
             "description": "Arsipkan faktur berlabel ke Drive dan catat jika diperlukan.",
-            "prompt": "Saat saya memberi label faktur pada email di Gmail, simpan fakturnya ke Google Drive. Tanyakan apakah saya juga ingin mencatatnya di Google Sheets. Sebelum mengaktifkan alur kerja, konfirmasikan label, folder tujuan, dan aturan penamaan file dengan saya.",
+            "prompt": "Saat saya memberi label faktur pada email di Gmail, simpan fakturnya ke Google Drive. Tanyakan apakah saya juga ingin mencatatnya di Google Sheets. Sebelum mengaktifkan otomatisasi, konfirmasikan label, folder tujuan, dan aturan penamaan file dengan saya.",
             "templateTitle": "Arsipkan faktur Gmail ke Google Drive",
             "title": "Rapikan faktur"
           },

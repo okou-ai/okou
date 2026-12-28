@@ -1439,6 +1439,7 @@
       },
       "lastRun": "最後の実行",
       "loadFailed": "オートメーションを読み込めませんでした",
+      "manualStart": "このスキルの手動実行がリクエストされました。",
       "match": "一致",
       "matchSummary": {
         "allInboundMessages": "すべての受信メッセージ",
@@ -1472,6 +1473,7 @@
       "runsIn": "{{timezone}} で実行",
       "save": "オートメーションの保存",
       "schedule": "スケジュール",
+      "scheduledStart": "このスキルはスケジュールどおりに開始されました。",
       "starting": "開始中...",
       "status": "ステータス",
       "title": "オートメーション",

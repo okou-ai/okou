@@ -1439,6 +1439,7 @@
       },
       "lastRun": "마지막 실행",
       "loadFailed": "자동화를 불러오지 못했습니다",
+      "manualStart": "이 스킬의 수동 실행을 요청했습니다.",
       "match": "일치",
       "matchSummary": {
         "allInboundMessages": "모든 수신 메시지",
@@ -1472,6 +1473,7 @@
       "runsIn": "{{timezone}}에서 실행",
       "save": "자동화 저장",
       "schedule": "일정",
+      "scheduledStart": "이 스킬이 일정에 따라 실행되었습니다.",
       "starting": "시작 중...",
       "status": "상태",
       "title": "자동화",

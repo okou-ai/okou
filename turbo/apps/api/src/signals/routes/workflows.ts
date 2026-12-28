@@ -1506,9 +1506,7 @@ const changeWorkflowSharing$ = command(
     signal.throwIfAborted();
 
     if (visibilityChanged.value.rowCount !== 1) {
-      return conflict(
-        `Workflow changed during ${change.action}; retry the request`,
-      );
+      return conflict(`The skill changed during ${change.action}. Try again.`);
     }
     const updated: WorkflowSharingRow = {
       ...workflow,

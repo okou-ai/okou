@@ -25,7 +25,7 @@ describe("okou intro", () => {
     expect(output).toContain("Deep Research");
     expect(output).toContain("Presentations, Reports, and Websites");
     expect(output).toContain("Lightweight Coding");
-    expect(output).toContain("Workflow Automation");
+    expect(output).toContain("Skills and Automations");
     expect(output).toContain("Do not paste this intro verbatim");
   });
 });

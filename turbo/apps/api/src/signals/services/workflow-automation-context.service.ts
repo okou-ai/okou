@@ -1,3 +1,4 @@
+import { AUTOMATION_RUN_TEXT } from "@okouai/api-contracts/contracts/chat-events";
 import { automationEventTypeSchema } from "@okouai/api-contracts/contracts/workflows";
 import {
   array,
@@ -451,7 +452,7 @@ function scheduleDisplayMessage(
 ): string {
   switch (stringField(payload, "scheduleType")) {
     case "cron": {
-      return "This workflow started on schedule.";
+      return AUTOMATION_RUN_TEXT.scheduled;
     }
     case "loop": {
       return "The next recurring run started.";
@@ -571,7 +572,7 @@ const DISPLAY_MESSAGE_RENDERERS: Readonly<
   },
   schedule: scheduleDisplayMessage,
   manual: () => {
-    return "A manual run of this workflow was requested.";
+    return AUTOMATION_RUN_TEXT.manual;
   },
 };
 

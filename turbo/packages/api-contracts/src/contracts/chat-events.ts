@@ -1,5 +1,11 @@
 import { enum as zEnum, type infer as zInfer } from "zod";
 
+// Stored in automation messages. Native clients recognize these exact strings.
+export const AUTOMATION_RUN_TEXT = {
+  scheduled: "This workflow started on schedule.",
+  manual: "A manual run of this workflow was requested.",
+} as const;
+
 /** Row-level event catalog for chat event schema V9. */
 export const CHAT_EVENT_TYPES = [
   "input.prompt",
