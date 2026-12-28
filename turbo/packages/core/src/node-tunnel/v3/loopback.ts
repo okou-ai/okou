@@ -274,6 +274,12 @@ function localLink(
     get streamCount() {
       return streams;
     },
+    get openFailure() {
+      // The resource monitor uses the bridge error to stop automatic redials.
+      return lifetime.reason instanceof NodeTunnelError
+        ? lifetime.reason
+        : undefined;
+    },
     async open() {
       streams++;
       const ws = await socket(lifetime).catch((error: unknown) => {

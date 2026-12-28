@@ -81,8 +81,10 @@ const RESTORABLE = String.raw`
     const style = element.getAttribute('style');
     const classes = element.getAttribute('class');
     undo.push(() => {
-      if (style === null) element.removeAttribute('style');
-      else element.setAttribute('style', style);
+      // Chromium can defer serializing CSSOM writes until an attribute read.
+      // Synchronize first so early capture failures do not leave style="".
+      if (style !== null) element.setAttribute('style', style);
+      else if (element.hasAttribute('style')) element.removeAttribute('style');
       if (classes === null) element.removeAttribute('class');
       else element.setAttribute('class', classes);
     });
@@ -105,6 +107,16 @@ export const PREPARE_PAGES = String.raw`(async (selector) => {
   let activated = 0;
   for (const slide of slides) {
     save(slide);
+    // A static Chalkboard page needs the final beat for both capture and
+    // verification. Leave other hidden content and the live player index alone.
+    for (const node of slide.querySelectorAll('.deck > .slide[data-current-beat] > .stage [data-beat].waiting[aria-hidden="true"]')) {
+      const beat = Number(node.dataset.beat);
+      if (!Number.isInteger(beat) || beat <= 0) continue;
+      save(node);
+      undo.push(() => node.setAttribute('aria-hidden', 'true'));
+      node.classList.remove('waiting');
+      node.removeAttribute('aria-hidden');
+    }
     if (hidden(slide)) {
       if (!specimen) throw new Error('No visible slide supplies the inactive-page layout');
       const reference = getComputedStyle(specimen);

@@ -141,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Already have access?",
       "backToBrand": "Back to {{brandName}}",
       "continue": "Continue",
       "description": "It may be private or no longer available.",
@@ -150,10 +151,15 @@
       "signedInAs": "Signed in as {{email}}",
       "signedInDescription": "It may not exist, or it may be shared with a different account or organization.",
       "signIn": "Sign in",
+      "signInAnotherAccount": "Sign in with another account",
       "signInFailed": "Could not open sign-in.",
       "switchAccount": "Switch account",
-      "switchAccountFailed": "Could not open the account switcher.",
+      "switchAccountFailed": "Couldn’t switch accounts. Try again.",
+      "switchAction": "Switch",
+      "switchingAccount": "Switching accounts…",
       "title": "You can’t view this artifact",
+      "tryAnotherAccount": "Try another account",
+      "websiteAccessDenied": "can’t access this website.",
       "websiteAuthenticationDescription": "Sign in with an account that can access this website.",
       "websiteAuthenticationSignedInDescription": "Continue to verify access with your current account.",
       "websiteAuthenticationTitle": "Verify access to this website",
@@ -4088,6 +4094,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
+    },
+    "sessionChanged": {
+      "description": "Refresh this page to continue with your current account.",
+      "refresh": "Refresh",
+      "title": "Session changed"
     }
   },
   "ideation": {

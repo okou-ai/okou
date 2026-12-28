@@ -434,7 +434,7 @@ test("A restored historical turn opens both saved attachments", async () => {
   });
   click(
     queryAllByRoleFast("button", preview).find((button) => {
-      return button.getAttribute("aria-label") === "Next image artifact";
+      return button.getAttribute("aria-label") === `2 / 2 · ${after.filename}`;
     }) as HTMLElement,
   );
   await waitFor(() => {
