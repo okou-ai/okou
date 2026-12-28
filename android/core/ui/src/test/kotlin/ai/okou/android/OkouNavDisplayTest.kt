@@ -513,10 +513,12 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         } else drag(progress)
         pageNode(0, unmerged = true).assertExists()
         val released = pageUnclipped(1).left
+        if (progress != null) assertTrue(released > initial.left)
         withManualClock {
             applyOnIdle { backInput.backCompleted() }
             compose.mainClock.advanceTimeUntil(timeoutMillis = WholeSlideMillis) {
                 val left = pageUnclipped(1, unmerged = true).left
+                assertTrue("Page jumped back from $released to $left", left >= released)
                 left > released + 5.dp && left < initial.right - 5.dp
             }
             assertEquals(Color.Blue, capturePixels().sample(0.95f))
