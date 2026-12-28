@@ -6581,11 +6581,8 @@
     "numbered": "终端 {{number}}",
     "options": "终端选项",
     "retry": "重新连接",
-    "take": "接管",
     "title": "终端",
-    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
-    "visibility": "有权访问这台电脑的人都能看到此终端。",
-    "watching": "正在观看"
+    "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。"
   },
   "workflows": {
     "automations": {

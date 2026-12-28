@@ -20,7 +20,6 @@ import {
   replacePanelParams$,
   replaceSearchParams$,
 } from "./route.ts";
-import { createResourceMonitor } from "./node-resources.ts";
 
 export const terminalConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("terminal")).data;
@@ -38,10 +37,9 @@ interface View {
 function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
-type Action = Exclude<TerminalAction, { type: "list" }>;
+type Action = TerminalAction & { type: "create" | "attach" | "end" };
 type Selection = "open" | "exit";
 interface TerminalNavigation {
-  dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   cwd$: Computed<string | undefined>;
   empty$: Command<void, []>;
@@ -177,9 +175,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     },
   );
   const run$ = createTerminalReader(sessions, retain$, sidebar);
-  const resources = sidebar?.dashboard ?? createResourceMonitor("standalone");
   const connection = createTerminalStream(
-    sidebar ? "terminal" : "standalone",
+    "terminal",
+    sidebar ? "sidebar" : "standalone",
     run$,
     resetView$,
   );
@@ -188,7 +186,6 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
     terminalView$: view$,
     terminalAction$,
     ensureSession$,
-    resources,
     sync$: command(
       ({ get, set }, connectionId: string, signal: AbortSignal) => {
         if (!get(connection.opened$)) {
@@ -203,13 +200,13 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           id !== view.id
         ) {
           set(terminalAction$, { type: "attach", id });
-        } else if (view.control) {
+        } else if (view.id) {
           // A retained tab missed viewport changes while hidden. Let the tab
           // switch commit before measuring the same shell again.
           animationFrame(
             () => {
               if (get(view$).id === view.id) {
-                get(screen$)?.resize();
+                get(screen$)?.resize(true);
               }
             },
             { signal },
@@ -263,6 +260,64 @@ function shellRequests(channel: Channel, send: (packet: Request) => void) {
   };
 }
 
+function createShellScreen(
+  element: HTMLDivElement,
+  send: (packet: Request) => void,
+  activeId: () => string | undefined,
+  signal: AbortSignal,
+) {
+  // A shell has a single controller. Claim once on entry, then only on
+  // local input so two attached windows cannot keep taking it from each other.
+  let control: "opening" | "taking" | "active" | "idle" = "opening";
+  let writingOutput = false;
+  function take(id: string) {
+    if (control !== "taking") {
+      control = "taking";
+      send({ type: "take", id });
+    }
+  }
+  const screen = createScreen(
+    element,
+    (packet) => {
+      if (control !== "active") {
+        // Ghostty emits terminal replies synchronously during output.
+        if (packet.type === "resize" || writingOutput || document.hidden) {
+          return;
+        }
+        // The shared FIFO puts take ahead of the very first keystroke.
+        take(packet.id);
+      }
+      send(packet);
+    },
+    activeId,
+    signal,
+  );
+  return {
+    ...screen,
+    enter() {
+      control = "opening";
+    },
+    output(data: string) {
+      writingOutput = true;
+      screen.output(data);
+      writingOutput = false;
+    },
+    async control(enabled: boolean) {
+      if (enabled) {
+        control = "active";
+        await screen.fit(true);
+      } else if (control !== "taking") {
+        const id = activeId();
+        if (control === "opening" && id && !document.hidden) {
+          take(id);
+        } else {
+          control = "idle";
+        }
+      }
+    },
+  };
+}
+
 type TerminalScreen = ReturnType<typeof createScreen>;
 
 function createTerminalReader(
@@ -282,16 +337,15 @@ function createTerminalReader(
         set(input.send$, packet);
       };
       let selection: Selection | undefined = "open";
-      const requests = shellRequests(channel, send);
-      const screen = createScreen(
+      const screen = createShellScreen(
         element,
         send,
         () => {
-          const { control, id } = get(view$);
-          return control && (!sidebar || get(sidebar.active$)) ? id : undefined;
+          return !sidebar || get(sidebar.active$) ? get(view$).id : undefined;
         },
         signal,
       );
+      const requests = shellRequests(channel, send);
       set(retain$, screen, signal);
       async function snapshot(
         message: Extract<TerminalFrame, { type: "snapshot" }>,
@@ -309,8 +363,12 @@ function createTerminalReader(
         if (!selected) {
           set(route$, message.id);
         }
+        // The host can also refresh the same shell on leaving an alternate screen.
+        if (get(view$).id !== message.id) {
+          screen.enter();
+        }
         screen.snapshot(runtime, message);
-        set(update$, { id: message.id, control: false, phase: "ready" });
+        set(update$, { id: message.id, phase: "ready" });
       }
       async function receive() {
         send({ type: "list" });
@@ -338,12 +396,9 @@ function createTerminalReader(
               break;
             }
             case "control": {
-              if (!get(view$).id) {
-                break;
-              }
-              set(update$, { control: message.control });
-              if (message.control) {
-                await screen.fit(true);
+              if (get(view$).id) {
+                set(update$, { control: message.control });
+                await screen.control(message.control);
                 signal.throwIfAborted();
               }
               break;

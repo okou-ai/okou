@@ -1,417 +1,126 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import {
   Button,
-  ToggleButton,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
   cn,
 } from "@okouai/ui";
-import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Activity,
-  ArrowDown,
-  ArrowDownUp,
-  ArrowUp,
-  Check,
-  ChevronDown,
-  Cpu,
-  Ellipsis,
-  MemoryStick,
-  Plus,
-  SquareTerminal,
-  Terminal,
-} from "lucide-react";
+import { useGet, useSet } from "ccstate-react";
+import { Plus, SquareTerminal, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  remoteDeviceDirectory$,
-  terminalDevice,
-} from "../../signals/remote-device-directory.ts";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import {
   standaloneTerminal,
   type TerminalSignals,
 } from "../../signals/remote-terminal.ts";
-import { RemotePanelActions } from "./remote-desktop.tsx";
-import { usedPercent } from "../../signals/node-resources.ts";
-import { transferRate } from "./node-resources.tsx";
+import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
 
 interface TerminalProps {
   readonly connectionId: string;
-  readonly name: string;
   readonly signals: TerminalSignals;
   readonly onClose: () => void;
-  readonly popout?: boolean;
   readonly embedded?: boolean;
-}
-
-function useTerminalDevice(connectionId: string) {
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  return terminalDevice(devices, connectionId).device;
 }
 
 export function StandaloneTerminal({
   connectionId,
-  popout,
-}: Pick<TerminalProps, "connectionId" | "popout">) {
-  const { t } = useTranslation();
+}: Pick<TerminalProps, "connectionId">) {
   const close = useSet(closeRemotePanel$);
-  const device = useTerminalDevice(connectionId);
   return (
     <RemoteTerminal
       connectionId={connectionId}
-      name={
-        device?.displayName ??
-        t(($) => {
-          return $.webTerminal.title;
-        })
-      }
       signals={standaloneTerminal}
       onClose={close}
-      popout={popout}
     />
   );
 }
 
-function TerminalStats({
-  signals,
-  connectionId,
-}: Pick<TerminalProps, "connectionId" | "signals">) {
+function TerminalHeader({ connectionId, signals, onClose }: TerminalProps) {
   const { t } = useTranslation();
-  const { latency } = useGet(signals.terminalView$);
-  const device = useTerminalDevice(connectionId);
-  const data = useGet(signals.resources.sample$);
-  return (
-    <div className="flex shrink-0 items-center gap-3 px-1 font-mono text-xs tabular-nums text-muted-foreground">
-      <span
-        title={t(($) => {
-          return $.remoteDesktop.latency;
-        })}
-        className="flex items-center gap-1"
-      >
-        <Activity size={14} className="text-emerald-600" />
-        {latency === undefined
-          ? "—"
-          : t(
-              ($) => {
-                return $.remoteDevices.latencyMs;
-              },
-              { ms: latency },
-            )}
-      </span>
-      {device?.supportsResources && (
-        <div className="hidden items-center gap-3 @[26rem]:flex">
-          <span
-            className="flex items-center gap-1"
-            title={t(($) => {
-              return $.remoteDevices.usage.cpuUsage;
-            })}
-          >
-            <Cpu size={14} />
-            {data ? `${100 - data.cpuIdle}%` : "—"}
-          </span>
-          <span
-            className="flex items-center gap-1"
-            title={t(($) => {
-              return $.remoteDevices.usage.memoryUsage;
-            })}
-          >
-            <MemoryStick size={14} />
-            {data && data.memoryTotal > 0
-              ? `${usedPercent(data.memoryAvailable, data.memoryTotal)}%`
-              : "—"}
-          </span>
-          <span
-            className="hidden items-center gap-1 @[30rem]:flex @[40rem]:hidden"
-            title={t(($) => {
-              return $.remoteDevices.usage.network;
-            })}
-          >
-            <ArrowDownUp size={12} />
-            {data ? transferRate(data.rx + data.tx) : "—"}
-          </span>
-          <span
-            className="hidden items-center gap-1 @[40rem]:flex"
-            title={t(($) => {
-              return $.remoteDevices.usage.download;
-            })}
-          >
-            <ArrowDown size={12} />
-            {data ? transferRate(data.rx) : "—"}
-          </span>
-          <span
-            className="hidden items-center gap-1 @[40rem]:flex"
-            title={t(($) => {
-              return $.remoteDevices.usage.upload;
-            })}
-          >
-            <ArrowUp size={12} />
-            {data ? transferRate(data.tx) : "—"}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Sessions({
-  signals,
-  embedded,
-}: Pick<TerminalProps, "signals" | "embedded">) {
-  const { t } = useTranslation();
-  const { id: current, ids, titles, control } = useGet(signals.terminalView$);
+  const {
+    id: current,
+    ids,
+    titles,
+    phase,
+    latency,
+  } = useGet(signals.terminalView$);
   const send = useSet(signals.terminalAction$);
-  const create = t(($) => {
+  const createLabel = t(($) => {
     return $.webTerminal.create;
   });
-  const multiple = ids.length > 1;
+  const create = () => {
+    send({ type: "create" });
+  };
   const tabs = ids.map((id, index) => {
-    const title =
-      titles?.[id]?.trim() ||
-      t(
-        ($) => {
-          return $.webTerminal.numbered;
-        },
-        { number: index + 1 },
-      );
     return {
       id,
-      title,
+      title:
+        titles?.[id]?.trim() ||
+        t(
+          ($) => {
+            return $.webTerminal.numbered;
+          },
+          { number: index + 1 },
+        ),
+      icon: <Terminal size={14} aria-hidden />,
+      detail: (
+        <span className="font-mono text-xs text-muted-foreground">
+          {id.slice(0, 8)}
+        </span>
+      ),
       select: () => {
         send({ type: "attach", id });
       },
     };
   });
   return (
-    <>
-      {!embedded && multiple && (
-        <div className="relative z-20 flex shrink-0 items-center gap-1 border-b border-divider px-2 py-1">
-          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-            {tabs.map(({ id, title, select }) => {
-              return (
-                <ToggleButton
-                  key={id}
-                  title={title}
-                  selected={id === current}
-                  onClick={select}
-                  className="h-8 max-w-44 shrink-0 gap-2 px-3 py-0"
-                >
-                  <Terminal size={14} aria-hidden />
-                  <span className="truncate" dir="auto">
-                    {title}
-                  </span>
-                </ToggleButton>
-              );
-            })}
-          </div>
-          <Button
-            variant="quiet"
-            size="icon-sm"
-            className="shrink-0"
-            aria-label={create}
-            title={create}
-            onClick={() => {
-              send({ type: "create" });
-            }}
-          >
-            <Plus size={16} />
-          </Button>
-          <DropdownMenu defaultOpen={!current}>
-            <DropdownMenuTrigger
-              className={cn(
-                buttonVariants({ variant: "quiet", size: "icon-sm" }),
-                "ml-auto shrink-0",
-              )}
-              aria-label={t(($) => {
-                return $.webTerminal.choose;
-              })}
-            >
-              <ChevronDown size={16} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" localPortal className="w-64">
-              {tabs.map(({ id, title, select }) => {
-                return (
-                  <DropdownMenuItem key={id} onClick={select}>
-                    <Terminal />
-                    <span className="truncate" dir="auto">
-                      {title}
-                    </span>
-                    <span className="ml-auto font-mono text-xs text-muted-foreground">
-                      {id.slice(0, 8)}
-                    </span>
-                    {current === id && <Check />}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      )}
-      {!embedded && !current && ids.length === 1 && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="m-2 self-start"
-          onClick={tabs[0]?.select}
-        >
-          {tabs[0]?.title}
-        </Button>
-      )}
-      {current && (
-        <TerminalSessionBar signals={signals} id={current} control={control} />
-      )}
-    </>
-  );
-}
-
-function TerminalSessionBar({
-  signals,
-  id,
-  control,
-}: {
-  readonly signals: TerminalSignals;
-  readonly id: string;
-  readonly control: boolean;
-}) {
-  const { t } = useTranslation();
-  const send = useSet(signals.terminalAction$);
-  const take = () => {
-    send({ type: "take", id });
-  };
-  const takeLabel = t(($) => {
-    return $.webTerminal.take;
-  });
-  const create = t(($) => {
-    return $.webTerminal.create;
-  });
-  return (
-    <RemoteSessionBar
-      session="terminal"
-      controlling={control}
-      menu={
-        <>
-          {!control && (
-            <DropdownMenuItem onClick={take}>
-              <SquareTerminal />
-              {takeLabel}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem
-            onClick={() => {
-              send({ type: "create" });
-            }}
-          >
-            <Plus />
-            {create}
-          </DropdownMenuItem>
-        </>
+    <StandaloneSessionHeader
+      connectionId={connectionId}
+      icon={
+        <SquareTerminal
+          size={16}
+          aria-hidden
+          className="shrink-0 text-muted-foreground"
+        />
       }
-    >
-      {!control && (
-        <Button size="sm" variant="outline" onClick={take}>
-          {takeLabel}
-        </Button>
-      )}
-    </RemoteSessionBar>
-  );
-}
-
-function TerminalHeader({
-  connectionId,
-  name,
-  signals,
-  onClose,
-  popout,
-}: TerminalProps) {
-  const { t } = useTranslation();
-  const view = useGet(signals.terminalView$);
-  const { id, phase } = view;
-  const online = phase === "ready" || phase === "unavailable";
-  const send = useSet(signals.terminalAction$);
-  const create = t(($) => {
-    return $.webTerminal.create;
-  });
-  return (
-    <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
-      <SquareTerminal
-        size={16}
-        aria-hidden
-        className="shrink-0 text-muted-foreground"
-      />
-      <span
-        title={name}
-        className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
-      >
-        {name}
-      </span>
-      {online && (
-        <>
-          <TerminalStats signals={signals} connectionId={connectionId} />
-          {id ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={t(($) => {
-                  return $.webTerminal.options;
-                })}
-                className={buttonVariants({
-                  variant: "quiet",
-                  size: "icon-sm",
-                })}
-              >
-                <Ellipsis size={16} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={() => {
-                    send({ type: "create" });
-                  }}
-                >
-                  <Plus />
-                  {create}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive"
-                  onClick={() => {
-                    send({ type: "end", id });
-                  }}
-                >
-                  {t(($) => {
-                    return $.webTerminal.end;
-                  })}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            view.ids.length === 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  send({ type: "create" });
-                }}
-              >
-                {create}
-              </Button>
-            )
-          )}
-        </>
-      )}
-      <RemotePanelActions
-        href={
-          popout
-            ? "/connectors?scope=remote-control&terminal=" +
-              encodeURIComponent(connectionId) +
-              (id ? "&session=" + encodeURIComponent(id) : "")
-            : undefined
-        }
-        onClose={onClose}
-      />
-    </header>
+      label={t(($) => {
+        return $.webTerminal.title;
+      })}
+      online={phase === "ready" || phase === "unavailable"}
+      latency={latency}
+      tabs={tabs}
+      current={current}
+      createLabel={createLabel}
+      create={create}
+      chooseLabel={t(($) => {
+        return $.webTerminal.choose;
+      })}
+      optionsLabel={t(($) => {
+        return $.webTerminal.options;
+      })}
+      options={
+        current && (
+          <>
+            <DropdownMenuItem onClick={create}>
+              <Plus />
+              {createLabel}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive"
+              onClick={() => {
+                send({ type: "end", id: current });
+              }}
+            >
+              {t(($) => {
+                return $.webTerminal.end;
+              })}
+            </DropdownMenuItem>
+          </>
+        )
+      }
+      onClose={onClose}
+    />
   );
 }
 export function RemoteTerminal(props: TerminalProps) {
@@ -464,7 +173,6 @@ export function RemoteTerminal(props: TerminalProps) {
           )}
         </div>
       )}
-      {online && <Sessions signals={signals} embedded={props.embedded} />}
       <div
         className={cn(
           "min-h-0 flex-1 overflow-auto bg-[#000000]",

@@ -6670,11 +6670,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Opciones del terminal",
     "retry": "Reconectar",
-    "take": "Tomar el control",
     "title": "Terminal",
-    "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
-    "visibility": "Cualquier persona con acceso a este equipo puede ver este terminal.",
-    "watching": "Observando"
+    "unavailable": "Elige otro terminal o cierra una sesión sin usar."
   },
   "workflows": {
     "automations": {

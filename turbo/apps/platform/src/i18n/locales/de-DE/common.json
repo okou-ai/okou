@@ -6611,11 +6611,8 @@
     "numbered": "Terminal {{number}}",
     "options": "Terminaloptionen",
     "retry": "Neu verbinden",
-    "take": "Übernehmen",
     "title": "Terminal",
-    "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung.",
-    "visibility": "Alle mit Zugriff auf diesen Computer können dieses Terminal sehen.",
-    "watching": "Zuschauen"
+    "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung."
   },
   "workflows": {
     "automations": {
