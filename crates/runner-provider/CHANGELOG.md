@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.10...runner-provider-v0.31.11) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** distinguish deferred heartbeat failures after user cancellation ([#60469](https://github.com/okou-ai/okou/issues/60469)) ([1e1e115](https://github.com/okou-ai/okou/commit/1e1e1153214be732d36fb8f1534e313fb3a658cc))
+
 ## [0.31.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.9...runner-provider-v0.31.10) (2026-12-25)
 
 ## [0.31.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.8...runner-provider-v0.31.9) (2026-12-25)
