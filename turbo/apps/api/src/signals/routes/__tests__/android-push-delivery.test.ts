@@ -387,6 +387,44 @@ describe("Android FCM push delivery", () => {
     },
   );
 
+  it("skips an installation unregistered during FCM authorization", async () => {
+    const fcm = setupGoogleFcmMocks();
+    const { actor, launchRun, requestCompletion, deliver } = setupActor(
+      member,
+      fcm.host,
+    );
+    const device = await registerAndroidDevice(actor);
+    const run = await launchRun("Sign out while preparing delivery");
+    await requestCompletion(run, { exitCode: 0 });
+
+    const requested = createDeferredPromise<void>(context.signal);
+    const resume = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.post(GOOGLE_IMPERSONATION_URL, async () => {
+        requested.resolve();
+        await resume.promise;
+        // Let the normal token handler return a valid credential.
+      }),
+    );
+    const delivery = deliver();
+    await requested.promise;
+    authenticateAndroidSession(actor.userId, actor.orgId);
+    await accept(
+      pushRoutes.unregister({
+        headers,
+        body: {
+          installationId: device.installationId,
+          revision: device.revision + 1,
+        },
+      }),
+      [204],
+    );
+    resume.resolve();
+    await delivery;
+    expect(fcm.impersonations).toHaveLength(1);
+    expect(fcm.fcmRequests).toHaveLength(0);
+  });
+
   it("sends only a cleared iOS badge when the thread is muted during the membership check", async () => {
     const apns = createApnsFixture(context);
     const fcm = setupGoogleFcmMocks(apns.handler);

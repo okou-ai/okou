@@ -3,10 +3,17 @@ import { androidPushRegistrations } from "@okouai/db/schema/android-push-registr
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import {
   ApnsRequestError,
+  authorizeApns$,
   hasApnsConfiguration,
+  type ApnsNotification,
   sendApnsNotification$,
 } from "../external/apns";
-import { hasFcmConfiguration, sendFcmNotification$ } from "../external/fcm";
+import {
+  authorizeFcm$,
+  hasFcmConfiguration,
+  type FcmNotification,
+  sendFcmNotification$,
+} from "../external/fcm";
 import type { DeliveryTokens } from "../external/provider-response-cache";
 import {
   isActiveNativePushSession$,
@@ -506,10 +513,37 @@ type NativePushProviderDelivery =
 
 const canDeliverNativePush$ = command(
   async (
-    { get },
+    { get, set },
     target: NativePushTarget,
     signal: AbortSignal,
   ): Promise<boolean> => {
+    const { args, subscription } = target;
+    const activeSession = await settle(
+      set(
+        isActiveNativePushSession$,
+        {
+          userId: subscription.userId,
+          sessionId: subscription.sessionId,
+          orgId: args.thread?.orgId,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!activeSession.ok) {
+      if (isClerkSessionCheckUnavailable(activeSession.error)) {
+        log.warn(
+          `Skipping ${target.platform} push while Clerk session verification is unavailable`,
+          { runId: args.runId, error: activeSession.error },
+        );
+        return false;
+      }
+      throw activeSession.error;
+    }
+    if (!activeSession.value) {
+      return false;
+    }
+
     // Badge-only updates span all threads and must still clear a muted chat.
     const eligible = target.args.thread && threadAllowsPush(target.args.thread);
     if (target.platform === "iOS") {
@@ -558,22 +592,61 @@ const canDeliverNativePush$ = command(
   },
 );
 
-const dispatchNativePushProvider$ = command(
+type PreparedNativePush =
+  | {
+      readonly platform: "iOS";
+      readonly request: ApnsNotification;
+    }
+  | {
+      readonly platform: "Android";
+      readonly request: FcmNotification;
+    };
+
+const prepareNativePush$ = command(
   async (
     { set },
     target: NativePushTarget,
     signal: AbortSignal,
-  ): Promise<NativePushProviderDelivery> => {
+  ): Promise<PreparedNativePush> => {
     if (target.platform === "iOS") {
-      const { status, reason } = await set(
-        sendApnsNotification$,
-        {
-          environment: target.subscription.environment,
+      const authorization = await set(
+        authorizeApns$,
+        target.subscription.environment,
+        target.tokens,
+        signal,
+      );
+      return {
+        platform: target.platform,
+        request: {
+          ...authorization,
           deviceToken: target.subscription.deviceToken,
           notificationId: target.args.notificationId,
           payload: target.args.payload,
-          tokens: target.tokens,
         },
+      };
+    }
+    const authorization = await set(authorizeFcm$, target.tokens, signal);
+    return {
+      platform: target.platform,
+      request: {
+        ...authorization,
+        fcmToken: target.subscription.fcmToken,
+        payload: target.args.payload,
+      },
+    };
+  },
+);
+
+const dispatchNativePushProvider$ = command(
+  async (
+    { set },
+    prepared: PreparedNativePush,
+    signal: AbortSignal,
+  ): Promise<NativePushProviderDelivery> => {
+    if (prepared.platform === "iOS") {
+      const { status, reason } = await set(
+        sendApnsNotification$,
+        prepared.request,
         signal,
       );
       if (
@@ -588,15 +661,7 @@ const dispatchNativePushProvider$ = command(
         ? { kind: "accepted" }
         : { kind: "rejected", fields: { status, reason } };
     }
-    const res = await set(
-      sendFcmNotification$,
-      {
-        fcmToken: target.subscription.fcmToken,
-        payload: target.args.payload,
-        tokens: target.tokens,
-      },
-      signal,
-    );
+    const res = await set(sendFcmNotification$, prepared.request, signal);
     return res.kind === "accepted"
       ? { kind: "accepted" }
       : {
@@ -618,40 +683,25 @@ const deliverNativePushRegistration$ = command(
     ) {
       return;
     }
-    const activeSession = await settle(
-      set(
-        isActiveNativePushSession$,
-        {
-          userId: subscription.userId,
-          sessionId: subscription.sessionId,
-          orgId: args.thread?.orgId,
-        },
-        signal,
-      ),
+    // Provider authorization can wait on the network. Check the recipient
+    // after it finishes, with no other I/O before sending the notification.
+    const started = performance.now();
+    const prepared = await settle(
+      set(prepareNativePush$, target, signal),
       signal,
     );
-    if (!activeSession.ok) {
-      if (isClerkSessionCheckUnavailable(activeSession.error)) {
-        log.warn(
-          `Skipping ${target.platform} push while Clerk session verification is unavailable`,
-          { runId: args.runId, error: activeSession.error },
-        );
-        return;
-      }
-      throw activeSession.error;
-    }
-    if (
-      !activeSession.value ||
-      !(await set(canDeliverNativePush$, target, signal))
-    ) {
+    const preparationMs = performance.now() - started;
+    if (prepared.ok && !(await set(canDeliverNativePush$, target, signal))) {
       return;
     }
-    const started = performance.now();
-    const result = await settle(
-      set(dispatchNativePushProvider$, target, signal),
-      signal,
-    );
-    const durationMs = performance.now() - started;
+    const sending = performance.now();
+    const result = prepared.ok
+      ? await settle(
+          set(dispatchNativePushProvider$, prepared.value, signal),
+          signal,
+        )
+      : prepared;
+    const durationMs = preparationMs + (performance.now() - sending);
     if (!result.ok) {
       log.warn(`${provider} provider request failed`, {
         runId: args.runId,
