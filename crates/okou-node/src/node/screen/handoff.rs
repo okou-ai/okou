@@ -1,5 +1,6 @@
 //! One Mac capture helper survives a change of viewer. Only its pipes cross
 //! this boundary. Authorization, clipboard streams and video credits never do.
+use super::super::session::TunnelStream;
 use super::{Duration, invalid, timeout};
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -37,8 +38,25 @@ pub(super) struct Seat {
     pub replacing: bool,
 }
 
+pub(super) async fn admit(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    hub: Option<&Hub>,
+    flags: u8,
+    bind_clipboard: impl FnOnce(mpsc::Sender<TunnelStream>),
+) -> io::Result<(Option<Seat>, mpsc::Receiver<TunnelStream>)> {
+    let seat = match hub {
+        Some(hub) => Some(hub.claim(stream, flags & HANDOFF != 0).await?),
+        None => None,
+    };
+    // Two windows can share a QUIC session. Replacing its clipboard sender
+    // ends the previous screen, so never do this while a prompt is pending.
+    let (sender, streams) = mpsc::channel(1);
+    bind_clipboard(sender);
+    Ok((seat, streams))
+}
+
 impl Hub {
-    pub(super) async fn claim(
+    async fn claim(
         &self,
         stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
         negotiated: bool,
@@ -188,6 +206,40 @@ mod tests {
         ));
         drop(original);
         let _new = start(&hub).await;
+    }
+
+    #[tokio::test]
+    async fn cancelled_second_window_keeps_the_shared_session_clipboard_alive() {
+        let hub = Hub::default();
+        let mut active = None;
+        let (mut client, mut host) = duplex(32);
+        client.write_u8(4).await.unwrap();
+        let (_seat, mut clipboard) = admit(&mut host, Some(&hub), HANDOFF, |sender| {
+            active = Some(sender);
+        })
+        .await
+        .unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), 0);
+        let (mut popup, mut pending) = duplex(32);
+        popup.write_u8(4).await.unwrap();
+        let second = admit(&mut pending, Some(&hub), HANDOFF, |sender| {
+            active = Some(sender);
+        });
+        let cancel = async {
+            assert_eq!(popup.read_u8().await.unwrap(), 4);
+            assert!(matches!(
+                clipboard.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+            popup.shutdown().await.unwrap();
+        };
+        let (result, ()) = tokio::join!(second, cancel);
+        assert!(result.is_err());
+        assert!(matches!(
+            clipboard.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        assert!(!active.unwrap().is_closed());
     }
 
     #[tokio::test]

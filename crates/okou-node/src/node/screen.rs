@@ -198,7 +198,7 @@ async fn clipboard_link(stream: super::session::TunnelStream) -> io::Result<()> 
 
 pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
-    streams: mpsc::Receiver<super::session::TunnelStream>,
+    bind_clipboard: impl FnOnce(mpsc::Sender<super::session::TunnelStream>),
     connection: iroh::endpoint::Connection,
     hub: &Hub,
 ) -> io::Result<()> {
@@ -206,11 +206,13 @@ pub(super) async fn serve(
     stream.flush().await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
     validate_flags(flags)?;
-    let mut seat = if cfg!(target_os = "macos") {
-        Some(hub.claim(&mut stream, flags & HANDOFF != 0).await?)
-    } else {
-        None
-    };
+    let (mut seat, streams) = handoff::admit(
+        &mut stream,
+        cfg!(target_os = "macos").then_some(hub),
+        flags,
+        bind_clipboard,
+    )
+    .await?;
     let mut process = match seat.as_mut().and_then(|seat| seat.helper.take()) {
         Some(process) => process,
         None => {

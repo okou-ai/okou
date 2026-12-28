@@ -616,12 +616,13 @@ async fn serve_stream(
             let connection = interactive.connection;
             // A peer can cancel while the capture helper is waiting for permission.
             let stopped = stream.writer().stopped();
-            let (sender, streams) = mpsc::channel(1);
-            interactive
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .desktop = Some((id, sender));
+            let bind_clipboard = |sender| {
+                interactive
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .desktop = Some((id, sender));
+            };
             forwards
                 .lock()
                 .unwrap_or_else(|err| err.into_inner())
@@ -630,7 +631,7 @@ async fn serve_stream(
                     None,
                     ActivityLabels::new(Some("Native desktop"), None, None),
                 );
-            let capture = super::screen::serve(stream, streams, connection, &ctx.desktops);
+            let capture = super::screen::serve(stream, bind_clipboard, connection, &ctx.desktops);
             tokio::select! {
                 result = capture => result?,
                 _ = stopped => {},
