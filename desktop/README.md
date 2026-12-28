@@ -521,6 +521,12 @@ native launches and upgrades retain the new native session. The native applicati
 reads `desktop-preferences.json` and preserves the existing
 `computerUseInstallationId`, `keepAwakeEnabled`, and unrelated settings.
 
+For a fresh sign-in on a shared test Mac, launch the development app with
+`OKOU_DESKTOP_PREVIEW_PROFILE` set to a new UUID. A Clerk test build uses this
+UUID for a separate Keychain service, preferences directory, installation ID
+and instance lock. Reuse the UUID to reopen that test profile with the same
+build. Omit it for the usual development profile. Release builds ignore it.
+
 The legacy `RELEASES.json` endpoint pins the retained signed Native 0.52.2
 migration ZIP. Installed Electron/Squirrel clients replace the entire `.app`
 and execute `Contents/Frameworks/Squirrel.framework/Resources/ShipIt` inside

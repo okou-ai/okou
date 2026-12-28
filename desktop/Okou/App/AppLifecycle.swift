@@ -91,10 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         NSApplication.shared.terminate(nil)
         return
       }
+      let profile = try configuration.profile()
       if CommandLine.arguments.contains("--auth-smoke-test") {
-        DesktopModel.configureAuthentication(configuration)
+        DesktopModel.configureAuthentication(configuration, profile: profile)
         let proof: JSONValue = .object([
-          "keychainService": .string(DesktopModel.authKeychainService),
+          "keychainService": .string(profile.keychainService),
           "signedIn": .bool(Clerk.shared.session != nil),
         ])
         print(proof.formatted)
@@ -102,11 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         return
       }
       phase = .profile
-      let desktopModel = try DesktopModel(configuration: configuration)
-      let profileDirectory = desktopModel.preferences.url.deletingLastPathComponent()
+      let desktopModel = try DesktopModel(configuration: configuration, profile: profile)
       phase = .instanceLock
       lockDescriptor = try DesktopInstanceLock.acquire(
-        at: profileDirectory.appendingPathComponent("native-desktop.lock"))
+        at: profile.directory.appendingPathComponent("native-desktop.lock"))
       // Assign the model only after this launch owns the profile, so quitting to relaunch
       // from Applications terminates immediately instead of draining a host it never started.
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }

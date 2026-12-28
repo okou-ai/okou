@@ -31,6 +31,18 @@ struct DesktopConfiguration: Decodable {
     }
     return value
   }
+  func profile() throws -> DesktopProfile {
+    guard let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String,
+      !name.isEmpty, let bundleID = Bundle.main.bundleIdentifier
+    else { throw DesktopFailure("invalid_configuration", "Desktop bundle metadata is missing") }
+    let support = URL.applicationSupportDirectory
+    let previewID =
+      isDevelopmentPreview
+      ? ProcessInfo.processInfo.environment["OKOU_DESKTOP_PREVIEW_PROFILE"] : nil
+    return try DesktopProfile(
+      directory: support.appendingPathComponent(name), bundleIdentifier: bundleID,
+      previewID: previewID)
+  }
 }
 
 @MainActor
@@ -104,6 +116,7 @@ final class DesktopModel: ObservableObject {
   }
   private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
+  private let profile: DesktopProfile
   let preferences: Preferences
   private let permissionsProvider = DesktopPermissions()
   let api: APIClient
@@ -181,19 +194,16 @@ final class DesktopModel: ObservableObject {
     ][runtime.status] ?? runtime.status
   }
 
-  init(configuration: DesktopConfiguration, profileDirectory: URL? = nil) throws {
+  init(configuration: DesktopConfiguration, profile: DesktopProfile) throws {
     self.configuration = configuration
-    guard let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String,
+    self.profile = profile
+    guard
       let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
         as? String,
-      !appName.isEmpty, !version.isEmpty
+      !version.isEmpty
     else { throw DesktopFailure("invalid_configuration", "Desktop bundle metadata is missing") }
     self.version = version
-    let directory =
-      profileDirectory
-      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent(appName)
-    preferences = try Preferences(directory: directory)
+    preferences = try Preferences(directory: profile.directory)
     compatibility = DesktopCompatibility(
       version: version,
       minimumSupportedVersion: preferences.string("desktopMinimumSupportedVersion"),
@@ -306,7 +316,6 @@ final class DesktopModel: ObservableObject {
         }
       })
   }
-  static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
   // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
   static var helpersDirectoryURL: URL {
     Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
@@ -317,14 +326,16 @@ final class DesktopModel: ObservableObject {
   static var agentDesktopHelperURL: URL {
     helpersDirectoryURL.appendingPathComponent("agent-desktop-macos-helper")
   }
-  static func configureAuthentication(_ configuration: DesktopConfiguration) {
+  static func configureAuthentication(
+    _ configuration: DesktopConfiguration, profile: DesktopProfile
+  ) {
     // Start a new login after Electron migration. Native releases reuse this
     // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
       options: .init(
         keychainConfig: .init(
-          service: authKeychainService, prefersDataProtectionForDeviceToken: true)))
+          service: profile.keychainService, prefersDataProtectionForDeviceToken: true)))
   }
   func start() {
     applyKeepAwake()
@@ -337,7 +348,7 @@ final class DesktopModel: ObservableObject {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
       if alreadyRequired && compatibility.required { beginRequiredUpgrade() }
-      Self.configureAuthentication(configuration)
+      Self.configureAuthentication(configuration, profile: profile)
       sessionStarted = true
       await sessionCoordinator.start()
       guard !Task.isCancelled else { return }
