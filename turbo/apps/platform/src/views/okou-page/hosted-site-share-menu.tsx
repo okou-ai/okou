@@ -7,6 +7,7 @@ import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts
 import {
   HostedSiteDomains,
   HostedSiteDomainRemoveDialog,
+  VerifiedDomainStatus,
   type HostedSiteDomainOperations,
 } from "./hosted-site-domains.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -296,11 +297,7 @@ function DomainChoiceStatus({
   return (
     <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
       {domain.ready ? (
-        t(($) => {
-          return active
-            ? $.artifacts.customDomain.active
-            : $.artifacts.customDomain.verified;
-        })
+        <VerifiedDomainStatus active={active} />
       ) : deadline && !timedOut ? (
         <>
           <Loader2 size={12} aria-hidden className="motion-safe:animate-spin" />

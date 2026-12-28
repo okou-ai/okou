@@ -413,13 +413,28 @@ function ConnectionChecks({
     </ul>
   );
 }
+export function VerifiedDomainStatus({ active }: { readonly active: boolean }) {
+  const { t } = useTranslation();
+  if (active) {
+    return t(($) => {
+      return $.artifacts.customDomain.active;
+    });
+  }
+  return (
+    <span className="text-yellow-700 dark:text-yellow-300">
+      {t(($) => {
+        return $.artifacts.customDomain.verified;
+      })}
+    </span>
+  );
+}
 function ActivationStep({
   session,
   domain,
   label,
   activeUrl,
 }: DomainStepProps & {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly activeUrl: string | null;
 }) {
   const copy = useSet(session.domains.copy$);
@@ -569,17 +584,17 @@ function DomainTimeline({
           return $.artifacts.customDomain.connection;
         });
   const activeUrl = activeDomainUrl(domain, configuration);
-  const activationLabel = !domain.ready
-    ? t(($) => {
-        return $.artifacts.customDomain.activate;
-      })
-    : t(($) => {
-        return activeUrl
-          ? $.artifacts.customDomain.active
-          : configuration.allowed
-            ? $.artifacts.customDomain.saveToActivate
-            : $.artifacts.customDomain.verified;
-      });
+  const activationLabel = !domain.ready ? (
+    t(($) => {
+      return $.artifacts.customDomain.activate;
+    })
+  ) : configuration.allowed && !activeUrl ? (
+    t(($) => {
+      return $.artifacts.customDomain.saveToActivate;
+    })
+  ) : (
+    <VerifiedDomainStatus active={activeUrl !== null} />
+  );
   const feedback =
     notice ??
     (operations.saveFailed
