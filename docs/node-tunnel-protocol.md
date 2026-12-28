@@ -1021,10 +1021,12 @@ it as unsupported before offering or skipping the file.
   including `Okou-Compare: sha256` in the `101` response. Both sides hash
   their own file. After any download metadata, the sender supplies exactly
   32 raw SHA-256 bytes. The receiver replies with a framed JSON boolean.
-  `true` ends the stream without a stage or payload after a verified match.
-  `false` continues with the full payload, including when the receiver has
-  write access but lacks read permission. Reject an unsupported check or
-  malformed reply. Without the header, proceed directly to the payload.
+  On `true`, the sender rechecks the source and sends the framed JSON string
+  `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
+  A missing or invalid confirmation fails the check without staging data.
+  On `false`, continue with the full payload, including when the receiver
+  has write access but lacks read permission. Reject an unsupported check
+  or malformed reply. Without the header, proceed directly to the payload.
 - The sender streams exactly `size` raw bytes, checks that the source is
   still current and sends the JSON string `"commit"` or `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of

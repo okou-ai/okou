@@ -134,7 +134,12 @@ async fn comparison_requires_a_boolean_and_a_stable_source() {
                 fs::write(&path, b"replacement").unwrap();
             }
             frame::write_json(&mut peer, &reply).await.unwrap();
-            drop(peer);
+            if reply.is_boolean() {
+                assert_eq!(
+                    frame::read_json::<String>(&mut peer).await.unwrap(),
+                    "sourceChanged"
+                );
+            }
         };
         let (result, ()) = tokio::join!(send(io, source, &path, true), compare);
         if reply.is_boolean() {
@@ -143,6 +148,84 @@ async fn comparison_requires_a_boolean_and_a_stable_source() {
             assert!(matches!(result, Err(TransferError::Io(_))));
         }
     }
+}
+
+#[tokio::test]
+async fn comparison_cannot_skip_a_download_if_the_sender_detects_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    let target = dir.path().join("target");
+    let data = vec![7; 4097];
+    fs::write(&path, &data).unwrap();
+    fs::write(&target, &data).unwrap();
+    let source = LocalFile::open(&path).await.unwrap();
+    let dest = Destination::inspect(target.clone()).await.unwrap();
+    let (io, mut peer) = duplex(256);
+    let download = async {
+        // Hold the digest in transit until the source has been replaced.
+        let mut hash = [0; 32];
+        peer.read_exact(&mut hash).await.unwrap();
+        fs::rename(&path, dir.path().join("old")).unwrap();
+        fs::write(&path, vec![8; data.len()]).unwrap();
+        let (read, write) = tokio::io::split(peer);
+        let stream = tokio::io::join(hash.as_slice().chain(read), write);
+        receive_checked(stream, dest, None, data.len() as u64, ATTRIBUTES).await
+    };
+    let (sent, received) = tokio::join!(send(io, source, &path, true), download);
+    assert!(matches!(sent, Err(TransferError::Rejected(_))));
+    assert!(
+        matches!(received, Err(TransferError::Rejected(error)) if error.contains("Source changed"))
+    );
+    assert_eq!(fs::read(target).unwrap(), data);
+}
+
+#[tokio::test]
+async fn matching_bytes_without_a_valid_confirmation_do_not_complete_a_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("target");
+    let data = vec![3; 4097];
+    fs::write(&path, &data).unwrap();
+    let hash = Sha256::digest(&data);
+    for reply in [
+        None,
+        Some(json!({"unchanged": null})),
+        Some(json!("committed")),
+    ] {
+        let dest = Destination::inspect(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(256);
+        let respond = async {
+            peer.write_all(&hash).await.unwrap();
+            assert!(frame::read_json::<bool>(&mut peer).await.unwrap());
+            if let Some(reply) = reply {
+                frame::write_json(&mut peer, &reply).await.unwrap();
+            }
+            peer.shutdown().await.unwrap();
+        };
+        let (result, ()) = tokio::join!(
+            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
+            respond
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), data);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn comparison_stops_reading_the_source_when_the_peer_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(8 * 1024 * 1024)
+        .unwrap();
+    let source = LocalFile::open(&path).await.unwrap();
+    // A duplicate descriptor shares the read offset with the sender.
+    let mut monitor = source.file.try_clone().await.unwrap();
+    let (io, peer) = duplex(256);
+    drop(peer);
+    assert!(send(io, source, &path, true).await.is_err());
+    assert_eq!(monitor.stream_position().await.unwrap(), 0);
 }
 
 #[tokio::test]

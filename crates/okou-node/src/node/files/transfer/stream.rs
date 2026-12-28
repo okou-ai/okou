@@ -21,6 +21,7 @@ const BUFFER: usize = 256 * 1024;
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-transfer/1.
 const COMMIT: &str = "commit";
+const UNCHANGED: &str = "unchanged";
 const SOURCE_CHANGED: &str = "sourceChanged";
 const COMMITTED: &str = "committed";
 
@@ -85,6 +86,19 @@ pub(super) async fn receive_checked(
     if local == Some(remote) {
         verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
         frame::write_json(&mut io, &true).await?;
+        // The digest may have been in flight while the source was replaced.
+        // A match alone cannot tell the downloader whether the sender agreed.
+        match frame::read_json::<String>(&mut io).await?.as_str() {
+            UNCHANGED => {}
+            SOURCE_CHANGED => {
+                return Err(Error::BadRequest("Source changed during comparison").into());
+            }
+            _ => return Err(Error::BadRequest("Invalid comparison completion").into()),
+        }
+        if host.is_none() {
+            // The local download destination must still be current after the reply.
+            verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
+        }
         return Ok(Outcome::Skipped);
     }
     frame::write_json(&mut io, &false).await?;
@@ -102,6 +116,18 @@ pub(super) async fn receive_checked(
     Ok(Outcome::Transferred(size))
 }
 
+async fn confirm_source(
+    writer: &mut (impl AsyncWrite + Unpin),
+    path: &Path,
+    source: &LocalFile,
+) -> Result<(), TransferError> {
+    if let Err(error) = verify(path, &source.meta).await {
+        frame::write_json(writer, &SOURCE_CHANGED).await?;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
 pub(super) async fn send(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     mut source: LocalFile,
@@ -110,12 +136,22 @@ pub(super) async fn send(
 ) -> Result<Outcome, TransferError> {
     let size = source.meta.len();
     if compare {
-        let hash = digest(&mut source.file, size).await?;
+        // The peer must wait for the digest. Notice cancellation during the
+        // scan instead of reading a whole file before the first socket write.
+        let hash = tokio::select! {
+            biased;
+            early = io.read_u8() => {
+                early?;
+                return Err(TransferError::Rejected("Premature comparison reply".into()));
+            }
+            hash = digest(&mut source.file, size) => hash?,
+        };
         verify(path, &source.meta).await?;
         io.write_all(&hash).await?;
         io.flush().await?;
         if frame::read_json::<bool>(&mut io).await? {
-            verify(path, &source.meta).await?;
+            confirm_source(&mut io, path, &source).await?;
+            frame::write_json(&mut io, &UNCHANGED).await?;
             return Ok(Outcome::Skipped);
         }
         source.file.rewind().await?;
@@ -134,10 +170,7 @@ pub(super) async fn send(
                 );
             }
         }
-        if let Err(error) = verify(path, &source.meta).await {
-            frame::write_json(&mut writer, &SOURCE_CHANGED).await?;
-            return Err(error.into());
-        }
+        confirm_source(&mut writer, path, &source).await?;
         // Even a failed flush may have delivered the commit.
         commit_started = true;
         frame::write_json(&mut writer, &COMMIT)
