@@ -316,7 +316,8 @@ opening target streams. On failure the node sends `error` and closes the link.
     "fileVersion",
     "mkdirParents",
     "removeRecursive",
-    "renameOverwrite"
+    "renameOverwrite",
+    "transfer"
   ],
   "limits": {
     "maxStreams": 128
@@ -733,7 +734,7 @@ each path and enforces the current folder grant.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive` and `renameOverwrite` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite` and `transfer` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -971,6 +972,87 @@ Older nodes can return 404 or 405. The client can keep showing the folder basena
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.
 
+#### Single-file transfer
+
+Require `transfer` in the welcome before opening the file operation. Desktop
+and standalone hosts support this extension. Use one authenticated file
+stream per regular file. Send HTTP/1.1 `POST /v1/fs/transfer` with
+`Connection: Upgrade`, `Upgrade: okou-transfer/1` and a JSON body of at most
+64 KiB. Use one of the following request bodies. The path is the exact remote
+file address under the existing file grant. The local address stays local.
+
+```json
+{
+  "direction": "upload",
+  "path": "~/note",
+  "file": {
+    "stamp": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 },
+    "mode": 493
+  }
+}
+```
+
+```json
+{ "direction": "download", "path": "~/note", "existing": null }
+```
+
+For a download, set `existing` to the destination's `stamp` to offer it for
+comparison, or `null` to request a copy. The receiver retains its local
+version check either way. Size is the unsigned byte count. Modification time
+uses signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
+The source must supply `mode` as an integer from 0 to 511 containing only the
+nine ordinary Unix permission bits (493 represents octal `0755`). Never send
+special bits, ownership or access control lists.
+
+No query options or HTTP preconditions apply. Reject directories, unknown
+directions and unsupported versions before staging. The sender needs a
+reliable byte count. If a source reports zero length but yields data, reject
+it as unsupported before offering or skipping the file.
+
+- `204` means skipped. The native quick check requires equal size, seconds
+  and nonzero, equal nanosecond fractions. It assumes accurate timestamps.
+  An edit that preserves both size and timestamp can go undetected. Local
+  version tokens guard against concurrent changes on one endpoint only.
+- `101 Switching Protocols` accepts the stream. Each control record below
+  uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
+  JSON. On download the host first sends one metadata record with the same
+  fields as `file`. On upload the open request already supplied that record.
+- For a writable file of at most 4 KiB with a whole-second timestamp, the
+  native receiver requests a direct copy to save a round trip. A read-only
+  target still participates in comparison so an unchanged repeat can skip
+  without attempting a replacement.
+- If the offered size and whole-second time match and both fractions are
+  zero, the host requests a content check by including
+  `Okou-Compare: sha256` in the `101` response. Both sides hash
+  their own file. After any download metadata, the sender supplies exactly
+  32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
+  stream during comparison cancels the scan, even after all 32 bytes arrive.
+  On `true`, the sender rechecks the source and sends the framed JSON string
+  `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
+  A missing or invalid confirmation fails the check without staging data.
+  On `false`, continue with the full payload, including when the receiver
+  has write access but lacks read permission. Reject an unsupported check
+  or malformed reply. Without the header, proceed directly to the payload.
+- The sender streams exactly `size` raw bytes, checks that the source is
+  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
+  The receiver requires the explicit commit even for an empty file. End of
+  stream, incomplete records and source changes discard the unpublished stage.
+- The receiver flushes the stage, sets its modification time, syncs it and
+  checks the pinned parent. Before exclusive creation it applies the source
+  mode subject to the receiver's creation defaults (umask or inherited
+  permissions). A version-checked replacement retains the destination's
+  access rules as in PUT. A skip leaves permissions untouched. A completed
+  publication returns the JSON string `"committed"`.
+  The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
+  including the usual file error reason when available. The sender must
+  read replies while writing to avoid waiting on a full stream. It accepts
+  `"committed"` only after writing the entire `"commit"` record.
+
+After attempting commit, a sender without a valid receipt must report an
+unknown outcome and must not replay the write. The receiver already knows
+its local result if the receipt cannot be delivered. A single-file transfer
+never changes transport on failure.
+
 ### `svc:terminal`
 
 The browser opens a Control stream on hosts advertising `node.terminal.v1`.
@@ -1128,7 +1210,8 @@ and output. Local machine access is not a credential isolation boundary.
   reaps the leader is `cancelled`.
 - rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
   with `bytesTransferred` instead of output.
-- `upload` through `PUT /v1/fs/write`: one `succeeded` record.
+- `upload` through `PUT /v1/fs/write` or an incoming file transfer: one
+  `succeeded` record on publication.
 - `pipe`: one record per host, port and session, `running` at the first
   `tcp` stream to that destination and `succeeded` when the session ends.
 

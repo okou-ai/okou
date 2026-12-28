@@ -3,6 +3,8 @@
 //! - Forced loopback standard `iroh-relay` + TCP tap proving `relayedBytes > 0` and `markerHits == 0`
 //! - 1-RTT pipelined stream open and token-expiry recovery
 
+mod transfer;
+
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;

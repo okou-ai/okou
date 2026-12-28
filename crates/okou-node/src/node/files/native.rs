@@ -1,6 +1,7 @@
 //! Desktop and standalone storage for the node file service.
 
 use bytes::Bytes;
+use rustix::fs::Mode;
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
@@ -139,7 +140,7 @@ fn scan(
     Ok(stamp)
 }
 
-fn resolve(directories: &DirectoryBrowser, address: &str) -> Result<PathBuf> {
+pub(super) fn resolve(directories: &DirectoryBrowser, address: &str) -> Result<PathBuf> {
     if address.split('/').any(staging) {
         return Err(Error::PermissionDenied);
     }
@@ -457,15 +458,36 @@ impl Backend for Native<'_> {
 
     async fn open_read(self, path: String) -> Result<LocalFile> {
         let path = resolve(&self.ctx.directories, &path)?;
+        LocalFile::open(&path).await
+    }
+
+    async fn open_write(self, path: String, mode: WriteMode) -> Result<Upload> {
+        let path = resolve(&self.ctx.directories, &path)?;
+        let host = HostUpload::from(self);
+        tokio::task::spawn_blocking(move || {
+            Upload::create(pin_destination(&path)?, path, mode, Some(host))
+        })
+        .await
+        .map_err(io::Error::from)?
+    }
+}
+
+pub(crate) struct LocalFile {
+    pub(super) file: tokio::fs::File,
+    pub(super) meta: fs::Metadata,
+}
+
+impl LocalFile {
+    pub(super) async fn open(path: &Path) -> Result<Self> {
         let opened = tokio::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
+            .open(path)
             .await
             .map_err(Error::from);
         // A socket can fail to open before we get a descriptor to inspect.
         if matches!(opened, Err(Error::Internal(_)))
-            && tokio::fs::metadata(&path)
+            && tokio::fs::metadata(path)
                 .await
                 .is_ok_and(|meta| !meta.is_file())
         {
@@ -481,38 +503,6 @@ impl Backend for Native<'_> {
         }
         Ok(LocalFile { file, meta })
     }
-
-    async fn open_write(self, path: String, mode: WriteMode) -> Result<Upload> {
-        let path = resolve(&self.ctx.directories, &path)?;
-        // A relative rename must not create a path that stat and read cannot use.
-        if path.as_os_str().len() >= libc::PATH_MAX as usize {
-            return Err(Error::BadRequest("File path is too long"));
-        }
-        let parent = path
-            .parent()
-            .ok_or(Error::BadRequest("path must name a file"))?
-            .to_owned();
-        let started_at = now_iso8601();
-        let (stage, file) = tokio::task::spawn_blocking(move || StagedFile::create(&parent))
-            .await
-            .map_err(io::Error::from)??;
-        Ok(Upload {
-            index: self.ctx.fs_index.clone(),
-            pages: self.ctx.directory_pages.clone(),
-            stage,
-            file,
-            mode,
-            path,
-            started_at,
-            labels: self.labels,
-            written: 0,
-        })
-    }
-}
-
-pub(crate) struct LocalFile {
-    file: tokio::fs::File,
-    meta: fs::Metadata,
 }
 
 impl Reader for LocalFile {
@@ -546,9 +536,8 @@ struct StagedFile {
 }
 
 impl StagedFile {
-    fn create(parent: &Path) -> io::Result<(Self, tokio::fs::File)> {
-        use rustix::fs::{Mode, OFlags, openat};
-        let directory = pin_parent(parent)?;
+    fn create(directory: fs::File, mode: Mode) -> io::Result<(Self, fs::File)> {
+        use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
         let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
         active_uploads().insert(name.clone());
@@ -556,7 +545,7 @@ impl StagedFile {
             &directory,
             &name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
+            mode,
         )
         .inspect_err(|_| {
             active_uploads().remove(&name);
@@ -567,8 +556,18 @@ impl StagedFile {
                 name,
                 published: false,
             },
-            tokio::fs::File::from_std(file.into()),
+            file.into(),
         ))
+    }
+
+    fn apply_creation_mode(&self, file: &fs::File, requested: Mode) -> io::Result<()> {
+        // Let the kernel apply the receiving directory's defaults and umask
+        // to an empty sibling. The data stage stays private during transfer,
+        // and we never change the process-wide umask on a worker thread.
+        let (_probe, empty) = Self::create(self.directory.try_clone()?, requested)?;
+        let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
+        rustix::fs::fchmod(file, requested & allowed)?;
+        Ok(())
     }
 
     fn publish(
@@ -576,6 +575,7 @@ impl StagedFile {
         file: &fs::File,
         target: &Path,
         mode: WriteMode,
+        creation_mode: Option<Mode>,
     ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
@@ -586,6 +586,13 @@ impl StagedFile {
         let pinned = self.directory.metadata()?;
         if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(Error::Conflict(Conflict::DirectoryChanged));
+        }
+        // As with PUT replacements, only grant access after syncing the bytes
+        // and checking that the destination directory is still current.
+        if matches!(mode, WriteMode::Create)
+            && let Some(requested) = creation_mode
+        {
+            self.apply_creation_mode(file, requested)?;
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         let version = local::publish_in(
@@ -609,45 +616,153 @@ impl Drop for StagedFile {
     }
 }
 
-pub(crate) struct Upload {
+pub(super) struct FileAttributes {
+    pub modified: std::time::SystemTime,
+    pub mode: Mode,
+}
+
+pub(super) struct HostUpload {
     index: Arc<WorkspaceFileIndex>,
     pages: Arc<super::DirectoryPages>,
+    started_at: String,
+    labels: ActivityLabels,
+}
+
+pub(crate) struct Upload {
+    host: Option<HostUpload>,
     stage: StagedFile,
     file: tokio::fs::File,
     mode: WriteMode,
     path: PathBuf,
-    started_at: String,
-    labels: ActivityLabels,
     written: u64,
 }
 
 impl Writer for Upload {
     async fn append(&mut self, chunk: Bytes) -> Result<()> {
-        self.file.write_all(&chunk).await?;
+        self.write(&chunk).await
+    }
+
+    async fn commit(self) -> Result<Option<String>> {
+        self.finish(None).await
+    }
+}
+
+impl From<Native<'_>> for HostUpload {
+    fn from(native: Native<'_>) -> Self {
+        Self {
+            index: native.ctx.fs_index.clone(),
+            pages: native.ctx.directory_pages.clone(),
+            started_at: now_iso8601(),
+            labels: native.labels,
+        }
+    }
+}
+
+fn pin_destination(path: &Path) -> Result<fs::File> {
+    // A relative rename must not create a path that stat and read cannot use.
+    if path.as_os_str().len() >= libc::PATH_MAX as usize {
+        return Err(Error::BadRequest("File path is too long"));
+    }
+    let parent = path
+        .parent()
+        .ok_or(Error::BadRequest("path must name a file"))?;
+    Ok(pin_parent(parent)?)
+}
+
+// Pin before negotiation, but create a stage only when the peer will send data.
+pub(super) struct Destination {
+    pub path: PathBuf,
+    pub existing: Option<fs::Metadata>,
+    directory: fs::File,
+}
+
+impl Destination {
+    pub async fn inspect(path: PathBuf) -> Result<Self> {
+        tokio::task::spawn_blocking(move || {
+            let directory = pin_destination(&path)?;
+            let existing = match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() => Some(meta),
+                Ok(meta) if meta.is_dir() => return Err(Error::IsDirectory),
+                Ok(_) => return Err(Error::BadRequest("Destination is not a regular file")),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            Ok(Self {
+                path,
+                existing,
+                directory,
+            })
+        })
+        .await
+        .map_err(io::Error::from)?
+    }
+
+    pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
+        let mode = match self.existing {
+            None => WriteMode::Create,
+            Some(meta) => WriteMode::IfVersion(local::FileVersion::from(&meta).token()),
+        };
+        tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
+            .await
+            .map_err(io::Error::from)?
+    }
+}
+
+impl Upload {
+    fn create(
+        directory: fs::File,
+        path: PathBuf,
+        mode: WriteMode,
+        host: Option<HostUpload>,
+    ) -> Result<Self> {
+        let (stage, file) = StagedFile::create(directory, Mode::RUSR | Mode::WUSR)?;
+        Ok(Self {
+            host,
+            stage,
+            file: tokio::fs::File::from_std(file),
+            mode,
+            path,
+            written: 0,
+        })
+    }
+
+    pub(super) async fn write(&mut self, chunk: &[u8]) -> Result<()> {
+        self.file.write_all(chunk).await?;
         self.written += chunk.len() as u64;
         Ok(())
     }
 
-    async fn commit(mut self) -> Result<Option<String>> {
+    pub(super) async fn finish(
+        mut self,
+        attributes: Option<FileAttributes>,
+    ) -> Result<Option<String>> {
         // Tokio may defer the final write error until flush.
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
+            if let Some(attrs) = &attributes {
+                file.set_modified(attrs.modified)?;
+            }
             file.sync_all()?;
             check_active(cancelled)?;
-            let version = self.stage.publish(&file, &self.path, self.mode)?;
-            self.index.invalidate();
-            self.pages.invalidate();
+            let version =
+                self.stage
+                    .publish(&file, &self.path, self.mode, attributes.map(|a| a.mode))?;
+            let Some(host) = self.host else {
+                return Ok(version);
+            };
+            host.index.invalidate();
+            host.pages.invalidate();
             append_activity_record(&PipeActivityRecord {
                 id: uuid::Uuid::new_v4().to_string(),
                 kind: "upload",
                 status: "succeeded",
-                reason: self.labels.reason,
-                thread_id: self.labels.thread_id,
-                thread_title: self.labels.thread_title,
+                reason: host.labels.reason,
+                thread_id: host.labels.thread_id,
+                thread_title: host.labels.thread_title,
                 destination: Some(self.path.display().to_string()),
                 bytes_transferred: Some(self.written),
-                started_at: self.started_at,
+                started_at: host.started_at,
                 finished_at: Some(now_iso8601()),
                 ..Default::default()
             });
@@ -1052,6 +1167,38 @@ mod tests {
         assert!(matches!(upload.commit().await, Err(Error::Conflict(_))));
         assert_eq!(std::fs::read(path).unwrap(), b"competing");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn out_of_space_during_transfer_preserves_the_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note");
+        fs::write(&path, b"previous").unwrap();
+        let mut stage = Destination::inspect(path.clone())
+            .await
+            .unwrap()
+            .stage(None)
+            .await
+            .unwrap();
+        stage.file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .await
+            .unwrap();
+        let result = async {
+            stage.write(b"data").await?;
+            stage
+                .finish(Some(FileAttributes {
+                    modified: std::time::UNIX_EPOCH,
+                    mode: Mode::RUSR | Mode::WUSR,
+                }))
+                .await
+        }
+        .await;
+        assert!(matches!(result, Err(Error::InsufficientSpace)));
+        assert_eq!(fs::read(path).unwrap(), b"previous");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]
