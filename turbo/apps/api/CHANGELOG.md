@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.120.0](https://github.com/okou-ai/okou/compare/api-v3.119.2...api-v3.120.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/db bumped to 3.53.22
+    * @okouai/pi-agent-runtime bumped to 1.59.78
+
 ## [3.119.2](https://github.com/okou-ai/okou/compare/api-v3.119.1...api-v3.119.2) (2026-12-28)
 
 

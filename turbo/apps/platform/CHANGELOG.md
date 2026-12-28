@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1377.0](https://github.com/okou-ai/okou/compare/app-v0.1376.0...app-v0.1377.0) (2026-12-28)
+
+
+### Features
+
+* **app:** correlate browser tab crash diagnostics with manual reload outcomes ([#60490](https://github.com/okou-ai/okou/issues/60490)) ([7fd2e73](https://github.com/okou-ai/okou/commit/7fd2e73c689857d829ea6f319d92cd3e77052fb0))
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Bug Fixes
+
+* **app:** open approval card details from the info mark on hover ([#60546](https://github.com/okou-ai/okou/issues/60546)) ([b78f36f](https://github.com/okou-ai/okou/commit/b78f36ffaad8dd3060d5508be2ab3e89ccdacc9a))
+* **platform:** distinguish node subscription loss from deliberate teardown ([#60478](https://github.com/okou-ai/okou/issues/60478)) ([fd376ec](https://github.com/okou-ai/okou/commit/fd376ec3b287d90c28f6050c45b44f3b48f80d2f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/ui bumped to 1.38.14
+
 ## [0.1376.0](https://github.com/okou-ai/okou/compare/app-v0.1375.0...app-v0.1376.0) (2026-12-28)
 
 

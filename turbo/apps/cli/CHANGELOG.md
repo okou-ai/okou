@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.66.0](https://github.com/okou-ai/okou/compare/cli-v11.65.2...cli-v11.66.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/pi-agent-runtime bumped to 1.59.78
+
 ## [11.65.2](https://github.com/okou-ai/okou/compare/cli-v11.65.1...cli-v11.65.2) (2026-12-28)
 
 
