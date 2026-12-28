@@ -2007,6 +2007,50 @@ test("Retrying a failed list preserves feedback and Undo from the preview", asyn
   await expect(activeCard(first)).resolves.toBeVisible();
 });
 
+test("A late retry cannot replace a newer For you delivery", async () => {
+  const first = proposal("Review the original schedule");
+  const stale = proposal("Review the outdated schedule");
+  const latest = proposal("Review the new schedule");
+  const retry = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let requests = 0;
+  summary(first);
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    requests++;
+    if (requests === 1) {
+      return respond(503, {
+        error: { code: "UNAVAILABLE", message: "Feed unavailable" },
+      });
+    }
+    if (requests === 2) {
+      retry.resolve();
+      await release.promise;
+      return respond(200, { items: [stale] });
+    }
+    return respond(200, { items: [latest] });
+  });
+  try {
+    await openDeck();
+    const alert = await screen.findByRole("alert");
+    click(await findFastControl("button", "Try again", alert));
+    await retry.promise;
+    await act(() => {
+      context.mocks.ably.trigger("agentSuggestionsChanged");
+    });
+    await activeCard(latest);
+  } finally {
+    await act(() => {
+      release.resolve();
+      return release.promise;
+    });
+  }
+  expect(
+    screen.queryByRole("article", { name: latest.content.title }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(requests).toBe(3);
+});
+
 async function openDirectLinkInCappedFeed() {
   const preview = proposal("Review the eastern breakwater");
   const target = proposal("Review the western breakwater", 1);

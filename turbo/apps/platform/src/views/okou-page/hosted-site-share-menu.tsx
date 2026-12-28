@@ -55,7 +55,12 @@ import {
   type HostedSiteShareSession,
 } from "../../signals/hosted-site-sharing.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ShareCopyButton, ShareLoadError } from "./artifact-share-menu.tsx";
+import {
+  ShareCopyButton,
+  ShareIconButton,
+  ShareLinkButton,
+  ShareLoadError,
+} from "./artifact-share-menu.tsx";
 
 interface ShareButtonProps {
   readonly ariaLabel: string;
@@ -966,33 +971,34 @@ function HostedSiteSharePopover({
   readonly saving: boolean;
   readonly children: ReactNode;
 }) {
-  const settings = useLoadable(session.hasSettings$);
-  const signal = useViewSignal();
+  const direct = useLoadable(session.directCopyUrl$);
   const open = useGet(session.open$);
   const setOpen = useSet(session.setOpen$);
-  const show = useSet(session.show$);
-  // Keep settings subscribed while the share popup is closed.
-  useLoadable(session.copyUrl$);
-  useLoadable(session.visibility$);
-  useLoadable(session.banner$);
+  if (direct.state === "hasData" && direct.data !== null) {
+    return (
+      <ShareLinkButton
+        ariaLabel={ariaLabel}
+        iconSize={iconSize}
+        className={className}
+        url={direct.data}
+      />
+    );
+  }
   return (
     <Popover
-      open={open && !(settings.state === "hasData" && !settings.data)}
+      open={open}
       onOpenChange={(nextOpen, details) => {
         // An in-flight save keeps its owner until it completes.
         if (saving) {
           details.cancel();
           return;
         }
-        if (nextOpen) {
-          detach(show(signal), Reason.DomCallback);
-        } else {
-          setOpen(false);
-        }
+        setOpen(nextOpen);
         onOpenChange?.(nextOpen);
       }}
     >
       <PopoverTrigger
+        disabled={direct.state === "loading" && !open}
         aria-label={ariaLabel}
         render={
           <Button
@@ -1152,14 +1158,7 @@ export function HostedSiteShareMenu({
           />
         </ViewLifetime>
       ) : (
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          aria-label={props.ariaLabel}
-          className={props.className}
-        >
-          <Share2 size={props.iconSize ?? 16} />
-        </Button>
+        <ShareIconButton {...props} />
       )}
     </span>
   );

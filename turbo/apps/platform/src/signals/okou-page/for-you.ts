@@ -1,12 +1,14 @@
 import { command, computed, state, type Computed } from "ccstate";
-import { searchParams$ } from "../route.ts";
-import { onRef } from "../utils.ts";
+import { onRef, onDomEventFn } from "../utils.ts";
 import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
 import {
   captureForYouSummary$,
   clearForYouVisit$,
   forYouFeedVersion$,
+  forYouTarget$,
   forYouPageSummary$,
+  markForYouCardRead$,
+  setActiveSuggestionImpression$,
 } from "./for-you-sources.ts";
 import { now } from "../../lib/time.ts";
 import {
@@ -15,7 +17,12 @@ import {
   type ForYouEntry,
 } from "./agent-suggestion-session.ts";
 
-function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
+function createDeck(
+  resolve: () => { entries: readonly ForYouEntry[]; complete: boolean },
+) {
+  // Only a deck selected by the view can register entries in the visit's
+  // draft map. A superseded summary or list may still finish in the background.
+  const source$ = computed(resolve);
   return computed((get) => {
     const session = get(suggestionSession$);
     if (!session) {
@@ -26,6 +33,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
         suggestions: [],
       };
     }
+    const { entries, complete } = get(source$);
     const editing = get(session.direction$)?.entry;
     const processed = get(session.processedItemIds$);
     const settled = get(session.settled$).filter(({ entry }) => {
@@ -48,7 +56,7 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
         left.item.id.localeCompare(right.item.id)
       );
     });
-    const selectedId = get(searchParams$).get("suggestion") ?? editing?.item.id;
+    const selectedId = get(forYouTarget$) ?? editing?.item.id;
     const start = Math.max(
       0,
       sorted.findIndex((entry) => {
@@ -119,46 +127,52 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
   });
 }
 
-function previewDeck(entry: ForYouEntry | null | undefined) {
-  return createDeck(entry ? [entry] : [], entry === null);
+function previewDeck(read: () => ForYouEntry | null | undefined) {
+  return createDeck(() => {
+    const entry = read();
+    return { entries: entry ? [entry] : [], complete: entry === null };
+  });
 }
 
-// useLastResolved first subscribes after mount. Use the sidebar's resolved
-// summary for that first render without blocking navigation on a network read.
+// Navigation already knows the sidebar's first card on a warm open.
 export const snapshotForYouSummary$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const session = get(suggestionSession$);
     if (!session) {
       return;
     }
-    const page = get(session.page$);
     signal.throwIfAborted();
-    const { cached, pending } = set(captureForYouSummary$);
-    if (cached) {
-      const target = get(searchParams$).get("suggestion");
-      set(session.capturePreview$, cached.firstItem, target);
+    const first = set(captureForYouSummary$);
+    if (first !== undefined && first !== "failed") {
+      const target = get(forYouTarget$);
+      set(session.capturePreview$, first, target);
       return;
     }
     // A delivery can interrupt navigation. Do not queue a direct list read
     // behind an in-flight refresh or a failed summary.
-    if (get(forYouFeedVersion$) > 0 || !pending) {
-      set(page.skipSummaryWait$);
+    if (get(forYouFeedVersion$) > 0 || first === "failed") {
+      set(session.page.skipSummaryWait$);
     }
   },
 );
 
 export const initialForYouDeck$ = computed((get) => {
   const session = get(suggestionSession$);
-  return previewDeck(session ? get(session.initialPreview$) : undefined);
+  const entry = session ? get(session.initialPreview$) : undefined;
+  return previewDeck(() => {
+    return entry;
+  });
 });
 
 export const forYouPreview$ = computed(async (get) => {
   const session = get(suggestionSession$);
-  const target = get(searchParams$).get("suggestion");
+  const target = get(forYouTarget$);
   const summary = await get(forYouPageSummary$);
   return {
     session,
-    deck$: previewDeck(session?.previewFor(summary?.firstItem, target)),
+    deck$: previewDeck(() => {
+      return session?.previewFor(summary?.firstItem, target);
+    }),
   };
 });
 export const forYouList$ = computed(async (get) => {
@@ -166,11 +180,15 @@ export const forYouList$ = computed(async (get) => {
   if (!session) {
     return { session, deck$: undefined };
   }
-  const page = get(session.page$);
-  // Retain a successful retry just like the first list when a new delivery
-  // replaces this page and its request state.
-  const entries = get(page.refreshed$) ?? (await get(page.list$));
-  return { session, deck$: entries && createDeck(entries, true) };
+  const items = await get(session.page.list$);
+  return {
+    session,
+    deck$:
+      items &&
+      createDeck(() => {
+        return { entries: items.map(session.entryFor), complete: true };
+      }),
+  };
 });
 
 export type ForYouDeck =
@@ -293,11 +311,38 @@ const settleForYouCard$ = command(
   },
 );
 
-/** The card in hand guards repeated clicks and settles into place. */
-export const settleForYouCardOnRef$ = onRef<HTMLElement>(
-  command(({ set }, card: HTMLElement, signal: AbortSignal) => {
+// Only the foreground card owns this ref. The card can stay in the DOM
+// during its exit animation, so its active lifetime ends before unmount.
+export const activateForYouCardOnRef$ = onRef<HTMLElement>(
+  command(async ({ get, set }, card: HTMLElement, signal: AbortSignal) => {
     set(guardForYouCardClicks$, card, signal);
     set(settleForYouCard$, card, signal);
+    const id = card.dataset.itemId;
+    const entry = id && get(suggestionSession$)?.entryById(id);
+    if (!entry) {
+      return;
+    }
+    if ("show$" in entry) {
+      set(entry.show$);
+    } else {
+      set(setActiveSuggestionImpression$, null);
+    }
+
+    // A background tab records the impression on activation but must leave
+    // the card unread unless this same card is foregrounded.
+    const owner = card.ownerDocument;
+    if (!owner.hidden) {
+      await set(markForYouCardRead$, entry.item.id, signal);
+      return;
+    }
+    const visible = onDomEventFn(() => {
+      if (owner.hidden || !card.isConnected || card.inert) {
+        return;
+      }
+      owner.removeEventListener("visibilitychange", visible);
+      return set(markForYouCardRead$, entry.item.id, signal);
+    });
+    owner.addEventListener("visibilitychange", visible, { signal });
   }),
 );
 
