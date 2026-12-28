@@ -1,4 +1,6 @@
 //! One signed upgrade, one exact root. Sender and receiver swap roles on download.
+mod client;
+pub use client::via_daemon;
 mod receive;
 mod send;
 #[cfg(test)]
@@ -31,7 +33,7 @@ const MAX_ENTRIES: usize = 64;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Upload,

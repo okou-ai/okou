@@ -65,6 +65,39 @@ async fn round_trip_tree(session: &IrohSession, home: &Path) -> TestResult {
 }
 
 #[tokio::test]
+async fn helper_rejects_an_old_daemon_before_sending_paths_or_contents() -> TestResult {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("local");
+    fs::write(&file, b"private")?;
+    let socket = dir.path().join("daemon.sock");
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args(["__fs", "--"])
+        .arg(socket)
+        .arg("upload")
+        .arg(file)
+        .args(["~/remote", "Copy files"])
+        .kill_on_drop(true)
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    let (stream, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await??;
+    let mut daemon = BufReader::new(stream);
+    let mut line = String::new();
+    daemon.read_line(&mut line).await?;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&line)?,
+        serde_json::json!({"type":"tree","protocol":"okou-tree/1"})
+    );
+    daemon.get_mut().write_all(b"{\"ok\":true}\n").await?;
+    let output = tokio::time::timeout(Duration::from_secs(10), child.wait_with_output()).await??;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Incompatible file daemon"));
+    assert_eq!(daemon.read(&mut [0; 1]).await?, 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn direct_trees() -> TestResult {
     with_file_grant(Vec::new(), round_trip_tree).await
 }

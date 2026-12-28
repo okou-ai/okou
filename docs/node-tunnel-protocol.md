@@ -1107,6 +1107,19 @@ Created directories and committed children can remain after interruption.
 A missing commit receipt leaves the sender uncertain. Never replay writes.
 Record one host activity result for the operation.
 
+The CLI comparison commands are hidden. Use `okou remote __fs upload <local> <remote>`
+or `okou remote __fs download <remote> <local>` with `--connection-id` and
+`--reason`. The file daemon uses a separate Control session requesting
+only `svc:fs`, including renewals. The local helper sends one newline-delimited
+`{"type":"tree","protocol":"okou-tree/1"}` message and requires a matching
+`{"ok":true,"protocol":"okou-tree/1"}` reply before sending HTTP. The reply
+can include the existing activity thread labels. Keep the local path in the
+helper. A missing feature or failed transfer stops the command without a retry.
+Optional `--stats` reports helper elapsed time in milliseconds, regular file
+and skip counts, batches, copied file bytes and bytes per second. It excludes
+CLI startup, device discovery, tunnel setup and protocol bytes. Public
+`remote upload` and `remote download` continue to use rsync.
+
 ### `svc:terminal`
 
 The browser opens a Control stream on hosts advertising `node.terminal.v1`.
