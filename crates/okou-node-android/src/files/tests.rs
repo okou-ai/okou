@@ -678,6 +678,89 @@ async fn cached_entries_still_require_provider_approval_for_each_page() {
 }
 
 #[tokio::test]
+async fn unstamped_snapshots_are_opt_in_and_bound_to_one_authorized_scan() {
+    let mut docs = Arc::new(Documents::default());
+    let route = "GET /v1/fs/entries?path=/f1&limit=1";
+    let first = format!("{route} HTTP/1.1\r\n\r\n");
+    let row = |name: &str, kind: &str| {
+        json!({"name":name,"path":format!("/f1/{name}"),"kind":kind,
+            "size":null,"modifiedAt":null,"readOnly":true})
+    };
+    let a = row("a", "file");
+    let b = row("b", "file");
+    let batch = |entries: Value, directory: &str| json!({"entries":entries,"directory":directory,"incomplete":false});
+    let original = batch(json!([a, b]), "folder");
+    let body = |reply: &str| {
+        serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    docs.batches.lock().unwrap().push_back(original.clone());
+    let page = body(&exchange(&docs, &first, u64::MAX).await);
+    assert_eq!(page["entries"], json!([a]));
+    let next = |field: &str| {
+        format!(
+            "{route}&cursor={} HTTP/1.1\r\n\r\n",
+            page[field].as_str().unwrap()
+        )
+    };
+    let snapshot = next("snapshotCursor");
+    let live = next("nextCursor");
+    for changed in [
+        json!([a, b, row("c", "file")]),
+        json!([a]),
+        json!([a, row("c", "file")]),
+        json!([a, row("b", "directory")]),
+    ] {
+        docs.batches
+            .lock()
+            .unwrap()
+            .extend([batch(json!([]), "folder"), batch(changed, "folder")]);
+        let saved = body(&exchange(&docs, &snapshot, u64::MAX).await);
+        assert_eq!(
+            saved,
+            json!({"entries":[b],"nextCursor":null,"incomplete":false})
+        );
+        assert_eq!(
+            docs.request.lock().unwrap().as_ref().unwrap()["snapshot"],
+            true
+        );
+        let stale = exchange(&docs, &live, u64::MAX).await;
+        assert!(stale.starts_with("HTTP/1.1 409"));
+        assert_eq!(body(&stale)["error"]["reason"], "stale_cursor");
+        assert_eq!(
+            docs.request.lock().unwrap().as_ref().unwrap()["snapshot"],
+            false
+        );
+    }
+    // A different directory at the same path and a new scan of the same
+    // directory must both reject the previous snapshot, even with equal names.
+    docs.batches.lock().unwrap().extend([
+        batch(json!([]), "other"),
+        original,
+        batch(json!([]), "folder"),
+    ]);
+    assert!(
+        exchange(&docs, &snapshot, u64::MAX)
+            .await
+            .starts_with("HTTP/1.1 409")
+    );
+    let fresh = body(&exchange(&docs, &first, u64::MAX).await);
+    assert_ne!(fresh["snapshotCursor"], page["snapshotCursor"]);
+    assert!(
+        exchange(&docs, &snapshot, u64::MAX)
+            .await
+            .starts_with("HTTP/1.1 409")
+    );
+    let current = format!(
+        "{route}&cursor={} HTTP/1.1\r\n\r\n",
+        fresh["snapshotCursor"].as_str().unwrap()
+    );
+    Arc::get_mut(&mut docs).unwrap().status = StatusCode::FORBIDDEN;
+    let denied = exchange(&docs, &current, u64::MAX).await;
+    assert!(denied.starts_with("HTTP/1.1 403"));
+    assert!(!denied.contains("/f1/b"));
+}
+
+#[tokio::test]
 async fn provider_pages_validate_all_batches_and_only_reject_structural_changes() {
     let docs = Arc::new(Documents::default());
     let row = |name: &str, size: u64, modified: i64| {
@@ -687,7 +770,7 @@ async fn provider_pages_validate_all_batches_and_only_reject_structural_changes(
     let batches = |size, time, last: &str| {
         *docs.batches.lock().unwrap() = [
             json!({"entries":[row("a",1,1),row("b",size,time)],"more":true,"incomplete":false}),
-            json!({"entries":[row(last,1,1),row("a",2,2)],"incomplete":false}),
+            json!({"entries":[row(last,1,1),row("a",2,2)],"incomplete":false,"directory":"folder"}),
         ]
         .into();
     };
@@ -709,6 +792,18 @@ async fn provider_pages_validate_all_batches_and_only_reject_structural_changes(
     let first = body(&exchange(&docs, &format!("{route} HTTP/1.1\r\n\r\n"), u64::MAX).await);
     assert_eq!(first["entries"][0]["name"], "b");
     assert_eq!(first["incomplete"], true);
+    docs.batches
+        .lock()
+        .unwrap()
+        .push_back(json!({"entries":[],"incomplete":false,"directory":"folder"}));
+    let snapshot = format!(
+        "{route}&cursor={} HTTP/1.1\r\n\r\n",
+        first["snapshotCursor"].as_str().unwrap()
+    );
+    let saved = body(&exchange(&docs, &snapshot, u64::MAX).await);
+    assert_eq!(saved["entries"][0]["name"], "c");
+    assert_eq!(saved["incomplete"], true);
+    assert_eq!(saved["nextCursor"], Value::Null);
     let next = format!(
         "{route}&cursor={} HTTP/1.1\r\n\r\n",
         first["nextCursor"].as_str().unwrap()

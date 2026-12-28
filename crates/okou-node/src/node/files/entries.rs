@@ -1,6 +1,5 @@
-//! A cursor identifies the directory structure and the last key consumed.
-//! Recent directories share a cache budget. Rescanning after eviction or
-//! on storage without a reliable change stamp must produce the same page.
+//! An ordinary cursor identifies the directory structure and last key consumed.
+//! A snapshot cursor additionally identifies one live, immutable window.
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -11,6 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use super::{Conflict, Error, Result, option};
 
@@ -90,9 +90,18 @@ fn cost(key: &str, row: Option<&Entry>) -> usize {
     key.len() + std::mem::size_of::<Entry>() + row.map_or(0, |row| row.path.len() + row.name.len())
 }
 
+#[derive(PartialEq)]
+pub enum ListingKey {
+    /// Evidence that the directory and its set of children haven't changed.
+    Stamp(String),
+    /// Identifies the directory and access mode, regardless of its contents.
+    Directory(String),
+}
+
 struct Snapshot {
     path: String,
-    stamp: String,
+    key: ListingKey,
+    id: Option<Uuid>,
     created: Instant,
     window: Window,
 }
@@ -138,6 +147,7 @@ pub struct Page {
     limit: usize,
     after: String,
     cursor: Option<[u8; 32]>,
+    snapshot: Option<Uuid>,
     incomplete: bool,
 }
 
@@ -155,11 +165,16 @@ impl Page {
             return Ok(Self {
                 limit,
                 cursor: None,
+                snapshot: None,
                 after: String::new(),
                 incomplete: false,
             });
         };
         let invalid = || Error::BadRequest("Invalid cursor");
+        let (snapshot, encoded) = match encoded.split_once('.') {
+            Some((id, cursor)) => (Some(Uuid::parse_str(id).map_err(|_| invalid())?), cursor),
+            None => (None, encoded.as_str()),
+        };
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
         let (digest, suffix) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
         let (&flag, key) = suffix.split_first().ok_or_else(invalid)?;
@@ -170,40 +185,64 @@ impl Page {
         Ok(Self {
             limit,
             cursor: Some(*digest),
+            snapshot,
             after,
             incomplete: flag == 1,
         })
     }
 
+    /// A snapshot needs only a live identity check, even after eviction.
+    pub fn is_snapshot(&self) -> bool {
+        self.snapshot.is_some()
+    }
+
     // The backend must reauthorize every page before reporting a matching
-    // stamp. Neither a cursor nor a cached listing conveys access.
+    // key. Neither a cursor nor a cached listing conveys access.
     pub fn read(
         &self,
         path: &str,
         cache: &DirectoryPages,
-        scan: impl FnOnce(Option<&str>, &mut Window) -> Result<Option<String>>,
+        scan: impl FnOnce(Option<&str>, &mut Window) -> Result<Option<ListingKey>>,
     ) -> Result<Value> {
+        let mut window = Window::default();
+        if let Some(id) = self.snapshot {
+            // Authorization may block. Look up the window afterwards so a
+            // concurrent replacement or expiry cannot revive the old scan.
+            let key = scan(None, &mut window)?;
+            let cached = cache
+                .get(path)
+                .filter(|s| s.id == Some(id) && key.as_ref() == Some(&s.key))
+                .ok_or(Error::Conflict(Conflict::StaleCursor))?;
+            return self.select(path, &cached.window, cached.id);
+        }
         let candidate = self.cursor.and_then(|_| cache.get(path)).filter(|s| {
-            s.window.rows.contains_key(&self.after)
+            s.id.is_none()
+                && s.window.rows.contains_key(&self.after)
                 && s.window
                     .rows
                     .last_key_value()
                     .is_some_and(|(last, _)| last > &self.after)
         });
-        let mut window = Window::default();
-        let stamp = scan(candidate.as_ref().map(|s| s.stamp.as_str()), &mut window)?;
+        let stamp = candidate.as_ref().and_then(|s| match &s.key {
+            ListingKey::Stamp(stamp) => Some(stamp.as_str()),
+            ListingKey::Directory(_) => None,
+        });
+        let key = scan(stamp, &mut window)?;
         if let Some(cached) = candidate
-            && stamp.as_ref() == Some(&cached.stamp)
+            && key.as_ref() == Some(&cached.key)
         {
-            return self.select(path, &cached.window);
+            return self.select(path, &cached.window, cached.id);
         }
-        let page = self.select(path, &window)?;
-        if let Some(stamp) = stamp
-            && window.rows.len() > self.limit
+        let reusable = window.rows.len() > self.limit;
+        let id = (reusable && matches!(key, Some(ListingKey::Directory(_)))).then(Uuid::new_v4);
+        let page = self.select(path, &window, id)?;
+        if let Some(key) = key
+            && reusable
         {
             cache.remember(Snapshot {
                 path: path.to_owned(),
-                stamp,
+                key,
+                id,
                 created: Instant::now(),
                 window,
             });
@@ -211,7 +250,7 @@ impl Page {
         Ok(page)
     }
 
-    fn select(&self, path: &str, window: &Window) -> Result<Value> {
+    fn select(&self, path: &str, window: &Window, id: Option<Uuid>) -> Result<Value> {
         use std::ops::Bound::{Excluded, Unbounded};
         let mut digest = Sha256::new();
         digest.update(path);
@@ -233,13 +272,13 @@ impl Page {
         let incomplete = self.incomplete || window.incomplete;
         let mut entries = Vec::with_capacity(self.limit);
         let mut last = None;
-        let mut more = window.first_omitted.is_some();
+        let mut more_in_window = false;
         for (key, row) in window
             .rows
             .range::<String, _>((Excluded(&self.after), Unbounded))
         {
             if entries.len() == self.limit && row.is_some() {
-                more = true;
+                more_in_window = true;
                 break;
             }
             last = Some(key);
@@ -247,22 +286,83 @@ impl Page {
                 entries.push(row);
             }
         }
-        let next = last.filter(|_| more).map(|name| {
-            let hash = token(name, incomplete);
-            URL_SAFE_NO_PAD
-                .encode([hash.as_slice(), &[u8::from(incomplete)], name.as_bytes()].concat())
-        });
-        Ok(json!({
-            "entries": entries,
-            "nextCursor": next,
-            "incomplete": incomplete,
-        }))
+        let next = last
+            .filter(|_| more_in_window || window.first_omitted.is_some())
+            .map(|name| {
+                let hash = token(name, incomplete);
+                URL_SAFE_NO_PAD
+                    .encode([hash.as_slice(), &[u8::from(incomplete)], name.as_bytes()].concat())
+            });
+        let mut result = serde_json::Map::new();
+        result.insert("entries".into(), json!(entries));
+        result.insert("incomplete".into(), incomplete.into());
+        if more_in_window && let (Some(id), Some(next)) = (id, &next) {
+            result.insert("snapshotCursor".into(), format!("{id}.{next}").into());
+        }
+        result.insert("nextCursor".into(), next.into());
+        Ok(Value::Object(result))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file(path: &str, name: String) -> Entry {
+        Entry {
+            path: format!("{path}/{name}"),
+            name,
+            kind: Kind::File,
+            size: None,
+            modified_at: None,
+            read_only: false,
+        }
+    }
+
+    #[test]
+    fn unstamped_pages_scan_once_per_window_and_return_every_key_in_order() {
+        for (count, limit, expected_scans) in [
+            (10_000, 100, 1),
+            (10_000, 200, 1),
+            (WINDOW_ROWS + 401, 200, 2),
+        ] {
+            let cache = DirectoryPages::default();
+            let mut cursor = String::new();
+            let mut scans = 0;
+            let mut returned = 0;
+            loop {
+                let uri = format!("/v1/fs/entries?limit={limit}{cursor}")
+                    .parse()
+                    .unwrap();
+                let page = Page::parse(&uri).unwrap();
+                let reply = page
+                    .read("/phone", &cache, |cached, window| {
+                        if !page.is_snapshot() {
+                            assert!(cached.is_none());
+                            scans += 1;
+                            for i in (0..count).rev() {
+                                window.push(&page, file("/phone", format!("{i:05}")));
+                            }
+                        }
+                        Ok(Some(ListingKey::Directory("phone".into())))
+                    })
+                    .unwrap();
+                assert_eq!(reply["incomplete"], false);
+                for row in reply["entries"].as_array().unwrap() {
+                    assert_eq!(row["name"], format!("{returned:05}"));
+                    returned += 1;
+                }
+                let Some(next) = reply["snapshotCursor"]
+                    .as_str()
+                    .or(reply["nextCursor"].as_str())
+                else {
+                    break;
+                };
+                cursor = format!("&cursor={next}");
+            }
+            assert_eq!((returned, scans), (count, expected_scans));
+        }
+    }
 
     #[test]
     fn interleaved_pages_share_a_budget_and_recheck_each_directory() {
@@ -271,48 +371,62 @@ mod tests {
             let uri = format!("/v1/fs/entries?limit=1{cursor}").parse().unwrap();
             let page = Page::parse(&uri).unwrap();
             page.read(path, &cache, |cached, window| {
-                assert_eq!(cached, hit.then_some(path));
-                if !hit {
+                assert_eq!(cached, (hit && path != "/phone").then_some(path));
+                if !page.is_snapshot() && cached.is_none() {
                     for name in ["a", "b"] {
-                        window.push(
-                            &page,
-                            Entry {
-                                path: format!("{path}/{name}"),
-                                name: name.to_owned(),
-                                kind: Kind::File,
-                                size: None,
-                                modified_at: None,
-                                read_only: false,
-                            },
-                        );
+                        window.push(&page, file(path, name.to_owned()));
                     }
                 }
-                Ok(Some(path.to_owned()))
+                Ok(Some(if path == "/phone" {
+                    ListingKey::Directory(path.to_owned())
+                } else {
+                    ListingKey::Stamp(path.to_owned())
+                }))
             })
-            .unwrap()
         };
-        let first = |path| {
+        let first = |path, field: &str| {
             format!(
                 "&cursor={}",
-                read(path, "", false)["nextCursor"].as_str().unwrap()
+                read(path, "", false).unwrap()[field].as_str().unwrap()
             )
         };
-        let left = first("/left");
-        let right = first("/right");
-        assert_eq!(read("/left", &left, true)["entries"][0]["path"], "/left/b");
-        assert_eq!(
-            read("/right", &right, true)["entries"][0]["path"],
-            "/right/b"
-        );
+        let left = first("/left", "nextCursor");
+        let phone = first("/phone", "snapshotCursor");
+        let right = first("/right", "nextCursor");
+        for (path, token) in [("/left", &left), ("/phone", &phone), ("/right", &right)] {
+            assert_eq!(
+                read(path, token, true).unwrap()["entries"][0]["path"],
+                format!("{path}/b")
+            );
+        }
+        // Advance only this window's age without sleeping.
+        {
+            let mut snapshots = cache.0.lock().unwrap();
+            let saved = snapshots.iter_mut().find(|s| s.path == "/phone").unwrap();
+            Arc::get_mut(saved).unwrap().created -= CACHE_TTL;
+        }
+        assert!(matches!(
+            read("/phone", &phone, false),
+            Err(Error::Conflict(Conflict::StaleCursor))
+        ));
+        let phone = first("/phone", "snapshotCursor");
         cache.remember(Snapshot {
             path: "/large".into(),
-            stamp: "full".into(),
+            key: ListingKey::Stamp("full".into()),
+            id: None,
             created: Instant::now(),
             window: Window {
                 bytes: CACHE_BYTES,
                 ..Default::default()
             },
         });
-        assert_eq!(read("/left", &left, false)["entries"][0]["path"], "/left/b");
+        assert!(matches!(
+            read("/phone", &phone, false),
+            Err(Error::Conflict(Conflict::StaleCursor))
+        ));
+        assert_eq!(
+            read("/left", &left, false).unwrap()["entries"][0]["path"],
+            "/left/b"
+        );
     }
 }

@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.scopeHash
 import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
@@ -202,23 +203,30 @@ internal class DocumentTree(
             PhoneChildren(entries, minOf(limit, rows.size), rows.size > entries.size)
         }
 
-    // The Rust pager consumes the whole cursor in small JNI batches. Only a
-    // freshly opened local directory can attest to a cached window's identity.
+    // Resolve the path even for cached pages. Only a local change stamp
+    // can validate fresh contents. A directory key only identifies the scope.
     fun entries(
         path: String,
         relative: List<String>,
         readOnly: Boolean,
         cached: String?,
+        snapshot: Boolean,
     ): PhoneEntryBatches {
         val parent = resolve(relative)
+        val children = childrenUri(parent)
         val stamp =
             localDirectory(parent)?.use { dir ->
                 dir.changeStamp?.let { "$it:$readOnly" }
             }
-        if (stamp != null && stamp == cached) {
-            return PhoneEntryBatches(null) { fileListing(emptyList(), false, stamp = stamp) }
+        val directory =
+            if (stamp == null) scopeHash(listOf(parent.uri.toString(), readOnly.toString()))
+            else null
+        if (snapshot || stamp != null && stamp == cached) {
+            return PhoneEntryBatches(null) {
+                fileListing(emptyList(), false, stamp = stamp, directory = directory)
+            }
         }
-        val cursor = openCursor(childrenUri(parent))
+        val cursor = openCursor(children)
         return PhoneEntryBatches(cursor) {
             cursor.requireComplete()
             if (relative.size + 1 >= MaxPhonePathDepth) {
@@ -230,7 +238,7 @@ internal class DocumentTree(
                     if (validFileName(it.name)) fileMetadata("$path/${it.name}", readOnly, it)
                     else null
                 }
-                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp)
+                fileListing(entries, entries.size != rows.size, rows.size == 256, stamp, directory)
             }
         }
     }
