@@ -3,7 +3,10 @@ import type {
   BrowserClerk,
   SignedInSessionResource,
 } from "@clerk/shared/types";
+import { computed } from "ccstate";
 import { i18n } from "../i18n/index.ts";
+import { authenticatedSessionKey } from "./auth.ts";
+import { rootVersion$ } from "./root-signal.ts";
 import { createDeferredPromise } from "./utils.ts";
 
 type SettledClerkSession = SignedInSessionResource | null;
@@ -15,8 +18,13 @@ interface TokenOptions {
   readonly refreshOwner?: string;
 }
 
-/** A provider shares only forced refreshes for the same authenticated member. */
-export function createSessionTokenReader() {
+/** Share a forced refresh across the app and workspace-pinned chat clients. */
+export const sessionTokenReader$ = computed((get) => {
+  get(rootVersion$);
+  return createSessionTokenReader();
+});
+
+function createSessionTokenReader() {
   const pending = new Map<string, Promise<string | null>>();
   return async (
     clerk: BrowserClerk,
@@ -41,6 +49,23 @@ export function createSessionTokenReader() {
     if (!lifecycle) {
       throw new Error("Platform lifecycle was not initialized");
     }
+    // A workspace switch can retain the same Clerk session ID. Check the
+    // pinned member both when joining a refresh and before retiring a tab.
+    const organizationId =
+      tokenOptions.organizationId ?? clerk.organization?.id;
+    const validateOwner = () => {
+      if (
+        clerk.session?.id !== session.id ||
+        clerk.user?.id !== session.user.id ||
+        clerk.organization?.id !== organizationId ||
+        (owner && authenticatedSessionKey(clerk) !== owner)
+      ) {
+        throw new DOMException("Authenticated session changed", "AbortError");
+      }
+    };
+    if (owner) {
+      validateOwner();
+    }
     const request = owner
       ? (pending.get(owner) ??
         session.getToken({ ...tokenOptions, skipCache: true }))
@@ -53,10 +78,7 @@ export function createSessionTokenReader() {
       if (!isMissingSession(error)) {
         return null;
       }
-      // A late rejection must not retire the replacement account.
-      if (clerk.session?.id !== session.id) {
-        throw new DOMException("Session changed", "AbortError");
-      }
+      validateOwner();
       return missingSessionDetails(session);
     });
     const token = await guarded.finally(() => {
