@@ -13,6 +13,9 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { runnerHeartbeatGenerationSchema } from "./runner-primitives";
 
+/** Upload-only 404 for a deleted Thread or a superseded source Run. */
+export const SESSION_BACKUP_OBSOLETE = "SESSION_BACKUP_OBSOLETE";
+
 const sha256 = string().regex(/^[a-f0-9]{64}$/);
 const sourceRunId = uuid();
 const runner = {

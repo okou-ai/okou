@@ -58,6 +58,14 @@ actual free space, and time to recover headroom. Track staging skips separately
 from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
 
+Count only `result=Committed` as a confirmed backup. `Obsolete` means the
+API confirmed that the Thread disappeared or the producer changed. It ends
+publication without an alert. Investigate `PackFailed`, `GrantFailed`,
+`OpenFailed`, `PutFailed` and `Expired` separately. Grant and PUT failures
+include a bounded cause or HTTP status. A generic grant 404 and a conditional
+PUT 412 still alert. Keep response bodies, signed URLs and Session paths out
+of diagnostics.
+
 To stop uploads, drain the Runners and roll back to a version without the
 writer. Drain stops new work. The API can still issue grants while the
 Runner is `draining`. Once it observes `stopping`, it rejects new grants.

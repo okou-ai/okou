@@ -71,6 +71,7 @@ import {
   SESSION_HISTORY_ENCODING_IDENTITY,
   SESSION_HISTORY_ENCODING_ZSTD,
 } from "../../contracts/runners";
+import { SESSION_BACKUP_OBSOLETE } from "../../contracts/runner-session-backups";
 import {
   STORAGE_MANIFEST_MAX_FILES,
   STORAGE_MANIFEST_MAX_PATH_BYTES,
@@ -496,6 +497,14 @@ const expectedBindings = [
     rustConstName: "CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE",
     value: rustString(CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE),
     rustDoc: connectorRuntimeSyncRunTerminalErrorCodeDoc,
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "SESSION_BACKUP_OBSOLETE",
+    value: rustString(SESSION_BACKUP_OBSOLETE),
+    rustDoc: [
+      "Upload-only 404 for a deleted Thread or a superseded source Run.",
+    ],
   },
   {
     rustModulePath: ["runners"],

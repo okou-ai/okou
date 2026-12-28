@@ -13,7 +13,8 @@ mod worker_join;
 
 pub use api::decode_execution_publication;
 pub use api::{
-    ApiClient, SessionBackupReader, SessionBackupWriter, SessionPutResult, SessionUpload,
+    ApiClient, SessionBackupReader, SessionBackupWriter, SessionGrantError, SessionPutError,
+    SessionUpload,
 };
 pub use api::{ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths};
 pub use connector_runtime_sync::{ConnectorRuntimeSyncHandle, ConnectorRuntimeSyncRegistration};

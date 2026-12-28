@@ -9,6 +9,7 @@ use runner_provider::{ApiClient, HttpClient, HttpClientConfig, SessionBackupRead
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::{oneshot, watch};
+use tracing_test_support::{capture_current_thread_events, find_captured_event};
 use uuid::Uuid;
 
 mod batches;
@@ -227,6 +228,19 @@ async fn takeover_uses_collector_generation_and_exact_cold_producer_for_conditio
             base64::engine::general_purpose::STANDARD.encode(digest)
         );
         assert!(!entry(&cache).metadata().exists());
+        let home = tempfile::tempdir().unwrap();
+        let restored = guest_contracts::session_files::restore_session_archive(
+            &archive[..],
+            archive.len() as u64,
+            "claude-code",
+            home.path(),
+        )
+        .unwrap();
+        assert!(restored.restored);
+        assert_eq!(
+            fs::read_to_string(home.path().join(claude_rel_path())).unwrap(),
+            claude_session_body(prompt)
+        );
     }
     authorize.assert_calls(2);
     puts.assert_calls(2);
@@ -450,14 +464,75 @@ async fn staged_copy_never_overrides_checkout_or_changed_authority() {
     }
 }
 
+async fn collect_and_check_delivery(cache: &HomeImageCache, result: &str, alerts: bool) {
+    space(cache, 65);
+    let (_, events) = capture_current_thread_events(async {
+        cache.probe_home_cache_pressure().await.unwrap();
+        cache.drain_pressure_reclamation().await;
+    })
+    .await;
+    assert!(!entry(cache).metadata().exists());
+    assert_eq!(
+        fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
+            .unwrap()
+            .count(),
+        0
+    );
+    let completion = find_captured_event(&events, "home cache session backup completed").unwrap();
+    assert_eq!(completion.fields["result"], result);
+    let failure = find_captured_event(&events, "evicted home session backup was not confirmed");
+    assert_eq!(
+        failure.map(|e| e.fields["result"].as_str()),
+        alerts.then_some(result)
+    );
+}
+
+#[tokio::test]
+async fn only_an_explicit_obsolete_grant_ends_delivery_without_an_alert() {
+    let obsolete = json!({"error":{"code":"SESSION_BACKUP_OBSOLETE","message":"unavailable"}});
+    for (status, response, result, alerts) in [
+        (404, obsolete.clone(), "Obsolete", false),
+        (
+            404,
+            json!({"error":{"code":"NOT_FOUND","message":"unavailable"}}),
+            "GrantFailed(Http(404))",
+            true,
+        ),
+        (
+            404,
+            json!({"error":{"code":"SESSION_BACKUP_OBSOLETE"}}),
+            "GrantFailed(Http(404))",
+            true,
+        ),
+        (403, obsolete, "GrantFailed(Http(403))", true),
+    ] {
+        let fixture = Fixture::new().await;
+        promote_real_ext4(&fixture, THREAD, "obsolete").await;
+        let server = MockServer::start();
+        let grants = server.mock(|when, then| {
+            when.path(ROUTE);
+            then.status(status).json_body(response);
+        });
+        let puts = server.mock(|when, then| {
+            when.method(PUT);
+            then.status(200);
+        });
+        let cache = collector(&fixture.cache, server.base_url());
+        collect_and_check_delivery(&cache, result, alerts).await;
+        grants.assert_calls(1);
+        puts.assert_calls(0);
+    }
+}
+
 #[tokio::test]
 async fn uncertain_put_reauthorizes_once_and_terminal_delivery_failures_release_scratch() {
-    for (status, exists, grants, transfers) in [
-        (504, true, 2, 1),
-        (504, false, 2, 2),
-        (412, false, 1, 1),
-        (503, false, 1, 1),
-        (0, false, 1, 0),
+    for (status, exists, retry_status, grants, transfers, result) in [
+        (504, true, 200, 2, 1, "Committed"),
+        (504, false, 200, 2, 2, "Committed"),
+        (408, false, 504, 2, 2, "PutFailed(Uncertain(Some(504)))"),
+        (412, false, 200, 1, 1, "PutFailed(Http(412))"),
+        (503, false, 200, 1, 1, "PutFailed(Http(503))"),
+        (0, false, 200, 1, 0, "GrantFailed(InvalidGrant)"),
     ] {
         let fixture = Fixture::new().await;
         promote_real_ext4(&fixture, THREAD, "conditional").await;
@@ -494,18 +569,9 @@ async fn uncertain_put_reauthorizes_once_and_terminal_delivery_failures_release_
             when.method(PUT)
                 .path("/fresh")
                 .header("if-match", "\"first\"");
-            then.status(200);
+            then.status(retry_status);
         });
-        space(&cache, 65);
-        cache.probe_home_cache_pressure().await.unwrap();
-        cache.drain_pressure_reclamation().await;
-        assert!(!entry(&cache).metadata().exists());
-        assert_eq!(
-            fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
-                .unwrap()
-                .count(),
-            0
-        );
+        collect_and_check_delivery(&cache, result, result != "Committed").await;
         authorize.assert_calls(grants);
         first.assert_calls(transfers.min(1));
         fresh.assert_calls(usize::from(transfers == 2));
@@ -588,15 +654,6 @@ async fn invalid_native_session_is_rejected_after_removal_without_a_grant() {
         then.status(500);
     });
     let cache = collector(&fixture.cache, api.base_url());
-    space(&cache, 65);
-    assert!(cache.gc(false).await.unwrap() > 0);
-    assert!(!entry(&cache).metadata().exists());
-    cache.drain_pressure_reclamation().await;
+    collect_and_check_delivery(&cache, "PackFailed", true).await;
     grants.assert_calls(0);
-    assert_eq!(
-        fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
-            .unwrap()
-            .count(),
-        0
-    );
 }

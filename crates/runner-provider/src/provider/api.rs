@@ -38,7 +38,7 @@ use runner_types::types::{
     ExecutionContext, HeartbeatState,
 };
 use serde::Deserialize;
-pub use session_upload::{SessionBackupWriter, SessionPutResult, SessionUpload};
+pub use session_upload::{SessionBackupWriter, SessionGrantError, SessionPutError, SessionUpload};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

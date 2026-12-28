@@ -9,7 +9,7 @@ use std::time::Duration;
 use guest_contracts::session_source::SessionSource;
 use nix::fcntl::Flock;
 use runner_host::lock::{TryLock, try_acquire_or_busy};
-use runner_provider::{SessionBackupWriter, SessionPutResult, SessionUpload};
+use runner_provider::{SessionBackupWriter, SessionGrantError, SessionPutError, SessionUpload};
 use runner_storage::session_archive::{
     MAX_EXTRACTED_SESSION_BYTES, ScratchDir, SessionArchiveError, pack_extracted_session_archive,
 };
@@ -107,8 +107,11 @@ pub(super) enum StageError {
 #[derive(Debug, PartialEq)]
 enum BackupResult {
     Committed,
-    Conflict,
-    Failed,
+    Obsolete,
+    PackFailed,
+    GrantFailed(SessionGrantError),
+    OpenFailed,
+    PutFailed(SessionPutError),
     Expired,
 }
 
@@ -278,8 +281,13 @@ impl BackupJob {
             let result = self
                 .deliver(&policy, staged, &mut transfer, started + BACKUP_BUDGET)
                 .await;
-            if result != BackupResult::Committed {
-                tracing::error!(?result, "evicted home session backup was not confirmed");
+            if !matches!(result, BackupResult::Committed | BackupResult::Obsolete) {
+                tracing::error!(
+                    ?result,
+                    grant_requests = transfer.grants,
+                    put_requests = transfer.puts,
+                    "evicted home session backup was not confirmed"
+                );
             }
             tracing::info!(
                 ?result,
@@ -319,7 +327,7 @@ impl BackupJob {
         })
         .await;
         let Ok(Some((staged, export))) = packed else {
-            return BackupResult::Failed;
+            return BackupResult::PackFailed;
         };
         transfer.bytes = export.compressed_bytes;
         if Instant::now() >= deadline {
@@ -340,9 +348,9 @@ impl BackupJob {
         digest: &str,
         transfer: &mut Transfer,
     ) -> BackupResult {
-        for _ in 0..2 {
+        loop {
             transfer.grants += 1;
-            let Some(grant) = writer
+            let put = match writer
                 .authorize(
                     self.thread_id,
                     &self.metadata.profile_name,
@@ -351,23 +359,21 @@ impl BackupJob {
                     digest,
                 )
                 .await
-            else {
-                return BackupResult::Failed;
-            };
-            let SessionUpload::Conditional(put) = grant else {
-                return BackupResult::Committed;
+            {
+                Ok(SessionUpload::Conditional(put)) => put,
+                Ok(SessionUpload::Exists) => return BackupResult::Committed,
+                Ok(SessionUpload::Obsolete) => return BackupResult::Obsolete,
+                Err(error) => return BackupResult::GrantFailed(error),
             };
             let Ok(file) = tokio::fs::File::open(staged.dir.path().join("archive")).await else {
-                return BackupResult::Failed;
+                return BackupResult::OpenFailed;
             };
             transfer.puts += 1;
             match put.put(file).await {
-                SessionPutResult::Committed => return BackupResult::Committed,
-                SessionPutResult::Conflict => return BackupResult::Conflict,
-                SessionPutResult::Uncertain => continue,
-                SessionPutResult::Failed => return BackupResult::Failed,
+                Ok(()) => return BackupResult::Committed,
+                Err(SessionPutError::Uncertain(_)) if transfer.puts == 1 => continue,
+                Err(error) => return BackupResult::PutFailed(error),
             }
         }
-        BackupResult::Failed
     }
 }
