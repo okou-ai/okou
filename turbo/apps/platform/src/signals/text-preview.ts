@@ -5,7 +5,6 @@ import {
   createJsonPreviewSignals,
   type JsonPreviewSignals,
 } from "./json-preview.ts";
-import { withCleanup } from "./utils.ts";
 
 export type TextPreviewKind = "markdown" | "text" | "json" | "csv";
 export interface TextPreviewContent {
@@ -63,61 +62,53 @@ function completeResponse(
   return !reachedLimit;
 }
 
-function readLimitedText(response: Response): Promise<TextPreviewContent> {
+async function readLimitedText(
+  response: Response,
+): Promise<TextPreviewContent> {
   const reader = response.body?.getReader();
   if (!reader) {
-    return Promise.resolve(
-      createTextPreviewContent("", response.status === 206),
-    );
+    return createTextPreviewContent("", response.status === 206);
   }
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-  return withCleanup(
-    (async () => {
-      const chunks: Uint8Array[] = [];
-      let received = 0;
-      let reachedLimit = false;
-      let overflow = false;
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  let reachedLimit = false;
+  let overflow = false;
 
-      while (received < TEXT_PREVIEW_MAX_BYTES) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
+  while (received < TEXT_PREVIEW_MAX_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
 
-        const remaining = TEXT_PREVIEW_MAX_BYTES - received;
-        overflow = value.byteLength > remaining;
-        const chunk =
-          value.byteLength > remaining ? value.slice(0, remaining) : value;
-        chunks.push(chunk);
-        received += chunk.byteLength;
-        if (received >= TEXT_PREVIEW_MAX_BYTES) {
-          reachedLimit = true;
-          break;
-        }
-      }
+    const remaining = TEXT_PREVIEW_MAX_BYTES - received;
+    overflow = value.byteLength > remaining;
+    const chunk =
+      value.byteLength > remaining ? value.slice(0, remaining) : value;
+    chunks.push(chunk);
+    received += chunk.byteLength;
+    if (received >= TEXT_PREVIEW_MAX_BYTES) {
+      reachedLimit = true;
+      break;
+    }
+  }
 
-      if (reachedLimit) {
-        await reader.cancel();
-      }
+  if (reachedLimit) {
+    await reader.cancel();
+  }
 
-      const bytes = new Uint8Array(received);
-      let offset = 0;
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      const truncated =
-        overflow || !completeResponse(response, received, reachedLimit);
-      return createTextPreviewContent(
-        new TextDecoder("utf-8").decode(bytes, {
-          stream: truncated,
-        }),
-        truncated,
-      );
-    })(),
-    () => {
-      return reader.releaseLock();
-    },
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const truncated =
+    overflow || !completeResponse(response, received, reachedLimit);
+  return createTextPreviewContent(
+    new TextDecoder("utf-8").decode(bytes, {
+      stream: truncated,
+    }),
+    truncated,
   );
 }
 

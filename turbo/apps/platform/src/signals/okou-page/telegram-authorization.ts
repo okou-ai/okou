@@ -63,15 +63,12 @@ export const linkTelegramAccount$ = command(
         set(resetLink$);
       }
     });
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-    const result = await withCleanup(
-      accept(
-        owner.client.link({ headers: {}, body, fetchOptions: { signal } }),
-        [200],
-        signal,
-        { expectedErrors: { 409: ["CONFLICT"] } },
-      ),
-      unsubscribe,
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    const result = await accept(
+      owner.client.link({ headers: {}, body, fetchOptions: { signal } }),
+      [200],
+      signal,
+      { expectedErrors: { 409: ["CONFLICT"] } },
     );
     signal.throwIfAborted();
     owner.assertCurrent();
@@ -104,86 +101,80 @@ const connectTelegramInTab$ = command(
         set(resetAuthorization$);
       }
     });
-    const connect = async () => {
-      const { body: status } = await accept(
-        owner.client.getLinkStatus({
-          headers: {},
-          query: {
-            botId,
-            origin: location.origin,
-            source,
-          },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      owner.assertCurrent();
-      if (tab.closed) {
-        return null;
-      }
-      if (status.linked) {
-        set(reloadTelegramBots$);
-        const target = new URL(
-          INTEGRATION_SETTINGS_PATHS.telegram,
-          window.location.origin,
-        );
-        target.searchParams.set("bot", botId);
-        handOff();
-        tab.location.href = target.href;
-        return null;
-      }
-      const loginBotId = status.installation?.loginBotId;
-      if (
-        !loginBotId ||
-        status.installation?.domainConfigured === false ||
-        status.readinessError
-      ) {
-        toast.error(telegramReadinessErrorMessage(status.readinessError));
-        tab.close();
-        return null;
-      }
-      handOff();
-      const operation = requestTelegramAuth(
-        {
-          tab,
-          loginBotId,
-          bot: botId,
-          callbackBase: resolveApiBase(),
+    signal.addEventListener("abort", unsubscribe, { once: true });
+    const { body: status } = await accept(
+      owner.client.getLinkStatus({
+        headers: {},
+        query: {
+          botId,
+          origin: location.origin,
+          source,
         },
-        signal,
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    owner.assertCurrent();
+    if (tab.closed) {
+      return null;
+    }
+    if (status.linked) {
+      set(reloadTelegramBots$);
+      const target = new URL(
+        INTEGRATION_SETTINGS_PATHS.telegram,
+        window.location.origin,
       );
-      const bind = async () => {
-        const auth = await operation.identity;
-        signal.throwIfAborted();
-        owner.assertCurrent();
-        if (!auth) {
-          await operation.finish("cancelled");
-          return null;
-        }
-        const result = await set(
-          linkTelegramAccount$,
-          { telegramBotId: botId, telegramAuth: auth },
-          signal,
-        );
-        signal.throwIfAborted();
-        owner.assertCurrent();
-        toast.success(
-          i18n.t(($) => {
-            return $.connectors.providerConnect.telegram.successTitle;
-          }),
-        );
-        await operation.finish("linked");
-        signal.throwIfAborted();
-        owner.assertCurrent();
-        return result;
-      };
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-      return await withCleanup(bind(), operation.dispose);
-    };
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-    return await withCleanup(connect(), unsubscribe);
+      target.searchParams.set("bot", botId);
+      handOff();
+      tab.location.href = target.href;
+      return null;
+    }
+    const loginBotId = status.installation?.loginBotId;
+    if (
+      !loginBotId ||
+      status.installation?.domainConfigured === false ||
+      status.readinessError
+    ) {
+      toast.error(telegramReadinessErrorMessage(status.readinessError));
+      tab.close();
+      return null;
+    }
+    handOff();
+    const operation = requestTelegramAuth(
+      {
+        tab,
+        loginBotId,
+        bot: botId,
+        callbackBase: resolveApiBase(),
+      },
+      signal,
+    );
+    const auth = await operation.identity;
+    signal.throwIfAborted();
+    owner.assertCurrent();
+    if (!auth) {
+      await operation.finish("cancelled");
+      signal.throwIfAborted();
+      return null;
+    }
+    const result = await set(
+      linkTelegramAccount$,
+      { telegramBotId: botId, telegramAuth: auth },
+      signal,
+    );
+    signal.throwIfAborted();
+    owner.assertCurrent();
+    toast.success(
+      i18n.t(($) => {
+        return $.connectors.providerConnect.telegram.successTitle;
+      }),
+    );
+    await operation.finish("linked");
+    signal.throwIfAborted();
+    owner.assertCurrent();
+    return result;
   },
 );
 

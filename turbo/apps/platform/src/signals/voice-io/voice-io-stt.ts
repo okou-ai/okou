@@ -12,7 +12,7 @@ import {
 import { setBillingSubPage$ } from "../okou-page/settings/workspace-settings-state.ts";
 import { openSettingsDialogAt$ } from "../okou-page/settings/settings-dialog.ts";
 import { logger } from "../log.ts";
-import { bestEffort, settle, withCleanup } from "../utils.ts";
+import { bestEffort, onDomEventFn, settle } from "../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { accept } from "../../lib/accept.ts";
 import { resolveAudioConfig } from "../../lib/voice-io/audio-config.ts";
@@ -149,83 +149,65 @@ export async function startAudioActivityMonitor(
     return null;
   }
 
+  signal.throwIfAborted();
   const audioContext = new AudioContextConstructor();
-  let audioContextClosePromise: Promise<void> | null = null;
   let monitor: AudioActivityMonitor | null = null;
-  let retainedByMonitor = false;
-  const stopOnAbort = () => {
-    if (monitor) {
-      stopAudioActivityMonitor(monitor);
+  signal.addEventListener(
+    "abort",
+    onDomEventFn(() => {
+      if (monitor) {
+        stopAudioActivityMonitor(monitor);
+        return;
+      }
+      return closeAudioContextQuietly(audioContext);
+    }),
+    { once: true },
+  );
+  if (
+    typeof audioContext.createMediaStreamSource !== "function" ||
+    typeof audioContext.createAnalyser !== "function"
+  ) {
+    return null;
+  }
+
+  await audioContext.resume();
+  signal.throwIfAborted();
+
+  const source = audioContext.createMediaStreamSource(stream);
+  const analyser = audioContext.createAnalyser();
+  const requestFrame = window.requestAnimationFrame.bind(window);
+  analyser.fftSize = 1024;
+  source.connect(analyser);
+
+  const startedMonitor: AudioActivityMonitor = {
+    audioContext,
+    source,
+    analyser,
+    samples: new Float32Array(analyser.fftSize),
+    cancelFrame: window.cancelAnimationFrame.bind(window),
+    frameId: null,
+    stopped: false,
+    closePromise: null,
+  };
+  monitor = startedMonitor;
+
+  let nextLevelSampleAt = audioActivityNow() + VOICE_LEVEL_SAMPLE_INTERVAL_MS;
+  const update = () => {
+    if (startedMonitor.stopped) {
       return;
     }
-    audioContextClosePromise ??= closeAudioContextQuietly(audioContext);
+    startedMonitor.analyser.getFloatTimeDomainData(startedMonitor.samples);
+    const level = voiceActivityLevel(rms(startedMonitor.samples));
+    const currentTime = audioActivityNow();
+    if (currentTime >= nextLevelSampleAt) {
+      onLevelSample(level);
+      nextLevelSampleAt = currentTime + VOICE_LEVEL_SAMPLE_INTERVAL_MS;
+    }
+    startedMonitor.frameId = requestFrame(update);
   };
-  signal.addEventListener("abort", stopOnAbort, { once: true });
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-  return await withCleanup(
-    (async () => {
-      signal.throwIfAborted();
-      if (
-        typeof audioContext.createMediaStreamSource !== "function" ||
-        typeof audioContext.createAnalyser !== "function"
-      ) {
-        return null;
-      }
 
-      await audioContext.resume();
-      signal.throwIfAborted();
-
-      const source = audioContext.createMediaStreamSource(stream);
-      const analyser = audioContext.createAnalyser();
-      const requestFrame = window.requestAnimationFrame.bind(window);
-      analyser.fftSize = 1024;
-      source.connect(analyser);
-
-      const startedMonitor: AudioActivityMonitor = {
-        audioContext,
-        source,
-        analyser,
-        samples: new Float32Array(analyser.fftSize),
-        cancelFrame: window.cancelAnimationFrame.bind(window),
-        frameId: null,
-        stopped: false,
-        closePromise: null,
-      };
-      monitor = startedMonitor;
-
-      let nextLevelSampleAt =
-        audioActivityNow() + VOICE_LEVEL_SAMPLE_INTERVAL_MS;
-      const update = () => {
-        if (startedMonitor.stopped) {
-          return;
-        }
-        startedMonitor.analyser.getFloatTimeDomainData(startedMonitor.samples);
-        const level = voiceActivityLevel(rms(startedMonitor.samples));
-        const currentTime = audioActivityNow();
-        if (currentTime >= nextLevelSampleAt) {
-          onLevelSample(level);
-          nextLevelSampleAt = currentTime + VOICE_LEVEL_SAMPLE_INTERVAL_MS;
-        }
-        startedMonitor.frameId = requestFrame(update);
-      };
-
-      update();
-      retainedByMonitor = true;
-      return startedMonitor;
-    })(),
-    async () => {
-      if (retainedByMonitor) {
-        return;
-      }
-      signal.removeEventListener("abort", stopOnAbort);
-      if (monitor) {
-        await stopAudioActivityMonitorAndWait(monitor);
-        return;
-      }
-      audioContextClosePromise ??= closeAudioContextQuietly(audioContext);
-      await audioContextClosePromise;
-    },
-  );
+  update();
+  return startedMonitor;
 }
 
 function stopAudioActivityMonitor(monitor: AudioActivityMonitor): void {

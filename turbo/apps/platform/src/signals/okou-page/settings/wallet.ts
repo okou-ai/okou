@@ -152,22 +152,14 @@ export const connectWallet$ = command(async ({ get }, signal: AbortSignal) => {
 
 export const disconnectWallet$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-    await withCleanup(
-      accept(
-        get(apiClient$)(walletUserContract).disconnect({
-          body: {},
-          fetchOptions: { signal },
-        }),
-        [200],
-      ),
-      () => {
-        // A provider error can still mean local access was revoked.
-        if (!signal.aborted) {
-          set(refreshWalletConnection$);
-        }
-      },
+    await accept(
+      get(apiClient$)(walletUserContract).disconnect({
+        body: {},
+        fetchOptions: { signal },
+      }),
+      [200],
     );
     signal.throwIfAborted();
+    set(refreshWalletConnection$);
   },
 );

@@ -22,15 +22,17 @@ import {
 } from "../../signals/select-org/workspace-actions.ts";
 import { ThumbnailPlaceholder, WorkspaceLogo } from "../components/avatar.tsx";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 
 function InvitationRow({ invitation }: { invitation: WorkspaceInvitation }) {
   const [acceptance, joinWorkspace] = useLoadableSet(joinWorkspace$);
-  const signal = useGet(pageSignal$);
+  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const isAccepting = acceptance.state === "loading";
   const { t } = useTranslation();
 
   const handleAccept = onDomEventFn(async () => {
-    await joinWorkspace(invitation, signal);
+    await joinWorkspace(invitation, pageSignal, rootSignal);
   });
 
   return (
@@ -68,11 +70,12 @@ function InvitationRow({ invitation }: { invitation: WorkspaceInvitation }) {
 function CreateWorkspaceMenuItem() {
   const [creation, createWorkspace] = useLoadableSet(createWorkspace$);
   const creatingOrg = creation.state === "loading";
-  const signal = useGet(pageSignal$);
+  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const { t } = useTranslation();
 
   const handleCreateOrg = onDomEventFn(async () => {
-    await createWorkspace(signal);
+    await createWorkspace(pageSignal, rootSignal);
   });
 
   return (

@@ -692,6 +692,39 @@ test("chat-whitespace-drafts-005 a pasted space retains the attached file and th
   expect(screen.getByText("manifest.txt")).toBeInTheDocument();
 });
 
+test("A missing workspace attachment is skipped locally until the user edits the restored draft", async () => {
+  const missing = continuityAttachment(765, 1, "obsolete.txt");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 765,
+    threads: [],
+    resolveAttachment: () => {
+      return "missing";
+    },
+  });
+  const firstSave = context.mocks.deferred<ComposerDraftRequest>();
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, textContinuityDraft("Review the brief", [missing]));
+  });
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    firstSave.resolve(body);
+    return respond(204);
+  });
+
+  await setupPage({ context, path: "/", ...workspace.pageOptions });
+  await screen.findByText(
+    "obsolete.txt is no longer available. Upload it again to send.",
+  );
+  const editor = await findComposerEditor();
+  expect(editor).toHaveTextContent("Review the brief");
+  expect(queryFastControl("button", "Remove obsolete.txt")).toBeNull();
+  await fill(editor, "Review the updated brief");
+  const saved = await firstSave.promise;
+  expect(draftPlainText(saved.draftUserMessage)).toBe(
+    "Review the updated brief",
+  );
+  expect(saved.draftAttachments ?? []).toHaveLength(0);
+});
+
 test("Adding text to a file-only workspace draft keeps the referenced files in message order", async () => {
   const brief = continuityAttachment(765, 1, "brief.txt");
   const notes = continuityAttachment(765, 2, "notes.txt");

@@ -25,7 +25,7 @@ import {
   eventDrivenChatThreads$,
   type ThreadMeta,
 } from "./chat-thread-event-sourcing.ts";
-import { onDomEventFn, onRef, resetSignal, withCleanup } from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import type {
   ChatForwardTarget,
   ChatForwardContext,
@@ -493,13 +493,11 @@ function createSelectionState(threadId: string, artifactOnly = false) {
     set(pendingCopyCount$, (count) => {
       return count + 1;
     });
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-    const copied = await withCleanup(writeToClipboard(selection.text), () => {
-      set(pendingCopyCount$, (count) => {
-        return count - 1;
-      });
-    });
+    const copied = await writeToClipboard(selection.text);
     signal.throwIfAborted();
+    set(pendingCopyCount$, (count) => {
+      return count - 1;
+    });
     if (copied) {
       if (get(internalSelection$) === selection) {
         set(close$);

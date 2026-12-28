@@ -30,8 +30,6 @@ import type {
 } from "./chat-composer.ts";
 import { loadCustomTemplateCatalog$ } from "./custom-template-library.ts";
 
-import { withCleanup } from "../utils.ts";
-
 export function createComposerTemplateSelection(
   taskChips: ComposerTaskChipsSignals,
   templates: ComposerUiSignalGroups["template"],
@@ -281,29 +279,6 @@ export function createComposerDraftActions(
   editor: WorkflowComposerSignals,
   saveDraft$: Command<Promise<void>, [AbortSignal]>,
 ) {
-  const restorePastedAttachments$ = command(
-    async (
-      { set },
-      attachments: RestorableAttachment[],
-      signal: AbortSignal,
-    ): Promise<void> => {
-      // Insert the placeholders immediately, then persist the reconciled result.
-      // In particular, never leave an unavailable pasted attachment in storage.
-      // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261228: pre-existing frontend withCleanup only. No new usages.
-      await withCleanup(
-        set(draft.restoreAttachments$, attachments, signal),
-        () => {
-          // A failed availability read must not lose the text or other draft input
-          // already inserted by the paste. Navigation is cancellation, not a new
-          // persistence owner: never start a save on an aborted page.
-          if (!signal.aborted) {
-            return set(saveDraft$, signal);
-          }
-          return undefined;
-        },
-      );
-    },
-  );
   const pasteMessage$ = command(
     async (
       { set },
@@ -321,8 +296,8 @@ export function createComposerDraftActions(
         set(editor.insertPromptMarkdown$, payload.text);
       }
       if (payload.attachments.length > 0) {
-        await set(restorePastedAttachments$, payload.attachments, signal);
-        return;
+        await set(draft.restoreAttachments$, payload.attachments, signal);
+        signal.throwIfAborted();
       }
       await set(saveDraft$, signal);
     },
