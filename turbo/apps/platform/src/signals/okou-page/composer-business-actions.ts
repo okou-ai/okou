@@ -137,24 +137,39 @@ export function createComposerTemplatePreviewConfirmation({
   const confirmWebsiteTemplatePreview$ = command(
     async (
       { set },
-      selection: {
-        readonly template: GenerationTemplateRequest;
-        readonly attachment: ComposerTemplateAttachment;
-      },
-      example:
-        { readonly prompt: string; readonly fromPage: boolean } | undefined,
+      confirmation:
+        | {
+            readonly kind: "template";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            };
+          }
+        | {
+            readonly kind: "example";
+            readonly selection: {
+              readonly template: GenerationTemplateRequest;
+              readonly attachment: ComposerTemplateAttachment;
+            } | null;
+            readonly prompt: string;
+            readonly fromPage: boolean;
+          },
       signal: AbortSignal,
     ) => {
       set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
       set(templates.closeTemplatePreview$);
-      if (example === undefined) {
-        await set(taskChips.insertTemplateAndSave$, selection, signal);
+      if (confirmation.kind === "template") {
+        await set(
+          taskChips.insertTemplateAndSave$,
+          confirmation.selection,
+          signal,
+        );
       } else {
         await set(
           taskChips.websiteExamples.choose$,
-          selection,
-          example.prompt,
-          example.fromPage,
+          confirmation.selection,
+          confirmation.prompt,
+          confirmation.fromPage,
           signal,
         );
       }
