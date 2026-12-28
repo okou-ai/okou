@@ -531,18 +531,15 @@ object SqliteDatabaseReader {
     ): Pair<Int?, Boolean> =
         try {
             val quoted = quoteSqliteIdentifier(tableName)
-            var count = 0
-            conn.prepare("SELECT 1 FROM main.$quoted LIMIT ${MAX_SQLITE_ROW_COUNT_SCAN + 1}").use {
-                stmt ->
-                while (stmt.step()) {
-                    if (count and 63 == 0) checkActive()
-                    count++
-                    if (count > MAX_SQLITE_ROW_COUNT_SCAN) {
-                        return MAX_SQLITE_ROW_COUNT_SCAN to true
-                    }
+            val rows = "SELECT 1 FROM main.$quoted LIMIT ${MAX_SQLITE_ROW_COUNT_SCAN + 1}"
+            checkActive()
+            val count =
+                conn.prepare("SELECT count(*) FROM ($rows)").use { stmt ->
+                    stmt.step()
+                    stmt.getInt(0)
                 }
-            }
-            count to false
+            checkActive()
+            count.coerceAtMost(MAX_SQLITE_ROW_COUNT_SCAN) to (count > MAX_SQLITE_ROW_COUNT_SCAN)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SQLiteException) {

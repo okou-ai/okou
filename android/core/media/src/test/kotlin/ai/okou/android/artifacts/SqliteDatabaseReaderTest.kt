@@ -140,23 +140,27 @@ class SqliteDatabaseReaderTest {
             createDatabase(
                 "counts.sqlite",
                 "CREATE TABLE many (id INTEGER PRIMARY KEY)",
-                "WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1005) " +
+                "WITH RECURSIVE cnt(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM cnt WHERE x < 1001) " +
                     "INSERT INTO many SELECT x FROM cnt",
-                "CREATE TABLE few (id INTEGER PRIMARY KEY)",
-                "INSERT INTO few VALUES (1), (2), (3)",
+                "CREATE TABLE at_limit AS SELECT id FROM many LIMIT 1000",
+                "CREATE TABLE few AS SELECT id FROM many LIMIT 3",
+                "CREATE TABLE empty_table (id INTEGER PRIMARY KEY)",
                 "CREATE VIEW many_view AS SELECT id FROM many",
             )
 
         val index = inspectReady(db)
-        val few = index.tables.first { it.name == "few" }
-        val many = index.tables.first { it.name == "many" }
-        val view = index.views.single()
+        val tables = index.tables.associateBy { it.name }
+        fun assertCount(name: String, expected: Int, capped: Boolean) {
+            val table = tables.getValue(name)
+            assertEquals(name, expected, table.rowCount)
+            assertEquals(name, capped, table.rowCountCapped)
+        }
 
-        assertEquals(3, few.rowCount)
-        assertFalse(few.rowCountCapped)
-        assertEquals(MAX_SQLITE_ROW_COUNT_SCAN, many.rowCount)
-        assertTrue(many.rowCountCapped)
-        assertNull(view.rowCount)
+        assertCount("empty_table", 0, capped = false)
+        assertCount("few", 3, capped = false)
+        assertCount("at_limit", 1_000, capped = false)
+        assertCount("many", 1_000, capped = true)
+        assertNull(index.views.single().rowCount)
     }
 
     @Test
@@ -241,6 +245,7 @@ class SqliteDatabaseReaderTest {
 
         val table = inspectReady(db).tables.single()
         assertEquals("order \"items\" 2026", table.name)
+        assertEquals(1, table.rowCount)
         assertEquals(listOf("select", "用户 名称"), table.columns.map { it.name })
 
         val ready = DatabaseReader.readTablePage(db, table) as TableResult.Ready
