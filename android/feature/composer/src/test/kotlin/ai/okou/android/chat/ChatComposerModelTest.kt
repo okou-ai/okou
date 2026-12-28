@@ -1793,6 +1793,33 @@ internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture
         }
 
     @Test
+    fun failedReplayAfterAPausedStatusReadRestartsBackoffAtThreeSeconds() =
+        checkOpened { service, _, model ->
+            val response = service.gate()
+            service.write = { throw networkError() }
+            service.read = { thread, event ->
+                if (service.observations.size == 1) throw networkError()
+                response.await()
+                InputObservation(thread, event, null)
+            }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            // After two waits of 3 s, an uninterrupted retry would wait 6 s next.
+            advanceAndRun(6_000)
+            assertEquals(2, service.observations.size)
+            runStep { foreground.value = false }
+            runStep { response.complete(Unit) }
+            assertEquals(listOf(original), service.requests)
+
+            runStep { foreground.value = true }
+            assertEquals(listOf(original, original), service.requests)
+            service.read = { thread, event -> InputObservation(thread, event, Disposition.Queued) }
+            assertAtBoundary(3_000, 2, 3) { service.observations.size }
+            assertEquals(Disposition.Queued, model.entry().receipt?.disposition)
+            assertNull(model.entry().pending)
+        }
+
+    @Test
     fun losingAccessWhilePausedPreventsStatusAndReplayOnReturn() {
         var authorized = true
         check(authorized = { authorized }) { service, _, create ->

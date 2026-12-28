@@ -121,6 +121,7 @@ internal class ChatComposerOwner(
         var job: Job? = null
         var unsentReset: UnsentReset? = null
         var inputMayHaveBeenSent = false
+        var retryIndex = 0
     }
 
     private class UnsentReset(val previous: ComposerRecovery?, val prepared: ComposerRecovery)
@@ -2131,6 +2132,8 @@ internal class ChatComposerOwner(
         if (op.connection.foreground.value) return
         op.connection.foreground.first { it }
         requireCurrent(op)
+        // A pause between requests resets backoff just like a pause during the timer.
+        op.retryIndex = 0
     }
 
     private suspend inline fun canReplayInForeground(
@@ -2152,7 +2155,6 @@ internal class ChatComposerOwner(
         op: Operation,
         attempt: (PendingText) -> DeliveryRetry?,
     ) {
-        var retryIndex = 0
         while (true) {
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
@@ -2165,8 +2167,8 @@ internal class ChatComposerOwner(
                 val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
                 updatePending(op.key, latest.copy(retryAt = retryAt))
             }
-            retryIndex =
-                awaitContinuousForegroundRetry(retryIndex, retryAt, op.connection.foreground)
+            op.retryIndex =
+                awaitContinuousForegroundRetry(op.retryIndex, retryAt, op.connection.foreground)
         }
     }
 
