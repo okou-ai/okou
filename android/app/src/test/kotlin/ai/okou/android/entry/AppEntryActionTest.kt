@@ -26,7 +26,6 @@ import ai.okou.android.submitTestNotification
 import ai.okou.android.testModel
 import ai.okou.android.widget.InMemoryWidgetSnapshotStore
 import ai.okou.android.widget.StatusChatsWidgetPublisher
-import ai.okou.android.withMainController
 import ai.okou.android.withTestMain
 import android.app.PendingIntent
 import android.content.*
@@ -106,17 +105,24 @@ class AppEntryActionTest {
 
         val share = IncomingShare(text = "Keep this share")
         context.incomingShares.submit(share)
-        withMainController(direct(Action.VoiceInput)) { _, deliver ->
+        val launch = direct(Action.VoiceInput)
+        Robolectric.buildActivity(MainActivity::class.java, launch).use { controller ->
+            // setup() waits for idle, but the session restoration animation never stops here.
+            controller.create()
             assertEquals(listOf(share), context.incomingShares.pending.value)
             assertNull(context.appEntries.pending.value)
             context.incomingShares.consume(share.id)
             context.submitTestNotification(THREAD_A, "queued")
             val queued = checkNotNull(context.notificationTaps.pending.value)
-            for (action in actions) {
-                deliver(direct(action))
+
+            fun deliver(intent: Intent) {
+                controller.newIntent(intent)
+                assertEquals(intent.action, controller.get().intent.action)
                 assertSame(queued, context.notificationTaps.pending.value)
                 assertNull(context.appEntries.pending.value)
             }
+
+            for (action in actions) deliver(direct(action))
             deliver(
                 direct(Action.TakePhoto).apply {
                     putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
@@ -126,8 +132,6 @@ class AppEntryActionTest {
                     putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "different")
                 },
             )
-            assertSame(queued, context.notificationTaps.pending.value)
-            assertNull(context.appEntries.pending.value)
         }
     }
 
