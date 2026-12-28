@@ -12,6 +12,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const {
   computerRequest,
+  canOpenExternal,
   secure,
   internal,
   trustedFrame,
@@ -54,7 +55,7 @@ function fail() {
 
 function configureNavigation(contents, origin, allowed) {
   const openExternal = (url) => {
-    if (secure(url)) shell.openExternal(url).catch(() => {});
+    if (canOpenExternal(url, origin)) shell.openExternal(url).catch(() => {});
   };
   contents.on("will-navigate", (event) => {
     if (allowed(event.url)) return;

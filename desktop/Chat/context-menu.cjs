@@ -2,7 +2,12 @@
 const { mkdtempSync, lstatSync } = require("node:fs");
 const { execFile } = require("node:child_process");
 const path = require("node:path");
-const { secure, internal, trustedFrame } = require("./policy.cjs");
+const {
+  canOpenExternal,
+  secure,
+  internal,
+  trustedFrame,
+} = require("./policy.cjs");
 
 // The page chooses available commands, never native selectors, labels or paths.
 const labels = {
@@ -127,8 +132,7 @@ function installContextMenu(win, origin, ready, electron) {
     }
     if (
       !isEditable &&
-      secure(linkURL) &&
-      !internal(linkURL, origin) &&
+      canOpenExternal(linkURL, origin) &&
       params.mediaType !== "image"
     ) {
       if (items.length) items.push(separator);

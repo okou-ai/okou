@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const {
   computerRequest,
+  canOpenExternal,
+  secure,
   trustedFrame,
   permissionRequestHandler,
   previewAPI,
@@ -14,6 +16,43 @@ const {
 } = require("./policy.cjs");
 
 const origin = "https://app.okou.ai";
+const deviceLink = "http://192.168.4.1/";
+const externalLinks = [
+  deviceLink,
+  "http://device.local:8080/setup?step=1#network",
+  "https://example.org/path?q=a%20b#details",
+];
+const blockedLinks = [
+  "http://user@192.168.4.1/",
+  "http://:password@device.local/",
+  "https://user:password@example.org/",
+  "file:///tmp/file",
+  "mailto:contact@example.org",
+  "javascript:void(0)",
+  "data:text/plain,example",
+  "not a URL",
+];
+
+test("HTTP is only allowed for links handed off to the system browser", () => {
+  const clerk = "https://clerk.okou.ai";
+  for (const url of externalLinks) {
+    assert.equal(canOpenExternal(url, origin), true, url);
+    assert.equal(canNavigate(url, origin, clerk), false, url);
+  }
+  assert.equal(canOpenExternal(origin + "/chats/123", origin), false);
+  for (const url of blockedLinks) {
+    assert.equal(canOpenExternal(url, origin), false, url);
+    assert.equal(secure(url), false, url);
+  }
+  for (const url of [
+    deviceLink,
+    "http://app.okou.ai",
+    "http://clerk.okou.ai",
+  ]) {
+    assert.equal(secure(url), false, url);
+    assert.equal(canNavigate(url, origin, clerk), false, url);
+  }
+});
 
 test("only the configured top frame can complete sign-in or refresh", () => {
   const mainFrame = { url: origin + "/chats/123" };
@@ -199,6 +238,7 @@ function chatWindow() {
   const session = new EventEmitter();
   const handlers = new Map();
   const downloads = [],
+    opened = [],
     writes = [],
     reveals = [],
     menus = [];
@@ -221,7 +261,10 @@ function chatWindow() {
         }),
       },
       app: { getPath: () => "/downloads" },
-      shell: { showItemInFolder: (p) => reveals.push(p) },
+      shell: {
+        showItemInFolder: (p) => reveals.push(p),
+        openExternal: async (url) => opened.push(url),
+      },
       clipboard: {
         write: async (items) => writes.push(...items),
         writeText: async (text) => writes.push(text),
@@ -237,6 +280,7 @@ function chatWindow() {
     event,
     menus,
     downloads,
+    opened,
     writes,
     reveals,
     setReady(value) {
@@ -263,6 +307,31 @@ function chatWindow() {
   };
 }
 
+test("the link menu opens and copies the original HTTP or HTTPS URL", async () => {
+  const w = chatWindow();
+  w.setReady(false);
+  w.native({ linkURL: deviceLink });
+  w.setReady(true);
+  w.native({ frame: { url: origin }, linkURL: deviceLink });
+  for (const linkURL of blockedLinks) w.native({ linkURL });
+  assert.equal(w.menus.length, 0);
+  for (const linkURL of externalLinks) {
+    const before = w.menus.length;
+    w.native({ linkURL });
+    assert.equal(w.menus.length, before + 1, linkURL);
+    const { items } = w.menus.at(-1);
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["Open Link in Browser", "Copy Link"],
+    );
+    await items[0].click();
+    await items[1].click();
+  }
+  assert.deepEqual(w.opened, externalLinks);
+  assert.deepEqual(w.writes, externalLinks);
+  assert.deepEqual(w.downloads, []);
+});
+
 test("only verified main-frame targets have a menu; editing overrides links and selections", async () => {
   const w = chatWindow();
   w.setReady(false);
@@ -270,7 +339,6 @@ test("only verified main-frame targets have a menu; editing overrides links and 
   assert.equal(w.menu(["copyReply"]), undefined);
   w.setReady(true);
   w.native({ frame: { url: origin }, linkURL: "https://example.org/" });
-  w.native({ linkURL: "file:///tmp/file" });
   w.native({ linkURL: origin + "/chats/123" });
   w.native({ mediaType: "image", linkURL: "https://example.org/x" });
   w.native({});
@@ -290,15 +358,6 @@ test("only verified main-frame targets have a menu; editing overrides links and 
     "copyImage",
   ]);
   assert.equal(w.menus.length, 0);
-  const url = "https://example.org/";
-  w.native({ linkURL: url });
-  const link = w.menus.at(-1).items;
-  assert.deepEqual(
-    link.map((i) => i.label),
-    ["Open Link in Browser", "Copy Link"],
-  );
-  await link[1].click();
-  assert.deepEqual(w.writes, [url]);
   w.native({ selectionText: "word", editFlags: { canCopy: true } });
   assert.deepEqual(
     w.menus.at(-1).items.map((i) => i.role ?? i.label),
@@ -307,7 +366,7 @@ test("only verified main-frame targets have a menu; editing overrides links and 
   w.native({
     isEditable: true,
     selectionText: "secret",
-    linkURL: url,
+    linkURL: deviceLink,
     editFlags: {
       canCopy: false,
       canCut: false,
@@ -387,6 +446,7 @@ test("Finder is offered only after a successful matching download; executable fi
     return w.deliver((await menu).ticket, url);
   };
   assert.equal(await save("file:///tmp/other"), false);
+  assert.equal(await save(deviceLink), false);
   const url = "https://files.example.org/content";
   for (const state of ["cancelled", "completed"]) {
     assert.equal(await save(url), true);
