@@ -27,65 +27,64 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
+private open class FakeOverlay(
+    private val suspendFor: (ConversationOverlay) -> Boolean = { false },
+) : ConversationOverlay {
+    override val countsAsOpenPanel
+        get() = true
+
+    var closedCount = 0
+    var dismissedCount = 0
+
+    override fun canSuspendFor(next: ConversationOverlay): Boolean = suspendFor(next)
+
+    override fun onClosed() {
+        closedCount++
+    }
+
+    override fun onDismissed() {
+        dismissedCount++
+    }
+}
+
+private class FakeReviewOverlay(
+    private val canOpen: Boolean = true,
+    suspendFor: (ConversationOverlay) -> Boolean = { false },
+    private val invalidation: CompletableDeferred<Boolean>? = null,
+) : FakeOverlay(suspendFor), ConversationReviewOverlay {
+    override val countsAsOpenPanel
+        get() = super<ConversationReviewOverlay>.countsAsOpenPanel
+
+    var openCount = 0
+    var invalidationStarted = false
+    var invalidationCancelled = false
+
+    override fun open(): Boolean {
+        openCount++
+        return canOpen
+    }
+
+    override suspend fun awaitInvalidation(): Boolean {
+        val gate = invalidation ?: return false
+        invalidationStarted = true
+        return try {
+            gate.await()
+        } catch (cancelled: CancellationException) {
+            invalidationCancelled = true
+            throw cancelled
+        }
+    }
+
+    @Composable
+    override fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit) {
+        Button(onClick = onDismiss, modifier = Modifier.testTag("overlay-close")) {
+            Text("Close")
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
-@Config(qualifiers = "en-rUS-w412dp-h892dp")
-internal class ConversationOverlayCoordinatorTest : ActivityComposeFixture() {
-    private open class FakeOverlay(
-        private val suspendFor: (ConversationOverlay) -> Boolean = { false },
-    ) : ConversationOverlay {
-        override val countsAsOpenPanel
-            get() = true
-
-        var closedCount = 0
-        var dismissedCount = 0
-
-        override fun canSuspendFor(next: ConversationOverlay): Boolean = suspendFor(next)
-
-        override fun onClosed() {
-            closedCount++
-        }
-
-        override fun onDismissed() {
-            dismissedCount++
-        }
-    }
-
-    private class FakeReviewOverlay(
-        private val canOpen: Boolean = true,
-        suspendFor: (ConversationOverlay) -> Boolean = { false },
-        private val invalidation: CompletableDeferred<Boolean>? = null,
-    ) : FakeOverlay(suspendFor), ConversationReviewOverlay {
-        override val countsAsOpenPanel
-            get() = super<ConversationReviewOverlay>.countsAsOpenPanel
-
-        var openCount = 0
-        var invalidationStarted = false
-        var invalidationCancelled = false
-
-        override fun open(): Boolean {
-            openCount++
-            return canOpen
-        }
-
-        override suspend fun awaitInvalidation(): Boolean {
-            val gate = invalidation ?: return false
-            invalidationStarted = true
-            return try {
-                gate.await()
-            } catch (cancelled: CancellationException) {
-                invalidationCancelled = true
-                throw cancelled
-            }
-        }
-
-        @Composable
-        override fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit) {
-            Button(onClick = onDismiss, modifier = Modifier.testTag("overlay-close")) {
-                Text("Close")
-            }
-        }
-    }
-
+internal class ConversationOverlayCoordinatorTest {
     @Test
     fun singleOwnerEnforcesMutualExclusionAndRejectsFailedOpen() = runTest {
         val coordinator = ConversationOverlayCoordinator(backgroundScope)
@@ -232,7 +231,10 @@ internal class ConversationOverlayCoordinatorTest : ActivityComposeFixture() {
         coordinator.clear()
         coordinator.assertCleared()
     }
+}
 
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
+internal class ConversationOverlayFocusTest : ActivityComposeFixture() {
     @Test
     fun keyboardFocusReturnsToTriggerButtonWhenOverlayCloses() = compose.withKeyboardInput {
         val overlay = FakeReviewOverlay()
