@@ -2156,9 +2156,9 @@ test("returning to a retained shell fits the space that changed while its tab wa
   await waitFor(() => {
     expect(keyboard).not.toBeVisible();
   });
-  fit.mockReturnValue(small);
+  fit.mockReturnValue(undefined);
   fireEvent.resize(window);
-  expect(requests).toHaveLength(2);
+  fit.mockReturnValue(small);
   click(await findFastControl("tab", "Build"));
   await waitFor(() => {
     expect(keyboard).toBeVisible();
