@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   billingConcurrencyCheckoutContract,
@@ -65,12 +64,12 @@ test("Free admins can review the Team base price from a full queue without addin
       });
     },
   );
-  const { drawer } = await open(plan("limited-free-1", 2), "admin");
-  const upgrade = await findFastControl("button", "Upgrade to Team", drawer);
+  const { offers } = await openOffers(plan("limited-free-1", 2));
+  const upgrade = await findFastControl("button", "Upgrade to Team", offers);
   expect(upgrade).toBeDisabled();
   catalog.resolve();
-  await within(drawer).findByText("$400");
-  expect(within(drawer).getByText("10 Okou Computers")).toBeInTheDocument();
+  await within(offers).findByText("$400");
+  expect(within(offers).getByText("10 Okou Computers")).toBeInTheDocument();
   expect(upgrade).toBeEnabled();
   click(upgrade);
   const review = await screen.findByRole("dialog", { name: "Order summary" });
@@ -98,8 +97,8 @@ test("A legacy Pro queue upgrade opens the explicit plan conversion flow", async
       hostedInvoiceUrl: null,
     });
   });
-  const { drawer } = await open(plan("pro", 3), "admin");
-  click(await findFastControl("button", "Upgrade to Team", drawer));
+  const { offers } = await openOffers(plan("pro", 3));
+  click(await findFastControl("button", "Upgrade to Team", offers));
   const chooser = await screen.findByRole("dialog", {
     name: "Choose a plan",
   });
@@ -167,8 +166,8 @@ test.each([50, 100, 200] as const)(
         });
       },
     );
-    const { drawer } = await open(plan("pro", 3), "admin");
-    click(await findFastControl("button", "Upgrade to Team", drawer));
+    const { offers } = await openOffers(plan("pro", 3));
+    click(await findFastControl("button", "Upgrade to Team", offers));
     const review = await screen.findByRole("dialog", {
       name: "Upgrade to Team",
     });
@@ -190,9 +189,8 @@ function plan(
   tier: ConcurrencyInfo["tier"],
   limit: number,
   active = limit,
-  memberUsage: ConcurrencyInfo["memberUsage"] = [],
 ): ConcurrencyInfo {
-  return { tier, limit, active, available: limit - active, memberUsage };
+  return { tier, limit, active, available: limit - active, memberUsage: [] };
 }
 function bill(queue: ConcurrencyInfo) {
   return billingStatus({
@@ -216,17 +214,26 @@ async function open(
   await setupPage({
     context,
     path: "/?pnl_type=queue",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
   });
   const drawer = await screen.findByRole("complementary", {
     name:
       queue.available <= 0 ? "All Okou Computers are busy" : "Okou Computers",
   });
-  await within(drawer).findByText(
-    `${queue.active} / ${queue.limit} active in workspace`,
-  );
+  await within(drawer).findByText(`${queue.active} of ${queue.limit} in use`);
   return { drawer, api };
 }
+
+async function openOffers(queue: ConcurrencyInfo) {
+  const { drawer, api } = await open(queue, "admin");
+  click(await findFastControl("button", "Manage computers", drawer));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "Add cloud computers", settings));
+  const offers = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  return { offers, api };
+}
+
 test("queue-001 Closing the full Team queue dismisses its deep-linked panel", async () => {
   const { drawer } = await open(plan("team", 10));
   expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
@@ -243,60 +250,27 @@ test("queue-003 A Team member sees exhausted capacity without purchase actions",
   const q = plan("team", 10);
   const { drawer } = await open(q);
   const view = within(drawer);
-  expect(view.getByText("Team")).toBeInTheDocument();
-  expect(view.getByText("0 Okou Computers")).toBeInTheDocument();
-  expect(view.queryByText("Increase active limit")).toBeNull();
-  expect(view.queryByText(/^Upgrade to /)).toBeNull();
-  expect(view.queryByText(/^Buy\b/)).toBeNull();
-});
-test("queue-004 A limited-free member sees the Free plan in their queue", async () => {
-  const { drawer } = await open(plan("limited-free-1", 2, 1));
-  expect(within(drawer).getByText("Free")).toBeInTheDocument();
-});
-test("queue-007 Named members account for the active slots in the Team drawer", async () => {
-  const usage = [
-    { displayName: "Bingjie Zang", active: 7 },
-    { displayName: "You Liang", active: 5 },
-    { displayName: "Ethan Zhang", active: 3 },
-    { displayName: "Linghan Hu", active: 2 },
-  ];
-  const { drawer } = await open(
-    plan(
-      "team",
-      80,
-      17,
-      usage.map((member) => {
-        return { ...member, userId: crypto.randomUUID() };
-      }),
-    ),
+  expect(view.getByText("Available").closest("dl")).toHaveTextContent(
+    "Available0",
   );
-  const view = within(drawer);
-  for (const member of usage) {
-    const row = view.getByText(member.displayName).closest("li")!;
-    expect(
-      within(row).getByText(member.active + " Okou Computers"),
-    ).toBeInTheDocument();
-  }
-  expect(view.getByText("63 Okou Computers")).toBeInTheDocument();
+  expect(view.getByText(/New tasks start automatically/)).toBeInTheDocument();
+  expect(view.queryByText("Manage computers")).toBeNull();
 });
 test("queue-009 A Team offer switches from base pricing to keeping packages when a workspace moves to Pro", async () => {
   packages(context);
-  const { drawer, api } = await open(plan("limited-free-1", 2), "admin");
-  await within(drawer).findByText("$160");
+  const { offers, api } = await openOffers(plan("limited-free-1", 2));
+  await within(offers).findByText("$160");
   await expect(
-    findFastControl("button", "Upgrade to Team", drawer),
+    findFastControl("button", "Upgrade to Team", offers),
   ).resolves.toBeEnabled();
   const pro = plan("pro", 2);
   api.setQueueResponse(queueResponse(pro));
   api.setBillingStatus(bill(pro));
   triggerAblyEvent("billing:changed");
   triggerAblyEvent("runQueueChanged");
-  const view = within(drawer);
-  await view.findByText("2 / 2 active in workspace");
-  await view.findByText("Keep your current member usage packs");
-  expect(view.getByText("Pro")).toBeInTheDocument();
+  await within(offers).findByText("Keep your current member usage packs");
   await expect(
-    findFastControl("button", "Upgrade to Team", drawer),
+    findFastControl("button", "Upgrade to Team", offers),
   ).resolves.toBeEnabled();
 });
 
@@ -315,12 +289,12 @@ test("The queue drawer receives the active organization's capacity update on its
   api.setQueueResponse(queueResponse(plan("team", 7, 4)));
   context.mocks.ably.triggerOnChannel("user:test-user-123", topic);
   const view = within(drawer);
-  expect(view.getByText("6 / 7 active in workspace")).toBeVisible();
+  expect(view.getByText("6 of 7 in use")).toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(organization, topic);
-  await expect(
-    view.findByText("4 / 7 active in workspace"),
-  ).resolves.toBeVisible();
-  expect(view.getByText("3 Okou Computers")).toBeVisible();
+  await expect(view.findByText("4 of 7 in use")).resolves.toBeInTheDocument();
+  expect(view.getByText("Available").closest("dl")).toHaveTextContent(
+    "Available3",
+  );
   api.setQueueResponse(queueResponse(plan("team", 7, 7)));
   context.mocks.ably.triggerOnChannel(organization, topic);
   await view.findByText("All Okou Computers are busy");
@@ -380,90 +354,77 @@ test("Workspace Computers omits the add-on and remaining count for unlimited cap
   await view.findByText(/No active chats/);
 });
 
-test.each([false, true])(
-  "Computers reviews the selected add-on quantity (workspace settings enabled: %s)",
-  async (enabled) => {
-    installQueuePageFixture(context, {
-      billing: billingStatus({
-        concurrencyUnitAmountCents: 10_000,
-        concurrencyPurchaseReviewAvailable: true,
-      }),
-      queue: queueResponse(plan("team", 10, 4)),
-    });
-    context.mocks.api(
-      billingConcurrencyCheckoutContract.preview,
-      ({ body, respond }) => {
-        return respond(200, {
-          currentQuantity: 0,
-          targetQuantity: body.quantity,
-          immediateAmountCents: 5000,
-          nextRecurringAmountCents: body.quantity * 10_000,
-          currency: "usd",
-        });
-      },
-    );
-    await setupPage({
-      context,
-      path: enabled ? "/?settings=computers" : "/computers",
-      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: enabled },
-    });
-    const add = await findFastControl("button", "Add cloud computers");
-    click(add);
-    const dialog = await screen.findByRole("dialog", {
-      name: "Add cloud computers",
-    });
-    expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
-    expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
-    click(
-      await findFastControl("button", "Increase cloud computer count", dialog),
-    );
-    await expect(
-      findFastControl("button", "Increase active limit · $200/month", dialog),
-    ).resolves.toBeEnabled();
-    click(await findFastControl("button", "Close", dialog));
-    await waitFor(() => {
-      expect(dialog).not.toBeInTheDocument();
-    });
-    click(add);
-    const reopened = await screen.findByRole("dialog", {
-      name: "Add cloud computers",
-    });
-    await expect(
-      within(reopened).findByRole("textbox", { name: "Quantity" }),
-    ).resolves.toHaveValue("1");
-    click(
-      await findFastControl(
-        "button",
-        "Increase cloud computer count",
-        reopened,
-      ),
-    );
-    click(
-      await findFastControl(
-        "button",
-        "Increase active limit · $200/month",
-        reopened,
-      ),
-    );
-    const review = await screen.findByRole("dialog", {
-      name: "Review cloud computer purchase",
-    });
-    await expect(
-      within(review).findByText(/\$200/),
-    ).resolves.toBeInTheDocument();
-  },
-);
+test("Workspace Computers reviews the selected add-on quantity", async () => {
+  installQueuePageFixture(context, {
+    billing: billingStatus({
+      concurrencyUnitAmountCents: 10_000,
+      concurrencyPurchaseReviewAvailable: true,
+    }),
+    queue: queueResponse(plan("team", 10, 4)),
+  });
+  context.mocks.api(
+    billingConcurrencyCheckoutContract.preview,
+    ({ body, respond }) => {
+      return respond(200, {
+        currentQuantity: 0,
+        targetQuantity: body.quantity,
+        immediateAmountCents: 5000,
+        nextRecurringAmountCents: body.quantity * 10_000,
+        currency: "usd",
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/?settings=computers",
+  });
+  const add = await findFastControl("button", "Add cloud computers");
+  click(add);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  expect(new URLSearchParams(location.search).has("pnl_type")).toBeFalsy();
+  expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
+  click(
+    await findFastControl("button", "Increase cloud computer count", dialog),
+  );
+  await expect(
+    findFastControl("button", "Increase active limit · $200/month", dialog),
+  ).resolves.toBeEnabled();
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(add);
+  const reopened = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  await expect(
+    within(reopened).findByRole("textbox", { name: "Quantity" }),
+  ).resolves.toHaveValue("1");
+  click(
+    await findFastControl("button", "Increase cloud computer count", reopened),
+  );
+  click(
+    await findFastControl(
+      "button",
+      "Increase active limit · $200/month",
+      reopened,
+    ),
+  );
+  const review = await screen.findByRole("dialog", {
+    name: "Review cloud computer purchase",
+  });
+  await expect(within(review).findByText(/\$200/)).resolves.toBeInTheDocument();
+});
 
 test.each([
-  ["limited-free-1", 2, false],
-  ["limited-free-1", 2, true],
-  ["pro", 2, false],
-  ["pro", 2, true],
-  ["pro", 3, false],
-  ["pro", 3, true],
+  ["limited-free-1", 2],
+  ["pro", 2],
+  ["pro", 3],
 ] as const)(
-  "Computers offers Team for %s workspaces with %i cloud computers (workspace settings enabled: %s)",
-  async (tier, limit, enabled) => {
+  "Computers offers Team for %s workspaces with %i cloud computers",
+  async (tier, limit) => {
     packages(context);
     const queue = plan(tier, limit);
     installQueuePageFixture(context, {
@@ -473,11 +434,8 @@ test.each([
     await setupPage({
       context,
       path: "/computers?settings=computers",
-      featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: enabled },
     });
-    if (enabled) {
-      await screen.findByRole("dialog", { name: "Settings" });
-    }
+    await screen.findByRole("dialog", { name: "Settings" });
     await screen.findByText(
       /New tasks start automatically when a computer is free/,
     );
@@ -500,29 +458,14 @@ test.each([
   },
 );
 
-test("A workspace member sees available capacity on Computers without billing controls", async () => {
-  installQueuePageFixture(context, {
-    role: "member",
-    billing: billingStatus({}),
-    queue: queueResponse({
-      tier: "team",
-      active: 0,
-      limit: 10,
-      available: 10,
-      memberUsage: [],
-    }),
-  });
-  await setupPage({
-    context,
-    path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceComputers]: false },
-  });
-  const usageSummary = (await screen.findByText("Available now")).closest(
-    '[role="status"]',
+test("A workspace member sees free capacity and an empty chat list in the queue", async () => {
+  const { drawer } = await open(plan("team", 10, 0));
+  const view = within(drawer);
+  expect(view.getByText("Available").closest("dl")).toHaveTextContent(
+    "Available10",
   );
-  expect(usageSummary).toHaveTextContent(/10\s*Available now/);
-  await screen.findByText(
+  await view.findByText(
     "No active chats. Start a new chat to give Okou a task.",
   );
-  expect(screen.queryByText("Add cloud computers")).toBeNull();
+  expect(view.queryByText("Manage computers")).toBeNull();
 });

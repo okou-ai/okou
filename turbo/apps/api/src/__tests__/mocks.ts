@@ -1201,6 +1201,14 @@ vi.mock("@clerk/backend", async (importOriginal) => {
       const users = sdk.users;
       return {
         ...mocks,
+        // Exercise the real OAuth verifier with test JWKS, keeping browser sessions mocked.
+        authenticateRequest: (
+          ...args: Parameters<typeof sdk.authenticateRequest>
+        ) => {
+          return args[1]?.acceptsToken === "oauth_token"
+            ? sdk.authenticateRequest(...args)
+            : mocks.authenticateRequest(...args);
+        },
         users: {
           ...mocks.users,
           getOrganizationMembershipList: directory(

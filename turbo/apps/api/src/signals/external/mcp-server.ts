@@ -1,3 +1,5 @@
+import { clerkInstrumentServer } from "@clerk/mcp-tools/hono";
+import type { ClerkMcpGrant } from "./clerk";
 import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
 import {
   deviceVoiceContentTypes,
@@ -74,6 +76,7 @@ import {
 } from "./mcp-thread-snapshot";
 
 interface McpChatAccess {
+  readonly authInfo?: ClerkMcpGrant["authInfo"];
   readonly scopes: readonly string[];
   readonly requestWebApi: (
     request: Request,
@@ -1283,6 +1286,9 @@ function createChatServer(
     { name: "okou", version: "1.0.0" },
     { capabilities: { tools: { listChanged: false } } },
   );
+  if (access.authInfo) {
+    clerkInstrumentServer(server, { tools: false });
+  }
   registerConnectTools(server, access, requestSignal);
   registerDeviceChatTools(server, access, requestSignal);
   registerReadTools(server, access, replies, requestSignal);
@@ -1308,9 +1314,12 @@ export async function serveMcpRequest(
       maxSubscriptions: 0,
     },
   );
-  const response = await onRejection(handler.fetch(request), () => {
-    return handler.close();
-  });
+  const response = await onRejection(
+    handler.fetch(request, { authInfo: access.authInfo }),
+    () => {
+      return handler.close();
+    },
+  );
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");
   if (!response.body) {

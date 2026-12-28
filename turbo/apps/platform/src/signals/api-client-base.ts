@@ -19,6 +19,7 @@ import {
 } from "@okouai/api-contracts/contracts/client-headers";
 
 import { IN_VITEST } from "../env.ts";
+import { sessionExpiry, type SessionExpiry } from "../lib/api-error.ts";
 import { markReadFailure } from "../lib/network-error.ts";
 import {
   clientTelemetryOutcomeForError,
@@ -32,6 +33,7 @@ import { isAbortError, onRejection } from "./utils.ts";
 
 export interface RequestAuth {
   readonly token: string | null;
+  readonly owner?: string;
   readonly recovery?: {
     readonly validate: () => void;
     readonly refresh: () => Promise<string | null>;
@@ -47,7 +49,38 @@ export function sessionTokenExpired(
   );
 }
 
+/** Keep a report scoped to overlapping requests with the same starting credentials.
+ * The marker passed to errors contains no credentials or member identifiers. */
+export function createExpiryReports() {
+  const active = new Map<
+    string,
+    { token: string; count: number; report: SessionExpiry }
+  >();
+  return ({ owner, token }: RequestAuth) => {
+    if (!owner || !token) {
+      return undefined;
+    }
+    const current = active.get(owner);
+    const group =
+      current?.token === token
+        ? current
+        : { token, count: 0, report: { reported: false } };
+    active.set(owner, group);
+    group.count++;
+    return {
+      report: group.report,
+      [Symbol.dispose]() {
+        group.count--;
+        if (group.count === 0 && active.get(owner) === group) {
+          active.delete(owner);
+        }
+      },
+    };
+  };
+}
+
 interface AuthedClientOptions {
+  readonly trackExpiry: ReturnType<typeof createExpiryReports>;
   readonly baseUrl: string;
   readonly clientVersion: string;
   readonly recoverableQueries: readonly ClientRoute[];
@@ -57,6 +90,7 @@ interface AuthedClientOptions {
     signal?: AbortSignal,
   ) => Promise<RequestAuth>;
   readonly getTokenGuard?: () => () => void;
+  readonly acceptBootstrap?: (body: unknown) => boolean;
   readonly getVercelProtectionBypass: () => string | undefined;
   readonly resolvePath?: (
     path: string,
@@ -104,7 +138,10 @@ export function discardApiBootstrapResponse(
 function takeBootstrapResponse(
   method: string,
   requestUrl: string,
-  baseUrl: string,
+  {
+    baseUrl,
+    acceptBootstrap,
+  }: Pick<AuthedClientOptions, "baseUrl" | "acceptBootstrap">,
 ): {
   readonly status: 200 | 409;
   readonly body: unknown;
@@ -121,9 +158,22 @@ function takeBootstrapResponse(
 
   // Bootstrap can also carry the preferences initialization response (409).
   const body: unknown = JSON.parse(script.textContent ?? "");
-  const headers = new Headers({ "Content-Type": "application/json" });
   script.remove();
+  if (acceptBootstrap && !acceptBootstrap(body)) {
+    return null;
+  }
+  const headers = new Headers({ "Content-Type": "application/json" });
   return { status: script.dataset.status === "409" ? 409 : 200, body, headers };
+}
+
+// Lazy queries may recover without a caller signal. All other eligible
+// reads must still belong to a live request.
+function canRecover(options: AuthedClientOptions, args: ApiFetcherArgs) {
+  return (
+    options.recoverableQueries.includes(args.route) ||
+    (!!args.fetchOptions?.signal &&
+      options.recoverableReads.includes(args.route))
+  );
 }
 
 export function createAuthedContractClient<T extends ClientRouter>(
@@ -137,10 +187,6 @@ export function createAuthedContractClient<T extends ClientRouter>(
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
       const signal = args.fetchOptions?.signal ?? undefined;
-      // Lazy reads can replay after an explicit token expiry in the same session.
-      const canRecover =
-        options.recoverableQueries.includes(args.route) ||
-        (!!signal && options.recoverableReads.includes(args.route));
       const path = options.resolvePath
         ? await options.resolvePath(args.path, { method: args.route.method })
         : args.path;
@@ -219,15 +265,17 @@ export function createAuthedContractClient<T extends ClientRouter>(
       let response: ApiFetcherResponse | null = takeBootstrapResponse(
         args.method,
         path,
-        options.baseUrl,
+        options,
       );
       if (!response) {
         const validateToken = options.getTokenGuard?.();
         signal?.throwIfAborted();
         validateToken?.();
-        const { token, recovery } = await options.getAuth(canRecover, signal);
+        const auth = await options.getAuth(canRecover(options, args), signal);
         signal?.throwIfAborted();
         validateToken?.();
+        using expiry = options.trackExpiry(auth);
+        const { token, recovery } = auth;
         const first = await requestWithToken(token);
         response = first.result;
         if (recovery && sessionTokenExpired(response)) {
@@ -249,6 +297,9 @@ export function createAuthedContractClient<T extends ClientRouter>(
             ).result;
             validate();
           }
+        }
+        if (expiry && sessionTokenExpired(response)) {
+          Object.assign(response, { [sessionExpiry]: expiry.report });
         }
       }
 

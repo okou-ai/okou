@@ -1581,6 +1581,10 @@
     },
     "capabilityHome": {
       "back": "返回全部功能",
+      "build": {
+        "description": "在电脑上选个文件夹，和 Okou 一起写代码。",
+        "title": "开发"
+      },
       "capabilities": "Okou 能做什么",
       "create": {
         "description": "把想法变成可分享的作品",
@@ -1599,6 +1603,7 @@
           "traffic": "对比网站流量"
         },
         "prompt": "{{task}}。先确认我想了解什么，再对比各方资料，归纳主要发现并注明来源。",
+        "start": "开始调研",
         "title": "研究"
       },
       "search": {
@@ -2226,6 +2231,14 @@
       "gmailAttachments": "请在 Gmail 中查看或下载附件。",
       "gmailRead": "查看授权请求",
       "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
+      "gmailSendStale": {
+        "failed": "邮件未发送，草稿刷新失败。",
+        "permission": "邮件未发送，需要 Google 授权才能刷新草稿。",
+        "reason": "发送确认已过期或草稿已更改。",
+        "refreshed": "邮件未发送，草稿已自动刷新。",
+        "refreshing": "邮件未发送，正在刷新草稿…",
+        "retry": "重新刷新"
+      },
       "gmailTimeout": "Gmail 响应超时。",
       "gmailTrash": "移入回收站",
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",
@@ -3124,9 +3137,7 @@
     "busy": "所有 Okou 云电脑都在忙",
     "buy": "提高活跃上限 · {{price}}/月",
     "capacityDescription": "Okou 云电脑可以浏览网页、运行代码。每项任务占用一台，完成后自动释放。",
-    "cloud": "Okou 云电脑",
     "connect": "连接设备",
-    "description": "Okou 可以在云端工作，也可以使用你连接的设备上的应用和文件。",
     "deviceDescription": "连接设备后，就能在对话中使用上面的应用和文件。",
     "devices": "设备",
     "empty": "暂无活跃对话。新建对话，交给 Okou 一项任务。",
@@ -3142,14 +3153,12 @@
     "manageComputers": "管理云电脑",
     "members": "查看用量",
     "mine": "我的设备",
-    "myHint": "在已连接的设备上发起对话，让 Okou 使用本地应用和文件。",
     "noneShared": "还没有人分享设备给你",
     "okou": "Okou 云电脑",
     "one": "每个运行中的任务需要一台 Okou 云电脑。已结束的任务不计入上限。",
     "other": "其他人",
     "others": "其他成员",
     "plan": "最多可同时使用 {{slots}} 台 Okou 云电脑",
-    "privacy": "同一个组织内的所有用户共用 Okou 云电脑，但不同用户之间的数据是完全隔离的。共用 Okou 云电脑不会让其他成员看到你的数据或者聊天内容。",
     "purchase": "提高工作区可同时运行的任务数，按月计费。",
     "quantity_other": "{{count}} 台 Okou 云电脑",
     "queued": "任务已排队，Okou 云电脑空闲后会自动开始。",
@@ -3159,15 +3168,9 @@
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "settings": "云电脑",
     "sharedPrivacy": "工作区成员共用云电脑，彼此看不到对方的对话和文件。",
-    "team": "分享给我的设备",
-    "teamHint": "在所有者授权的范围内使用分享给你的设备。",
-    "title": "电脑",
     "unlimited": "已用 {{active}} 台，不限数量",
-    "usage": "工作区已用 {{active}} / {{limit}} 台",
-    "view": "查看 Okou 云电脑",
     "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",
-    "waiting": "正在等待可用的 Okou 云电脑",
-    "working": "正在为你工作"
+    "waiting": "正在等待可用的 Okou 云电脑"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的访问权限",
@@ -3238,6 +3241,7 @@
       "uninstalling": "正在卸载…"
     },
     "authorizationWindow": {
+      "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
       "open": "打开 {{connector}}",
       "source": {
@@ -4608,7 +4612,7 @@
         "copy": "在 Mac 或 Linux 电脑上安装 Okou，用当前账号登录，就能处理本地文件。也可以稍后再设置。",
         "hint": "连接后，你可以用本地文件夹创建项目，或在输入框里输入 @ 选择电脑。",
         "mention": "提及你的电脑",
-        "project": "创建本地项目",
+        "project": "选择文件夹",
         "registered": "已将 {{name}} 关联到你的账号",
         "title": "连接你的电脑"
       },
@@ -5399,14 +5403,6 @@
       "title": "增加 Okou 云电脑"
     },
     "redirecting": "正在跳转…",
-    "status": {
-      "availableNow": "当前可用"
-    },
-    "tiers": {
-      "free": "免费",
-      "pro": "Pro",
-      "team": "Team"
-    },
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {

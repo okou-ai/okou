@@ -86,23 +86,33 @@ Keep this directory strictly focused on **user-observable mobile product design
 and interaction contracts** that guide designers, engineers, and reviewers
 across Android and iOS.
 
-| Belongs in `mobile/design/`                                                    | Belongs elsewhere                                                                                         | Authoritative home                                                                                                                           |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Durable brand and mobile UX principles                                         | Engineering architecture, state-graph ownership, module layering, and concurrency rules                   | [`docs/android/`](../../docs/docs.md#android) and [`docs/ios/`](../../docs/docs.md#ios)                                                      |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Token/Lucide generation scripts, Compose/SwiftUI package layout, code mapping, and Debug Catalogs         | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) and [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) |
-| Visual foundations, platform component choices, and deliberate Okou overrides  | Verbatim recitations of unmodified Material 3 or Apple HIG default dimensions, alphas, or internal tokens | Platform UI libraries and source                                                                                                             |
-| User-facing flows, layout rules, copy, states, recovery, and accessibility     | HTTP endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes     | API contracts, server schemas, and source code                                                                                               |
-| Semantic component roles and product-level motion/timing intent                | App-private Kotlin/Compose or Swift/UIKit class, view, style, composable, modifier, drawable, or SDK names | Self-explanatory source and the Android / iOS design-system guides                                                                           |
-| Disposable-cache user effects (e.g., offline reuse, revocation clearing)       | Low-level storage paths, byte/LRU caps, parser internals, and third-party media/PDF/WebView APIs          | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md), [`docs/ios/ios-development.md`](../../docs/ios/ios-development.md), and source |
-| High-level behavioral verification criteria for key flows                      | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math         | Automated tests, [`docs/android/android-testing.md`](../../docs/android/android-testing.md), and [`docs/ios/ios-testing.md`](../../docs/ios/ios-testing.md) |
-| Current shipped product design (or active design in the same PR)               | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs | Git history or the owning GitHub issue/PR                                                                                                    |
+| Belongs in `mobile/design/`                                                    | Belongs elsewhere                                                                                                   | Authoritative home                                                                                                                           |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Durable brand and mobile UX principles                                         | Engineering architecture, state-graph ownership, module layering, and concurrency rules                             | [`docs/android/`](../../docs/docs.md#android) and [`docs/ios/`](../../docs/docs.md#ios)                                                      |
+| Visual foundations, platform component choices, and deliberate Okou overrides  | Token/Lucide generation scripts, Compose/SwiftUI package layout, code mapping, and Debug Catalogs                   | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) and [`docs/ios/mobile-design-system.md`](../../docs/ios/mobile-design-system.md) |
+| Visual foundations, platform component choices, and deliberate Okou overrides  | Verbatim recitations of unmodified Material 3 or Apple HIG default dimensions, alphas, or internal tokens           | Platform UI libraries and source                                                                                                             |
+| User-facing flows, layout rules, copy, states, recovery, and accessibility     | HTTP methods/endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes       | API contracts, server schemas, and source code                                                                                               |
+| User-visible outcomes of errors, retries, and stale access                     | Concurrency, race-condition, retry-coalescing, stale-response, cache-invalidation, and state-machine bug-fix specs  | Automated tests, source code, and [`docs/android/`](../../docs/docs.md#android) / [`docs/ios/`](../../docs/docs.md#ios)                      |
+| Semantic component roles and product-level motion/timing intent                | App-private Kotlin/Compose or Swift/UIKit class, view, style, composable, modifier, drawable, or SDK names          | Self-explanatory source and the Android / iOS design-system guides                                                                           |
+| Disposable-cache user effects (e.g., offline reuse, revocation clearing)       | Low-level storage paths, byte/LRU caps, encoding/hash/parser internals, and third-party media/PDF/WebView APIs      | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md), [`docs/ios/ios-development.md`](../../docs/ios/ios-development.md), and source |
+| Concise user-observable verification criteria (~5–8 bullets per chapter)       | Per-PR regression test checklists, synthetic mock-timing/interception recipes, and trigonometric/frame-race math    | Automated tests, [`docs/android/android-testing.md`](../../docs/android/android-testing.md), and [`docs/ios/ios-testing.md`](../../docs/ios/ios-testing.md) |
+| One unified mobile product contract (+ intentional native platform callouts)   | Incidental cross-platform copy drift, known UI bugs, and temporary parity gaps ("currently Android-only")           | Owning parity/bug GitHub issue or PR                                                                                                         |
+| Current shipped product design (or active design in the same PR)               | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs           | Git history or the owning GitHub issue/PR                                                                                                    |
 
 ## Maintaining the specification
 
 Both Android and iOS implementations follow this specification. Before adding
-mobile product UI or changing its specified behavior or presentation, update
-the relevant chapter and its verification criteria, then implement and verify
-against the spec. Design and implementation may share one PR.
+mobile product UI or changing its user-observable layout, interaction, copy, or
+product contract, update the relevant chapter and its verification criteria,
+then implement and verify against the spec. Design and implementation may share
+one PR.
+
+**When not to edit `mobile/design/`:** Do not modify this directory for pure
+concurrency, race-condition, retry-coalescing, cache-invalidation, encoding,
+parser, transport, or internal state-machine bug fixes that leave user-visible
+information architecture, layout, copy, and product rules unchanged. Express
+those invariants in automated tests or the platform engineering guides under
+`docs/android/` and `docs/ios/`.
 
 ### Authoring rules
 
@@ -113,15 +123,25 @@ against the spec. Design and implementation may share one PR.
   - Put reusable geometry, typography, color exceptions, motion, retries,
     feedback, and copy patterns once in `shared/`. Register every deliberate
     color, typography, or touch-target override in
-    [Foundations](shared/foundations.md).
+    [Foundations](shared/foundations.md). Do not duplicate exhaustive feature
+    lists inside `shared/`.
   - Put surface-specific flows, state transitions, copy, feature-specific
     icons, and feature-scoped exceptions in `features/`, linking to `shared/`
     instead of repeating shared spacing, touch targets, 200% font scaling /
-    Dynamic Type, reduced motion, or retry rules. Do not duplicate exhaustive
-    feature lists inside `shared/`.
-  - Keep Android-only or iOS-only capabilities in `platform/android/` or
-    `platform/ios/` (or in brief `### Android` / `### iOS` callouts inside a
-    shared feature chapter when the divergence is small).
+    Dynamic Type, reduced motion, or retry rules.
+  - Keep Android-only or iOS-only native OS capabilities in `platform/android/`
+    or `platform/ios/`. Keep cross-platform product features in `features/` even
+    when only one client has shipped them yet.
+- **Write one mobile contract, not two parallel implementation logs:**
+  - Author feature prose in platform-neutral language and units (`16`-unit
+    insets, semantic roles, plain composite names) so Android and iOS read as
+    peer clients of one product contract rather than subordinate copies.
+  - Add brief `Android` / `iOS` callouts only where platform-native mechanics
+    intentionally differ (for example, Liquid Glass vs. opaque flat tonal
+    surfaces, navigation/Back mechanics, system sheets/menus, or two-pane
+    layouts). Do not codify incidental copy drift, known bugs, or temporary
+    parity gaps ("currently implemented on Android", "not yet shipped on iOS")
+    as permanent specification rules—track those in GitHub issues instead.
 - **Describe behavior, not plumbing:**
   - Name standard platform components where they define the design (such as
     Material 3 `TopAppBar`, `ListItem`, `FilterChip`, `OutlinedTextField`,
@@ -132,19 +152,21 @@ against the spec. Design and implementation may share one PR.
   - Use plain semantic names for app composites (such as _shared adaptive
     panel_, _shared confirmation dialog_, _shared action menu_, _shared
     composer_) instead of Android or iOS app-private class, view, style, or
-    function names. Treat Android and iOS as peer clients sharing one product
-    contract rather than framing either as a subordinate copy.
+    function names.
   - Describe server capabilities and workspace gates in user terms ("when model
     usage is enabled for the workspace", "when the account has no visible name
-    or email") rather than HTTP routes, feature-switch keys, or JSON fields.
+    or email") rather than HTTP methods/routes, feature-switch keys, or JSON
+    fields.
 - **Record overrides, not defaults:** Specify the native platform component and
   variant, then document only deliberate Okou values or overrides with their
   affected state, role or measurement, and scope.
-- **Keep verification concise:** End feature chapters with a short
-  `## Verification` list covering the key user-observable states and edge cases
-  (narrow/short windows, 200% font / large Dynamic Type, light/dark, RTL,
-  reduced motion, failure recovery) without embedding test instructions inside
-  normative prose or appending per-PR regression checklists.
+- **Keep verification concise:** End feature chapters with a concise
+  `## Verification` list (target ~5–8 bullets) covering key user-observable
+  states and edge cases (narrow/short windows, 200% font / large Dynamic Type,
+  light/dark, RTL, reduced motion, failure recovery). Never embed test
+  instructions inside normative prose, reference Debug Catalogs, or append
+  per-PR concurrency/mock regression checklists.
 - **Keep files focused and current:** Split a chapter when it accumulates
-  independent domains, remove retired or unimplemented behavior in the same PR
-  that changes the product, and rely on Git history for revision records.
+  independent domains or grows unwieldy, remove retired or unimplemented
+  behavior in the same PR that changes the product, and rely on Git history for
+  revision records.

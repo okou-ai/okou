@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { attachment } from "./attachment-preview-boundaries.ts";
+import { attachment, serveReference } from "./attachment-preview-boundaries.ts";
 import { HttpResponse } from "msw";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -445,6 +445,33 @@ test("portrait thumbnails without preset dimensions narrow the gallery to the wi
   expect(preview.closest("[style*='aspect-ratio']")).toHaveStyle({
     aspectRatio: "0.75",
   });
+});
+
+test("a video poster and its neighbouring photos share one fitted preview", async () => {
+  const film = attachment("Lighthouse.mp4", "video/mp4");
+  serveReference(context, film, prefix + "lighthouse.jpg");
+  await reply(
+    `![Sail](${prefix}sail.png)\n\n![Lighthouse](${film.path})\n\n![Whale](${prefix}whale.png)`,
+  );
+  const first = await findAction("button", "1 / 3 · Sail");
+  const middle = getAction("button", "2 / 3 · Lighthouse");
+  const last = getAction("button", "3 / 3 · Whale");
+  loaded(first.querySelector("img"), 128, 80);
+  loaded(last.querySelector("img"), 128, 80);
+  await waitFor(() => {
+    expect(middle.querySelector("img")?.src).toContain("lighthouse.jpg");
+  });
+  loaded(middle.querySelector("img"), 128, 80);
+  const photo = screen.getByRole("img", { name: "Sail" });
+  const fitted = { aspectRatio: "1.6" };
+  expect(photo.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
+  click(middle);
+  const player = await screen.findByLabelText("Lighthouse");
+  expect(player).toHaveAttribute("src", film.url);
+  expect(player.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
+  click(last);
+  const whale = await screen.findByRole("img", { name: "Whale" });
+  expect(whale.closest("[style*='aspect-ratio']")).toHaveStyle(fitted);
 });
 
 test("late thumbnails preserve the selection and swipe order across different shapes", async () => {

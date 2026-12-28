@@ -159,7 +159,7 @@ export function ConnectorShelfChips({
             >
               {chip.label}
               {chip.total !== undefined && (
-                <span className="text-[11px] tabular-nums text-muted-foreground/70">
+                <span className="text-[11px] tabular-nums text-muted-foreground">
                   {chip.total}
                 </span>
               )}

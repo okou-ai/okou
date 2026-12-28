@@ -33,6 +33,7 @@ type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
  * one of its choices opens that kind on its own.
  */
 export type HomeSwap = (
+  | { readonly kind: "find-people" }
   | {
       readonly kind: "explore";
       readonly explore: HomeExploreKind;
@@ -225,6 +226,11 @@ function createHomeSwapCommand(
     const update = () => {
       signal.throwIfAborted();
       switch (change.kind) {
+        case "find-people": {
+          set(cards.research.click$, "find_people");
+          set(home.openExplore$, "search");
+          break;
+        }
         case "explore": {
           set(cards[change.explore].click$, change.cover ? "card" : "explore");
           set(home.openExplore$, change.explore);

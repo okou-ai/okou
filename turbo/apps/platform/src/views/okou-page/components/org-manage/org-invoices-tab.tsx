@@ -152,7 +152,7 @@ export function OrgInvoicesTab() {
                                 href={inv.hostedInvoiceUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-state-hover transition-colors"
+                                className="relative flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-state-hover transition-colors pointer-coarse:before:absolute pointer-coarse:before:-inset-2"
                                 aria-label={t(
                                   ($) => {
                                     return $.billing.invoices.downloadInvoice;

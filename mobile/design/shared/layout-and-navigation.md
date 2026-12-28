@@ -120,56 +120,32 @@ clear of them at rest.
 ## Full-screen entry screens
 
 Workspace preparation and selection, empty workspace access, access recovery,
-signing out, and Android required updates share one leading-aligned full-screen
-entry layout so the brand stays anchored from one step to the next (for the
-first-party sign-in and verification screens' `76`/`60` wordmark and `Title`
-`28` heading hierarchy, see [Workspace — Sign-in](../features/workspace.md#sign-in)):
+signing out, and required-update gates share one leading-aligned full-screen
+entry shell so the brand stays anchored from step to step. Screen-specific
+sign-in steps, session restoration, invitation/workspace buttons, and error
+copy live in [Workspace](../features/workspace.md#sign-in) and
+[App updates](../platform/android/app-updates.md).
 
-| Element         | Shared specification                                                                                                                                      |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page            | `Background` edge-to-edge, `24` page insets, content centered vertically below the brand and capped at the `440` readable width.                          |
-| Brand           | The OKOU wordmark, `96` wide in `OnBackground`, at the top leading edge.                                                                                  |
-| Titles and body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart. The page scrolls when text scales up.                                   |
-| Actions         | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below the actions.                                             |
-| Load failure    | The shared `52` round mark (`user-round-x`) over the failure heading, muted explanation, and recovery actions.                                            |
+| Element | Shared specification |
+| --- | --- |
+| Page | `Background` edge-to-edge, `24` page insets, content centered vertically below the brand and capped at the `440` readable width. |
+| Brand | The OKOU wordmark, `96` wide in `OnBackground`, at the top leading edge (on iOS wrapped in a `>= 44pt` `Okou home` link; first-party sign-in uses its centered `76`/`60` hierarchy per [Workspace](../features/workspace.md#sign-in)). |
+| Titles and body | Title 2 SemiBold (`22`) over `Subheadline` (`15`) `OnSurfaceVariant`, `20` apart. The page scrolls when text scales up. |
+| Actions | Full-width, `52` tall (`14` corners), with inline status/error feedback reserved beside or below the actions. |
+| Load failure | The shared `52` round mark (`user-round-x`) over the failure heading, muted explanation, and recovery actions. |
 
 Additional authentication verification and recovery steps use the sign-in SDK's
 native fields, transitions, and platform Back/IME behavior. Announce step
 changes and material status updates to assistive technologies.
 
-- **Android:**
-  - Switches to a compact layout when pre-IME window height is below `480dp`
-    (`12dp` vertical insets; content starts at least `16dp` under the `48dp`
-    brand row instead of `116dp`, or `48dp` when a bottom action is pinned).
-    TalkBack reads the wordmark once as the app's name.
-  - Each invitation and workspace is its own neutral tonal provider-style
-    button (`TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp`
-    logo, then `Join <name>` for an invitation, or the name and a `16dp`
-    chevron for a workspace. Only `Create workspace` (without a workspace),
-    initialization-failure `Try again`, and the required update's commit are
-    amber; the rest are tonal.
-  - Shows a `20dp` indeterminate indicator after `250ms` (static arc at reduced
-    motion) following the title on checking/loading entry steps; initial session
-    restoration instead renders the centered `56dp` textured loading mark on
-    `Background` with no wordmark and no delay (TalkBack announces `Restoring
-    your session…`).
-  - Load failure shows `Couldn’t load your session or workspace`, plus `Trying
-    again automatically. Check your connection.` while the read retries.
-- **iOS:**
-  - Non-sign-in entry/recovery pages place the `96pt` wordmark in a `>= 44pt`
-    leading link (`Okou home`) above vertically centered content inside `440pt`
-    readable width. First-party sign-in uses a `76pt` leading wordmark above a
-    centered `64pt` brand symbol and `Title` (`28pt` SemiBold) heading (`60pt`
-    centered wordmark on follow-up steps), combining providers—Apple first (when
-    offered, via native Sign in with Apple), then Google, Microsoft, and Slack
-    with bundled `20pt` marks—`"or"`, the email field, and one unified
-    `Continue` transfer flow (sign-in or sign-up); extra verification or
-    recovery hands off to the sign-in SDK flow.
-  - Restoring shows `Restoring your session…` immediately; load failure shows
-    `Unable to sign in` with `Try again` (primary amber) and `Open Okou on the
-    web` (secondary outline). Required updates present a centered
-    non-dismissible empty-state view (`download` glyph on the `52pt` circle,
-    compact primary CTA, no wordmark).
+- **Android compact height (`< 480dp` pre-IME):** Tightens vertical insets to
+  `12dp`, starting content at least `16dp` below the `48dp` brand row (instead
+  of `116dp`, or `48dp` with a pinned bottom action). TalkBack reads the
+  wordmark once as the app's name. Loading entry steps reveal a `20dp`
+  indeterminate indicator after `250ms` (static arc at reduced motion).
+- **iOS:** Uses the shared entry shell on recovery and selection screens;
+  required updates instead present a centered non-dismissible empty-state view
+  (`download` glyph on the `52pt` circle, compact primary CTA, no wordmark).
 
 ## External links
 

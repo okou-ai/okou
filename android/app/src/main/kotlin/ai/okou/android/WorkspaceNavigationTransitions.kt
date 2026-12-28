@@ -197,21 +197,25 @@ internal fun resolveSelectedHubDetail(
         else -> null
     }
 
+internal val WorkspaceSearchType.directoryDetailKind: HubDetailKind?
+    get() =
+        when (this) {
+            WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
+            WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
+            WorkspaceSearchType.Connectors -> HubDetailKind.Connector
+            WorkspaceSearchType.Computers -> HubDetailKind.Computer
+            WorkspaceSearchType.All,
+            WorkspaceSearchType.Chats,
+            WorkspaceSearchType.Messages -> null
+        }
+
 internal fun resolveActiveHubDetailKind(
     selectedHubDetail: HubDetailKind?,
     workspaceSearchOpen: Boolean,
     wide: Boolean,
     searchType: WorkspaceSearchType,
 ): HubDetailKind? =
-    selectedHubDetail
-        ?: when {
-            !workspaceSearchOpen -> null
-            wide && searchType == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
-            wide && searchType == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
-            wide && searchType == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
-            wide && searchType == WorkspaceSearchType.Computers -> HubDetailKind.Computer
-            else -> null
-        }
+    selectedHubDetail ?: if (workspaceSearchOpen && wide) searchType.directoryDetailKind else null
 
 internal fun resolveConnectorBrowseFilter(
     workspaceSearchOpen: Boolean,

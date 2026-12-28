@@ -465,6 +465,7 @@ internal class WorkspaceState(
     var pendingComposerEntry by mutableStateOf<PendingComposerEntry?>(null)
 
     val actions = WorkspaceNavigationActions(this)
+    val hubActions = WorkspaceHubActions(this)
 
     private val openComposerAttachmentCallback: (ChatAttachmentReference) -> Unit = { attachment ->
         actions.openChatArtifact(attachment.attachmentPreviewId(), null)

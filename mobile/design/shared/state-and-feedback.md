@@ -88,83 +88,37 @@ the operation remains valid, the failure is recoverable, and replay is safe:
 
 Standard app, catalog, list, detail, and conversation action-card reads recover
 through automatic business triggers (entry, foreground return, realtime resync)
-rather than requiring manual reload loops. On Android, standard reads show
-**no manual retry button**; manual retry exceptions for standard app operations
-are explicitly limited to:
+rather than requiring manual reload loops. Manual recovery controls follow
+three cross-app rules rather than an ad-hoc button on every screen:
 
-1. Eligible [attachment uploads](../features/composer.md#attachments),
-2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
-3. [App update checks and
-   downloads](../platform/android/app-updates.md#check-and-download-states),
-4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts),
-5. [Sent image attachment reads](../features/conversation.md#sent-attachments),
-6. [Inbox list load and refresh recovery](../features/inbox.md#reads-and-local-state),
-7. [For You first-read failure](../features/for-you.md#loading-empty-and-access),
-8. [Gmail workflow trigger read failures](../features/conversation-cards.md#gmail-workflow-triggers),
-9. [Conversation cold-load and sync-failure recovery](../features/conversation.md#reading-and-live-history),
-10. [Artifact, media, and result-card cover previews](../features/artifacts.md#preview-framing-and-containers)
-    (see also [Result cards](../features/conversation-cards.md#result-cards)),
-11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail),
-12. [One-run Gmail attachment unavailable reads](../features/conversation-cards.md#one-run-gmail-attachments)
-    (reusing `Check status` for both unavailable reads and unconfirmed writes),
-13. [Composer Chrome profile reads](../features/composer.md#at-sign-mention-suggestions).
-
-This restriction does not apply to **interactive external sessions and explicit
-user-initiated restarts** that intentionally do not reconnect or poll in the
-background: live remote-host tunnels and streams ([Remote
-sessions](../features/remote-sessions.md#recovery-and-back),
-[System usage](../features/computers.md#new-chat-and-system-usage)),
-[authenticated in-app
-WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
-page reloads, launch-time session initialization retries without a session
-([Workspace](../features/workspace.md#restore-or-select-a-workspace)), expired
-provider sign-in restarts ([Model
-accounts](../features/models.md#subscriptions-and-limits)), and explicit setup
-checks ([Connect a computer](../features/computers.md#connect-a-computer)).
-
-Forms reuse `Save` whenever edits are submittable. A bounded manual **status
-check** (`Check status` / `Check original reset`) is used where a feature
-reconciles an irreversible, credit-consuming, unconfirmed, or
-server-in-progress write: [Mail draft review](../features/mail-review.md),
-server-reported `Applying` [Cloud Browser input
-requests](../features/conversation-cards.md#cloud-browser-input-requests),
-Codex usage resets ([failed-reply
-recovery](../features/conversation.md#failed-replies-and-recovery)
-or [inline reset
-cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)),
-[Gmail workflow triggers](../features/conversation-cards.md#gmail-workflow-triggers),
-[one-run Gmail attachments](../features/conversation-cards.md#one-run-gmail-attachments)
-(reusing `Check status` for both unconfirmed writes and unavailable reads on
-Android and iOS),
-unconfirmed [Stop](../features/composer.md#queue-and-stop) (keeping `Stop
-again` available alongside `Check status`), non-replayable iOS
-[first-send confirmation](../features/composer.md#first-send-confirmation), and
-unconfirmed iOS [MCP form elicitation
-submissions](../features/conversation-cards.md#mcp-form-elicitation-requests)
-(keeping new submissions locked everywhere except unconfirmed Stop).
-[For You custom
-directions](../features/for-you.md#directions-and-send-outcomes)
-use shared ongoing backoff while unresolved on Android (iOS runs a single
-deduplicated attempt without ongoing backoff) and restore editing + `Send` with
-an actionless feedback bar on definitive failure.
+- **Manual `Retry` / `Try again`:** Reserved for user-initiated external
+  sessions and restarts that intentionally do not poll in the background (live
+  remote desktop/terminal tunnels, system usage, authenticated in-app WebView
+  reloads, launch-time unauthenticated session checks, expired provider sign-in
+  restarts, and explicit computer setup checks), failed uploads or rejected
+  sends, and explicit feature-declared exceptions documented in their owning
+  `features/` or `platform/` chapter.
+- **Forms:** Reuse `Save` whenever edits remain valid and submittable.
+- **Bounded manual status check (`Check status` / `Check original reset`):**
+  Used when a feature must reconcile an irreversible, credit-consuming,
+  unconfirmed, or server-in-progress write (such as reviewed email sends/deletes,
+  server-applying input requests, idempotent usage resets, one-run attachment
+  approvals, or unconfirmed Stop). Keep duplicate writes locked while
+  reconciling unless the owning feature explicitly allows re-issuing an
+  idempotent interrupt (such as `Stop again`).
 
 ### Platform differences (Automatic retries)
 
 - **Android:** Bounded retries wait `3s` before each retry (`3` attempts total)
   and replace the default wait with a valid `Retry-After` delay. Standard
-  content reads omit manual retry buttons outside the explicit exceptions and
-  interactive sessions listed above.
+  content reads omit manual retry buttons outside the interactive sessions and
+  feature-documented exceptions above.
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` attempts total) and
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
   foreground attempt if `Retry-After` exceeds `60s`). Failed read surfaces
-  currently offer a quiet `Try again` or `Retry` action on empty/error screens,
+  offer a quiet `Try again` or `Retry` action on empty/error screens,
   inline load-error rows, and sync-failure feedback, and `Check status` on
-  unavailable or unconfirmed
-  [Cloud Browser session](../features/conversation-cards.md#cloud-browser-session-preview),
-  [MCP elicitation](../features/conversation-cards.md#mcp-form-elicitation-requests),
-  [one-run Gmail attachment](../features/conversation-cards.md#one-run-gmail-attachments),
-  and [Codex usage reset](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)
-  cards.
+  unconfirmed or unavailable interactive cards.
 
 ## Content reads
 
@@ -178,7 +132,7 @@ an actionless feedback bar on definitive failure.
 
 ### Full-screen media skeletons
 
-Currently implemented on Android. The [image](../features/media-viewers.md#image-viewer),
+On Android, the [image](../features/media-viewers.md#image-viewer),
 [video](../features/media-viewers.md#video-and-audio-playback),
 [PDF](../features/media-viewers.md#pdf-viewer), and
 [presentation](../features/media-viewers.md#presentation-viewer)
@@ -218,13 +172,9 @@ centered spinner over the video and adjacent image-pager stages.
   `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
   tool tile placeholders (`27%` corners, `12dp` gap) and reserve the detail
   title’s line height at the current font scale.
-- **Shimmer (shared):** A soft band of the page's `Background` (`40%` width,
-  `60%` lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on
-  Android, separate blocks read one shared clock in window coordinates so they
-  share one band; on iOS, each skeleton group runs a `1.6s` masked linear
-  sweep). With reduced motion nothing travels: on Android blocks stay static
-  with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
-  `70%` opacity over `2s`).
+- **Shimmer (shared):** Follows the shared skeleton shimmer timing and
+  reduced-motion contract in
+  [Motion](motion.md#timing-curves-and-reduced-motion).
 - **Platform differences (Loading and progress):**
   - **Android:** First-read skeletons reveal after `250ms`. When a page waits
     for several reads, keep the same deadline and visible placeholders until
@@ -304,25 +254,16 @@ depends on current permissions, stop presenting the stale value as effective
 until re-confirmed.
 
 Bounded write retries require a recoverable failure, authorized target,
-remaining budget, and either known non-execution or one of these documented
-safe-reconciliation exceptions:
-
-| Exception                                                                                                                                                                                                                                                             | Reconciliation contract                                                                                                            |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../features/composer.md#send-and-queue)                                                                                                                                                                               | Original message receipt/deduplication or confirmed non-execution.                                                                 |
-| [Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                  | Original Project identity to confirm creation without duplicates.                                                                  |
-| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                      | Original chat, message, and optional new Project submission while preserving newer follow-up drafts.                               |
-| [Conversation sharing](../features/sharing.md#conversation-sharing)                                                                                                                                                                              | Original share identity, message selection, and visibility scope.                                                                  |
-| Codex usage reset ([recovery](../features/conversation.md#failed-replies-and-recovery), [inline card](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets), [accounts](../features/models.md#subscriptions-and-limits)) | Original idempotency key for the same account so retries consume at most one reset allowance.                                      |
-| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                               | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
-| [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                   | Keep `Check status` while server-reported `Applying` continues.                                                                    |
-| [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                         | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
-| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message while locked (under ongoing backoff on Android; single deduplicated attempt on iOS); resend only while identifiers still prevent duplicates. |
-
-Ordinary [conversation action
-cards](../features/conversation-cards.md#conversation-action-cards)
-use deterministic event IDs for safe user-initiated retry without background
-polling or automatic post-failure follow-up retries.
+remaining budget, and either proven non-execution or an explicit
+safe-reconciliation contract documented by the owning feature chapter (using a
+stable request/resource identity or idempotency key so retries cannot create
+duplicate objects, duplicate sends, or double-consume allowances). Where a
+write cannot be safely replayed automatically (such as email sends/deletes or
+server-applying inputs), lock duplicate writes and reconcile via `Check status`.
+Ordinary
+[conversation action cards](../features/conversation-cards.md#conversation-action-cards)
+use deterministic event identities for safe user-initiated retry without
+background polling or automatic post-failure follow-up retries.
 
 ## Floating feedback and Undo
 
@@ -364,6 +305,9 @@ silent.
     `FloatingControl` card (`OnSurface` content, `20dp` corners, no border, no
     shadow, `480dp` max width, `16dp` side inset / `>= 12dp` in narrow hosts).
     Android product UI never uses system Toasts.
+  - **Clipboard confirmations:** Android 13+ relies on the system clipboard
+    overlay instead of duplicating a `Copied` Snackbar; Android 12L and below
+    show a brief floating confirmation when no in-place check icon handles it.
   - `5s` default duration extended by the system accessibility timeout (a
     Snackbar with `✕` stays until dismissed).
   - Queues one Snackbar per pane in priority order: confirmed errors first,
@@ -413,3 +357,16 @@ error and failure copy unless a feature documents an explicit exception:
   `Project` as surface/object names.
 - **Apostrophes:** Use the typographic right single quotation mark `’`
   (`U+2019`) in English UI copy.
+
+## Platform compliance and consent gates
+
+Feature chapters link here instead of repeating store-compliance and privacy
+gates across surfaces:
+
+- **Android Google Play distribution:** Suppress external billing, plan-upgrade,
+  top-up, and Link Wallet purchase links in Play builds (website APK and debug
+  builds retain them where applicable).
+- **iOS third-party AI data-sharing consent:** Require the user's one-time
+  `Share with AI services` consent (configurable under Settings Privacy) before
+  sending chat content, For You directions, or continuation replies to AI
+  services; if declined, keep the draft or action state intact without sending.

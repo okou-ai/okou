@@ -1,7 +1,5 @@
 import { agentConnection$, standaloneAgent } from "../remote-agent.ts";
-import { workspaceComputers$ } from "../external/feature-switch.ts";
 import { reloadComputerReleases$ } from "../computer-updates.ts";
-import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import { standaloneTerminal, terminalConnection$ } from "../remote-terminal.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -42,17 +40,13 @@ export const setupConnectorsPage$ = command(
 );
 
 export const setupComputersPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     set(reloadComputerReleases$);
-    const separate = get(workspaceComputers$);
-    if (!separate) {
-      set(reloadQueueData$);
-    }
     set(showConnectors$, signal);
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
-        return separate ? $.remoteDevices.title : $.computers.title;
+        return $.remoteDevices.title;
       }),
     );
     await set(hideAppSkeleton$, signal);

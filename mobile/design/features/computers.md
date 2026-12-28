@@ -493,10 +493,10 @@ iOS, outdated computers surface the Help card message
     status row `8dp` above the actions; restore focus to the `Sharing` row on
     dismiss or save.
   - **Rename dialog:** A Material dialog titled `Rename computer` with a
-    single-line outlined text field (`1..120` trimmed characters) using shared
-    rename form validation (`Enter a name.` / `Name is too long.`), enabling
-    `Save` only when trimmed text differs from the confirmed name. Keep the
-    dialog open on save failure with inline supporting text
+    single-line outlined text field. Trim ECMAScript whitespace and require
+    1–120 Unicode code points (`Enter a name.` / `Name is too long.`). Enable
+    `Save` only when the valid name differs from the trimmed confirmed name.
+    Keep the dialog open on save failure with inline supporting text
     (`Couldn’t save. Your changes are kept.`), keep it open with edits intact if
     the user typed a newer name while a save succeeded, and restore focus to the
     `Manage computer` button when dismissed or saved.

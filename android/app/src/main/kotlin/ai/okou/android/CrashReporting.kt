@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import io.sentry.SentryEvent
 import io.sentry.android.core.SentryAndroid
 
 internal object CrashReporting {
@@ -27,15 +28,19 @@ internal object CrashReporting {
             options.isCollectAdditionalContext = false
             options.tracesSampleRate = 0.0
             options.beforeBreadcrumb = { _, _ -> null }
-            options.beforeSend = { event, _ ->
-                // Exception values and thread names can contain response snippets or signed URLs.
-                event.user = null
-                event.request = null
-                event.message = null
-                event.exceptions?.forEach { it.value = null }
-                event.threads?.forEach { it.name = null }
-                event
-            }
+            options.beforeSend = { event, _ -> sanitize(event) }
         }
+    }
+
+    fun sanitize(event: SentryEvent): SentryEvent {
+        // Sentry Android also writes the installation ID into the device context.
+        event.user = null
+        event.contexts.device?.id = null
+        event.request = null
+        event.message = null
+        // Exception values and thread names can contain response snippets or signed URLs.
+        event.exceptions?.forEach { it.value = null }
+        event.threads?.forEach { it.name = null }
+        return event
     }
 }

@@ -55,11 +55,14 @@ is recorded here or in
     References to restoring button or row focus throughout this specification
     apply to keyboard and D-pad navigation. Use the input mode when the control
     is ready to receive focus, even if it changed while a panel was open or a
-    request was pending. In touch mode leave the original and fallback actions
-    unfocused, including after refresh or window recreation. Switching back to
-    the keyboard later must not replay a completed return. An overlay still
-    handles Back and an editor can still receive input focus. Keep keyboard
-    focus distinct from selection and hover.
+    request was pending. If the trigger is temporarily disabled after an action,
+    wait until it becomes available; cancel the pending return if the target
+    disappears or the user moves focus elsewhere (including in another pane).
+    In touch mode leave the original and fallback actions unfocused, including
+    after refresh or window recreation. Switching back to the keyboard later
+    must not replay a completed return. An overlay still handles Back and an
+    editor can still receive input focus. Keep keyboard focus distinct from
+    selection and hover.
   - **Disabled row content:** In shared settings rows, switch rows, and
     adaptive single-choice rows, disabled titles, supporting text, values,
     icons, and selection marks use `38%` `OnSurface` while preserving the row
@@ -273,16 +276,20 @@ Platform surface treatments:
     fills deepen over `150ms`. Compact buttons (`44`–`48` tall, one line) fit
     two side-by-side actions cleanly on cards and sheets; full-height (`52`)
     buttons serve a screen's main full-width action.
-- **Directory cards & segment controls:** Directory entries render as cards
-  with a `44`-unit logo tile (`64` on detail views, `27%` corner radius), title
-  and description, and a `32`-unit trailing control showing `+` while not added
-  and the `16`-unit disclosure chevron once added. Page-level list switches
+- **Directory cards, headers & segment controls:** Directory entries use the
+  [Catalog cards](#catalog-cards) geometry below (`64`-unit logo tile on detail
+  views). Directory pages with a creation or setup entry keep a fixed
+  `>= 48`-tall header action row (trailing `New`, `Connect`, or `Import` text
+  action aligned to the `16` outer edge) reachable across loading, empty, and
+  error states and hidden only on zero search matches. Page-level list switches
   (such as `Connected` / `Discover` or `Discover` / `Custom`) use a `48`-unit
   full-width capsule segment control with equal segments and a `2`-unit inset
   selected pill in `segment-selected`.
-- **Status indicators & follow-up chips:** Status badges pair a small status
-  indicator with text (color never acts alone); conversation follow-up
-  suggestions accommodate one- and two-line labels.
+- **Status indicators & copyable code snippets:** Status badges pair a small
+  status indicator with text (color never acts alone). Inline read-only
+  commands or URLs (such as OAuth callback URLs or CLI install commands) render
+  on a `FieldFill` surface (`8`-unit corners) in monospace with a trailing copy
+  action.
 - **Android:**
   - **Content width caps:** `720dp` for Inbox, Workspace Search, tool catalogs
     and details, Settings, and Find messages; `760dp` for conversations and the
@@ -303,8 +310,8 @@ Platform surface treatments:
     [Foundations](foundations.md#registered-typography-exceptions)). Segment
     controls use a flat `TonalFill` track with no shadow. Trailing `View all`
     and `New` header `TextButton` controls align their label with the `16dp`
-    outer edge. Conversation follow-up chips use outlined `SuggestionChip` with
-    `4dp` vertical inner padding.
+    outer edge. Compact page-action buttons use borderless `TonalFill`
+    (`44`–`48dp` tall).
   - **Time of day:** Uses the Material 3 time picker, falling back to typed
     fields in small windows or large text.
   - **Detail layout and tabs:** Detail titles use `Title 3` (`20sp` SemiBold);
@@ -334,6 +341,20 @@ Platform surface treatments:
     soft-shadowed raised `segment-selected` pill; catalog add buttons draw `+`
     in a `32pt` outlined square inside a `44pt` touch target; time selection
     uses the native time picker.
+
+### Catalog cards
+
+Directory catalog cards (used across Connectors, Workflows, and Computers) sit
+on the platform card surface (borderless `CardFill` on Android; `Card` with
+`0.5pt` `Border` hairline on iOS) at `20`-unit corners (`8`–`10`-unit card gap,
+`16` leading / `6` trailing / `12` vertical padding, `12` internal gaps): a
+`44`-unit logo tile (`27%` corners, `24`-unit mark or neutral fallback glyph),
+a single-line medium title, up to two muted supporting lines (or attention label
+when an account needs action), and a trailing `48`-unit slot holding either the
+`16`-unit disclosure chevron (once added/connected) or the `32`-unit `+` tile
+(`8`-unit corners). On Android the whole card opens the item (highlighting the
+active item in two panes with `SecondaryContainer`); on iOS unconnected catalog
+cards let tapping `+` start adding directly while tapping the card opens detail.
 
 ### Inline text actions
 
@@ -509,3 +530,18 @@ scales up so values never clip.
   `foreground` with a trailing-aligned `Body` (or monospaced `Footnote`) value
   in `TrailingValue` that wraps vertically across multiple lines with text
   selection enabled.
+
+## Status banners
+
+In-flow status banners communicate non-blocking notices, degraded reads,
+truncation warnings, or local problems inside a screen or panel without using
+`Error` red fills:
+
+- **Shared anatomy:** `16`-unit corners, optional `16`-unit muted glyph,
+  supporting prose (`Footnote` / `Subheadline`), optional inline text actions
+  (and optional dismiss `✕`). Keep notices quiet and never tint the banner red.
+- **Android:** Borderless flat `TonalFill` card (`12 × 8dp` padding) aligned to
+  the content column.
+- **iOS:** `0.5pt` hairline card on the page/card surface at `16pt` corners,
+  with muted status text or `foreground` problem text and `Footnote` SemiBold
+  text actions.

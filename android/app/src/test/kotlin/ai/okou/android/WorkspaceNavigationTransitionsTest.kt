@@ -410,6 +410,34 @@ internal class WorkspaceNavigationTransitionsTest {
     }
 
     @Test
+    fun wideSearchShowsTheDirectoryPaneUntilAResultIsSelected() {
+        fun pane(
+            type: WorkspaceSearchType,
+            selected: HubDetailKind? = null,
+            open: Boolean = true,
+            wide: Boolean = true,
+        ) = resolveActiveHubDetailKind(selected, open, wide, type)
+
+        assertNull(pane(WorkspaceSearchType.All))
+        assertNull(pane(WorkspaceSearchType.Chats))
+        assertNull(pane(WorkspaceSearchType.Messages))
+        assertEquals(HubDetailKind.Workflow, pane(WorkspaceSearchType.Workflows))
+        assertEquals(HubDetailKind.Artifact, pane(WorkspaceSearchType.Artifacts))
+        assertEquals(HubDetailKind.Connector, pane(WorkspaceSearchType.Connectors))
+        assertEquals(HubDetailKind.Computer, pane(WorkspaceSearchType.Computers))
+        assertNull(pane(WorkspaceSearchType.Computers, wide = false))
+        assertNull(pane(WorkspaceSearchType.Workflows, open = false))
+        assertEquals(
+            HubDetailKind.Artifact,
+            pane(WorkspaceSearchType.All, HubDetailKind.Artifact, wide = false),
+        )
+        assertEquals(
+            HubDetailKind.Connector,
+            pane(WorkspaceSearchType.Workflows, HubDetailKind.Connector),
+        )
+    }
+
+    @Test
     fun computeWorkspaceHubVisibilityDerivesSearchHubAndDirectStates() {
         val dir = ConnectorDirectoryState(ConnectorTarget.Builtin("github"), category = "dev")
         fun vis(

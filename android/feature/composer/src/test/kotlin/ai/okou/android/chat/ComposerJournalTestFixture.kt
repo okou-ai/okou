@@ -4,9 +4,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.auth.*
 import ai.okou.android.chat.ChatComposerModel as ComposerModel
-import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.util.concurrent.*
@@ -14,91 +12,81 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 
 internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
     protected val conditionalPath = "/api/chat-threads/$CHAT_PERSONAL/composer-draft"
 
-    protected class Fixture(val root: File, private val dispatcher: TestDispatcher) {
-        val api = ComposerApiFixture()
+    protected class Fixture(
+        root: File,
+        dispatcher: TestDispatcher,
+        val api: ComposerApiResponses,
+        val client: ChatComposerService,
+    ) :
+        ComposerJournalSession(
+            ApplicationProvider.getApplicationContext(),
+            root,
+            dispatcher,
+            DefaultComposerFixtureIdentity,
+            client,
+        ) {
         val releaseSend = CountDownLatch(1)
-        private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        var store = ComposerJournalStore(context, root, dispatcher)
-            private set
-
-        private val owners = mutableMapOf<ViewModelStore, Job>()
-
-        fun model(
-            identity: WorkspaceIdentity = api.identity,
-            service: ChatComposerService? = api.service,
-        ): ComposerModel {
-            val owner = ViewModelStore()
-            val vm = owner.testModel { ComposerModel(service, store, identity, { true }, {}, {}) }
-            owners[owner] = vm.viewModelScope.coroutineContext.job
-            return vm
-        }
-
-        fun open(
-            dest: ComposerTarget = ComposerTarget(threadId = CHAT_PERSONAL),
-            identity: WorkspaceIdentity = api.identity,
-            service: ChatComposerService? = api.service,
-        ) = model(identity, service).also { it.open(dest) }
-
-        private suspend fun clearModels() {
-            try {
-                runAllCleanups(owners.keys.map { it::clear })
-            } finally {
-                // Run detached editors without advancing the debounce clock on a local restart.
-                dispatcher.scheduler.runCurrent()
-                if (owners.values.any { !it.isCompleted }) cancelAndJoinFixtureJobs(owners.values)
-                owners.clear()
-            }
-        }
-
-        private suspend fun closeJournal() =
-            withContext(NonCancellable) {
-                try {
-                    clearModels()
-                } finally {
-                    withTimeout(5_000) { store.close() }
-                }
-            }
-
-        suspend fun reopen() {
-            closeJournal()
-            store = ComposerJournalStore(context, root, dispatcher)
-        }
-
-        suspend fun close() {
-            releaseSend.countDown()
-            try {
-                closeJournal()
-            } finally {
-                api.close()
-            }
-        }
-
-        fun journalFile() = root.resolve("${api.identity.workspaceStorageKey()}.json")
-
-        fun file() = checkNotNull(root.listFiles()).single { it.extension == "json" }
-
-        suspend fun journal() = store.load(api.identity).journal
 
         suspend fun serverText(threadId: String? = CHAT_PERSONAL) =
-            api.service.composerDraft(ServerDraftTarget(threadId)).plainText()
+            client.composerDraft(ServerDraftTarget(threadId)).plainText()
 
         fun posts() = api.requests.count { it.method == "POST" }
+    }
+
+    protected fun checkLocal(action: suspend TestScope.(ComposerJournalSession) -> Unit) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        withTestMain(dispatcher) {
+            val session =
+                ComposerJournalSession(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    dispatcher,
+                    DefaultComposerFixtureIdentity,
+                    service = null,
+                )
+            try {
+                action(session)
+            } finally {
+                session.close()
+            }
+        }
     }
 
     protected fun check(action: suspend TestScope.(Fixture) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         withTestMain(dispatcher) {
-            val fixture = Fixture(temporary.newFolder(), dispatcher)
-            try {
-                action(fixture)
-            } finally {
-                fixture.close()
+            val api = ComposerApiResponses(MockApiCommands())
+            val routes =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest) =
+                        checkNotNull(api.commands.commandResponse(request)) {
+                            "Unexpected composer request: $request"
+                        }
+                }
+            withMockApiTransport(dispatcher = routes) { _, transport ->
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    val client =
+                        CanonicalChatComposerService(
+                            ApiClient(transport),
+                            transfers,
+                            allowLoopbackCleartext = true,
+                            onUploaded = { _, _ -> error("Unexpected upload") },
+                        )
+                    val fixture = Fixture(temporary.newFolder(), dispatcher, api, client)
+                    try {
+                        action(fixture)
+                    } finally {
+                        fixture.releaseSend.countDown()
+                        fixture.close()
+                    }
+                }
             }
         }
     }
@@ -151,7 +139,7 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     ) {
         val paths = if (path.endsWith("/draft")) listOf(path, conditionalPath) else listOf(path)
         for (put in paths) {
-            api.chats.interceptCommandPath(put, "PUT") { request ->
+            api.commands.interceptCommandPath(put, "PUT") { request ->
                 api.requests += request
                 """{"sync":${receipt(request.jsonBody())},"refresh":false}""".toJsonResponse()
             }
@@ -214,7 +202,7 @@ internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture()
         // The other device has committed. No change notification has reached this editor.
         val newer = syncSnapshot(5, epoch)
         api.drafts[path] = JsonObject(plainDraftDocument(text) + ("sync" to newer))
-        api.chats.interceptCommandPath(conditionalPath, "PUT") { request ->
+        api.commands.interceptCommandPath(conditionalPath, "PUT") { request ->
             api.requests += request
             """{"sync":$newer,"refresh":true}""".toJsonResponse()
         }

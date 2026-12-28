@@ -288,7 +288,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun emailHelpProfileReturnCoversAllInputModesAndStaysDistinctFromAccountRow() {
-        app.settings.emailDelivery = "no-email"
+        app.settings.email.delivery = "no-email"
         withSettingsSession { focus, setMode, _, _ ->
             val email = text("Email updates").performScrollTo()
             val emailBounds = email.assertIsDisplayed().bounds()
@@ -498,7 +498,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @Test
     @KeyboardInput
     fun touchSettingsReturnPreservesExternalEditorFocusAndSelection() {
-        app.settings.emailDelivery = "no-email"
+        app.settings.email.delivery = "no-email"
         withSettingsSession(includeExternalEditor = true) { _, setMode, _, _ ->
             onIdle { setMode(InputMode.Touch) }
             val editor = tag("external_editor")

@@ -8,10 +8,7 @@ import {
 } from "../../lib/client-telemetry.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { clerk$, clerkUser$ } from "../auth.ts";
-import {
-  createSessionTokenReader,
-  waitForClerkSession,
-} from "../clerk-token.ts";
+import { sessionTokenReader$, waitForClerkSession } from "../clerk-token.ts";
 import type {
   IndexedDbDiagnostics,
   IndexedDbSnapshotMeasurement,
@@ -123,7 +120,7 @@ const initializeChatDatabase$ = command(
     signal.addEventListener("abort", unsubscribe, { once: true });
 
     const baseCreateClient = get(apiClient$);
-    const readToken = createSessionTokenReader();
+    const readToken = get(sessionTokenReader$);
     const getToken = async (
       refreshOwner: string | undefined,
       requestSignal?: AbortSignal,
