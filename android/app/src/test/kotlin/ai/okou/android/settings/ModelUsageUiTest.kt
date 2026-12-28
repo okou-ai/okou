@@ -16,7 +16,7 @@ import org.junit.Assert.*
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
-class ModelUsageApplication : TestOkouApplication() {
+open class ModelUsageApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val fixture =
         SettingsApiFixture(transport).apply {
@@ -44,6 +44,16 @@ class ModelUsageApplication : TestOkouApplication() {
         chatService = service
         recoveryService = service
         initialPreferences = testPreferences().copy(timezone = "Asia/Tokyo")
+        super.onCreate()
+    }
+}
+
+class CreditRecoveryApplication : ModelUsageApplication() {
+    override fun onCreate() {
+        transport.setChatHistory(
+            RecoveryApiFixture.input(),
+            RecoveryApiFixture.failure("insufficient_credits"),
+        )
         super.onCreate()
     }
 }
@@ -431,6 +441,23 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             val history = compose.activity.sessionModel().uiState.value.ready?.history
             assertEquals(newThreadId, history?.uiState?.value?.thread?.id)
         }
+    }
+
+    @Test
+    @Config(application = CreditRecoveryApplication::class)
+    fun recreatedMemberBalancesPopsToBalanceThenDirectlyToTheRecoveryCard() {
+        awaitLabel("Personal chat").performClick()
+        awaitLabel("Open Credit balance").performClick()
+        awaitLabel("Member balances").scrollAndClick()
+        awaitText("Alex Chen", substring = true)
+
+        recreate()
+        awaitText("Alex Chen", substring = true)
+        val gesture = PredictiveBackGesture(compose)
+        gesture.start()
+        gesture.commit()
+        awaitText("Personal usage pack")
+        compose.pressBackAndExpect { awaitText("Out of Okou credits") }
     }
 
     @Test
