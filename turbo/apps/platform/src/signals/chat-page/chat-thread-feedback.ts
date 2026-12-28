@@ -25,7 +25,7 @@ import {
   eventDrivenChatThreads$,
   type ThreadMeta,
 } from "./chat-thread-event-sourcing.ts";
-import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import type {
   ChatForwardTarget,
   ChatForwardContext,
@@ -724,13 +724,11 @@ function createToolbarRef({
   resetToolbarSignal$,
   copyPending$,
   close$,
-  copy$,
   start$,
 }: {
   resetToolbarSignal$: ReturnType<typeof resetSignal>;
   copyPending$: Computed<boolean>;
   close$: Command<void, []>;
-  copy$: Command<Promise<void>, [AbortSignal]>;
   start$: Command<void, []>;
 }) {
   return onRef(
@@ -751,7 +749,7 @@ function createToolbarRef({
       );
       el.ownerDocument.addEventListener(
         "keydown",
-        onDomEventFn(async (event: KeyboardEvent) => {
+        (event: KeyboardEvent) => {
           if (toolbarSignal.aborted) {
             return;
           }
@@ -771,26 +769,25 @@ function createToolbarRef({
           if (isEditableTarget(event.target)) {
             return;
           }
-          if (matchShortcut("c", event)) {
-            event.preventDefault();
-            await set(copy$, signal);
-            return;
-          }
           if (matchShortcut("q", event)) {
             event.preventDefault();
             set(start$);
             return;
           }
-          if (matchShortcut("f", event)) {
-            const forwardButton = el.querySelector<HTMLButtonElement>(
-              'button[aria-keyshortcuts="f"]',
-            );
-            if (forwardButton && !forwardButton.disabled) {
-              event.preventDefault();
-              forwardButton.click();
-            }
+          const shortcut = ["c", "f"].find((key) => {
+            return matchShortcut(key, event);
+          });
+          if (!shortcut) {
+            return;
           }
-        }),
+          const button = el.querySelector<HTMLButtonElement>(
+            `button[aria-keyshortcuts="${shortcut}"]`,
+          );
+          if (button && !button.disabled) {
+            event.preventDefault();
+            button.click();
+          }
+        },
         { signal: toolbarSignal },
       );
     }),
@@ -984,7 +981,6 @@ function selectionControls(
     resetToolbarSignal$: selection.resetToolbarSignal$,
     copyPending$: selection.copyPending$,
     close$: selection.close$,
-    copy$: selection.copy$,
     start$,
   });
   const setListenersRef$ = createListenersRef({

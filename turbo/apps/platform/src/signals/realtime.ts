@@ -711,22 +711,25 @@ function whenChannelAttached(
   }
   const deferred = createDeferredPromise<void>({ rejection: "owner" }, signal);
   const handleStateChange = (stateChange: ChannelStateChange): void => {
+    const attached = stateChange.current === "attached";
+    const failed =
+      stateChange.current === "failed" &&
+      !(waitForGrant && stateChange.reason?.code === CAPABILITY_DENIED);
+    if (!attached && !failed) {
+      return;
+    }
+    // The reader may have left while this shared channel was attaching.
+    channel.off(handleStateChange);
     if (deferred.settled()) {
       return;
     }
-    if (stateChange.current === "attached") {
-      channel.off(handleStateChange);
+    if (attached) {
       deferred.resolve(undefined);
       return;
     }
-    if (
-      stateChange.current === "failed" &&
-      !(waitForGrant && stateChange.reason?.code === CAPABILITY_DENIED)
-    ) {
-      deferred.reject(
-        stateChange.reason ?? new Error("Realtime channel attach failed"),
-      );
-    }
+    deferred.reject(
+      stateChange.reason ?? new Error("Realtime channel attach failed"),
+    );
   };
   channel.on(handleStateChange);
   return deferred.promise;
