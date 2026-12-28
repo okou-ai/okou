@@ -897,35 +897,33 @@ class MessageArtifactCoversTest {
         assertEquals("keep.pdf", readyOther.filename)
         assertNotNull(readyOther.bitmap)
 
-        val invalidate: suspend () -> Unit =
-            if (delete) {
-                val directory =
-                    ArtifactCatalogModel(
-                            api.artifacts,
-                            sharedInlineImages = chat.inlineImages,
-                            sharedLinkEditors = chat.linkEditors,
-                            sharedActions = chat.actions,
-                        ) {
-                            throw AssertionError("Unexpected session failure", it)
-                        }
-                        .also { owners.put("directory", it) }
-                directory.setActive(true)
-                val catalog = directory.observeCatalog(ArtifactQuery())
-                val item = checkNotNull(catalog.first { it.page != null }.page).items.single()
-                assertEquals(targetId, item.id)
-                suspend {
-                    directory.actions.delete(item) { error("Delete failed") }
-                    catalog.first { it.page?.items?.isEmpty() == true }
-                    Unit
-                }
-            } else {
-                suspend {
-                    chat.setActive(visible = true, showCatalog = false)
-                    chat.select(targetId)
-                    chat.observePreview(targetId).first { it?.problem == ArtifactProblem.Missing }
-                    Unit
-                }
+        val invalidate: suspend () -> Unit
+        if (delete) {
+            val directory =
+                ArtifactCatalogModel(
+                        api.artifacts,
+                        sharedInlineImages = chat.inlineImages,
+                        sharedLinkEditors = chat.linkEditors,
+                        sharedActions = chat.actions,
+                    ) {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                    .also { owners.put("directory", it) }
+            directory.setActive(true)
+            val catalog = directory.observeCatalog(ArtifactQuery())
+            val item = checkNotNull(catalog.first { it.page != null }.page).items.single()
+            assertEquals(targetId, item.id)
+            invalidate = {
+                directory.actions.delete(item) { error("Delete failed") }
+                catalog.first { it.page?.items?.isEmpty() == true }
             }
+        } else {
+            invalidate = {
+                chat.setActive(visible = true, showCatalog = false)
+                chat.select(targetId)
+                chat.observePreview(targetId).first { it?.problem == ArtifactProblem.Missing }
+            }
+        }
         val cleared =
             MessageArtifactCover(
                 if (delete) MessageCoverStatus.Loading else MessageCoverStatus.Unavailable,
