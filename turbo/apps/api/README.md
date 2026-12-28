@@ -154,9 +154,11 @@ Rolling back to a producer without the binding stops delivery.
 
 For eligible successful Runs the API Worker awaits a pending `background_jobs`
 insert and publishes only the terminal event ID on `okou.chat.completion-push.v1`.
-The private chat tail takes that job before generating a summary and sending
-pushes. Give it the same target-specific `GCP_MTLS` and production `APNS`
-bindings as the API. Failed Runs and standalone Node delivery stay inline.
+The private chat tail takes that job and looks for subscriptions on configured
+transports. With no candidates it skips the notification summary. Otherwise it
+can generate one summary for all candidates. Each sender rechecks the recipient
+before delivery. Give the tail the same target-specific `GCP_MTLS` and production
+`APNS` bindings as the API. Failed Runs and standalone Node delivery stay inline.
 
 The minute background-job cron picks up missed wake-ups in bounded batches.
 Both consumers atomically remove a pending job and read the original events.

@@ -433,11 +433,7 @@ test("the Auto estimate tail leaves a short prompt's title for completion", asyn
   await expect(run.readThread()).resolves.toMatchObject({
     title: "Quarterly review",
   });
-  expect(run.calls.toSorted()).toStrictEqual([
-    "estimate",
-    "notification",
-    "title",
-  ]);
+  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
 });
 
 test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {
@@ -556,7 +552,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   ).toStrictEqual([markers[0]?.id]);
 });
 
-test("completion returns before summary generation and delivers the original reply once through the private APNs binding", async () => {
+async function completeReportForPush(onSummary?: () => Promise<void>) {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const { userId, orgId } = member.actor;
@@ -572,6 +568,7 @@ test("completion returns before summary generation and delivers the original rep
       const parsed = openRouterTextRequest(await request.json());
       if (parsed.messages[0]?.content.includes("short notification sentence")) {
         summaries.push(parsed.messages[1]?.content ?? "");
+        await onSummary?.();
         return openRouterTextResponse("Original report ready");
       }
       return openRouterTextResponse("Report");
@@ -610,12 +607,75 @@ test("completion returns before summary generation and delivers the original rep
   run.trackedEntry.done = true;
   expect(summaries).toStrictEqual([]);
   expect(apns.requests).toHaveLength(0);
+  expect(trace.diagnosticsChannelEvents).toHaveLength(1);
+  return {
+    member,
+    actor: { userId, orgId },
+    run,
+    prompt,
+    host,
+    trace,
+    summaries,
+    apns,
+  };
+}
+
+test("completion skips the notification summary when there are no push subscriptions", async () => {
+  const { actor, host, trace, summaries, apns } = await completeReportForPush();
+  await host.tail([trace]);
+  await registerIosPush(context, actor);
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+});
+
+test("completion skips the summary when only an unconfigured APNs environment has a registration", async () => {
+  const { actor, host, trace, summaries, apns } = await completeReportForPush();
+  await registerIosPush(context, actor, { environment: "sandbox" });
+  await host.tail([trace]);
+  expect(summaries).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
+});
+
+test("completion skips a device unregistered during notification summary generation", async () => {
+  const started = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  const { actor, host, trace, summaries, apns } = await completeReportForPush(
+    () => {
+      started.resolve();
+      return resume.promise;
+    },
+  );
+  const device = await registerIosPush(context, actor);
+  const delivery = host.tail([trace]);
+  await started.promise;
+  const response = await host.request("/api/ios-push-registrations", {
+    method: "DELETE",
+    headers: {
+      authorization: "Bearer clerk-session",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      installationId: device.installationId,
+      revision: device.revision + 1,
+    }),
+  });
+  resume.resolve();
+  await delivery;
+  expect(response.status).toBe(200);
+  expect(summaries).toHaveLength(1);
+  expect(apns.requests).toHaveLength(0);
+});
+
+test("completion returns before summary generation and delivers the original reply once through the private APNs binding", async () => {
+  const { member, actor, run, prompt, host, trace, summaries, apns } =
+    await completeReportForPush();
 
   await member.launchChatRun({
     threadId: run.threadId,
     prompt: "Now prepare next quarter",
   });
-  await registerIosPush(context, { userId, orgId });
+  await registerIosPush(context, actor);
   await host.tail([{ ...trace, scriptName: "other" }]);
   expect(summaries).toStrictEqual([]);
   await host.tail([trace, trace]);

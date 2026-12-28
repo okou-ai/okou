@@ -35,6 +35,8 @@ import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
 import { joinAll, settle } from "../utils";
 import { threadProjectJoin } from "./chat-thread-unread";
+import { generateChatNotificationSummary } from "./chat-title.service";
+import { openRouterKey$ } from "./openrouter-key";
 import {
   iosBadgeCount,
   unreadIosNotificationThreadCondition,
@@ -53,6 +55,14 @@ interface PushThread {
   readonly orgId: string;
   readonly threadId: string;
 }
+
+type RunPush = PushThread & {
+  readonly runId: string;
+  readonly prompt: string;
+} & (
+    | { readonly status: "completed"; readonly lastResultText: string | null }
+    | { readonly status: "failed"; readonly displayErrorMessage: string }
+  );
 
 interface PushDelivery extends PushThread {
   readonly runId: string;
@@ -337,13 +347,42 @@ function iosBadgeCutoff(
     : null;
 }
 
+const buildRunPush$ = command(
+  async ({ get }, run: RunPush, signal: AbortSignal): Promise<PushDelivery> => {
+    const { runId, threadId, userId, orgId, prompt, status } = run;
+    const summary =
+      run.status === "completed" && run.lastResultText
+        ? await generateChatNotificationSummary(
+            await get(openRouterKey$),
+            { prompt, resultText: run.lastResultText, runId },
+            signal,
+          )
+        : null;
+    return {
+      runId,
+      threadId,
+      userId,
+      orgId,
+      status,
+      notification: {
+        title: prompt.slice(0, 60),
+        body:
+          run.status === "failed"
+            ? `Task failed: ${run.displayErrorMessage.slice(0, 80)}`
+            : (summary ?? "Your task is complete"),
+        url: `/chats/${threadId}`,
+      },
+    };
+  },
+);
+
 /**
  * Send push notifications to all registered devices for a user.
  *
  * Each transport independently requires its own configured credentials.
  */
 export const sendUserPushNotifications$ = command(
-  async ({ set }, args: PushDelivery, signal: AbortSignal): Promise<void> => {
+  async ({ set }, run: RunPush, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const publicKey = optionalEnv("VAPID_PUBLIC_KEY");
     const privateKey = optionalEnv("VAPID_PRIVATE_KEY");
@@ -358,9 +397,9 @@ export const sendUserPushNotifications$ = command(
     const targets = await set(
       loadUserPushTargets$,
       {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.threadId,
+        userId: run.userId,
+        orgId: run.orgId,
+        threadId: run.threadId,
         webConfigured,
         apnsConfigured,
         fcmConfigured,
@@ -371,12 +410,18 @@ export const sendUserPushNotifications$ = command(
     if (
       !targets ||
       (!targets.webSubscribed &&
-        targets.ios.length === 0 &&
-        targets.android.length === 0)
+        targets.android.length === 0 &&
+        !targets.ios.some(({ environment }) => {
+          return hasApnsConfiguration(environment);
+        }))
     ) {
       return;
     }
 
+    // Share one summary across candidates. Each sender still verifies the
+    // recipient after generation and any provider setup.
+    const args = await set(buildRunPush$, run, signal);
+    signal.throwIfAborted();
     const syncedIos = targets.ios.filter((subscription) => {
       return subscription.notificationStateRevision === subscription.revision;
     });

@@ -20,8 +20,6 @@ import {
   canonicalChatEventUserMessage,
 } from "./canonical-chat-event-read.service";
 import { runInputPrompt } from "./chat-run-state-read.service";
-import { generateChatNotificationSummary } from "./chat-title.service";
-import { openRouterKey$ } from "./openrouter-key";
 import { sendUserPushNotifications$ } from "./push-notifications.service";
 import { isExternalDeliveryContextType } from "./run-terminal-chat";
 
@@ -63,36 +61,6 @@ function completedChatCallbackFailure(error: unknown) {
   };
 }
 
-const deliver$ = command(
-  async ({ get, set }, args: CompletionPush, signal: AbortSignal) => {
-    const { runId, threadId, userId, orgId, prompt, lastResultText } = args;
-    const summary = lastResultText
-      ? await generateChatNotificationSummary(
-          await get(openRouterKey$),
-          { prompt, resultText: lastResultText, runId },
-          signal,
-        )
-      : null;
-    signal.throwIfAborted();
-    await set(
-      sendUserPushNotifications$,
-      {
-        runId,
-        threadId,
-        userId,
-        orgId,
-        status: "completed",
-        notification: {
-          title: prompt.slice(0, 60),
-          body: summary ?? "Your task is complete",
-          url: `/chats/${threadId}`,
-        },
-      },
-      signal,
-    );
-  },
-);
-
 // Only the callback that appended run.completed owns this enqueue. A lost
 // insert receipt must never trigger a second, inline delivery.
 export const dispatchCompletionPush$ = command(
@@ -118,7 +86,11 @@ export const dispatchCompletionPush$ = command(
             },
             signal,
           )
-        : set(deliver$, args, signal),
+        : set(
+            sendUserPushNotifications$,
+            { ...args, status: "completed" },
+            signal,
+          ),
       signal,
     );
     if (!result.ok) {
@@ -219,9 +191,10 @@ export const consumeCompletionPush$ = command(
     }
     const result = await settle(
       set(
-        deliver$,
+        sendUserPushNotifications$,
         {
           ...row,
+          status: "completed",
           prompt: runInputPrompt(row.userMessage),
         },
         signal,

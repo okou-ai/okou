@@ -956,11 +956,8 @@ const finishTerminalChatCallbackAfterProjection$ = command(
           {
             ...owner,
             status: "failed",
-            notification: {
-              title: result.run.prompt.slice(0, 60),
-              body: `Task failed: ${result.displayErrorMessage.slice(0, 80)}`,
-              url: `/chats/${owner.threadId}`,
-            },
+            prompt: result.run.prompt,
+            displayErrorMessage: result.displayErrorMessage,
           },
           signal,
         ),
