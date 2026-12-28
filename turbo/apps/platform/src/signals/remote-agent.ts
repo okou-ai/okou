@@ -36,7 +36,6 @@ export const agentConnection$ = computed((get) => {
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 interface Dialog {
   readonly kind: "new" | "end";
-  readonly container: HTMLElement | undefined;
 }
 type Action = Exclude<AgentAction, { type: "list" }>;
 
@@ -97,11 +96,7 @@ function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
     if (kind === "new") {
       set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
     }
-    const panel = document.fullscreenElement;
-    set(dialog$, {
-      kind,
-      container: panel instanceof HTMLElement ? panel : undefined,
-    });
+    set(dialog$, { kind });
   });
 
   return {
@@ -133,6 +128,7 @@ export function createAgentPanel(
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
+  const screen$ = state<ReturnType<typeof createScreen> | null>(null);
   const dialog = createSessionDialog(projectCwd$);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
@@ -184,6 +180,7 @@ export function createAgentPanel(
   );
 
   const run$ = createAgentReader({
+    screen$,
     session$,
     input,
     phase$,
@@ -194,6 +191,9 @@ export function createAgentPanel(
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
     mount$: connection.mount$,
+    resize$: command(({ get }) => {
+      get(screen$)?.resize();
+    }),
     close$: connection.close$,
     reconnect$: connection.open$,
     view$: computed((get) => {
@@ -271,6 +271,7 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
 }
 
 function createAgentReader({
+  screen$,
   session$,
   input,
   phase$,
@@ -278,6 +279,7 @@ function createAgentReader({
   attach$,
   clearSelection$,
 }: {
+  screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
   phase$: State<Phase>;
@@ -309,6 +311,10 @@ function createAgentReader({
         controlledId,
         signal,
       );
+      set(screen$, screen);
+      signal.addEventListener("abort", () => {
+        set(screen$, null);
+      });
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {

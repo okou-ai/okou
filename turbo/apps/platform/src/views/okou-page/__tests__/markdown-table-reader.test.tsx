@@ -85,6 +85,16 @@ test("keeps the inline table as a table and offers the list view only in the exp
   expect(listRadio).toBeChecked();
   expect(within(dialog).getByText("Degraded")).toBeInTheDocument();
 
+  const before = location.href;
+  click(await findFastControl("button", "Enter fullscreen", dialog));
+  expect(dialog).toHaveAttribute("data-mode", "fullscreen");
+  expect(location.href).toBe(before);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).toHaveAttribute("data-mode", "windowed");
+  });
+  expect(listRadio).toBeChecked();
+  expect(within(dialog).getByRole("table")).toBe(dialogTable);
   click(tableRadio);
   expect(tableRadio).toBeChecked();
 

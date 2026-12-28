@@ -1,3 +1,4 @@
+import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   Button,
@@ -134,11 +135,11 @@ export function RemoteTerminal(props: TerminalProps) {
   const { phase, id } = view;
   const online = phase === "ready" || phase === "unavailable";
   return (
-    <section
-      aria-label={t(($) => {
+    <RemoteViewport
+      embedded={props.embedded}
+      label={t(($) => {
         return $.webTerminal.title;
       })}
-      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
       {!props.embedded && <TerminalHeader {...props} />}
       {phase !== "ready" && (
@@ -191,6 +192,6 @@ export function RemoteTerminal(props: TerminalProps) {
           )}
         />
       </div>
-    </section>
+    </RemoteViewport>
   );
 }

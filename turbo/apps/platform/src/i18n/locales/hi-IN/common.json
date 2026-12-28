@@ -177,20 +177,20 @@
       "downloadArtifact": "आर्टिफ़ैक्ट डाउनलोड करें",
       "downloadMarkdownAs": "{{format}} के रूप में डाउनलोड करें",
       "downloadOptions": "विकल्प डाउनलोड करें",
-      "enlargeImage": "इमेज बड़ी करें",
       "enterFullscreen": "फ़ुलस्क्रीन दर्ज करें",
       "exitFullscreen": "फ़ुलस्क्रीन से बाहर निकलें",
       "markdownExportFailed": "निर्यात विफल हुआ। फिर से कोशिश करने के लिए कोई विकल्प चुनें।",
       "more": "अधिक आर्टिफ़ैक्ट क्रियाएँ",
       "nextImage": "अगली छवि आर्टिफ़ैक्ट",
       "openInSidebar": "साइडबार में खोलें",
-      "openNewTab": "नए टैब में खोलें",
+      "openNewWindow": "नई विंडो में खोलें",
       "openSplitView": "विभाजित दृश्य में खोलें",
       "previousImage": "पिछली छवि आर्टिफ़ैक्ट",
       "resetZoom": "ज़ूम रीसेट करें",
       "retry": "फिर से कोशिश करें",
       "share": "शेयर करें",
       "shareArtifact": "आर्टिफ़ैक्ट शेयर करें",
+      "viewImage": "चित्र देखें",
       "zoomIn": "ज़ूम इन",
       "zoomOut": "ज़ूम आउट"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "पहुँच अपडेट नहीं हो सकी"
     },
     "sidebar": {
-      "openSharedConversation": "साझा बातचीत खोलें",
       "panelTitle": "आर्टिफ़ैक्ट",
       "singularTitle": "आर्टिफ़ैक्ट",
       "unavailable": "यह आर्टिफ़ैक्ट अब उपलब्ध नहीं है।"
@@ -1189,7 +1188,6 @@
     "notFound": "ब्राउज़र नहीं मिला",
     "open": "{{name}} ब्राउज़र खोलें",
     "openAction": "खुला",
-    "openNewPage": "इस ब्राउज़र को एक नए पेज में खोलें",
     "panel": {
       "notLive": "ब्राउज़र लाइव नहीं है",
       "start": "ब्राउज़र शुरू करें",
@@ -4039,7 +4037,6 @@
     "imageError": "पूर्वावलोकन उपलब्ध नहीं है",
     "included": "शामिल सामग्री",
     "nextPage": "अगला नमूना पृष्ठ",
-    "openLarger": "बड़ा पूर्वावलोकन खोलें",
     "page": "पृष्ठ {{page}}",
     "previousPage": "पिछला नमूना पृष्ठ",
     "title": "दस्तावेज़"
@@ -5470,7 +5467,6 @@
     "download": "डाउनलोड",
     "expired": "सत्र खत्म हो गया। ऐक्सेस जाँचकर फिर से कनेक्ट करें।",
     "frames": "स्क्रीन अपडेट",
-    "fullscreen": "फ़ुल स्क्रीन बदलें",
     "history": "डाउनलोड · 60 सेकंड",
     "input": "रिमोट नियंत्रण",
     "latency": "राउंड ट्रिप समय",
@@ -5478,8 +5474,6 @@
     "offline": "जाँचें कि डिवाइस ऑनलाइन है।",
     "options": "डेस्कटॉप के विकल्प",
     "pathRelay": "मौजूदा पथ का रिले",
-    "popout": "नए टैब में खोलें",
-    "popoutWindow": "नई विंडो में खोलें",
     "primaryDisplay": "मुख्य",
     "privacy": "निजता स्क्रीन",
     "privacyBlack": "काली स्क्रीन",
@@ -6445,9 +6439,7 @@
     },
     "mermaid": {
       "diagramLabel": "आरेख",
-      "expand": "आरेख बड़ा करें",
-      "fillView": "दृश्य भरें",
-      "restoreView": "दृश्य बहाल करें",
+      "expand": "आरेख देखें",
       "viewSource": "आरेख स्रोत"
     },
     "notFound": {

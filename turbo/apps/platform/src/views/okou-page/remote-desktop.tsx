@@ -1,3 +1,10 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import {
+  sidebarViewport,
+  standaloneViewport,
+} from "../../signals/remote-viewport.ts";
+import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
+import { RemoteViewport } from "./remote-viewport.tsx";
 import { ClipboardSizeError } from "../../lib/desktop/clipboard.ts";
 import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -30,7 +37,6 @@ import {
   CircleAlert,
   ExternalLink,
   LogOut,
-  Maximize,
   Monitor,
   MousePointer2,
   X,
@@ -38,7 +44,6 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   closeRemotePanel$,
-  desktopHref,
   standaloneDesktop,
   type DesktopSignals,
 } from "../../signals/remote-desktop.ts";
@@ -369,7 +374,6 @@ interface DesktopProps {
   readonly connectionId: string;
   readonly name: string;
   readonly signals: DesktopSignals;
-  readonly popout?: boolean;
   readonly embedded?: boolean;
   readonly onClose: () => void;
 }
@@ -496,7 +500,6 @@ export function RemoteDesktop({
   connectionId,
   name,
   signals,
-  popout,
   embedded,
   onClose,
 }: DesktopProps) {
@@ -507,11 +510,11 @@ export function RemoteDesktop({
   const catalog = useGet(signals.displays$);
   const connected = phase === "watching" || phase === "controlling";
   return (
-    <section
-      aria-label={t(($) => {
+    <RemoteViewport
+      embedded={embedded}
+      label={t(($) => {
         return $.remoteDesktop.title;
       })}
-      className="@container flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-background"
     >
       {!embedded && (
         <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-border/60 px-3">
@@ -526,10 +529,7 @@ export function RemoteDesktop({
           >
             {name}
           </span>
-          <RemotePanelActions
-            popout={popout ? desktopHref(connectionId) : undefined}
-            onClose={onClose}
-          />
+          <RemotePanelActions onClose={onClose} />
         </header>
       )}
       {connected && (
@@ -594,16 +594,14 @@ export function RemoteDesktop({
           </div>
         )}
       </div>
-    </section>
+    </RemoteViewport>
   );
 }
 
 export function StandaloneDesktop({
   connectionId,
-  popout,
 }: {
   readonly connectionId: string;
-  readonly popout?: boolean;
 }) {
   const { t } = useTranslation();
   const close = useSet(closeRemotePanel$);
@@ -623,37 +621,44 @@ export function StandaloneDesktop({
         })
       }
       signals={standaloneDesktop}
-      popout={popout}
       onClose={close}
     />
   );
 }
 
 export function RemotePanelActions({
+  sidebar,
   popout,
   onClose,
 }: {
+  readonly sidebar?: boolean;
   readonly popout?: string | (() => void);
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const viewport = sidebar ? sidebarViewport : standaloneViewport;
+  const fullscreen = useGet(viewport.active$);
+  const toggle = useSet(viewport.toggle$);
+  const view = useViewSignal();
   const popoutLabel = t(($) => {
-    return $.remoteDesktop.popout;
+    return $.artifacts.actions.openNewWindow;
   });
   return (
     <>
+      <SidebarFullscreenAction
+        alwaysVisible
+        fullscreen={fullscreen}
+        onToggleFullscreen={() => {
+          toggle(view);
+        }}
+      />
       {typeof popout === "function" && (
         <Button
           showTooltip
           variant="quiet"
           size="icon-sm"
-          aria-label={t(($) => {
-            return $.remoteDesktop.popoutWindow;
-          })}
-          onClick={() => {
-            popout();
-            onClose();
-          }}
+          aria-label={popoutLabel}
+          onClick={popout}
         >
           <ExternalLink size={16} />
         </Button>
@@ -667,7 +672,6 @@ export function RemotePanelActions({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={popoutLabel}
-              onClick={onClose}
             >
               <ExternalLink size={16} />
             </a>
@@ -676,28 +680,6 @@ export function RemotePanelActions({
           {popoutLabel}
         </TooltipHint>
       )}
-      <Button
-        showTooltip
-        variant="quiet"
-        size="icon-sm"
-        aria-label={t(($) => {
-          return $.remoteDesktop.fullscreen;
-        })}
-        onClick={(event) => {
-          const panel = event.currentTarget.closest("section");
-          if (panel) {
-            detach(
-              document.fullscreenElement
-                ? document.exitFullscreen()
-                : panel.requestFullscreen(),
-              Reason.DomCallback,
-              "Toggle desktop fullscreen",
-            );
-          }
-        }}
-      >
-        <Maximize size={16} />
-      </Button>
       <Button
         showTooltip
         variant="quiet"

@@ -108,7 +108,7 @@ export async function withSiteBanner(
   const siteUrl = escapeUTF8(presentation.siteUrl);
   const favoriteSite = favoriteSiteAttribute(presentation, siteId);
   const script = `<script nonce="${nonce}">${assets.script}</script>`;
-  const banner = `<div id="okou-site-banner" data-site-url="${siteUrl}"${favoriteSite} data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}</style>${chrome}</template></div>`;
+  const banner = `<div id="okou-site-banner" data-site-url="${siteUrl}"${favoriteSite} data-theme="light"><template shadowrootmode="open"><style nonce="${nonce}">${assets.css}:host([data-expanded]) header{visibility:hidden}</style>${chrome}</template></div>`;
   const siteOrigin = new URL(request.url).origin;
   let html: string;
   if (usesSiteViewport(request, presentation)) {
@@ -120,12 +120,12 @@ export async function withSiteBanner(
 <style nonce="${nonce}">
 body{margin:0;height:100dvh;display:flex;flex-direction:column}
 #okou-site-banner{flex:none;font:14px/1.5 system-ui,sans-serif}
-:fullscreen #okou-site-banner{display:none}
+#okou-site-banner[data-expanded]{position:fixed;inset:0 0 auto;height:0;z-index:2147483646}
 iframe{flex:1;min-height:0;width:100%;border:0}
 </style></head>
 <body>${banner}<iframe id="okou-site-content" title="${title}" allowfullscreen></iframe>${script}</body></html>`;
   } else {
-    const inline = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}:fullscreen #okou-site-banner,:fullscreen #okou-site-banner-space{display:none}</style><div id="okou-site-banner-space" aria-hidden="true"></div>${banner}${script}`;
+    const inline = `<style nonce="${nonce}">#okou-site-banner{all:initial;position:fixed;inset:0 0 auto;z-index:2147483646;display:block;height:56px;font:14px/1.5 system-ui,sans-serif}#okou-site-banner-space{all:initial;display:block;height:56px}#okou-site-banner[data-expanded],#okou-site-banner-space:has(+ #okou-site-banner[data-expanded]){height:0}</style><div id="okou-site-banner-space" aria-hidden="true"></div>${banner}${script}`;
     const original = await readSiteHtml(response, encoding);
     html = injectHostedSiteBanner(original, inline, nonce, siteOrigin);
   }

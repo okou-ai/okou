@@ -257,10 +257,7 @@ test("chat-navigation-browser-023 A mobile standalone chat opens Browser from Mo
   click(await screen.findByText(/Open browser/i));
   click(await findFastControl("button", "Start browser"));
   await remoteBrowserInput();
-  const external = await findFastControl(
-    "link",
-    "Open this browser in a new page",
-  );
+  const external = await findFastControl("link", "Open in a new window");
   expect(external).toHaveAttribute("target", "_blank");
   expect(external.getAttribute("href")).toContain("/browsers/");
   click(await findFastControl("button", /close.*browser/i));

@@ -284,7 +284,7 @@ test("The Document card opens a report preview that can be dismissed, reopened a
     await findAction("button", "Next sample page", preview),
   );
   await expect(
-    findAction("link", "Open larger preview", preview),
+    findAction("link", "Open in a new window", preview),
   ).resolves.toHaveAttribute("href", report.previewPages[1]);
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {

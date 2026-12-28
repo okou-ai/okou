@@ -8,6 +8,7 @@ final class ViewerSession {
   enum Mode { case desktop, terminal }
   let mode: Mode
   private(set) var recent: [String]
+  private var requestedSession: String?
   var quality: DesktopQuality {
     didSet {
       guard oldValue != quality else { return }
@@ -38,9 +39,10 @@ final class ViewerSession {
 
   init(
     computer: RemoteComputer, client: ComputerClient, mode: Mode, recent: [String],
-    quality: DesktopQuality
+    quality: DesktopQuality, sessionId: String? = nil
   ) {
     self.mode = mode
+    requestedSession = sessionId
     self.recent = recent
     self.quality = quality
     self.computer = computer
@@ -54,10 +56,11 @@ final class ViewerSession {
       guard let self, !Task.isCancelled else { return }
       self.performance.record(sample, video: self.input?.hasVideo == true)
     }
+    let sessionId = requestedSession
     task = Task { [weak self, client, computer, mode, recent, quality] in
       do {
         if mode == .terminal {
-          try await client.terminal(computer, recent: recent, network: network) {
+          try await client.terminal(computer, recent: recent, sessionId: sessionId, network: network) {
             [weak self] terminal in
             try Task.checkCancellation()
             self?.console = TerminalConsole(terminal: terminal)
@@ -122,7 +125,10 @@ final class ViewerSession {
     shortcutStatus = .paused
     input?.close()
     input = nil
-    if let terminal { recent = terminal.recent }
+    if let terminal {
+      recent = terminal.recent
+      if requestedSession != nil, let selected = terminal.current { requestedSession = selected }
+    }
     terminal?.close()
     terminal = nil
     console = nil

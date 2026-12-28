@@ -1,3 +1,4 @@
+import { RemoteViewport } from "./remote-viewport.tsx";
 import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -7,7 +8,6 @@ import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   panelHeaderClassName,
   cn,
-  panelSurfaceClassName,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -264,7 +264,7 @@ function usePopout(tab: NodeTab, connectionId: string) {
   const open = useSet(openMacViewer$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     return () => {
-      open(tab, connectionId);
+      open(tab, connectionId, tab === "terminal" ? session : undefined);
     };
   }
   if (tab === "agent") {
@@ -380,10 +380,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
     );
   }
   return (
-    <section
-      aria-label={title}
-      className={cn(panelSurfaceClassName, "@container")}
-    >
+    <RemoteViewport sidebar label={title}>
       <header className={cn(panelHeaderClassName, "border-b-0")}>
         {kind === "android" ? (
           <Smartphone size={18} className="shrink-0" />
@@ -395,7 +392,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         </h2>
         <NodeStats />
         <div className="ml-auto flex shrink-0">
-          <RemotePanelActions popout={popout} onClose={onClose} />
+          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
         </div>
       </header>
       <Tabs
@@ -438,6 +435,6 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
           </TabsContent>
         )}
       </Tabs>
-    </section>
+    </RemoteViewport>
   );
 }

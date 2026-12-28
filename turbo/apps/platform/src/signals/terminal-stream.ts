@@ -303,7 +303,6 @@ function mountScreen(
     },
     { signal },
   );
-  document.addEventListener("fullscreenchange", resize, { signal });
   window.addEventListener("pointerup", resize, { signal });
   term.onData((data) => {
     const id = controlledId();

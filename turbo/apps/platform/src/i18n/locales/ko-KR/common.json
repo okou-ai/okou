@@ -177,20 +177,20 @@
       "downloadArtifact": "아티팩트 다운로드",
       "downloadMarkdownAs": "{{format}}로 다운로드",
       "downloadOptions": "다운로드 옵션",
-      "enlargeImage": "이미지 확대",
       "enterFullscreen": "전체 화면으로 보기",
       "exitFullscreen": "전체 화면 종료",
       "markdownExportFailed": "내보내기에 실패했습니다. 형식을 선택해 다시 시도하세요.",
       "more": "추가 아티팩트 작업",
       "nextImage": "다음 이미지 아티팩트",
       "openInSidebar": "사이드바에서 열기",
-      "openNewTab": "새 탭에서 열기",
+      "openNewWindow": "새 창에서 열기",
       "openSplitView": "분할 뷰로 열기",
       "previousImage": "이전 이미지 아티팩트",
       "resetZoom": "확대/축소 초기화",
       "retry": "다시 시도",
       "share": "공유",
       "shareArtifact": "아티팩트 공유",
+      "viewImage": "이미지 보기",
       "zoomIn": "확대",
       "zoomOut": "축소"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "액세스 권한을 업데이트할 수 없습니다"
     },
     "sidebar": {
-      "openSharedConversation": "공유된 대화 열기",
       "panelTitle": "아티팩트",
       "singularTitle": "아티팩트",
       "unavailable": "이 아티팩트는 더 이상 사용할 수 없습니다."
@@ -1186,7 +1185,6 @@
     "notFound": "브라우저를 찾을 수 없습니다",
     "open": "{{name}} 브라우저 열기",
     "openAction": "열기",
-    "openNewPage": "이 브라우저를 새 페이지에서 열기",
     "panel": {
       "notLive": "브라우저가 라이브 상태가 아닙니다",
       "start": "브라우저 시작",
@@ -4017,7 +4015,6 @@
     "imageError": "미리 보기를 사용할 수 없습니다",
     "included": "포함 내용",
     "nextPage": "다음 샘플 페이지",
-    "openLarger": "큰 미리보기 열기",
     "page": "{{page}} 페이지",
     "previousPage": "이전 샘플 페이지",
     "title": "문서"
@@ -5443,7 +5440,6 @@
     "download": "다운로드",
     "expired": "세션이 만료되었습니다. 접근 권한을 확인하고 다시 연결하세요.",
     "frames": "화면 업데이트",
-    "fullscreen": "전체 화면 전환",
     "history": "다운로드 · 60초",
     "input": "원격 제어",
     "latency": "왕복 지연 시간",
@@ -5451,8 +5447,6 @@
     "offline": "기기가 온라인인지 확인하세요.",
     "options": "데스크톱 옵션",
     "pathRelay": "현재 경로 릴레이",
-    "popout": "새 탭에서 열기",
-    "popoutWindow": "새 창에서 열기",
     "primaryDisplay": "기본",
     "privacy": "화면 가리기",
     "privacyBlack": "검은 화면",
@@ -6416,9 +6410,7 @@
     },
     "mermaid": {
       "diagramLabel": "다이어그램",
-      "expand": "다이어그램 확대",
-      "fillView": "화면 채우기",
-      "restoreView": "보기 복원",
+      "expand": "다이어그램 보기",
       "viewSource": "다이어그램 소스"
     },
     "notFound": {

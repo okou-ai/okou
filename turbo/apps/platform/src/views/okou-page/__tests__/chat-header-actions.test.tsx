@@ -320,9 +320,7 @@ test("chat-header-loading-007 the mobile destination opens its own cloud browser
   await within(panel).findByText("Browser not live");
   const link = await waitFor(() => {
     const a = queryAllByRoleFast("link", panel).find((el) => {
-      return (
-        el.getAttribute("aria-label") === "Open this browser in a new page"
-      );
+      return el.getAttribute("aria-label") === "Open in a new window";
     });
     expect(a).toHaveAttribute("href", "/browsers/" + next);
     return a!;

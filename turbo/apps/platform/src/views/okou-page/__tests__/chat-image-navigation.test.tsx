@@ -32,7 +32,10 @@ import {
   findNamedMenuItem,
 } from "./chat-attachment-test-helpers.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import {
   artifactSummary,
   imageArtifactDetail,
@@ -733,6 +736,15 @@ test("The sidebar applies continuous zoom for buttons and modified wheel gesture
   const reset = getNamedButton("Reset zoom", viewer);
   click(increase);
   expect(zoom.getByText("112%")).toBeInTheDocument();
+  const original = location.href;
+  expect(queryFastControl("link", "Open in a new window", viewer)).toBeNull();
+  click(getNamedButton("Enter fullscreen", viewer));
+  expect(zoom.getByAltText("quay.png")).toBe(photo);
+  expect(zoom.getByText("112%")).toBeInTheDocument();
+  expect(location.href).toBe(original);
+  click(getNamedButton("Exit fullscreen", viewer));
+  expect(zoom.getByText("112%")).toBeInTheDocument();
+  expect(location.href).toBe(original);
   click(decrease);
   expect(zoom.getByText("100%")).toBeInTheDocument();
   const wheel = (deltaY: number, opts: WheelEventInit = { ctrlKey: true }) => {
@@ -1028,7 +1040,7 @@ async function chatWithImageActions(enabled = true, quote = false) {
 
 test("the gallery keeps its original link without the image preview switch", async () => {
   const image = await chatWithImageActions(false);
-  expect(queryNamedButton("Enlarge image")).toBeNull();
+  expect(queryNamedButton("View image")).toBeNull();
   expect(queryNamedButton("Open in sidebar")).toBeNull();
   click(image);
   await screen.findByRole("group", { name: "first.png preview" });
@@ -1046,7 +1058,7 @@ test("one image action group lets the user quote and enlarge independently", asy
   await expect(
     findNamedButton("Open in sidebar", actions),
   ).resolves.toBeEnabled();
-  click(await findNamedButton("Enlarge image", actions));
+  click(await findNamedButton("View image", actions));
   await expect(
     screen.findByRole("dialog", { name: "first.png preview" }),
   ).resolves.toBeInTheDocument();
@@ -1054,7 +1066,7 @@ test("one image action group lets the user quote and enlarge independently", asy
 
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
   await chatWithImageActions();
-  click(await findNamedButton("Enlarge image"));
+  click(await findNamedButton("View image"));
   const dialog = await screen.findByRole("dialog", {
     name: "first.png preview",
   });
@@ -1116,7 +1128,7 @@ test("the gallery and library share the sidebar choice across page reloads while
 
 test("keyboard enlargement focuses the image, supports arrows and returns focus on Escape", async () => {
   await chatWithImageActions();
-  const button = await findNamedButton("Enlarge image");
+  const button = await findNamedButton("View image");
   button.focus();
   await userEvent.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog", {
@@ -1140,7 +1152,7 @@ test("keyboard enlargement focuses the image, supports arrows and returns focus 
 test("clicking the image defaults to a dialog and follows explicit choices in both directions", async () => {
   const photo = await chatWithImageActions();
   await findNamedButton("Open in sidebar");
-  await findNamedButton("Enlarge image");
+  await findNamedButton("View image");
   click(photo);
   const dialog = await screen.findByRole("dialog", {
     name: "first.png preview",
@@ -1150,7 +1162,7 @@ test("clicking the image defaults to a dialog and follows explicit choices in bo
   await waitFor(() => {
     expect(dialog).toHaveAttribute("data-mode", "fullscreen");
   });
-  click(await findNamedButton("Exit fullscreen", dialog));
+  await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(dialog).toHaveAttribute("data-mode", "windowed");
   });
@@ -1195,7 +1207,7 @@ test("clicking the image defaults to a dialog and follows explicit choices in bo
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
 
-  click(await findNamedButton("Enlarge image"));
+  click(await findNamedButton("View image"));
   const enlarged = await screen.findByRole("dialog", {
     name: "first.png preview",
   });

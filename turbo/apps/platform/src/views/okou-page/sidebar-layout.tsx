@@ -1,8 +1,12 @@
+import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
-import { useClosePanel } from "./use-panel-actions.ts";
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
@@ -22,6 +26,7 @@ import { remotePanel$ } from "../../signals/remote-node.ts";
 import { ImagePanel } from "./image-panel.tsx";
 import {
   imageFullscreen$,
+  toggleImageFullscreen$,
   imageGallery$,
   imageLocation$,
   selectGalleryEntry,
@@ -374,18 +379,25 @@ function ImagePreviewDialog({
   children,
   filename,
   fullscreen,
+  onRestore,
   onClose,
 }: {
   children: ReactNode;
   filename: string | undefined;
   fullscreen: boolean;
+  onRestore: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open, details) => {
+        if (!open && fullscreen && details.reason === "escape-key") {
+          details.cancel();
+          onRestore();
+          return;
+        }
         if (!open) {
           onClose();
         }
@@ -434,6 +446,7 @@ function imageDialogPanel(
   content: ReactNode,
   filename: string | undefined,
   fullscreen: boolean,
+  onRestore: () => void,
   onClose: () => void,
 ): WorkspacePanel {
   return {
@@ -441,6 +454,7 @@ function imageDialogPanel(
     overlay: true,
     content: (
       <ImagePreviewDialog
+        onRestore={onRestore}
         filename={filename}
         fullscreen={fullscreen}
         onClose={onClose}
@@ -454,6 +468,7 @@ function imageDialogPanel(
 function useGalleryPanel(dialog: boolean) {
   const location = useGet(imageLocation$);
   const fullscreen = useGet(imageFullscreen$);
+  const restore = useSet(toggleImageFullscreen$);
   const gallery = useLoadable(
     dialog && location ? imageGallery$ : emptyTarget$,
   );
@@ -465,7 +480,7 @@ function useGalleryPanel(dialog: boolean) {
         : undefined;
     const content = <ImagePanel location={location} />;
     return dialog
-      ? imageDialogPanel(content, current?.filename, fullscreen, close)
+      ? imageDialogPanel(content, current?.filename, fullscreen, restore, close)
       : { open: true, fullscreen, content };
   }
   return undefined;
@@ -496,6 +511,11 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
   const filename = usePanelImageFilename(dialog);
   const library = useGet(artifactCatalogSidebar.open$);
   const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
+  const restore = useTogglePanelFullscreen(
+    library || !tools
+      ? artifactCatalogSidebar.toggleFullscreen$
+      : tools.panel.toggleFullscreen$,
+  );
   const closeArtifact = useClosePanel(
     library
       ? closeArtifactCatalogPreview$
@@ -511,6 +531,7 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
     panel.content,
     filename,
     library ? libraryFullscreen : Boolean(panel.fullscreen),
+    restore,
     closeArtifact,
   );
 }
@@ -524,6 +545,7 @@ function useWorkspacePanel(): WorkspacePanel {
   const mail = useGet(mailPanelTarget$);
 
   const node = useGet(remotePanel$);
+  const nodeFullscreen = useGet(sidebarViewport.active$);
   const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
@@ -579,6 +601,7 @@ function useWorkspacePanel(): WorkspacePanel {
   if (node) {
     return {
       open: true,
+      fullscreen: nodeFullscreen,
       content: (
         <RemoteNodeSidebar
           key={node.connectionId}

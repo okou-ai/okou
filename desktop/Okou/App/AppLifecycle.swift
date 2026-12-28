@@ -929,7 +929,9 @@ extension AppDelegate {
       guard model.canShow(.computers), let id = request.connectionId,
         request.action == .terminal || id != model.localConnectionId
       else { return }
-      chatViewer.open(id: id, mode: request.action == .desktop ? .desktop : .terminal, model: model)
+      chatViewer.open(
+        id: id, mode: request.action == .desktop ? .desktop : .terminal,
+        sessionId: request.sessionId, model: model)
     case .chrome, .permissions:
       guard request.action != .chrome || model.chromeAvailable else { return }
       model.setWindowMode(.status)

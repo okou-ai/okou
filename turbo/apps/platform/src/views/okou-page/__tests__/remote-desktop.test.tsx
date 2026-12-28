@@ -1641,6 +1641,38 @@ test("switching away from the desktop shortcut releases control without discardi
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
 
+test("Mac pop-out keeps the selected terminal mounted and sends only its confirmed shell ID", async () => {
+  const connectionId = crypto.randomUUID();
+  const { open } = macComputer();
+  mockDevice(connectionId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids, requests });
+  await setupPage({ context, path: "/computers" });
+  click(await findFastControl("link", "Terminal"));
+  click(await findFastControl("tab", "Build"));
+  click(await findFastControl("menuitem", "Logs"));
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
+  });
+  const input = await screen.findByLabelText("Terminal input");
+  const before = location.href;
+  click(await findFastControl("button", "Enter fullscreen"));
+  fireEvent.keyDown(input, { key: "Escape" });
+  await findFastControl("button", "Enter fullscreen");
+  click(await findFastControl("button", "Open in a new window"));
+  expect(open).toHaveBeenCalledExactlyOnceWith(
+    "terminal",
+    connectionId,
+    ids[1],
+  );
+  expect(location.href).toBe(before);
+  expect(screen.getByLabelText("Terminal input")).toBe(input);
+  expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
+});
+
 test("Mac Terminal needs a fresh click after viewer access is withdrawn and restored", async () => {
   const connectionId = crypto.randomUUID();
   const { update } = macComputer();
@@ -1750,7 +1782,6 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
-  context.mocks.browser.fullscreen();
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
   await setupPage({
@@ -1786,18 +1817,23 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   const panel = screen.getByRole("region", { name: "Build Mac" });
   await expect(
-    findFastControl("link", "Open in a new tab", panel),
+    findFastControl("link", "Open in a new window", panel),
   ).resolves.toHaveAttribute(
     "href",
     `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
   );
-  click(await findFastControl("button", "Toggle full screen", panel));
+  click(await findFastControl("button", "Enter fullscreen", panel));
+  const before = location.href;
+  const exit = await findFastControl("button", "Exit fullscreen", panel);
+  fireEvent.keyDown(exit, { key: "Escape" });
+  click(await findFastControl("button", "Enter fullscreen", panel));
+  expect(location.href).toBe(before);
+  expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   click(restored);
-  const create = await findFastControl("menuitem", "New session", panel);
-  expect(document.fullscreenElement).toContainElement(create);
+  const create = await findFastControl("menuitem", "New session");
+  expect(document.fullscreenElement).toBeFalsy();
   click(create);
-  const dialog = await within(panel).findByRole("dialog");
-  expect(document.fullscreenElement).toContainElement(dialog);
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
   fireEvent.change(within(dialog).getByLabelText(/Session name/), {
     target: { value: "bug-fix" },
   });
@@ -1817,7 +1853,6 @@ test("a new session browses the current computer and uses the selected folder na
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
-  context.mocks.browser.fullscreen();
   const requests: unknown[] = [];
   const homePath = "/Users/dev";
   const workspace = homePath + "/workspace";
@@ -1858,7 +1893,7 @@ test("a new session browses the current computer and uses the selected folder na
   });
   const active = await findFastControl("tab", /Agent.*one/);
   const panel = screen.getByRole("region", { name: "Build Mac" });
-  click(await findFastControl("button", "Toggle full screen", panel));
+  click(await findFastControl("button", "Enter fullscreen", panel));
   click(active);
   click(await findFastControl("menuitem", "New session"));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
@@ -1868,7 +1903,7 @@ test("a new session browses the current computer and uses the selected folder na
   expect(name).toHaveAttribute("placeholder", "workspace");
   click(await findFastControl("button", "Select folder", dialog));
   const picker = await screen.findByRole("dialog", { name: "Select folder" });
-  expect(document.fullscreenElement).toContainElement(picker);
+  expect(picker).toBeVisible();
   click(await findFastControl("button", "okou", picker));
   click(await findFastControl("button", "Select “okou”", picker));
   expect(folder).toHaveValue(repo.path);
@@ -2374,6 +2409,14 @@ test.each(["terminal", "agent"])(
     await expect(
       findFastControl("button", second, header),
     ).resolves.toHaveAttribute("aria-pressed", "true");
+    const original = location.href;
+    const sessionRequests = [...requests];
+    click(await findFastControl("button", "Enter fullscreen", header));
+    expect(location.href).toBe(original);
+    expect(queryFastControl("link", "Open in a new window", header)).toBeNull();
+    click(await findFastControl("button", "Exit fullscreen", header));
+    expect(requests).toStrictEqual(sessionRequests);
+    expect(location.href).toBe(original);
     expect(
       queryFastControl(
         "button",
@@ -2609,6 +2652,15 @@ test.each([true, false])(
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
       ids[1],
     );
+    const target = await findFastControl("link", "Open in a new window");
+    expect(target).toHaveAttribute(
+      "href",
+      "/connectors?scope=remote-control&terminal=" +
+        connectionId +
+        "&session=" +
+        ids[1],
+    );
+    expect(target).toHaveAttribute("target", "_blank");
     click(await findFastControl("tab", "Dashboard"));
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
       "dashboard",

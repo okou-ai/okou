@@ -195,7 +195,6 @@ export const setupImagePanel$ = command(
 );
 
 export const toggleImageFullscreen$ = command(({ set }) => {
-  set(imagePanelCanvas.reset$);
   set(fullscreen$, (active) => {
     return !active;
   });

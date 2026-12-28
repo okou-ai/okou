@@ -177,20 +177,20 @@
       "downloadArtifact": "Download artifact",
       "downloadMarkdownAs": "Download as {{format}}",
       "downloadOptions": "Download options",
-      "enlargeImage": "Enlarge image",
       "enterFullscreen": "Enter fullscreen",
       "exitFullscreen": "Exit fullscreen",
       "markdownExportFailed": "Export failed. Select an export option to try again.",
       "more": "More artifact actions",
       "nextImage": "Next image artifact",
       "openInSidebar": "Open in sidebar",
-      "openNewTab": "Open in new tab",
+      "openNewWindow": "Open in a new window",
       "openSplitView": "Open in split view",
       "previousImage": "Previous image artifact",
       "resetZoom": "Reset zoom",
       "retry": "Retry",
       "share": "Share",
       "shareArtifact": "Share artifact",
+      "viewImage": "View image",
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out"
     },
@@ -455,7 +455,6 @@
       "updateFailed": "Couldn’t update access"
     },
     "sidebar": {
-      "openSharedConversation": "Open shared chat",
       "panelTitle": "Artifacts",
       "singularTitle": "Artifact",
       "unavailable": "This artifact is no longer available."
@@ -1189,7 +1188,6 @@
     "notFound": "Browser not found",
     "open": "Open {{name}} browser",
     "openAction": "Open",
-    "openNewPage": "Open this browser in a new page",
     "panel": {
       "notLive": "Browser not live",
       "start": "Start browser",
@@ -4039,7 +4037,6 @@
     "imageError": "Preview unavailable",
     "included": "What's included",
     "nextPage": "Next sample page",
-    "openLarger": "Open larger preview",
     "page": "Page {{page}}",
     "previousPage": "Previous sample page",
     "title": "Document"
@@ -5470,7 +5467,6 @@
     "download": "Download",
     "expired": "This session expired. Check device access and reconnect.",
     "frames": "Display updates",
-    "fullscreen": "Toggle full screen",
     "history": "Download · 60 s",
     "input": "Remote input",
     "latency": "Round trip",
@@ -5478,8 +5474,6 @@
     "offline": "Device unavailable. Check that it’s online.",
     "options": "Desktop options",
     "pathRelay": "Selected path relay",
-    "popout": "Open in a new tab",
-    "popoutWindow": "Open in a new window",
     "primaryDisplay": "Primary",
     "privacy": "Privacy screen",
     "privacyBlack": "Black screen",
@@ -6445,9 +6439,7 @@
     },
     "mermaid": {
       "diagramLabel": "Diagram",
-      "expand": "Expand diagram",
-      "fillView": "Fill view",
-      "restoreView": "Restore view",
+      "expand": "View diagram",
       "viewSource": "Diagram source"
     },
     "notFound": {

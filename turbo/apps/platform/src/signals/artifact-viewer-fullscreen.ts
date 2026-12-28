@@ -1,8 +1,13 @@
 import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
-import { onRef, settle } from "./utils.ts";
+import { onRef } from "./utils.ts";
 
-type FullscreenMode = "windowed" | "native" | "immersive";
+function isOverlayTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest('[role="dialog"], [role="menu"], [role="listbox"]')
+  );
+}
 
 const focusExitButtonRef$ = onRef(
   command((_context, element: HTMLElement, _signal: AbortSignal) => {
@@ -13,7 +18,7 @@ const focusExitButtonRef$ = onRef(
 export function createArtifactViewerFullscreenSignals(
   overlayOpen$: Computed<boolean>,
 ) {
-  const internalMode$ = state<FullscreenMode>("windowed");
+  const expanded$ = state(false);
   const internalContainer$ = state<HTMLElement | null>(null);
   const internalTrigger$ = state<HTMLElement | null>(null);
 
@@ -27,7 +32,7 @@ export function createArtifactViewerFullscreenSignals(
   );
 
   const close$ = command(({ get, set }, signal: AbortSignal) => {
-    set(internalMode$, "windowed");
+    set(expanded$, false);
     animationFrame(
       () => {
         if (!get(overlayOpen$)) {
@@ -43,27 +48,15 @@ export function createArtifactViewerFullscreenSignals(
       set(internalContainer$, element);
       const ownerDocument = element.ownerDocument;
       ownerDocument.addEventListener(
-        "fullscreenchange",
-        () => {
-          if (ownerDocument.fullscreenElement === element) {
-            set(internalMode$, "native");
-          } else if (
-            get(internalMode$) === "native" &&
-            !element.contains(ownerDocument.fullscreenElement)
-          ) {
-            set(close$, signal);
-          }
-        },
-        { signal },
-      );
-      ownerDocument.addEventListener(
         "keydown",
         (event) => {
           if (
             event.key === "Escape" &&
             !event.defaultPrevented &&
             !get(overlayOpen$) &&
-            get(internalMode$) === "immersive"
+            get(expanded$) &&
+            !document.fullscreenElement &&
+            !isOverlayTarget(event.target)
           ) {
             event.preventDefault();
             set(close$, signal);
@@ -74,43 +67,13 @@ export function createArtifactViewerFullscreenSignals(
       signal.addEventListener("abort", () => {
         set(internalContainer$, null);
         set(internalTrigger$, null);
-        set(internalMode$, "windowed");
+        set(expanded$, false);
       });
     }),
   );
 
-  const enter$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const container = get(internalContainer$);
-    if (!container) {
-      return;
-    }
-    if (
-      container.ownerDocument.fullscreenEnabled &&
-      typeof container.requestFullscreen === "function"
-    ) {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(container.requestFullscreen(), signal);
-      if (!result.ok) {
-        // Browsers may reject fullscreen even when the API is available.
-        set(internalMode$, "immersive");
-      } else if (container.ownerDocument.fullscreenElement === container) {
-        set(internalMode$, "native");
-      }
-    } else {
-      // Mobile browsers without Fullscreen API still get the full viewport.
-      set(internalMode$, "immersive");
-    }
-  });
-
-  const exit$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const container = get(internalContainer$);
-    if (container && container.ownerDocument.fullscreenElement === container) {
-      await container.ownerDocument.exitFullscreen();
-      signal.throwIfAborted();
-    }
-    set(close$, signal);
+  const enter$ = command(({ set }) => {
+    set(expanded$, true);
   });
 
   return {
@@ -118,15 +81,12 @@ export function createArtifactViewerFullscreenSignals(
     container$: computed((get) => {
       return get(internalContainer$);
     }),
-    mode$: computed((get) => {
-      return get(internalMode$);
-    }),
     enterButtonRef$,
     enter$,
-    exit$,
+    exit$: close$,
     exitButtonRef$: focusExitButtonRef$,
     fullscreen$: computed((get) => {
-      return get(internalMode$) !== "windowed";
+      return get(expanded$);
     }),
   };
 }

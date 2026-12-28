@@ -15,6 +15,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  ExternalLink,
   File,
   LayoutGrid,
   List,
@@ -291,6 +292,9 @@ function useArtifactPreview(artifact: ArtifactSummary) {
   const { t } = useTranslation();
   const openArtifact = useSet(openArtifactFromTrigger$);
   return {
+    windowLabel: t(($) => {
+      return $.artifacts.actions.openNewWindow;
+    }),
     label: t(
       ($) => {
         return $.artifacts.catalog.cardPreview;
@@ -354,6 +358,9 @@ function ArtifactLibraryCard({
         )}
       >
         <span className={TEMPLATE_TILE_NAME}>{artifact.title}</span>
+        {artifact.kind === "shared-thread" && (
+          <ExternalLink size={14} aria-hidden className="ml-1 shrink-0" />
+        )}
       </span>
     </>
   );
@@ -370,6 +377,7 @@ function ArtifactLibraryCard({
           href={`/share/threads/${encodeURIComponent(artifact.sharedThreadId)}`}
           target="_blank"
           rel="noopener noreferrer"
+          title={preview.windowLabel}
           aria-label={preview.label}
           data-artifact-open
           className={controlClassName}
@@ -446,6 +454,9 @@ function ArtifactLibraryRow({
             : null}
         </span>
       </span>
+      {artifact.kind === "shared-thread" && (
+        <ExternalLink size={14} aria-hidden className="shrink-0" />
+      )}
     </>
   );
   const controlClassName =
@@ -475,6 +486,7 @@ function ArtifactLibraryRow({
             href={`/share/threads/${encodeURIComponent(artifact.sharedThreadId)}`}
             target="_blank"
             rel="noopener noreferrer"
+            title={preview.windowLabel}
             aria-label={preview.label}
             data-artifact-open
             className={controlClassName}
@@ -1460,6 +1472,7 @@ export function ArtifactLibraryPage({
   const open = useGet(artifactCatalogSidebar.open$);
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const closePreview = useClosePanel(closeArtifactCatalogPreview$);
+  const fullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   return (
     <main
       className="@container flex min-h-0 flex-1 flex-col"
@@ -1471,6 +1484,7 @@ export function ArtifactLibraryPage({
         if (
           event.key !== "Escape" ||
           !open ||
+          fullscreen ||
           event.defaultPrevented ||
           isEditableTarget(event.target) ||
           !(event.target instanceof Node) ||

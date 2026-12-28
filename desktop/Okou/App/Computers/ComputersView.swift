@@ -71,7 +71,10 @@ final class ComputersModel: ObservableObject {
     }
   }
 
-  func open(_ computer: RemoteComputer, client: ComputerClient, mode: ViewerSession.Mode) {
+  func open(
+    _ computer: RemoteComputer, client: ComputerClient, mode: ViewerSession.Mode,
+    sessionId: String? = nil
+  ) {
     guard computer.reachable(inventory.presence[computer.connection.id]),
       mode == .desktop ? computer.supportsDesktop : computer.supportsTerminal
     else { return }
@@ -80,7 +83,7 @@ final class ComputersModel: ObservableObject {
     window?.makeFirstResponder(nil)
     let session = ViewerSession(
       computer: computer, client: client, mode: mode, recent: recent[computer.connection.id] ?? [],
-      quality: inventory.desktopQuality(for: computer))
+      quality: inventory.desktopQuality(for: computer), sessionId: sessionId)
     viewer = session
     window?.acceptsMouseMovedEvents = true
     window?.isMovableByWindowBackground = false

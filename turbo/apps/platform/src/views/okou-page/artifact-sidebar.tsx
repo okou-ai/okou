@@ -7,16 +7,11 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
-import {
-  currentHostedSiteUrl,
-  hostedSiteUrlChanges$,
-} from "../../signals/hosted-site-url-changes.ts";
+import { ArrowLeft, X } from "lucide-react";
+import { useLoadable, useSet } from "ccstate-react";
 import {
   panelHeaderClassName,
   Button,
-  buttonVariants,
   FullscreenPanel,
   useMediaQuery,
 } from "@okouai/ui";
@@ -26,7 +21,11 @@ import {
   emptyPreviewItem$,
   type ChatArtifactPreviewItem,
 } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { publicAttachmentUrl } from "./attachment-url.ts";
+import { ArtifactWindowAction } from "./artifact-window-action.tsx";
+import {
+  artifactSupportsFullscreen,
+  type ArtifactTitleLink,
+} from "./artifact-display.ts";
 import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
 import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
@@ -35,14 +34,12 @@ import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-ca
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   ArtifactActionSeparator,
-  ArtifactActionTooltip,
   ArtifactDownloadMenu,
   ArtifactShareButton,
   artifactSidebarSyncTarget,
   type ArtifactDownloadSyncTarget,
   type ArtifactImageNavigationActions,
 } from "./artifact-actions.tsx";
-import type { ArtifactTitleLink } from "./artifact-display.ts";
 import { ArtifactTitle, useArtifactTitle } from "./artifact-title.tsx";
 
 // ---------------------------------------------------------------------------
@@ -217,6 +214,7 @@ export function ArtifactSidebarContent({
   return (
     <FullscreenPanel
       fullscreen={fullscreen}
+      onExitFullscreen={toggleFullscreen}
       className={
         fullscreen ? "h-viewport max-h-viewport min-h-viewport" : undefined
       }
@@ -439,11 +437,23 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
-        <SidebarFullscreenAction
-          testId="artifact-sidebar-fullscreen-toggle"
-          fullscreen={fullscreen}
-          onToggleFullscreen={onToggleFullscreen}
-        />
+        {kind && artifactSupportsFullscreen(kind) && (
+          <SidebarFullscreenAction
+            testId="artifact-sidebar-fullscreen-toggle"
+            fullscreen={fullscreen}
+            onToggleFullscreen={onToggleFullscreen}
+          />
+        )}
+        {url && !sharePending && (
+          <ArtifactWindowAction
+            url={url}
+            publication={
+              artifactKind === "hosted-site" ||
+              artifactKind === "presentation-html"
+            }
+            shareUrl={shareUrl}
+          />
+        )}
       </ArtifactPreviewActionGroup>
       <ArtifactCloseAction onClose={onClose} />
     </div>
@@ -474,7 +484,6 @@ function ArtifactSidebarPreviewActions({
   const { t } = useTranslation();
   return (
     <>
-      {kind === "html" && <ArtifactOpenExternalAction url={url} />}
       {shareAvailable && (
         <ArtifactShareButton
           surface="sidebar"
@@ -500,31 +509,6 @@ function ArtifactSidebarPreviewActions({
       />
       {managementAction}
     </>
-  );
-}
-
-function ArtifactOpenExternalAction({ url }: { url: string }) {
-  const { t } = useTranslation();
-  const changes = useGet(hostedSiteUrlChanges$);
-  return (
-    <ArtifactActionTooltip
-      label={t(($) => {
-        return $.artifacts.actions.openNewTab;
-      })}
-    >
-      <a
-        href={currentHostedSiteUrl(publicAttachmentUrl(url), changes)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t(($) => {
-          return $.artifacts.actions.openNewTab;
-        })}
-        data-testid="artifact-sidebar-open-external"
-        className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-      >
-        <ExternalLink size={16} />
-      </a>
-    </ArtifactActionTooltip>
   );
 }
 

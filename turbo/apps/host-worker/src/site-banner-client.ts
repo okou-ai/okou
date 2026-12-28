@@ -30,6 +30,7 @@ if (site instanceof HTMLIFrameElement && site.id === "okou-site-content") {
         history.replaceState(null, "", url);
     };
     syncUrl();
+    page.addEventListener("keydown", restoreOnEscape);
     page.defaultView?.addEventListener("hashchange", syncUrl);
     page.defaultView?.addEventListener("popstate", syncUrl);
     page.defaultView?.navigation?.addEventListener(
@@ -258,12 +259,32 @@ share?.addEventListener("click", () => {
   );
 });
 
-fullscreen?.addEventListener("click", () => {
-  if (typeof document.documentElement.requestFullscreen !== "function") {
-    notify("Fullscreen is unavailable", true);
+function setExpanded(expanded: boolean) {
+  if (!banner || !fullscreen) return;
+  banner.toggleAttribute("data-expanded", expanded);
+  fullscreen.setAttribute("aria-pressed", String(expanded));
+  fullscreen.setAttribute(
+    "aria-label",
+    expanded ? "Exit fullscreen" : "Enter fullscreen",
+  );
+  fullscreen.focus({ preventScroll: true });
+}
+
+function restoreOnEscape(event: KeyboardEvent) {
+  if (
+    event.key !== "Escape" ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    !banner?.isConnected ||
+    !banner.hasAttribute("data-expanded") ||
+    document.fullscreenElement
+  )
     return;
-  }
-  return document.documentElement.requestFullscreen().catch(() => {
-    notify("Fullscreen is unavailable", true);
-  });
+  event.preventDefault();
+  setExpanded(false);
+}
+
+document.addEventListener("keydown", restoreOnEscape);
+fullscreen?.addEventListener("click", () => {
+  setExpanded(!banner?.hasAttribute("data-expanded"));
 });

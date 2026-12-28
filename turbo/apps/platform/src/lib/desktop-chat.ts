@@ -33,6 +33,7 @@ export interface DesktopComputerBridge {
     ...request:
       | [action: MacPanel]
       | [action: "terminal" | "desktop", connectionId: string]
+      | [action: "terminal", connectionId: string, sessionId: string]
   ) => void;
 }
 

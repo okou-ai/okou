@@ -433,7 +433,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await expect(
     within(panel).findByText(/Allow access in Remote Devices/),
   ).resolves.toBeInTheDocument();
-  const popout = await findFastControl("link", "Open in a new tab", panel);
+  const popout = await findFastControl("link", "Open in a new window", panel);
   expect(popout).toHaveAttribute(
     "href",
     `/connectors?scope=remote-control&desktop=${connectionId}`,

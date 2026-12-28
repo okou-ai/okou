@@ -725,6 +725,23 @@ extension ComputerViewerTests {
     XCTAssertEqual(writes.dropFirst().reduce(Data(), +), packet)
   }
 
+  func testChatPopoutAttachesOnlyTheRequestedShell() async throws {
+    for available in [true, false] {
+      let wire = Wire()
+      let term = RemoteTerminal(
+        channel: wire.channel, recent: [host], sessionId: session, disconnected: {})
+      let ids = available ? [host, session] : [host]
+      let list = try JSONSerialization.data(withJSONObject: ["type": "list", "ids": ids])
+      try term.receive(list)
+      try term.receive(list)
+      await term.flush()
+      let commands = try await wire.terminalCommands()
+      XCTAssertEqual(commands.compactMap { $0["type"].string }, available ? ["attach"] : [])
+      XCTAssertEqual(commands.compactMap { $0["id"].string }, available ? [session] : [])
+      XCTAssertEqual(term.unavailable, !available)
+    }
+  }
+
   func testEmptyDirectoryCreatesOnceAndLastExitDoesNotReopenShell() async throws {
     let wire = Wire()
     let term = RemoteTerminal(channel: wire.channel, disconnected: {})

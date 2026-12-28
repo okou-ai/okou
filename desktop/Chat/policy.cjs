@@ -8,7 +8,7 @@ function webURL(url) {
     return parsed;
 }
 
-// Only the system browser can handle HTTP links from chat.
+// The context menu only offers the browser for destinations outside the app.
 function canOpenExternal(url, origin) {
   const target = webURL(url);
   return !!target && target.origin !== origin;
@@ -46,6 +46,72 @@ function permissionRequestHandler(contents, origin) {
           permission === "clipboard-sanitized-write"),
     );
   };
+}
+
+function configureNavigation(
+  contents,
+  origin,
+  { allowed, preferences, shell },
+) {
+  const openExternal = (url) => {
+    if (webURL(url)) shell.openExternal(url).catch(() => {});
+  };
+  contents.on("will-navigate", (event) => {
+    if (allowed(event.url)) return;
+    event.preventDefault();
+    if (internal(contents.getURL(), origin)) openExternal(event.url);
+  });
+  contents.on("will-redirect", (event) => {
+    if (event.isMainFrame && !allowed(event.url)) event.preventDefault();
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(({ url }) => {
+    if (!internal(contents.getURL(), origin)) return { action: "deny" };
+    // The Web connector flows open a synchronous placeholder before obtaining
+    // the provider URL. Preserve their WindowProxy, close and postMessage APIs.
+    if (url === "about:blank") {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          width: 640,
+          height: 760,
+          webPreferences: {
+            ...preferences,
+            preload: undefined,
+            additionalArguments: [],
+          },
+        },
+      };
+    }
+    // A separate browsing context must never replace the chat, even on our origin.
+    openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("did-create-window", (popup) => {
+    const child = popup.webContents;
+    const restrict = (event) => {
+      if (
+        event.isMainFrame &&
+        event.url !== "about:blank" &&
+        !secure(event.url)
+      ) {
+        event.preventDefault();
+      }
+    };
+    child.on("will-navigate", restrict);
+    child.on("will-redirect", restrict);
+    child.setWindowOpenHandler(() => ({ action: "deny" }));
+    child.on("will-attach-webview", (event) => event.preventDefault());
+  });
+  contents.session.setPermissionCheckHandler(
+    (wc, permission, url) =>
+      wc === contents &&
+      internal(url, origin) &&
+      ["media", "notifications"].includes(permission),
+  );
+  contents.session.setPermissionRequestHandler(
+    permissionRequestHandler(contents, origin),
+  );
 }
 
 function acceptsIdentity(config, userId, orgId) {
@@ -109,14 +175,18 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
-// Only panel names and opaque connection IDs can cross the native pipe.
-function computerRequest(action, connectionId) {
-  if (action === "desktop" || action === "terminal") {
-    if (
-      typeof connectionId !== "string" ||
-      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId)
-    )
+// Only panel names and opaque device and session IDs can cross the native pipe.
+function computerRequest(action, connectionId, sessionId) {
+  const validId = (id) =>
+    typeof id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+  if (sessionId !== undefined) {
+    if (action !== "terminal" || !validId(sessionId) || !validId(connectionId))
       return null;
+    return { action, connectionId, sessionId };
+  }
+  if (action === "desktop" || action === "terminal") {
+    if (!validId(connectionId)) return null;
     return { action, connectionId };
   }
   if (
@@ -136,6 +206,7 @@ function computerRequest(action, connectionId) {
 }
 
 module.exports = {
+  configureNavigation,
   computerRequest,
   canOpenExternal,
   secure,

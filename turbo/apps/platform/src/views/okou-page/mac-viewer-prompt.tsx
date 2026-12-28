@@ -1,3 +1,4 @@
+import { standaloneTerminal } from "../../signals/remote-terminal.ts";
 import { Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,7 @@ export function MacViewerPrompt({
   const mac = useGet(thisMac$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const open = useSet(openMacViewer$);
+  const sessionId = useGet(standaloneTerminal.sessionId$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
       return c.id === connectionId;
@@ -42,7 +44,11 @@ export function MacViewerPrompt({
             if (onConfirm) {
               onConfirm();
             } else {
-              open(action, connectionId);
+              open(
+                action,
+                connectionId,
+                action === "terminal" ? sessionId : undefined,
+              );
               onClose();
             }
           }}

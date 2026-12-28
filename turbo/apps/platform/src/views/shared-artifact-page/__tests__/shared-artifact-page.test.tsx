@@ -1174,11 +1174,12 @@ test.each([
   { id: "001", native: false },
   { id: "002", native: true },
 ])(
-  "shared-artifact-fullscreen-$id restores the HTML reader after leaving fullscreen (native=$native)",
+  "shared-artifact-fullscreen-$id restores the HTML reader after leaving fullscreen (API available=$native)",
   async ({ native }) => {
     fullscreenBrowser(native);
     const url = "https://field-guide.example.test/index.html";
     await openFullscreenArtifact("Field guide.html", "text/html", url);
+    const original = location.href;
     const title = await screen.findByRole("heading", {
       name: "Field guide.html",
     });
@@ -1191,16 +1192,21 @@ test.each([
     expect(exit).toBeEnabled();
     expect(title).not.toBeVisible();
     expect(banner).not.toBeVisible();
-    const readingArea = native
-      ? document.fullscreenElement
-      : screen.getByRole("main");
+    const readingArea = screen.getByRole("main");
     expect(readingArea).toContainElement(exit);
     const fullFrame = screen.getByTitle("Field guide.html preview");
     expect(readingArea).toContainElement(fullFrame);
     expect(fullFrame).toBeVisible();
     expect(fullFrame).toHaveAttribute("src", destination);
-    expect(Boolean(document.fullscreenElement)).toBe(native);
-    click(exit);
+    expect(document.fullscreenElement).toBeNull();
+    expect(fullFrame).toBe(frame);
+    expect(location.href).toBe(original);
+    if (native) {
+      await userEvent.keyboard("{Escape}");
+    } else {
+      click(exit);
+    }
+    expect(location.href).toBe(original);
     await waitFor(() => {
       return expect(getNamedButton("Enter fullscreen", banner)).toHaveFocus();
     });
@@ -1230,21 +1236,21 @@ test("shared-artifact-fullscreen-003 dismisses the diagram before leaving the fu
   click(getNamedButton("Enter fullscreen", banner));
   const exit = await screen.findByLabelText("Exit fullscreen");
   const area = screen.getByRole("main");
-  expect(document.fullscreenElement).toBe(area);
+  expect(document.fullscreenElement).toBeNull();
   await expect(
     within(area).findByAltText("Diagram"),
   ).resolves.toBeInTheDocument();
-  click(getNamedButton("Expand diagram", area));
+  click(getNamedButton("View diagram", area));
   const overlay = await within(area).findByRole("dialog");
   await expect(
     within(overlay).findByRole("img", { name: "diagram.svg" }),
   ).resolves.toBeInTheDocument();
   click(getNamedButton("Close", overlay));
   await waitFor(() => {
-    return expect(getNamedButton("Expand diagram", area)).toHaveFocus();
+    return expect(getNamedButton("View diagram", area)).toHaveFocus();
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(document.fullscreenElement).toBe(area);
+  expect(document.fullscreenElement).toBeNull();
   expect(banner).not.toBeVisible();
   click(exit);
   await waitFor(() => {
