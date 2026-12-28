@@ -180,7 +180,7 @@ async fn comparison_cannot_skip_a_download_if_the_sender_detects_a_change() {
 }
 
 #[tokio::test]
-async fn matching_bytes_without_a_valid_confirmation_do_not_complete_a_download() {
+async fn comparison_requires_confirmation_after_a_fragmented_digest() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("target");
     let data = vec![3; 4097];
@@ -190,9 +190,12 @@ async fn matching_bytes_without_a_valid_confirmation_do_not_complete_a_download(
         None,
         Some(json!({"unchanged": null})),
         Some(json!("committed")),
+        Some(json!("unchanged")),
     ] {
         let dest = Destination::inspect(path.clone()).await.unwrap();
-        let (mut peer, io) = duplex(256);
+        // Force the receiver to assemble the digest one byte at a time.
+        let (mut peer, io) = duplex(1);
+        let confirmed = reply == Some(json!("unchanged"));
         let respond = async {
             peer.write_all(&hash).await.unwrap();
             assert!(frame::read_json::<bool>(&mut peer).await.unwrap());
@@ -205,7 +208,11 @@ async fn matching_bytes_without_a_valid_confirmation_do_not_complete_a_download(
             receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
             respond
         );
-        assert!(result.is_err());
+        if confirmed {
+            assert!(matches!(result, Ok(Outcome::Skipped)));
+        } else {
+            assert!(result.is_err());
+        }
         assert_eq!(fs::read(&path).unwrap(), data);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
@@ -229,31 +236,48 @@ async fn comparison_stops_reading_the_source_when_the_peer_is_gone() {
 }
 
 #[tokio::test]
-async fn comparison_rejects_a_truncated_digest_or_a_replaced_destination() {
+async fn comparison_stops_on_cancellation_during_or_after_the_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("destination");
+    let size = 8 * 1024 * 1024;
+    fs::File::create(&path).unwrap().set_len(size).unwrap();
+    for len in [31, 32] {
+        let dest = Destination::inspect(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(256);
+        peer.write_all(&vec![0; len]).await.unwrap();
+        peer.shutdown().await.unwrap();
+        assert!(
+            receive_checked(io, dest, None, size, ATTRIBUTES)
+                .await
+                .is_err()
+        );
+        // Even a complete digest still requires a payload or a match confirmation.
+        assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn comparison_rejects_a_replaced_destination_before_replying() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("destination");
     let data = vec![3; 4097];
     fs::write(&path, &data).unwrap();
-    let hash = Sha256::digest(&data);
-    for len in [31, 32] {
-        let dest = Destination::inspect(path.clone()).await.unwrap();
-        if len == 32 {
-            // Even an identical replacement is no longer the file we inspected.
-            fs::write(dir.path().join("new"), &data).unwrap();
-            fs::rename(dir.path().join("new"), &path).unwrap();
-        }
-        let (mut peer, io) = duplex(256);
-        peer.write_all(hash.split_at(len).0).await.unwrap();
-        peer.shutdown().await.unwrap();
-        assert!(
-            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES)
-                .await
-                .is_err()
-        );
-        assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
-        assert_eq!(fs::read(&path).unwrap(), data);
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
+    let dest = Destination::inspect(path.clone()).await.unwrap();
+    // Even an identical replacement is no longer the file we inspected.
+    fs::write(dir.path().join("new"), &data).unwrap();
+    fs::rename(dir.path().join("new"), &path).unwrap();
+    let (mut peer, io) = duplex(256);
+    peer.write_all(&Sha256::digest(&data)).await.unwrap();
+    let observe = async move { peer.read(&mut [0]).await.unwrap() };
+    let (result, received) = tokio::join!(
+        receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
+        observe,
+    );
+    assert!(matches!(result, Err(TransferError::Rejected(_))));
+    assert_eq!(received, 0);
+    assert_eq!(fs::read(&path).unwrap(), data);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[tokio::test]

@@ -1020,7 +1020,8 @@ it as unsupported before offering or skipping the file.
   the native host requests a content check for files larger than 4 KiB by
   including `Okou-Compare: sha256` in the `101` response. Both sides hash
   their own file. After any download metadata, the sender supplies exactly
-  32 raw SHA-256 bytes. The receiver replies with a framed JSON boolean.
+  32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
+  stream during comparison cancels the scan, even after all 32 bytes arrive.
   On `true`, the sender rechecks the source and sends the framed JSON string
   `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
   A missing or invalid confirmation fails the check without staging data.

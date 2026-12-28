@@ -32,7 +32,23 @@ enum Receipt {
     Failure { failed: Value },
 }
 
-async fn digest(file: &mut tokio::fs::File, mut left: u64) -> io::Result<[u8; 32]> {
+// Once the expected input has arrived, the peer must wait for our digest
+// or verdict. Stop scanning if it cancels the comparison in the meantime.
+async fn scan_while_connected<T>(
+    io: &mut (impl AsyncRead + Unpin),
+    scan: impl Future<Output = Result<T, TransferError>>,
+) -> Result<T, TransferError> {
+    tokio::select! {
+        biased;
+        early = io.read_u8() => {
+            early?;
+            Err(TransferError::Rejected("Premature comparison data".into()))
+        }
+        result = scan => result,
+    }
+}
+
+async fn digest(file: &mut tokio::fs::File, mut left: u64) -> Result<[u8; 32], TransferError> {
     let mut hash = Sha256::new();
     let mut buf = vec![0; left.min(BUFFER as u64) as usize];
     while left != 0 {
@@ -78,11 +94,25 @@ pub(super) async fn receive_checked(
         .as_ref()
         .ok_or(Error::BadRequest("Missing comparison file"))?;
     let mut remote = [0; 32];
-    let (local, _) = tokio::try_join!(destination_digest(&dest.path, old), async {
-        io.read_exact(&mut remote)
-            .await
-            .map_err(TransferError::from)
-    })?;
+    let local = {
+        // Keep the same read_exact future if the scan wins partway through
+        // the remote digest. Restarting it would lose the bytes already read.
+        let read = io.read_exact(&mut remote);
+        let scan = destination_digest(&dest.path, old);
+        tokio::pin!(read, scan);
+        tokio::select! {
+            biased;
+            received = &mut read => {
+                received?;
+                scan_while_connected(&mut io, scan).await?
+            }
+            result = &mut scan => {
+                let hash = result?;
+                read.await?;
+                hash
+            }
+        }
+    };
     if local == Some(remote) {
         verify_version(old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
         frame::write_json(&mut io, &true).await?;
@@ -136,16 +166,7 @@ pub(super) async fn send(
 ) -> Result<Outcome, TransferError> {
     let size = source.meta.len();
     if compare {
-        // The peer must wait for the digest. Notice cancellation during the
-        // scan instead of reading a whole file before the first socket write.
-        let hash = tokio::select! {
-            biased;
-            early = io.read_u8() => {
-                early?;
-                return Err(TransferError::Rejected("Premature comparison reply".into()));
-            }
-            hash = digest(&mut source.file, size) => hash?,
-        };
+        let hash = scan_while_connected(&mut io, digest(&mut source.file, size)).await?;
         verify(path, &source.meta).await?;
         io.write_all(&hash).await?;
         io.flush().await?;
