@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.140.1](https://github.com/okou-ai/okou/compare/ios-v0.140.0...ios-v0.140.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ios:** match ipad hover highlights on chat header menus ([#60424](https://github.com/okou-ai/okou/issues/60424)) ([2834b73](https://github.com/okou-ai/okou/commit/2834b7366e40923651db45816f059df5a2844e24))
+
 ## [0.140.0](https://github.com/okou-ai/okou/compare/ios-v0.139.1...ios-v0.140.0) (2026-12-28)
 
 
