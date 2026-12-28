@@ -694,7 +694,9 @@ class MailBatchDetailFreshnessTest {
             }
         }
     }
+}
 
+class MailBatchRecheckRecoveryTest {
     @Test
     fun missingOrSentRowSupersedesAnOutstandingBatchRecheck() {
         for (replacement in listOf(null, mailDraft().copy(status = MailDraftStatus.SENT))) {
@@ -821,56 +823,55 @@ class MailBatchDetailFreshnessTest {
             assertFalse(row().canSend)
         }
     }
+}
 
-    private fun MailTestScope.review() = model.batchReviews.value.getValue(mailBatchId)
+private fun MailTestScope.review() = model.batchReviews.value.getValue(mailBatchId)
 
-    private fun MailTestScope.row(id: String = firstMailId) =
-        model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
+private fun MailTestScope.row(id: String = firstMailId) =
+    model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
 
-    private suspend fun MailTestScope.visitDetail(
-        detail: MailDraft = mailDraft("Changed"),
-        whileOpen: suspend () -> Unit = {},
-    ): MailReviewDraft {
-        fixture[firstMailId] = detail
-        model.selectBatchDraft(mailBatchId, firstMailId)
-        activateReviewing(firstMailId)
-        assertEquals(detail.toReviewDraft(), row().summary)
-        whileOpen()
-        model.selectBatchDraft(mailBatchId, null)
-        deactivate(firstMailId)
-        return detail.toReviewDraft()
+private suspend fun MailTestScope.visitDetail(
+    detail: MailDraft = mailDraft("Changed"),
+    whileOpen: suspend () -> Unit = {},
+): MailReviewDraft {
+    fixture[firstMailId] = detail
+    model.selectBatchDraft(mailBatchId, firstMailId)
+    activateReviewing(firstMailId)
+    assertEquals(detail.toReviewDraft(), row().summary)
+    whileOpen()
+    model.selectBatchDraft(mailBatchId, null)
+    deactivate(firstMailId)
+    return detail.toReviewDraft()
+}
+
+// A send can roll back after the batch captured its status but before the detail GET.
+private fun withEachNonterminalSummary(
+    test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
+) {
+    for (status in listOf(MailDraftStatus.DRAFT, MailDraftStatus.QUEUED, MailDraftStatus.SENDING)) {
+        withDelayedSummary(status, test = test)
     }
+}
 
-    // A send can roll back after the batch captured its status but before the detail GET.
-    private fun withEachNonterminalSummary(
-        test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
-    ) {
-        for (status in
-            listOf(MailDraftStatus.DRAFT, MailDraftStatus.QUEUED, MailDraftStatus.SENDING)) {
-            withDelayedSummary(status, test = test)
+private fun withDelayedSummary(
+    initialStatus: MailDraftStatus = MailDraftStatus.DRAFT,
+    tail: suspend FlowCollector<MailReviewItem>.() -> Unit = {},
+    test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
+) = mailTest {
+    fixture[firstMailId] = fixture[firstMailId].copy(status = initialStatus)
+    val original = MailReviewItem(firstMailId.uppercase(), fixture[firstMailId].toReviewDraft())
+    val gate = SuspendGate()
+    fixture.reviewStreamHandler = {
+        flow {
+            gate.hold()
+            emit(original)
+            emit(MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()))
+            tail()
         }
     }
-
-    private fun withDelayedSummary(
-        initialStatus: MailDraftStatus = MailDraftStatus.DRAFT,
-        tail: suspend FlowCollector<MailReviewItem>.() -> Unit = {},
-        test: suspend MailTestScope.(CompletableDeferred<Unit>) -> Unit,
-    ) = mailTest {
-        fixture[firstMailId] = fixture[firstMailId].copy(status = initialStatus)
-        val original = MailReviewItem(firstMailId.uppercase(), fixture[firstMailId].toReviewDraft())
-        val gate = SuspendGate()
-        fixture.reviewStreamHandler = {
-            flow {
-                gate.hold()
-                emit(original)
-                emit(MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()))
-                tail()
-            }
-        }
-        completeOnExit(gate.release) {
-            step { model.activateBatch(mailBatchId, reviewing = true) }
-            gate.started.await()
-            test(gate.release)
-        }
+    completeOnExit(gate.release) {
+        step { model.activateBatch(mailBatchId, reviewing = true) }
+        gate.started.await()
+        test(gate.release)
     }
 }
