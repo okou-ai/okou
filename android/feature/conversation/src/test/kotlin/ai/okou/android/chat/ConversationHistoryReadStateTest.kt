@@ -35,14 +35,19 @@ internal class ConversationHistoryReadStateTest {
                 payload = "null",
             )
 
-    private fun newReplyRow(threadId: String) =
-        testHistoryEvent(
-            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-            53,
-            threadId,
-            type = "run.completed",
-            payload = """{"content":"New reply"}""",
-        )
+    private fun TestHistoryService.serveNewReply(): HistoryEvent {
+        val reply =
+            testHistoryEvent(
+                id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                seq = 53,
+                type = "run.completed",
+                payload = """{"content":"New reply"}""",
+            )
+        rowsRead = { _, cursor ->
+            if (cursor.seqId < reply.seqId) historyPage(reply) else emptyHistoryPage(cursor)
+        }
+        return reply
+    }
 
     private suspend fun TestScope.withReadSession(
         service: ConversationHistoryService,
@@ -316,26 +321,29 @@ internal class ConversationHistoryReadStateTest {
     @Test
     fun aNewlyDisplayedCheckpointIsMarkedAfterAnOlderReadRequestCompletes() = runTest {
         val firstReadGate = SuspendGate()
-        val firstConfirmed = CompletableDeferred<Unit>()
+        var acknowledgements = 0
         val service = readService {
             if (markCount == 1) firstReadGate.hold()
         }
         withHistoryModel(
             service,
-            onRead = { firstConfirmed.complete(Unit) },
+            onRead = { acknowledgements++ },
             gates = listOf(firstReadGate.release),
         ) { model ->
             val visit = model.openReadyVisit()
             visit.confirmCurrent(model)
             firstReadGate.started.await()
-            service.rowsRead = { id, _ -> historyPage(newReplyRow(id)) }
+            val reply = service.serveNewReply()
             model.refreshReady()
             assertEquals("New reply", model.state.transcript!!.messages.last().blocks.single().text)
-            visit.confirmCurrent(model)
-            assertEquals(1, service.markCount)
-            firstReadGate.release.complete(Unit)
-            runStep { firstConfirmed.await() }
-            assertEquals(2, service.markCount)
+            runStep { visit.confirmCurrent(model) }
+            assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
+            assertEquals(0, acknowledgements)
+
+            runStep { firstReadGate.release.complete(Unit) }
+            assertEquals(listOf(HISTORY_LAST_EVENT, reply.id), service.readBoundaries)
+            assertEquals(2, acknowledgements)
+            assertEquals(HistoryReadState.Confirmed, visit.readState.value)
         }
     }
 
@@ -357,10 +365,7 @@ internal class ConversationHistoryReadStateTest {
             val stopped = checkNotNull(visit.pendingAutomaticRead)
             visit.stopAutomaticRead()
 
-            val reply = newReplyRow(CHAT_PERSONAL)
-            service.rowsRead = { _, cursor ->
-                if (cursor.seqId < reply.seqId) historyPage(reply) else emptyHistoryPage(cursor)
-            }
+            val reply = service.serveNewReply()
             val refreshed = model.refreshReady()
             assertEquals(reply.id, refreshed.confirmation?.readBoundary?.eventId)
             runStep { visit.confirmCurrent(model) }
@@ -392,9 +397,7 @@ internal class ConversationHistoryReadStateTest {
         withHistoryModel(service, onFailure = { failures += it }) { model ->
             val visit = model.openReadyVisit()
             val previous = checkNotNull(model.state.confirmation)
-            service.rowsRead = { id, cursor ->
-                if (cursor.seqId < 53) historyPage(newReplyRow(id)) else emptyHistoryPage(cursor)
-            }
+            service.serveNewReply()
             model.refreshReady()
             runStep { visit.confirmDisplayed(previous) }
             assertEquals(0, service.markCount)

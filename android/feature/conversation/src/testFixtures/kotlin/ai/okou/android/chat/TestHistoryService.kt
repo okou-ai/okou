@@ -31,9 +31,10 @@ class TestHistoryService(
     },
 ) : ConversationHistoryService {
     val requested = mutableListOf<HistoryCursor>()
+    val readBoundaries = mutableListOf<String?>()
     var threadStatus: Int? = null
-    var markCount = 0
-        private set
+    val markCount
+        get() = readBoundaries.size
 
     var beforeMarkRead: suspend TestHistoryService.() -> Unit = {}
 
@@ -57,7 +58,7 @@ class TestHistoryService(
     }
 
     override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
-        markCount++
+        readBoundaries += throughEventId
         beforeMarkRead()
         return ReadState(CHAT_DATE)
     }
