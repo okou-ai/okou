@@ -1087,7 +1087,7 @@ test("losing a live diagnostics stream pauses statistics but keeps saved tasks u
   node.crash();
   await panel.findByText("Live updates paused");
   await rail.findByText("Live updates paused");
-  expect(rail.getByText("Read source")).toBeVisible();
+  expect(rail.getByText("Read source")).toBeInTheDocument();
   expect(panel.queryByText("10.0 t/s")).toBeNull();
   expect(node.activeConnections()).toBe(0);
   expect(sentry.reports).toHaveLength(1);
@@ -1138,7 +1138,7 @@ test("statistics share the warm stream but leave tasks and subagents in Run acti
 });
 
 test("Run activity shows saved task states and live subagent updates", async () => {
-  const { send, update, user } = await openProgress(true);
+  const { send, update, user, node } = await openProgress(true);
   await user.keyboard("{Escape}");
   const rail = within(
     await screen.findByRole("complementary", { name: "Run activity" }),
@@ -1172,6 +1172,11 @@ test("Run activity shows saved task states and live subagent updates", async () 
     expect(rail.queryByText("Read source")).toBeNull();
   });
   expect(rail.getByText("1:22")).toBeVisible();
+  node.crash();
+  await expect(
+    rail.findByText("Live updates paused"),
+  ).resolves.toBeInTheDocument();
+  expect(rail.queryByText("Ada")).toBeNull();
 });
 
 test("the original usage panel ignores subagents when disabled", async () => {

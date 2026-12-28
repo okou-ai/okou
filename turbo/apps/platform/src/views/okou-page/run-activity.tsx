@@ -70,7 +70,13 @@ function ActivityPanel({ run }: { readonly run: Activity }) {
   const devices = useLastResolved(run.devices$) ?? [];
   const connectors = useLastResolved(run.connectors$) ?? [];
   const paused = useGet(run.paused$);
-  if (!(tasks.length || agents.length || devices.length || connectors.length)) {
+  if (!(
+    paused ||
+    tasks.length ||
+    agents.length ||
+    devices.length ||
+    connectors.length
+  )) {
     return null;
   }
   return (
