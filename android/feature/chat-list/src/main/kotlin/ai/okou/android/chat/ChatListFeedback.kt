@@ -68,8 +68,9 @@ fun ProjectRenameDialogHost(
     chats: ChatListModel,
     list: ChatListUiState,
     editor: ProjectRename,
-    dismiss: () -> Unit,
+    names: WorkspaceNamePresentation,
 ) {
+    val dismiss = { names.dismiss(editor) }
     val id = editor.target.id
     val project = list.projects.firstOrNull { it.id == id }
     if (project == null) {
@@ -95,7 +96,7 @@ fun ProjectRenameDialogHost(
         status = status,
         dismiss = close,
         saved = dismiss,
-        save = { chats.renameProject(id, it) },
+        save = { names.submitRename(editor.editor, it, chats) },
     )
 }
 

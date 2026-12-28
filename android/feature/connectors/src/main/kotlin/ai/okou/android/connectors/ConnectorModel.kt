@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.RenameForm
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
@@ -1003,10 +1004,11 @@ class ConnectorModel(
         return true
     }
 
-    fun submitRename(editor: ConnectorRenameEditor, name: String) {
-        if (renameEditor !== editor) return
+    internal fun submitRename(editor: ConnectorRenameEditor, form: RenameForm) {
+        if (renameEditor !== editor || mutableState.value.target != editor.target.target) return
+        val name = editor.draft.nameToSave(form) ?: return
         if (rename(editor.accountId, name, compareDisplayNameOnly = editor.postConnect)) {
-            editor.submitted = name.trimJsWhitespace()
+            editor.submitted = name
         }
     }
 

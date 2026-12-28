@@ -74,6 +74,7 @@ class RenameDraftTest : CoreUiContentFixture() {
         }
 
         // Returning to the latest confirmed name while composing still blocks adoption.
+        val rendered = compose.runOnIdle { draft.form("Latest", true, null) }
         compose.runOnIdle {
             val active = checkNotNull(connection.get())
             assertTrue(active.setSelection(0, draft.input.text.length))
@@ -82,6 +83,12 @@ class RenameDraftTest : CoreUiContentFixture() {
         compose.runOnIdle {
             assertEquals("Latest", draft.input.text.toString())
             assertNotNull(draft.input.composition)
+            assertTrue(rendered.canSave)
+            val composition = draft.input.composition
+            val selection = draft.input.selection
+            assertNull(draft.nameToSave(rendered))
+            assertEquals(composition, draft.input.composition)
+            assertEquals(selection, draft.input.selection)
             assertFalse(draft.canAdopt())
             assertFalse(draft.form("Latest", enabled = true, maxLength = null).canSave)
             assertFalse(draft.receive("Server"))

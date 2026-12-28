@@ -38,6 +38,10 @@ class RenameDraft(
     val normalizedName: String
         get() = normalize(input.text.toString())
 
+    // Save and IME Done can run after an edit but before the next composition.
+    fun nameToSave(form: RenameForm): String? =
+        form.name.takeIf { form.canSave && it == normalizedName }
+
     fun canAdopt(readOnly: Boolean = false): Boolean =
         !readOnly && canAdoptConfirmedForm(input.text.toString() != confirmed, input)
 

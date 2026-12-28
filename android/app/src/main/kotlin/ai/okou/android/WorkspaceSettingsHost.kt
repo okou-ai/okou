@@ -481,17 +481,14 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        ProjectRenameDialogHost(chats, models.listState.value, editor) {
-                            names.dismiss(editor)
-                        }
+                        ProjectRenameDialogHost(chats, models.listState.value, editor, names)
                     is ChatManagement -> {
                         val target = editor.target
                         ChatManagementPanel(
                             management = editor,
                             list = models.listState.value,
-                            dismiss = { names.dismiss(editor) },
+                            names = names,
                             perform = { actions.rowAction(target.id, it, target.fromConversation) },
-                            rename = { chats.renameThread(target.id, it, target.fromConversation) },
                             setStatus = {
                                 chats.setChatStatus(target.id, it, target.fromConversation)
                             },
