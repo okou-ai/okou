@@ -120,6 +120,45 @@ async fn relayed_trees() -> TestResult {
 }
 
 #[tokio::test]
+async fn upload_rejects_a_redirected_root_before_the_first_offer() -> TestResult {
+    async fn check(session: &IrohSession, home: &Path) -> TestResult {
+        use okou_node::node::frame::{read_json, write_json};
+
+        fs::create_dir(home.join("first"))?;
+        fs::create_dir(home.join("second"))?;
+        symlink("first", home.join("current"))?;
+        let request = hyper::Request::post("/v1/fs/tree")
+            .header("Host", "node")
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "okou-tree/1")
+            .body(http_body_util::Full::new(bytes::Bytes::from_static(
+                br#"{"direction":"upload","path":"~/current/root"}"#,
+            )))?;
+        let response = session.request(SCOPE_FS, request).await?;
+        assert_eq!(response.status(), 101);
+        let mut io = hyper_util::rt::TokioIo::new(hyper::upgrade::on(response).await?);
+        symlink("second", home.join("next"))?;
+        fs::rename(home.join("next"), home.join("current"))?;
+        let entries = json!([
+            {"type":"directory","name":"","directory":{"stamp":{"size":0,"mtime":1,"mtimeNs":0},"mode":493}},
+            {"type":"leave"}
+        ]);
+        write_json(&mut io, &entries).await?;
+        let reply: Value = read_json(&mut io).await?;
+        assert!(
+            reply["failed"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("directory_changed")),
+            "{reply}"
+        );
+        assert!(!home.join("first/root").exists());
+        assert!(!home.join("second/root").exists());
+        Ok(())
+    }
+    with_file_grant(Vec::new(), check).await
+}
+
+#[tokio::test]
 async fn root_link_supports_a_symlinked_destination_parent() -> TestResult {
     async fn check(session: &IrohSession, home: &Path) -> TestResult {
         fs::create_dir(home.join("dir"))?;

@@ -113,6 +113,36 @@ fn root(path: &Path) -> files::Result<PathBuf> {
     Ok(std::path::absolute(path)?)
 }
 
+use receive::Target;
+
+enum Endpoint {
+    Send(PathBuf),
+    Receive(Target),
+}
+
+impl Endpoint {
+    // The first offer can arrive long after negotiation. Bind the receiver
+    // to its original parent and destination before waiting for the peer.
+    async fn local(direction: Direction, path: &Path) -> files::Result<Self> {
+        let path = root(path)?;
+        match direction {
+            Direction::Upload => Ok(Self::Send(path)),
+            Direction::Download => Ok(Self::Receive(Target::pin(path).await?)),
+        }
+    }
+
+    async fn transfer(
+        self,
+        io: http::UpgradedIo,
+        caches: Option<&Caches>,
+    ) -> Result<Stats, TransferError> {
+        match self {
+            Self::Send(path) => send::tree(io, path).await,
+            Self::Receive(root) => receive::tree(io, root, caches).await,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Caches {
     index: std::sync::Arc<crate::node::fs_search::WorkspaceFileIndex>,
@@ -146,7 +176,7 @@ impl Drop for Activity {
     }
 }
 
-pub(super) fn accept(
+pub(super) async fn accept(
     host: Native<'_>,
     bytes: &[u8],
     upgrade: UpgradeSlot,
@@ -175,12 +205,12 @@ pub(super) fn accept(
             pages: host.ctx.directory_pages.clone(),
         }),
     };
+    let endpoint = match direction {
+        Direction::Upload => Endpoint::Receive(Target::pin(path).await?),
+        Direction::Download => Endpoint::Send(path),
+    };
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = if upload {
-            receive::tree(io, path, activity.caches.as_ref()).await
-        } else {
-            send::tree(io, path).await
-        };
+        let result = endpoint.transfer(io, activity.caches.as_ref()).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -210,8 +240,7 @@ fn request(
 
 async fn run(
     response: hyper::Response<hyper::body::Incoming>,
-    direction: Direction,
-    local: PathBuf,
+    local: Endpoint,
 ) -> Result<Stats, TransferError> {
     let status = response.status();
     if status != StatusCode::SWITCHING_PROTOCOLS || !http::has_upgrade(response.headers(), PROTOCOL)
@@ -231,10 +260,7 @@ async fn run(
             .await
             .map_err(io::Error::other)?,
     );
-    match direction {
-        Direction::Upload => send::tree(io, local).await,
-        Direction::Download => receive::tree(io, local, None).await,
-    }
+    local.transfer(io, None).await
 }
 
 impl IrohSession {
@@ -245,11 +271,11 @@ impl IrohSession {
         local: &Path,
         remote: &str,
     ) -> Result<Stats, TransferError> {
-        let local = root(local)?;
+        let local = Endpoint::local(direction, local).await?;
         let response = self
             .request(SCOPE_FS, request(direction, remote)?)
             .await
             .map_err(TransferError::Rejected)?;
-        run(response, direction, local).await
+        run(response, local).await
     }
 }

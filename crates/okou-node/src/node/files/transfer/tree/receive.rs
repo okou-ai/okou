@@ -41,8 +41,47 @@ impl Directory {
     }
 }
 
+// Keep an existing directory open. Its inode can be reused as soon as
+// the last reference is dropped, even during the wait for the first offer.
+pub(super) struct Target {
+    entry: Destination,
+    directory: Option<fs::File>,
+}
+
+fn open_directory(entry: &Destination) -> files::Result<fs::File> {
+    let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
+    Ok(openat(
+        &entry.directory,
+        leaf,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )?
+    .into())
+}
+
+impl Target {
+    pub(super) async fn pin(path: PathBuf) -> files::Result<Self> {
+        tokio::task::spawn_blocking(move || {
+            let parent = native::pin_destination(&path)?;
+            Self::inspect(path, parent)
+        })
+        .await
+        .map_err(io::Error::from)?
+    }
+
+    fn inspect(path: PathBuf, parent: fs::File) -> files::Result<Self> {
+        let entry = Destination::inspect_in(path, parent)?;
+        let directory = if entry.existing.as_ref().is_some_and(fs::Metadata::is_dir) {
+            Some(open_directory(&entry)?)
+        } else {
+            None
+        };
+        Ok(Self { entry, directory })
+    }
+}
+
 struct Tree {
-    root: Option<PathBuf>,
+    root: Option<Target>,
     stack: Vec<Directory>,
     names_size: usize,
 }
@@ -78,13 +117,13 @@ struct Pending {
 }
 
 impl Tree {
-    fn target(&mut self, name: String) -> files::Result<(PathBuf, fs::File)> {
-        if let Some(path) = self.root.take() {
+    fn target(&mut self, name: String) -> files::Result<Target> {
+        if let Some(root) = self.root.take() {
             if !name.is_empty() {
                 return Err(Error::BadRequest("Expected the transfer root"));
             }
-            let parent = native::pin_destination(&path)?;
-            return Ok((path, parent));
+            native::check_parent(&root.entry.path, &root.entry.directory)?;
+            return Ok(root);
         }
         let dir = self
             .stack
@@ -111,7 +150,7 @@ impl Tree {
         if !dir.names.insert(name) {
             return Err(Error::Conflict(Conflict::AmbiguousName));
         }
-        Ok((path, dir.handle.try_clone()?))
+        Target::inspect(path, dir.handle.try_clone()?)
     }
 
     fn prepare(
@@ -137,24 +176,22 @@ impl Tree {
                     if self.stack.len() >= MAX_DEPTH {
                         return Err(Error::BadRequest("Directory tree exceeds depth limit"));
                     }
-                    let (path, parent) = self.target(name)?;
-                    let leaf = path.file_name().ok_or(Error::PermissionDenied)?;
-                    native::check_active(cancelled)?;
-                    let created = match mkdirat(&parent, leaf, attrs.mode | Mode::RWXU) {
-                        Ok(()) => true,
-                        Err(rustix::io::Errno::EXIST) => false,
-                        Err(e) => return Err(e.into()),
+                    let Target { entry, directory } = self.target(name)?;
+                    let created = entry.existing.is_none();
+                    let handle = if let Some(handle) = directory {
+                        handle
+                    } else {
+                        if !created {
+                            return Err(Error::NotDirectory);
+                        }
+                        let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
+                        native::check_active(cancelled)?;
+                        mkdirat(&entry.directory, leaf, attrs.mode | Mode::RWXU)?;
+                        open_directory(&entry)?
                     };
-                    let handle = openat(
-                        &parent,
-                        leaf,
-                        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
-                        Mode::empty(),
-                    )?
-                    .into();
-                    check_location(&path, &handle)?;
+                    check_location(&entry.path, &handle)?;
                     self.stack.push(Directory {
-                        path,
+                        path: entry.path,
                         handle,
                         attrs,
                         created,
@@ -172,19 +209,18 @@ impl Tree {
                     pending.finished.push(dir);
                 }
                 Entry::Link { name, target } => {
-                    let (path, parent) = self.target(name)?;
+                    let dest = self.target(name)?.entry;
                     pending.links.push(Link {
-                        path,
-                        parent,
+                        path: dest.path,
+                        parent: dest.directory,
                         target,
                     });
                 }
                 Entry::File { name, file } => {
                     file.attributes()?;
-                    let (path, directory) = self.target(name)?;
                     pending
                         .files
-                        .push((Destination::inspect_in(path, directory)?, file));
+                        .push((self.target(name)?.entry.regular_file()?, file));
                 }
             }
         }
@@ -335,11 +371,11 @@ async fn receive_batch(
 
 async fn receive(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    path: PathBuf,
+    root: Target,
     caches: Option<&super::Caches>,
 ) -> Result<Stats, TransferError> {
     let mut tree = Tree {
-        root: Some(path),
+        root: Some(root),
         stack: Vec::new(),
         names_size: 0,
     };
@@ -366,10 +402,10 @@ async fn receive(
 
 pub(super) async fn tree(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
-    path: PathBuf,
+    root: Target,
     caches: Option<&super::Caches>,
 ) -> Result<Stats, TransferError> {
-    let result = receive(&mut io, path, caches).await;
+    let result = receive(&mut io, root, caches).await;
     if let Err(error) = &result {
         if let Some(caches) = caches.cloned() {
             tokio::task::spawn_blocking(move || caches.invalidate())

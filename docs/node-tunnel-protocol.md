@@ -1064,18 +1064,22 @@ direction. Require the feature and a matching 101 response. The same size,
 label, condition and path rules as single-file transfer apply. Each endpoint
 uses an exact path without a trailing slash. The parent must already exist.
 A directory merges its contents into that path and keeps unrelated children.
+Pin the destination parent and record the current root before requesting a
+download or accepting an upload. The first offer must not redirect the copy
+to a different parent, merge into a replaced directory or overwrite an edit
+made during negotiation. Inspect child destinations as their batches arrive.
 
 After upgrade the source sends depth-first arrays of up to 64 entries in
 the same 64 KiB length-prefixed JSON format. The total offered file size
 per batch is at most 8 MiB except for a single larger file. Each entry has
 a `type` and the following fields.
 
-| Type | Fields |
-| --- | --- |
+| Type        | Fields                                                  |
+| ----------- | ------------------------------------------------------- |
 | `directory` | `name`, `directory` with the single-file stamp and mode |
-| `file` | `name`, `file` with the single-file stamp and mode |
-| `link` | `name`, literal UTF-8 `target` |
-| `leave` | Ends the current directory |
+| `file`      | `name`, `file` with the single-file stamp and mode      |
+| `link`      | `name`, literal UTF-8 `target`                          |
+| `leave`     | Ends the current directory                              |
 
 Use the empty name for the root only. Other names are single UTF-8
 components. Reject dot segments, reserved staging names, duplicates,

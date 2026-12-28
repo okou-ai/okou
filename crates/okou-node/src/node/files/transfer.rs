@@ -224,7 +224,9 @@ pub(in crate::node) async fn handle(
         Err(error) => return http::body_error_response(error),
     };
     if tree {
-        return tree::accept(host, &bytes, upgrade, on_upgrade).unwrap_or_else(Error::response);
+        return tree::accept(host, &bytes, upgrade, on_upgrade)
+            .await
+            .unwrap_or_else(Error::response);
     }
     let Ok(open) = serde_json::from_slice(&bytes) else {
         return Error::BadRequest("Invalid transfer request").response();

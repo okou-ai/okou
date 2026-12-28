@@ -1,5 +1,5 @@
 //! The CLI daemon owns the Control grant. Only this process sees the local path.
-use super::{Direction, PROTOCOL, Stats, TransferError, request, root, run};
+use super::{Direction, Endpoint, PROTOCOL, Stats, TransferError, request, run};
 use crate::node::frame::MAX_HEADER_BYTES;
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
@@ -27,7 +27,7 @@ pub async fn via_daemon(
     remote: &str,
     reason: &str,
 ) -> Result<Stats, TransferError> {
-    let local = root(local)?;
+    let local = Endpoint::local(direction, local).await?;
     let mut request = request(direction, remote)?;
     let mut io = UnixStream::connect(socket).await?;
     let hello = serde_json::json!({"type":"tree","protocol":PROTOCOL});
@@ -73,5 +73,5 @@ pub async fn via_daemon(
         .send_request(request)
         .await
         .map_err(io::Error::other)?;
-    run(response, direction, local).await
+    run(response, local).await
 }
