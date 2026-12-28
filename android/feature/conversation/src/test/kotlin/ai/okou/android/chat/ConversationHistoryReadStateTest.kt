@@ -354,9 +354,11 @@ internal class ConversationHistoryReadStateTest {
     fun explicitUnreadWaitsForAcknowledgementAndStopsTheVisibleVisitOnly() = runTest {
         val requestGate = SuspendGate()
         val explicitWrite = CompletableDeferred<Unit>()
+        var acknowledgements = 0
         val service = readService { requestGate.hold() }
         withHistoryModel(
             service,
+            onRead = { acknowledgements++ },
             precedingReadWrite = { if (requestGate.started.isCompleted) explicitWrite else null },
             gates = listOf(requestGate.release, explicitWrite),
         ) { model ->
@@ -365,7 +367,6 @@ internal class ConversationHistoryReadStateTest {
             requestGate.started.await()
             val stopped = checkNotNull(visit.pendingAutomaticRead)
             visit.stopAutomaticRead()
-            assertFalse(stopped.isCompleted)
 
             val nextId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
             service.rowsRead = { id, cursor ->
@@ -373,18 +374,20 @@ internal class ConversationHistoryReadStateTest {
                 else historyPage(testHistoryEvent(nextId, 53, id))
             }
             model.refreshReady()
-            visit.confirmCurrent(model)
+            runStep { visit.confirmCurrent(model) }
+            assertFalse(stopped.isCompleted)
+            assertEquals(0, acknowledgements)
             requestGate.release.complete(Unit)
             runStep { stopped.join() }
-            assertEquals(1, service.markCount)
+            assertEachCount(1, service.markCount, acknowledgements)
 
             model.endVisit(visit)
             val next = model.beginCurrentVisit()
             model.awaitPhase(HistoryPhase.Ready)
             runStep { next.confirmCurrent(model) }
-            assertEquals(1, service.markCount)
+            assertEachCount(1, service.markCount, acknowledgements)
             runStep { explicitWrite.complete(Unit) }
-            assertEquals(2, service.markCount)
+            assertEachCount(2, service.markCount, acknowledgements)
         }
     }
 
