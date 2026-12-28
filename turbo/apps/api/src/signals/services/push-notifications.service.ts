@@ -29,6 +29,7 @@ import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
 import {
+  nullableDriverValueDecoder,
   pgBooleanDecoder,
   pgIntegerDecoder,
 } from "../../lib/db-structured-result";
@@ -76,7 +77,7 @@ interface PushDelivery extends PushThread {
 function iosRunPayload(
   args: PushDelivery,
   notificationId: string,
-  unreadCount?: number,
+  unreadCount: number | null,
 ): string {
   return JSON.stringify({
     aps: {
@@ -87,7 +88,7 @@ function iosRunPayload(
         body: args.notification.body.slice(0, 512),
       },
       sound: "default",
-      ...(unreadCount === undefined ? {} : { badge: unreadCount }),
+      ...(unreadCount === null ? {} : { badge: unreadCount }),
       "content-available": 1,
       "mutable-content": 1,
     },
@@ -279,19 +280,22 @@ const sendWebPushTargets$ = command(
   },
 );
 
-function iosUnreadBadge(
-  subscription: typeof iosPushRegistrations.$inferSelect,
-) {
-  const cutoff =
-    subscription.badgeClearedRevision === subscription.revision
-      ? subscription.badgeClearedAt
-      : null;
+function iosUnreadBadge(userId: string) {
+  const {
+    badgeClearedRevision,
+    badgeClearedAt,
+    notificationStateRevision,
+    revision,
+  } = iosPushRegistrations;
+  const cutoff = sql`CASE WHEN ${badgeClearedRevision} = ${revision} THEN ${badgeClearedAt} END`;
   const unread = new QueryBuilder()
     .select({ badge: iosBadgeCount(cutoff) })
     .from(chatThreads)
     .leftJoin(projects, threadProjectJoin())
-    .where(unreadIosNotificationThreadCondition(subscription.userId));
-  return sql`(${unread})::int`.mapWith(pgIntegerDecoder);
+    .where(unreadIosNotificationThreadCondition(userId));
+  return sql`CASE WHEN ${notificationStateRevision} = ${revision} THEN (${unread}) END`.mapWith(
+    nullableDriverValueDecoder(pgIntegerDecoder),
+  );
 }
 
 const buildRunPush$ = command(
@@ -517,16 +521,10 @@ const resolveNativePushPayload$ = command(
     // Badge-only updates span all threads and must still clear a muted chat.
     const eligible = run && threadAllowsPush(run);
     if (platform === "iOS") {
-      const supportsBadge =
-        subscription.notificationStateRevision === subscription.revision;
-      // A read can change the count without changing the registration. Take
-      // both from the same snapshot after all provider and identity checks.
+      // Reads and badge clears change the count without revoking the alert.
+      // Read the device's current cutoff and unread threads together.
       const [current] = await get(db$)
-        .select({
-          ...(supportsBadge ? { badge: iosUnreadBadge(subscription) } : {}),
-          badgeClearedAt: iosPushRegistrations.badgeClearedAt,
-          badgeClearedRevision: iosPushRegistrations.badgeClearedRevision,
-        })
+        .select({ badge: iosUnreadBadge(subscription.userId) })
         .from(iosPushRegistrations)
         .where(
           and(
@@ -540,12 +538,7 @@ const resolveNativePushPayload$ = command(
           ),
         );
       signal.throwIfAborted();
-      if (
-        !current ||
-        current.badgeClearedRevision !== subscription.badgeClearedRevision ||
-        current.badgeClearedAt?.getTime() !==
-          subscription.badgeClearedAt?.getTime()
-      ) {
+      if (!current) {
         return undefined;
       }
       return run

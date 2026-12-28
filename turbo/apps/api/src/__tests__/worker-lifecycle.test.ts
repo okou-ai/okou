@@ -15,6 +15,7 @@ import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-b
 import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
   createApnsProvider,
+  reconcileIosNotifications,
   registerIosPush,
 } from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
@@ -717,6 +718,27 @@ test("a delayed badge-only update respects a later read without sending an alert
       return payload;
     }),
   ).toStrictEqual([{ aps: { badge: 0 } }, { aps: { badge: 0 } }]);
+});
+
+test("clearing the iOS badge during the summary preserves the alert with a zero badge", async () => {
+  const started = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  const { actor, host, trace, apns } = await completeReportForPush(() => {
+    started.resolve();
+    return resume.promise;
+  });
+  const device = await registerIosPush(context, actor);
+  const delivery = host.tail([trace]);
+  await started.promise;
+  const cleared = await reconcileIosNotifications(context, actor, device, {
+    badgeClearSequence: 1,
+  });
+  resume.resolve();
+  await delivery;
+  expect(cleared.body).toMatchObject({ unreadCount: 1, badgeCount: 0 });
+  expect(apns.requests).toMatchObject([
+    { payload: { aps: { alert: expect.any(Object), badge: 0 } } },
+  ]);
 });
 
 test("completion skips a device unregistered during notification summary generation", async () => {

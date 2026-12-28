@@ -1,7 +1,28 @@
-import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  gte,
+  isNull,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { projectAllowsUnread, unreadWindowStart } from "./chat-thread-unread";
+
+// Both read and badge cursors are acknowledged at millisecond precision.
+function afterCursor(cursor: SQLWrapper) {
+  return or(
+    isNull(cursor),
+    gte(
+      chatThreads.lastTerminalAt,
+      sql`date_trunc('milliseconds', ${cursor}) + interval '1 millisecond'`,
+    ),
+  );
+}
 
 /** Count every eligible thread in the indicator window across all workspaces. */
 export function unreadIosNotificationThreadCondition(userId: string) {
@@ -12,26 +33,16 @@ export function unreadIosNotificationThreadCondition(userId: string) {
     eq(chatThreads.archived, false),
     gte(chatThreads.lastTerminalAt, unreadWindowStart()),
     projectAllowsUnread(),
-    // Read cursors are published through JavaScript Dates, at millisecond precision.
-    or(
-      isNull(chatThreads.lastReadAt),
-      gte(
-        chatThreads.lastTerminalAt,
-        sql`date_trunc('milliseconds', ${chatThreads.lastReadAt}) + interval '1 millisecond'`,
-      ),
-    ),
+    afterCursor(chatThreads.lastReadAt),
   );
 }
 
 /** Apply only the device-specific cutoff to the shared unread rows. */
-export function iosBadgeCount(badgeClearedAt: Date | null) {
-  if (badgeClearedAt === null) {
-    return count();
-  }
-  const afterClear = gte(
-    chatThreads.lastTerminalAt,
-    new Date(badgeClearedAt.getTime() + 1),
-  );
+export function iosBadgeCount(badgeClearedAt: Date | SQL) {
+  const afterClear =
+    badgeClearedAt instanceof Date
+      ? gte(chatThreads.lastTerminalAt, new Date(badgeClearedAt.getTime() + 1))
+      : afterCursor(badgeClearedAt);
   return sql`${count()} filter (where ${afterClear})::int`.mapWith(
     pgIntegerDecoder,
   );
