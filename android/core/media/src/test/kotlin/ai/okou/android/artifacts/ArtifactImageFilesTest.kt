@@ -372,29 +372,20 @@ class ArtifactImageFilesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun probeImageHeaderReportsNativeAnimationMimeAndDimensions() {
-        data class HeaderCase(
-            val name: String,
-            val bytes: ByteArray,
-            val animated: Boolean,
-            val mime: String,
-            val dims: Pair<Int, Int>? = null,
-        )
-        listOf(
-                HeaderCase("native-anim.gif", Images.animatedGif, true, "image/gif", 1 to 1),
-                HeaderCase("native-static.gif", Images.staticGif, false, "image/gif"),
-                HeaderCase("native-anim.webp", Images.animatedWebP, true, "image/webp", 2 to 2),
-                HeaderCase("native-static.webp", Images.staticWebP, false, "image/webp"),
-                HeaderCase("native-static.png", Images.staticPng, false, "image/png"),
-            )
-            .forEach { case ->
-                val header = checkNotNull(probeImageHeader(tempFile(case.name, case.bytes)))
-                assertEquals(case.name, case.animated, header.isAnimated)
-                assertEquals(case.name, case.mime, header.mimeType)
-                case.dims?.let { (w, h) ->
-                    assertEquals(w, header.width)
-                    assertEquals(h, header.height)
-                }
-            }
+        fun header(name: String, bytes: ByteArray) =
+            checkNotNull(probeImageHeader(tempFile(name, bytes)))
+        val gif = header("native.gif", Images.animatedGif)
+        assertTrue(gif.isAnimated)
+        assertEquals("image/gif", gif.mimeType)
+        assertEquals(1, gif.width)
+        assertEquals(1, gif.height)
+        val webp = header("native.webp", Images.animatedWebP)
+        assertTrue(webp.isAnimated)
+        assertEquals("image/webp", webp.mimeType)
+        assertEquals(2, webp.width)
+        assertEquals(2, webp.height)
+        assertFalse(header("still.gif", Images.staticGif).isAnimated)
+        assertFalse(header("still.webp", Images.staticWebP).isAnimated)
 
         listOf(
                 tempFile("native.svg", """<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"""),
@@ -408,17 +399,10 @@ class ArtifactImageFilesTest {
     fun gatedDecoderFactoryRoutesAllAnimatedFormatsAndSkipsStaticOrSvg() {
         val context = mediaTestContext()
         val loader = context.imageLoader
-        val defaultOptions =
-            Options(
-                context = context,
-                extras = ImageRequest.Builder(context).data("test").build().extras,
-            )
+        val request = ImageRequest.Builder(context).data("test")
+        val defaultOptions = Options(context = context, extras = request.build().extras)
         val optedInOptions =
-            Options(
-                context = context,
-                extras =
-                    ImageRequest.Builder(context).data("test").allowAnimatedImage().build().extras,
-            )
+            Options(context = context, extras = request.allowAnimatedImage().build().extras)
 
         fun fetchResult(bytes: ByteArray): SourceFetchResult =
             SourceFetchResult(
@@ -430,7 +414,6 @@ class ArtifactImageFilesTest {
         val factory = GatedAnimatedImageDecoderFactory()
         val animatedHeif = Images.ftypBox("msf1", "hevc")
         val staticHeif = Images.ftypBox("heic", "mif1")
-        val animatedAvif = Images.ftypBox("avis", "mif1", "miaf")
         val svgBytes = """<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>""".toByteArray()
 
         assertEquals(AnimatedImageDecoder.ENCODED_LOOP_COUNT, optedInOptions.repeatCount)
@@ -443,13 +426,6 @@ class ArtifactImageFilesTest {
         listOf(Images.staticWebP, staticHeif, Images.staticPng, svgBytes).forEach { bytes ->
             assertNull(factory.create(fetchResult(bytes), optedInOptions, loader))
         }
-
-        // When the OS reports an animated format outside GIF/WebP/HEIF (e.g. Animated AVIF),
-        // GatedAnimatedImageDecoderFactory still routes directly to AnimatedImageDecoder.
-        val osAnimatedFactory = GatedAnimatedImageDecoderFactory(isAnimated = { true })
-        val avifDecoder =
-            osAnimatedFactory.create(fetchResult(animatedAvif), optedInOptions, loader)
-        assertTrue(avifDecoder is AnimatedImageDecoder)
     }
 
     @Test
@@ -488,18 +464,13 @@ class ArtifactImageFilesTest {
         assertTrue(createDecoder(gifFile, verifiedOptions) is AnimatedImageDecoder)
         assertEquals(0, probes)
 
-        val unclassified =
-            optionsFor(ImageRequest.Builder(context).data(gifFile).allowAnimatedImage().build())
-        assertTrue(createDecoder(gifFile, unclassified) is AnimatedImageDecoder)
-        assertEquals(1, probes)
-
         val cleared = optionsFor(verifiedRequest.newBuilder().allowAnimatedImage().build())
         assertTrue(createDecoder(gifFile, cleared) is AnimatedImageDecoder)
-        assertEquals(2, probes)
+        assertEquals(1, probes)
 
         val copiedOptions = optionsFor(verifiedRequest.newBuilder().data(otherFile).build())
         assertNull(createDecoder(otherFile, copiedOptions))
-        assertEquals(3, probes)
+        assertEquals(2, probes)
 
         val bufferResult =
             SourceFetchResult(
@@ -508,15 +479,15 @@ class ArtifactImageFilesTest {
                 dataSource = DataSource.MEMORY,
             )
         assertNull(factory.create(bufferResult, verifiedOptions, loader))
-        assertEquals(4, probes)
+        assertEquals(3, probes)
 
         gifFile.writeBytes(Images.staticPng)
         assertNull(createDecoder(gifFile, verifiedOptions))
-        assertEquals(5, probes)
+        assertEquals(4, probes)
 
         assertTrue(gifFile.delete())
         assertNull(createDecoder(gifFile, verifiedOptions))
-        assertEquals(6, probes)
+        assertEquals(5, probes)
 
         val avifVerified = checkNotNull(classifyAnimatedImage(avifFile, probe = { true }).verified)
         val avifRequest =

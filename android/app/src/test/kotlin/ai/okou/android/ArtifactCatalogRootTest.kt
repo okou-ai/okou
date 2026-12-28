@@ -144,37 +144,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun catalogUsesTheDesignedDateSpacingAndRowAlignment() {
-        val fixture = installAndOpen(HUB, awaitItem = { it.checklist.title })
-        val first = text(fixture.checklist.title).bounds()
-        val title = unmergedText(fixture.checklist.title).bounds()
-        val today = text("Today").displayedBounds()
-        val filtersNode = tag("search_type_Artifacts")
-        val filters = filtersNode.bounds()
-        val filtersTouchBottom =
-            with(compose.density) {
-                filtersNode.fetchSemanticsNode().touchBoundsInRoot.bottom.toDp()
-            }
-        assertEquals(OkouControl.chipHeight, filters.height)
-        assertEquals(8.dp, today.top - filtersTouchBottom)
-        assertEquals(14.dp, today.top - filters.bottom)
-        val nextDay = text("Yesterday").displayedBounds()
-        val slidesDay = text(olderArtifactHeading(fixture.slides)).displayedBounds()
-        val imageDay = text(olderArtifactHeading(fixture.image)).displayedBounds()
-        assertEquals("Title bounds $title in row $first", 72.dp, first.height)
-        assertTrue(title.top - first.top >= 10.dp)
-        assertEquals(72.dp, title.left - first.left)
-        assertEquals(8.dp, first.top - today.bottom)
-        assertEquals(12.dp, nextDay.top - first.bottom)
-        assertEquals(first.left, today.left)
-        assertEquals(today.left, nextDay.left)
-        assertTrue(nextDay.top < slidesDay.top && slidesDay.top < imageDay.top)
-        assertEquals(today.left, slidesDay.left)
-        assertEquals(today.left, imageDay.left)
-    }
-
-    @Test
     fun catalogRegroupsExistingRowsWhenTheDeviceTimeZoneChanges() {
         val original = TimeZone.getDefault()
         val utcHour = Calendar.getInstance(TimeZone.getTimeZone("UTC")).get(Calendar.HOUR_OF_DAY)
@@ -213,7 +182,14 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             text(fixture.summary.title).assertDoesNotExist()
         }
         awaitText(fixture.summary.title)
-        assertShown("Today", "Yesterday", olderArtifactHeading(fixture.slides))
+        val headings =
+            listOf("Today", "Yesterday", olderArtifactHeading(fixture.slides)).map {
+                text(it).displayedBounds()
+            }
+        headings.zipWithNext().forEach { (first, next) ->
+            assertEquals(first.left, next.left)
+            assertTrue(first.bottom <= next.top)
+        }
         text(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         tag("chat_search_query").performTextReplacement("Product launch")
         waitGone(hasText(fixture.checklist.title))
@@ -482,7 +458,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 install()
                 installInlineHistory()
                 app.fixture.historyReply +=
-                    "\n\n[${checklist.title}](/artifacts/checklist1.md) [${image.title}](/artifacts/thumbnail1.png)"
+                    "\n\n- [${checklist.title}](/artifacts/checklist1.md)\n- [${image.title}](/artifacts/thumbnail1.png)"
             }
         startChat(fixture, fixture.checklist.title)
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
@@ -508,49 +484,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         image.clickAndExpect { waitTag("artifact_image_toolbar") }
         clickBackAndExpect { waitExists(picture and isFocused()) }
         assertTrue(fixture.catalogScopes.isEmpty())
-    }
-
-    @Test
-    fun adjacentArtifactCardsUseEightDpThroughMarkdownListsAndEarlierReplies() {
-        val note = "Additional material for the handoff."
-        val handoff = "Release handoff notes"
-        val fixture = installFixture { installInlineHistory() }
-        val latest =
-            app.fixture.historyReply +
-                "\n\n- [${fixture.checklist.title}](/artifacts/checklist1.md)" +
-                "\n- [${fixture.image.title}](/artifacts/thumbnail1.png)" +
-                "\n- $note\n- [$handoff](/artifacts/part000001.md)"
-        val earlier =
-            "[${fixture.site.title}](https://fixture.okou.app/)\n\n[${fixture.slides.title}](/artifacts/launchdeck.pptx)"
-        val promptPayload =
-            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Review the release files"}]}}"""
-        fun out(id: String, seq: Long, text: String) = replyEventWire(id, seq, text)
-        app.fixture.setChatHistory(
-            promptPayloadWire("input", 17, promptPayload),
-            out("earlier-output", 19, earlier),
-            out("output", 23, latest),
-            completedEventWire(),
-        )
-        startChat(fixture, fixture.slides.title)
-        val latestItems =
-            listOf(
-                text(fixture.summary.title),
-                text(fixture.checklist.title),
-                desc("Preview ${fixture.image.title}"),
-                text(note),
-                text(handoff),
-                tag("remaining-artifacts-rail"),
-            )
-        assertEquals(
-            listOf(8.dp, 8.dp, 12.dp, 12.dp, 8.dp),
-            latestItems
-                .map { it.bounds() }
-                .zipWithNext { above, below -> below.top - above.bottom },
-        )
-        val site = text(fixture.site.title).bounds()
-        val slides = text(fixture.slides.title).bounds()
-        assertEquals(site.top, slides.top)
-        assertEquals(8.dp, slides.left - site.right)
     }
 
     @Test

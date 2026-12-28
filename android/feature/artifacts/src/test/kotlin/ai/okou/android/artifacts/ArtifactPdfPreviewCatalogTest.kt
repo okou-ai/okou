@@ -119,6 +119,24 @@ class ArtifactPdfPreviewCatalogTest {
         }
     }
 
+    private fun ArtifactsTestApi.versionedPdf(
+        id: String,
+        version: Int,
+        request: Int = 1,
+    ): MockResponse {
+        fun signed(path: String) =
+            server.url("/artifact-bytes/$path?X-Amz-Signature=sig$request").toString()
+        return catalogFile(
+            id,
+            "Version $version read $request",
+            "spec.pdf",
+            "file-v$version",
+            signed("spec-v$version.pdf"),
+            updatedAt = if (version == 1) createdAt else "2026-12-10T10:05:00.000Z",
+            previewImageUrl = signed("cover.png"),
+        )
+    }
+
     @Test
     fun catalogModelPreservesPinnedActivePdfAcrossPauseAndSwitchesToReplacedFileOnRefresh() {
         val pdfId = "10000000-1000-4000-8000-000000000094"
@@ -128,36 +146,7 @@ class ArtifactPdfPreviewCatalogTest {
         val v2Downloads = AtomicInteger()
         withPreviewCatalog { api, model ->
             api.onPath("/api/artifacts/catalog/$pdfId") {
-                val requestNumber = infoRequests.incrementAndGet()
-                if (fileVersion.get() == 1) {
-                    val title =
-                        if (requestNumber == 1) "Versioned PDF" else "Versioned PDF (checked)"
-                    val signedUrl =
-                        api.server.url(
-                            "/artifact-bytes/spec-v1.pdf?X-Amz-Signature=sig$requestNumber",
-                        )
-                    val signedCover =
-                        api.server.url(
-                            "/artifact-bytes/spec-v1-cover.png?X-Amz-Signature=cov$requestNumber",
-                        )
-                    api.catalogFile(
-                        pdfId,
-                        title,
-                        "spec.pdf",
-                        "file-v1",
-                        signedUrl.toString(),
-                        previewImageUrl = signedCover.toString(),
-                    )
-                } else {
-                    api.catalogFile(
-                        pdfId,
-                        "Versioned PDF v2",
-                        "spec.pdf",
-                        "file-v2",
-                        api.server.url("/artifact-bytes/spec-v2.pdf").toString(),
-                        updatedAt = "2026-12-10T10:05:00.000Z",
-                    )
-                }
+                api.versionedPdf(pdfId, fileVersion.get(), infoRequests.incrementAndGet())
             }
             api.onPath("/artifact-bytes/spec-v1.pdf") {
                 countingBody(v1Downloads, "%PDF-v1")
@@ -179,16 +168,14 @@ class ArtifactPdfPreviewCatalogTest {
                 assertSame(v1Source, pausedContent?.source)
 
                 model.resume()
-                model.observePreview(pdfId).first { it?.item?.title == "Versioned PDF (checked)" }
+                model.observePreview(pdfId).first { it?.item?.title == "Version 1 read 2" }
                 runCurrent()
                 val resumedContent = model.observePreview(pdfId).value?.content as Content.Pdf
                 assertSame(v1Source, resumedContent.source)
                 assertEquals(1, v1Downloads.get())
             }
-            // Resumed readPreview re-attached to the exact same active Read.
             checkNotNull(v1Source.pin()).close()
 
-            // Replacing the artifact's underlying file on refresh selects a new cache key.
             fileVersion.set(2)
             model.pause()
             model.resume()
@@ -198,12 +185,9 @@ class ArtifactPdfPreviewCatalogTest {
                     pdf != null && pdf.source.file != v1File
                 }
             val v2Source = (replaced?.content as Content.Pdf).source
-            val v2File = v2Source.file
-            assertNotSame(v1Source, v2Source)
             assertNotEquals(v1Source.cacheKey, v2Source.cacheKey)
-            assertEquals("%PDF-v2", v2File.readText())
+            assertEquals("%PDF-v2", v2Source.file.readText())
             assertEquals(1, v2Downloads.get())
-            assertTrue(v2File.isFile)
         }
     }
 
@@ -337,116 +321,37 @@ class ArtifactPdfPreviewCatalogTest {
     }
 
     @Test
-    fun closedPdfReopensCleanlyAfterReplacementOrTypeChange() {
+    fun closedPdfReopensCleanlyAfterReplacementOrTypeChange() = withPreviewCatalog { api, model ->
         val artifactId = "10000000-1000-4000-8000-000000000104"
-        val siteConvertedId = "10000000-1000-4000-8000-000000000105"
-        val documentMode = AtomicReference("pdf-v1")
-        val siteMode = AtomicBoolean()
-        withPreviewCatalog { api, model ->
-            api.onPath("/api/artifacts/catalog/$artifactId") {
-                when (val mode = documentMode.get()) {
-                    "pdf-v1",
-                    "pdf-v2" -> {
-                        val version = mode.removePrefix("pdf-")
-                        api.catalogFile(
-                            artifactId,
-                            "Doc $version",
-                            "doc.pdf",
-                            "file-$version",
-                            api.server.url("/artifact-bytes/closed-$version.pdf").toString(),
-                            updatedAt =
-                                if (version == "v1") createdAt else "2026-12-10T10:05:00.000Z",
-                        )
-                    }
-                    "image" ->
-                        """{"id":"$artifactId","title":"Doc Image","kind":"image","createdAt":"$createdAt","updatedAt":"2026-12-10T10:08:00.000Z","sourceChatThreadId":"$TEST_CHAT_PERSONAL","thumbnail":null,"model":null,"provider":null,"file":{"id":"file-closed-img","filename":"doc.png","contentType":"image/png","size":16,"url":"${api.server.url("/artifact-bytes/closed.png")}","previewImageUrl":null}}"""
-                            .toJsonResponse()
-                    else ->
-                        api.catalogFile(
-                            artifactId,
-                            "Doc Text",
-                            "doc.txt",
-                            "file-txt",
-                            api.server.url("/artifact-bytes/closed.txt").toString(),
-                            "text/plain",
-                            16,
-                            updatedAt = "2026-12-10T10:10:00.000Z",
-                        )
-                }
-            }
-            api.onPath("/api/artifacts/catalog/$siteConvertedId") {
-                if (!siteMode.get()) {
-                    api.catalogFile(
-                        siteConvertedId,
-                        "Deck PDF",
-                        "deck.pdf",
-                        url = api.server.url("/artifact-bytes/site-pdf.pdf").toString(),
-                    )
-                } else {
-                    """{"id":"$siteConvertedId","title":"Deck Site","kind":"hosted-site","createdAt":"$createdAt","updatedAt":"2026-12-10T10:05:00.000Z","sourceChatThreadId":"$TEST_CHAT_PERSONAL","thumbnail":null,"site":{"id":"$siteConvertedId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}"""
-                        .toJsonResponse()
-                }
-            }
-            api.onPath("/api/host/sites/fixture/preview") {
-                sitePreviewResponse("https://fixture.okou.app/")
-            }
-            api.onPath("/artifact-bytes/closed-v1.pdf") {
-                MockResponse().setBody("%PDF-v1")
-            }
-            api.onPath("/artifact-bytes/closed-v2.pdf") {
-                MockResponse().setBody("%PDF-v2")
-            }
-            api.onPath("/artifact-bytes/closed.png") {
-                MockResponse().setBody("PNG")
-            }
-            api.onPath("/artifact-bytes/closed.txt") {
-                MockResponse().setBody("plain text")
-            }
-            api.onPath("/artifact-bytes/site-pdf.pdf") {
-                MockResponse().setBody("%PDF-site")
-            }
-
-            // 1. Replace PDF while closed -> reopening fetches v2 under its new cache key.
-            model.select(artifactId)
-            val v1Source = model.awaitPdfSource(artifactId)
-            assertEquals("%PDF-v1", v1Source.file.readText())
-
+        fun reopen(detail: () -> MockResponse) {
             model.select(null)
-            documentMode.set("pdf-v2")
+            api.onPath("/api/artifacts/catalog/$artifactId") { detail() }
             model.select(artifactId)
-            val v2Source = model.awaitPdfSource(artifactId)
-            assertNotEquals(v1Source.cacheKey, v2Source.cacheKey)
-            assertEquals("%PDF-v2", v2Source.file.readText())
-
-            // 2. Demote PDF to Image while closed -> reopening renders image cleanly.
-            model.select(null)
-            documentMode.set("image")
-            model.select(artifactId)
-            assertEquals(
-                Kind.Image,
-                model.awaitContent<Content.OriginalImage>(artifactId).item?.kind,
-            )
-
-            // 3. Cache PDF again, close, then demote to plain text -> reopening renders text.
-            model.select(null)
-            documentMode.set("pdf-v2")
-            model.select(artifactId)
-            model.awaitContent<Content.Pdf>(artifactId)
-            model.select(null)
-            documentMode.set("text")
-            model.select(artifactId)
-            assertEquals(Kind.File, model.awaitContent<Content.Text>(artifactId).item?.kind)
-
-            // 4. Convert PDF to hosted site while closed -> reopening loads hosted web preview.
-            model.select(siteConvertedId)
-            model.awaitContent<Content.Pdf>(siteConvertedId)
-
-            model.select(null)
-            siteMode.set(true)
-            model.select(siteConvertedId)
-            val actualKind = model.awaitContent<Content.HostedWeb>(siteConvertedId).item?.kind
-            assertEquals(Kind.Website, actualKind)
         }
+        api.onPath("/artifact-bytes/spec-v1.pdf") { MockResponse().setBody("%PDF-v1") }
+        api.onPath("/artifact-bytes/spec-v2.pdf") { MockResponse().setBody("%PDF-v2") }
+        reopen { api.versionedPdf(artifactId, 1) }
+        val original = model.awaitPdfSource(artifactId)
+        assertEquals("%PDF-v1", original.file.readText())
+        reopen { api.versionedPdf(artifactId, 2) }
+        val replaced = model.awaitPdfSource(artifactId)
+        assertNotEquals(original.cacheKey, replaced.cacheKey)
+        assertEquals("%PDF-v2", replaced.file.readText())
+
+        api.onPath("/artifact-bytes/closed.png") { MockResponse().setBody("PNG") }
+        reopen {
+            """{"id":"$artifactId","title":"Doc Image","kind":"image","createdAt":"$createdAt","updatedAt":"2026-12-10T10:08:00.000Z","sourceChatThreadId":"$TEST_CHAT_PERSONAL","thumbnail":null,"model":null,"provider":null,"file":{"id":"file-closed-img","filename":"doc.png","contentType":"image/png","size":16,"url":"${api.server.url("/artifact-bytes/closed.png")}","previewImageUrl":null}}"""
+                .toJsonResponse()
+        }
+        assertEquals(Kind.Image, model.awaitContent<Content.OriginalImage>(artifactId).item?.kind)
+
+        reopen { api.versionedPdf(artifactId, 2) }
+        model.awaitPdfSource(artifactId)
+        api.onPath("/api/host/sites/fixture/preview") {
+            sitePreviewResponse("https://fixture.okou.app/")
+        }
+        reopen { websiteDetail(artifactId, "Deck Site", "fixture") }
+        assertEquals(Kind.Website, model.awaitContent<Content.HostedWeb>(artifactId).item?.kind)
     }
 
     @Test fun queuedRefreshKeepsTheNewPdfAvailableToTheViewer() = checkPdfRefresh(duringLoad = true)

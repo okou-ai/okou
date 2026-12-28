@@ -20,7 +20,6 @@ import coil3.decode.DataSource
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.*
-import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
@@ -90,29 +89,20 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 assertTrue(diagnostic, preview is SuccessResult && preview.image is BitmapImage)
                 assertEquals(0, probes.get())
 
-                val unclassified = loader.execute(request.newBuilder().allowAnimatedImage().build())
-                assertTrue(
-                    "Expected an unclassified playable $format original, got $unclassified",
-                    unclassified is SuccessResult &&
-                        (unclassified.image as? DrawableImage)?.drawable is Animatable,
-                )
+                suspend fun play(requestToLoad: ImageRequest): Animatable {
+                    val result = loader.execute(requestToLoad)
+                    val drawable = ((result as? SuccessResult)?.image as? DrawableImage)?.drawable
+                    check(drawable is Animatable) { "Expected playable $format, got $result" }
+                    return drawable
+                }
+                val unclassified = play(request.newBuilder().allowAnimatedImage().build())
                 assertEquals(1, probes.get())
-
                 val verified = checkNotNull(verifyAnimatedImage(file))
-                val original =
-                    loader.execute(request.newBuilder().allowAnimatedImage(verified).build())
-                assertTrue(
-                    "Expected a verified playable $format original, got $original",
-                    original is SuccessResult &&
-                        (original.image as? DrawableImage)?.drawable is Animatable,
-                )
+                val original = play(request.newBuilder().allowAnimatedImage(verified).build())
                 assertEquals(1, probes.get())
-                val unclassifiedDrawable =
-                    ((unclassified as SuccessResult).image as DrawableImage).drawable
-                val verifiedDrawable = ((original as SuccessResult).image as DrawableImage).drawable
                 assertEquals(
-                    (unclassifiedDrawable as? AnimatedImageDrawable)?.repeatCount,
-                    (verifiedDrawable as? AnimatedImageDrawable)?.repeatCount,
+                    (unclassified as? AnimatedImageDrawable)?.repeatCount,
+                    (original as? AnimatedImageDrawable)?.repeatCount,
                 )
             }
         } finally {
@@ -121,137 +111,47 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     }
 
     @Test
-    fun applicationLoaderReprobesStaleOrMismatchedSourcesAndPreservesStaticSvgVideoRouting() =
-        runBlocking {
-            val context = compose.activity
-            val app = context.application as TestOkouApplication
-            val loader = context.imageLoader
-            val probes = AtomicInteger()
-            app.onAnimatedImageSourceProbe = { probes.incrementAndGet() }
-            try {
-                val gifFile = temporary.newFile("source.gif").apply { writeBytes(animatedGif) }
-                val pngFile = temporary.newFile("still.png").apply { writeBytes(testPngBytes()) }
-                val svgBytes =
-                    """<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect/></svg>"""
-                        .toByteArray()
-                val svgFile = temporary.newFile("icon.svg").apply { writeBytes(svgBytes) }
-                val videoFile =
-                    temporary.newFile("clip.mp4").apply {
-                        writeBytes(
-                            byteArrayOf(
-                                0,
-                                0,
-                                0,
-                                20,
-                                'f'.code.toByte(),
-                                't'.code.toByte(),
-                                'y'.code.toByte(),
-                                'p'.code.toByte(),
-                            ),
-                        )
-                    }
-                val verifiedGif = checkNotNull(verifyAnimatedImage(gifFile))
-                val verifiedRequest =
-                    ImageRequest.Builder(context)
-                        .data(gifFile)
-                        .allowAnimatedImage(verifiedGif)
-                        .build()
-
-                val pngResult = loader.execute(verifiedRequest.newBuilder().data(pngFile).build())
-                assertTrue(
-                    "Expected static PNG decode, got $pngResult",
-                    pngResult is SuccessResult && pngResult.image is BitmapImage,
-                )
-                assertEquals(1, probes.get())
-
-                val svgResult = loader.execute(verifiedRequest.newBuilder().data(svgFile).build())
-                assertTrue(
-                    "Expected SVG decode without animatable interception, got $svgResult",
-                    svgResult is SuccessResult &&
-                        (svgResult.image as? DrawableImage)?.drawable !is Animatable,
-                )
-                assertEquals(2, probes.get())
-
-                val svgFetch =
-                    SourceFetchResult(
-                        source = ImageSource(svgFile.toOkioPath(), FileSystem.SYSTEM),
-                        mimeType = "image/svg+xml",
-                        dataSource = DataSource.DISK,
-                    )
-                val svgOptions = Options(context = context, extras = verifiedRequest.extras)
-                val svgDecoder =
-                    checkNotNull(loader.components.newDecoder(svgFetch, svgOptions, loader)).first
-                assertTrue(svgDecoder is SvgDecoder)
-                assertEquals(3, probes.get())
-
-                val videoFetch =
-                    SourceFetchResult(
-                        source = ImageSource(videoFile.toOkioPath(), FileSystem.SYSTEM),
-                        mimeType = "video/mp4",
-                        dataSource = DataSource.DISK,
-                    )
-                val unclassifiedVideoOptions =
-                    Options(
-                        context = context,
-                        extras =
-                            ImageRequest.Builder(context)
-                                .data(videoFile)
-                                .allowAnimatedImage()
-                                .build()
-                                .extras,
-                    )
-                val unclassifiedVideoDecoder =
-                    checkNotNull(
-                            loader.components.newDecoder(
-                                videoFetch,
-                                unclassifiedVideoOptions,
-                                loader,
-                            ),
-                        )
-                        .first
-                assertTrue(unclassifiedVideoDecoder is VideoFrameDecoder)
-                assertEquals(4, probes.get())
-
-                val mismatchedVideoDecoder =
-                    checkNotNull(
-                            loader.components.newDecoder(
-                                videoFetch,
-                                Options(context = context, extras = verifiedRequest.extras),
-                                loader,
-                            ),
-                        )
-                        .first
-                assertTrue(mismatchedVideoDecoder is VideoFrameDecoder)
-                assertEquals(5, probes.get())
-
-                gifFile.writeBytes(testPngBytes())
-                val replacedPng = loader.execute(verifiedRequest)
-                assertTrue(
-                    "Expected replaced PNG to decode statically, got $replacedPng",
-                    replacedPng is SuccessResult && replacedPng.image is BitmapImage,
-                )
-                assertEquals(6, probes.get())
-
-                gifFile.writeBytes(svgBytes)
-                val replacedSvg = loader.execute(verifiedRequest)
-                assertTrue(
-                    "Expected replaced SVG to bypass animated decoder, got $replacedSvg",
-                    replacedSvg is SuccessResult &&
-                        (replacedSvg.image as? DrawableImage)?.drawable !is Animatable,
-                )
-                assertEquals(7, probes.get())
-
-                assertTrue(gifFile.delete())
-                val deletedResult = loader.execute(verifiedRequest)
-                assertTrue(
-                    "Expected deleted file decode to fail, got $deletedResult",
-                    deletedResult is ErrorResult,
-                )
-                assertEquals(8, probes.get())
-            } finally {
-                app.onAnimatedImageSourceProbe = null
+    fun staleAnimationHintDoesNotCaptureStaticSvgOrVideoDecoders() = runBlocking {
+        val context = compose.activity
+        val loader = context.imageLoader
+        val gifFile = temporary.newFile("source.gif").apply { writeBytes(animatedGif) }
+        val svgBytes =
+            """<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect/></svg>"""
+                .toByteArray()
+        val svgFile = temporary.newFile("icon.svg").apply { writeBytes(svgBytes) }
+        val videoFile =
+            temporary.newFile("clip.mp4").apply {
+                writeBytes(byteArrayOf(0, 0, 0, 20) + "ftyp".encodeToByteArray())
             }
-        }
+        val verifiedGif = checkNotNull(verifyAnimatedImage(gifFile))
+        val verifiedRequest =
+            ImageRequest.Builder(context).data(gifFile).allowAnimatedImage(verifiedGif).build()
+
+        val svgResult = loader.execute(verifiedRequest.newBuilder().data(svgFile).build())
+        assertTrue(
+            "Expected SVG decode without animatable interception, got $svgResult",
+            svgResult is SuccessResult &&
+                (svgResult.image as? DrawableImage)?.drawable !is Animatable,
+        )
+        val videoFetch =
+            SourceFetchResult(
+                source = ImageSource(videoFile.toOkioPath(), FileSystem.SYSTEM),
+                mimeType = "video/mp4",
+                dataSource = DataSource.DISK,
+            )
+        val options = Options(context = context, extras = verifiedRequest.extras)
+        assertTrue(
+            loader.components.newDecoder(videoFetch, options, loader)?.first is VideoFrameDecoder,
+        )
+        gifFile.writeBytes(testPngBytes())
+        val replaced = loader.execute(verifiedRequest)
+        assertTrue(
+            "Expected static PNG decode, got $replaced",
+            replaced is SuccessResult && replaced.image is BitmapImage,
+        )
+        assertTrue(gifFile.delete())
+        assertTrue(loader.execute(verifiedRequest) is ErrorResult)
+    }
 
     @Test
     fun activeViewerOpenedFromThumbnailPlaysAnimatedGifWithoutReprobingInApplicationLoader() {

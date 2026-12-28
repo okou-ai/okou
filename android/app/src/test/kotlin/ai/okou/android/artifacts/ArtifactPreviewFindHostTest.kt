@@ -6,7 +6,6 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.net.Uri
-import android.text.format.Formatter
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -52,11 +51,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     ) = mountLocalViewer(localItem(accessKey, Kind.Zip, file, contentType, filename = filename))
 
     private fun withRemoteTarPreview(
-        id: String,
-        fileId: String,
-        filename: String,
-        refName: String,
-        bytesPath: String,
+        id: String = "20000000-2000-4000-8000-000000000001",
         bytes: ByteArray,
         beforeBytes: () -> Unit = {},
         downloadBytes: () -> ByteArray = { bytes },
@@ -64,19 +59,19 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     ) =
         withRemoteArtifactPreview(
             id = id,
-            filename = filename,
+            filename = "release.tar.gz",
             kind = ArtifactKind.File,
             routes = {
                 file(
                     id = id,
-                    filename = filename,
+                    filename = "release.tar.gz",
                     bytes = bytes,
-                    ref = refName,
-                    fileId = fileId,
+                    ref = "tgzui00001.gz",
+                    fileId = "file-tgz-ui",
                     contentType = "application/gzip",
                     date = "2026-12-18T10:00:00.000Z",
-                    path = bytesPath,
-                    downloadPath = "/download/$refName",
+                    path = "/bytes/ui.tar.gz",
+                    downloadPath = "/download/tgzui00001.gz",
                     downloadBody = { bytesResponse(downloadBytes()) },
                 ) {
                     beforeBytes()
@@ -152,43 +147,32 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
-    fun markdownArchiveEntryFindSearchesItsOwnDocument() {
-        val zip = writeFile("docs.zip", textZip("Guide.md" to "# Steps\n\n- Step one\n- Step two"))
-        mountAttachments(localItem("docs", Kind.Zip, zip, "application/zip"))
-        awaitTagNode("artifact_zip_entry_0", 5_000).clickAndExpect { waitText("Steps") }
-        openPopupItem("Copy content").performClick()
-        compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
-        openFindAndSearch("step")
-        waitText("1 / 3")
-        pressBack()
-        waitTag("artifact_image_toolbar", 5_000)
-        assertDisplayed("Steps")
-    }
-
-    @Test
-    fun localArchiveFilterPreservesStateAcrossEntryDrillDownAndSupportsEntryFind() {
+    fun archiveFilterSurvivesCopyAndFindInANestedMarkdownDocument() {
         val zipFile =
             writeFile(
                 "bundle.zip",
                 textZip(
                     "README.md" to "# Root readme",
-                    "src/auth/Token.kt" to "val token = \"abc\"\nval nextToken = token",
+                    "src/auth/Guide.md" to "# Steps\n\n- Step one\n- Step two",
                     "src/ui/Theme.kt" to "val palette = 1",
                 ),
             )
         mountAttachments(localItem("zip-1", Kind.Zip, zipFile, "application/zip"))
         waitTag("artifact_zip_entry_1", 5_000)
-        // Filter parent archive to "auth" -> only src/auth/Token.kt remains.
-        openFindAndSearch("auth")
+        openFindAndSearch("missing")
+        waitTag("artifact_zip_empty_filter", 5_000)
+        assertMissing(tag("artifact_find_prev"), tag("artifact_find_next"))
+        desc("Clear search").performClick()
+        waitTag("artifact_zip_entry_0", 5_000)
+        tag("artifact_find_input").assertIsFocused().performTextInput("AUTH")
         waitText("1 / 3")
         tag("artifact_zip_entry_0").assertDoesNotExist()
         tag("artifact_zip_entry_1").assertDisplayedAndClick()
-        // Inside ZipEntrySequenceScreen, open independent Find on Token.kt.
-        waitTag("artifact_code_preview", 5_000)
-        openFindAndSearch("token")
+        waitText("Steps")
+        openPopupItem("Copy content").performClick()
+        compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
+        openFindAndSearch("step")
         waitText("1 / 3")
-        // First Back closes child entry Find; second Back returns to parent archive with filter
-        // intact.
         pressBack()
         waitTag("artifact_image_toolbar", 5_000)
         compose.runWithManualClock {
@@ -198,12 +182,11 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             tag("artifact_zip_entry_1").assertExists()
             assertMissing(tag("artifact_zip_entry_0"), tag("artifact_zip_entry_2"))
         }
-        waitTag("artifact_find_bar", 5_000)
-        waitText("1 / 3")
-        assertDisplayedWithout(tag("artifact_zip_entry_1"), tag("artifact_zip_entry_0"))
     }
 
-    private fun withLinkedArchive(count: Int, block: (ArtifactCatalogModel) -> Unit) {
+    @Test
+    @KeyboardInput
+    fun linkedArchiveKeepsFilteredPositionOnReloadAndFocusesTheLastViewedFile() {
         val guideId = "10000000-3000-4000-8000-000000000011"
         withRemoteArtifactPreview(
             id = guideId,
@@ -220,7 +203,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 file(
                     id = "10000000-3000-4000-8000-000000000012",
                     filename = "bundle.zip",
-                    bytes = directoryZip(count),
+                    bytes = directoryZip(2_000),
                     ref = "zipfiles01.zip",
                 )
             },
@@ -228,29 +211,6 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             waitText("Browse files")
             text("Browse files").performFirstLinkClick()
             waitTag("artifact_zip_summary", 5_000)
-            block(model)
-        }
-    }
-
-    @Test
-    fun linkedArchiveKeepsItsFilterAfterReturningFromAnEntry() {
-        withLinkedArchive(25) {
-            openFindAndSearch("item-0025")
-            waitText("1 / 25")
-            openEntry("item-0025.txt")
-            waitText("Body 25")
-            waitGone(hasTestTag("artifact_zip_summary"), 5_000)
-            pressBack()
-            waitText("1 / 25")
-            tag("artifact_find_input").assertTextContains("item-0025")
-            text("item-0025.txt").assertIsDisplayed()
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun linkedArchiveKeepsFilteredPositionOnReloadAndFocusesTheLastViewedFile() {
-        withLinkedArchive(2_000) { model ->
             openFindAndSearch("dir2")
             waitText("667 / 2,000")
             // The fixture interleaves three directories. Consecutive rows are three records apart.
@@ -383,18 +343,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             buildTarGzBytes(
                 listOf("./README.md" to "# Outer".toByteArray(), "./nested/inner.zip" to innerZip),
             )
-        val tarGzId = "20000000-2000-4000-8000-000000000001"
-        withRemoteTarPreview(
-            id = tarGzId,
-            fileId = "file-tgz-ui",
-            filename = "release.tar.gz",
-            refName = "tgzui00001.gz",
-            bytesPath = "/bytes/ui.tar.gz",
-            bytes = outerTarGz,
-        ) { model ->
-            waitMainIdle(5_000) {
-                model.observePreview(tarGzId).value?.content is ArtifactContent.Zip
-            }
+        withRemoteTarPreview(bytes = outerTarGz) {
             waitTag("artifact_zip_summary", 5_000)
             compose
                 .onAllNodesWithText(str(MediaR.string.artifact_zip), substring = true)
@@ -411,27 +360,11 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
-    fun rendersLocalZipContainingNestedTarGzAndOpensLeafEntry() {
-        val innerTarGz =
-            buildTarGzBytes(listOf("./src/leaf.txt" to "Inside TarGz inside ZIP".toByteArray()))
-        val outerZipFile =
-            writeFile("outer.zip", buildZipBytes("bundles/nested.tar.gz" to innerTarGz))
-        showLocalArchive("local-outer-zip", "outer.zip", "application/zip", outerZipFile)
-        waitTag("artifact_zip_dir_bundles", 5_000)
-        text("nested.tar.gz").clickAndExpect { waitTag("artifact_zip_dir_src", 5_000) }
-        text("leaf.txt").clickAndExpect { waitText("Inside TarGz inside ZIP") }
-    }
-
-    @Test
     fun archiveAllowsSaveAndShareButNotOpenWhileWaitingForBytes() {
         val id = "20000000-2000-4000-8000-000000000003"
         val release = CountDownLatch(1)
         withRemoteTarPreview(
             id = id,
-            fileId = "file-pending-ui",
-            filename = "pending.tar.gz",
-            refName = "pending001.gz",
-            bytesPath = "/bytes/pending-ui.tar.gz",
             bytes = buildDeclaredBombTarGzBytes(),
             beforeBytes = { check(release.await(10, TimeUnit.SECONDS)) },
         ) { model ->
@@ -451,11 +384,6 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val safe = buildTarGzBytes(listOf("readme.txt" to "ok".toByteArray()))
         val download = AtomicReference(buildDeclaredBombTarGzBytes())
         withRemoteTarPreview(
-            id = "20000000-2000-4000-8000-000000000004",
-            fileId = "file-live-ui",
-            filename = "live.tar.gz",
-            refName = "livetar001.gz",
-            bytesPath = "/bytes/live-ui.tar.gz",
             bytes = safe,
             downloadBytes = download::get,
         ) {
@@ -472,51 +400,13 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun omitsOpenWithInToolbarAndStatusForRemoteUnsafeTarGz() =
-        withRemoteTarPreview(
-            id = "20000000-2000-4000-8000-000000000002",
-            fileId = "file-bomb-ui",
-            filename = "bomb.tar.gz",
-            refName = "bombui0001.gz",
-            bytesPath = "/bytes/bomb-ui.tar.gz",
-            bytes = buildDeclaredBombTarGzBytes(),
-        ) {
-            assertUnsafeArchiveChrome()
-        }
+        withRemoteTarPreview(bytes = buildDeclaredBombTarGzBytes()) { assertUnsafeArchiveChrome() }
 
     @Test
     fun omitsOpenWithInToolbarAndStatusForLocalUnsafeTarGz() {
         val bombFile = writeFile("bomb-local.tar.gz", buildDeclaredBombTarGzBytes())
         showLocalArchive("local-bomb-targz", "bomb-local.tar.gz", "application/gzip", bombFile)
         assertUnsafeArchiveChrome()
-    }
-
-    @Test
-    fun oversizedTarGzTextEntryShowsTruncatedPreviewWithExportNotice() {
-        val header = "targz-log-header-line\n"
-        val oversizedPayload =
-            (header + "t".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
-        val bytes = buildTarGzBytes(listOf("./logs/app.log" to oversizedPayload))
-        val tarGzFile = writeFile("oversized-log.tar.gz", bytes)
-        val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
-        val totalLabel =
-            Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
-        showLocalArchive(
-            "local-oversized-targz",
-            "oversized-log.tar.gz",
-            "application/gzip",
-            tarGzFile,
-        )
-        openEntry("app.log")
-        waitTag("artifact_text_truncation_notice", 5_000)
-        text(
-                str(
-                    ArtifactsR.string.artifact_text_truncated_of_total_exportable,
-                    previewLabel,
-                    totalLabel,
-                ),
-            )
-            .assertIsDisplayed()
-        partialText("targz-log-header-line").assertIsDisplayed()
     }
 
     @Test

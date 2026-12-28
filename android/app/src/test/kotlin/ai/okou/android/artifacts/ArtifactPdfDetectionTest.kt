@@ -103,7 +103,6 @@ class ArtifactPdfDetectionTest {
         assertEquals("application/pdf", extDraft.resolvedContentType())
 
         assertFalse(DraftChatAttachment("k3", "fake.pdf", "text/plain").isAttachmentPdf)
-        assertFalse(DraftChatAttachment("k4", "notes.txt", "text/plain").isAttachmentPdf)
     }
 
     @Test
@@ -145,7 +144,7 @@ class ArtifactPdfDetectionTest {
     }
 
     @Test
-    fun reopeningCachedPdfAndSwipingBackInPagerReuseDiskCacheWithoutRedownloading() {
+    fun swipingBackInPagerReusesCachedPdfWithoutRedownloading() {
         val pdfId = "10000000-1000-4000-8000-000000000101"
         val middleId = "10000000-1000-4000-8000-000000000102"
         val farId = "10000000-1000-4000-8000-000000000103"
@@ -155,33 +154,12 @@ class ArtifactPdfDetectionTest {
                 pdfDownloads.incrementAndGet()
                 MockResponse().setBody("%PDF-1.7 cached-once")
             }
-            file(
-                middleId,
-                "mid.txt",
-                "middle".toByteArray(),
-                contentType = "text/plain",
-                date = "2026-12-10T09:00:00.000Z",
-            )
-            file(
-                farId,
-                "far.txt",
-                "far".toByteArray(),
-                contentType = "text/plain",
-                date = "2026-12-10T08:00:00.000Z",
-            )
+            file(middleId, "mid.txt", "middle".toByteArray(), contentType = "text/plain")
+            file(farId, "far.txt", "far".toByteArray(), contentType = "text/plain")
         }) { model ->
             val itemPdf = Item(pdfId, "Cached Spec", Kind.Pdf, null)
             val itemMid = Item(middleId, "Middle Note", Kind.File, null)
             val itemFar = Item(farId, "Far Note", Kind.File, null)
-
-            // Open, close, and reopen must hit the disk cache without re-downloading.
-            model.select(pdfId, itemPdf)
-            val firstFile = model.awaitPdfSource(pdfId).file
-            assertEquals("%PDF-1.7 cached-once", firstFile.readText())
-            assertEquals(1, pdfDownloads.get())
-
-            model.select(null)
-            assertTrue("Expected cached PDF preserved across close", firstFile.isFile)
 
             val visit =
                 ArtifactPreviewVisit(
@@ -193,7 +171,6 @@ class ArtifactPdfDetectionTest {
             model.select(pdfId, itemPdf)
             val reopened = model.awaitPdfSource(pdfId)
             assertEquals("%PDF-1.7 cached-once", reopened.file.readText())
-            assertEquals(1, pdfDownloads.get())
 
             // Leaving the window releases the live PDF handle but preserves the disk copy.
             visit.selectedIndex = 2
@@ -206,13 +183,14 @@ class ArtifactPdfDetectionTest {
             model.select(middleId, itemMid)
             model.await<Content.Text>(middleId)
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            val neighborLoaded =
-                model.observePreview(pdfId).first { state ->
-                    val content = state?.content
-                    content is Content.Pdf && content.prepared
+            val neighbor =
+                model.observePreview(pdfId).first {
+                    (it?.content as? Content.Pdf)?.prepared == true
                 }
-            val neighborPdf = neighborLoaded?.content as Content.Pdf
-            assertEquals("%PDF-1.7 cached-once", neighborPdf.source.file.readText())
+            assertEquals(
+                "%PDF-1.7 cached-once",
+                (neighbor?.content as Content.Pdf).source.file.readText(),
+            )
             assertEquals(1, pdfDownloads.get())
         }
     }

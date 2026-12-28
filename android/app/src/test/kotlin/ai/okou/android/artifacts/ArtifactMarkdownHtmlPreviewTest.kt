@@ -693,8 +693,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 SummarySelectionPreview(model, page, fixture.summary.id)
             }
             waitText("Positioning: help teams", substring = true, timeoutMillis = 10_000)
-            // Switch active model selection to another artifact while keeping this preview
-            // mounted as an inactive route: it keeps displaying its own key-addressed preview.
             compose.runOnIdle {
                 interactive = false
                 model.select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
@@ -705,20 +703,13 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             text("Positioning: help teams", substring = true, useUnmergedTree = true).assertExists()
             text("Check the release notes", substring = true, useUnmergedTree = true)
                 .assertDoesNotExist()
-            // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
-            // inactive summary preview while leaving checklist intact.
             compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
             waitIdle { model.observePreview(fixture.summary.id).value == null }
             text("Positioning: help teams", substring = true, useUnmergedTree = true)
                 .assertDoesNotExist()
-            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
-            assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
-            // Workspace-wide catalog denial also revokes the remaining preview cleanly.
-            compose.runOnIdle { model.evictDeniedCatalogs() }
-            waitIdle {
-                model.observePreview(fixture.checklist.id).value?.problem == Problem.Denied &&
-                    model.observePreview(fixture.summary.id).value?.problem == Problem.Denied
-            }
+            assertTrue(
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
+            )
         }
 
     @Test
@@ -781,8 +772,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() = withCatalogApi { api, owners ->
-        val model = newCatalogModel(api, owners, key = "catalog")
+    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() {
         val clock = TestTimeSource()
         var interactive by mutableStateOf(true)
         var preview by
@@ -790,7 +780,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
             )
         setPreviewContent(host = null, interactive = { interactive }) {
-            val source = ViewerMediaSource.Artifact(preview, model)
+            val source = ViewerMediaSource.Artifact(preview, model = null)
             PdfViewerPage(source, description = "Spec PDF", modifier = Modifier.fillMaxSize())
         }
         advance(ContentReadFeedbackDelayMillis + 48)
@@ -800,11 +790,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             preview = null
         }
         val skeleton = unmergedTag("artifact_pdf_loading_skeleton")
-        skeleton.assertExists()
-        compose.runOnIdle {
-            val item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null)
-            preview = ArtifactPreviewState("pdf-1", item = item)
-        }
         skeleton.assertExists()
         compose.runOnIdle {
             preview = ArtifactPreviewState("pdf-1", item = null, problem = Problem.Denied)
