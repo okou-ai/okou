@@ -2,9 +2,10 @@ import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   GmailAttachmentConnection,
   MailAttachment,
+  MailDraft,
   ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
@@ -17,7 +18,7 @@ import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 interface Request {
   readonly messageId: string;
@@ -28,6 +29,14 @@ interface Preview {
   readonly attachment: MailAttachment;
   readonly url: string;
   readonly text$: TextPreviewComputed;
+}
+
+function createPreview(file: ReviewedAttachmentFile, blob: Blob): Preview {
+  return {
+    attachment: { ...file, contentType: blob.type, size: blob.size },
+    text$: createTextPreviewComputedFromBlob(blob),
+    url: URL.createObjectURL(blob),
+  };
 }
 
 const gmail$ = connectorCatalogItemBySlug("gmail");
@@ -59,28 +68,15 @@ function connectionPrompt(
 
 type Prompt = NonNullable<ReturnType<typeof connectionPrompt>>;
 
-function createPreview(file: ReviewedAttachmentFile, blob: Blob): Preview {
-  return {
-    attachment: { ...file, contentType: blob.type, size: blob.size },
-    text$: createTextPreviewComputedFromBlob(blob),
-    url: URL.createObjectURL(blob),
-  };
-}
-
-// Preview URLs belong to the mounted message, whose key survives OAuth
-// completion for the same message but changes when Gmail replaces the draft.
-function createPreviewRef(release$: Command<void, []>) {
-  return onRef(
-    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(release$);
-        },
-        { once: true },
-      );
-    }),
-  );
+export function gmailAttachmentMessageId(draft: MailDraft | null) {
+  if (draft?.provider !== "gmail" || draft.gmailReview !== "ready") {
+    return undefined;
+  }
+  return draft.status === "sent"
+    ? draft.sentGmailMessageId
+    : draft.status === "draft"
+      ? draft.gmailMessageId
+      : undefined;
 }
 
 export function createGmailPreviewAttachments(mailDraftId: string) {
@@ -137,9 +133,6 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
   });
 
   const release$ = command(({ get, set }) => {
-    if (!get(selected$)) {
-      return;
-    }
     set(resetLoad$);
     set(selected$, null);
     set(consent$, null);
@@ -152,9 +145,13 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
 
   const load$ = command(
     async ({ get, set }, action: Request | Prompt, page: AbortSignal) => {
-      const signal = set(resetLoad$, page);
-      signal.throwIfAborted();
+      page.throwIfAborted();
       const request = "request" in action ? action.request : action;
+      const previous = get(selected$)?.messageId;
+      if (previous && previous !== request.messageId) {
+        set(release$);
+      }
+      const signal = set(resetLoad$, page);
       let connection;
       if ("request" in action) {
         const { method, options } = action;
@@ -194,18 +191,18 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
 
   return {
     release$,
-    previewRef$: createPreviewRef(release$),
     selection$: computed((get) => {
-      const selection = get(selected$);
-      return (
-        selection && {
-          messageId: selection.messageId,
-          selectedFile: selection.file,
-          prompt: get(consent$),
-          files: get(files$),
-          previews: get(previews$),
-        }
-      );
+      const selected = get(selected$);
+      if (!selected) {
+        return null;
+      }
+      return {
+        messageId: selected.messageId,
+        file: selected.file,
+        files: get(files$),
+        previews: get(previews$),
+        prompt: get(consent$),
+      };
     }),
     load$,
   };

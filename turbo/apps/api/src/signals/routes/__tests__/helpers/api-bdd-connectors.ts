@@ -56,6 +56,7 @@ import {
   literal,
   number,
   object,
+  record,
   string,
   union,
   enum as zEnum,
@@ -1410,6 +1411,7 @@ export function mockGoogleDriveArtifactUpload(
   };
 
   const createFolderResponse = options.createFolderResponse;
+  let appProperties: Record<string, string> | undefined;
   if (createFolderResponse) {
     server.use(
       http.post(GOOGLE_DRIVE_FILES_URL, ({ request }) => {
@@ -1429,7 +1431,7 @@ export function mockGoogleDriveArtifactUpload(
         return HttpResponse.json({
           files:
             options.reuseUploadedFile && recorded.bodies.length > 0
-              ? [file]
+              ? [{ ...file, appProperties }]
               : [],
         });
       }
@@ -1449,6 +1451,11 @@ export function mockGoogleDriveArtifactUpload(
     // content against the returned session URI.
     http.post(GOOGLE_DRIVE_UPLOAD_URL, async ({ request }) => {
       recorded.authorizationHeaders.push(request.headers.get("authorization"));
+      if (options.reuseUploadedFile) {
+        appProperties = object({
+          appProperties: record(string(), string()),
+        }).parse(await request.clone().json()).appProperties;
+      }
       recorded.metadata.push(await request.text());
       recorded.uploadContentTypeHeaders.push(
         request.headers.get("x-upload-content-type"),

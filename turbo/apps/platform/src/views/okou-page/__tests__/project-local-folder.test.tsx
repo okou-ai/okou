@@ -286,6 +286,21 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
 });
 
+test("opening a subfolder while editing the address selects the displayed folder", async () => {
+  installDesktopDevice();
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const dialog = await openComputerFolders();
+  await findFastControl("button", "dev", dialog);
+  click(await findFastControl("button", "Enter path", dialog));
+  expect(within(dialog).getByLabelText("Folder path")).toHaveValue(HOME);
+  click(await findFastControl("button", "dev", dialog));
+  await findFastControl("button", "okou", dialog);
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  click(await findFastControl("button", "Select “dev”", dialog));
+  await within(dialog).findByLabelText("Project name");
+  expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
+});
+
 test("edits the folder path inline to jump directly to a directory and recovers from Escape", async () => {
   installDesktopDevice();
   mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
@@ -885,7 +900,7 @@ test.each(["Retry", "device notification", "both"])(
       featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
       path: "/artifacts?pnl_type=local&pnl_projectId=" + local.id,
     });
-    await screen.findByText("Computer unavailable");
+    await screen.findByText("Could not read changes");
     if (recovery !== "Retry") {
       context.mocks.ably.trigger("computerUseHostsChanged");
     }
@@ -953,6 +968,38 @@ test("a clean repository before the first commit explains where changes will app
   await screen.findByText("Edits in this folder will appear here.");
   expect(screen.getByText("No commits yet")).toBeInTheDocument();
   expect(screen.getByText("No changes")).toBeInTheDocument();
+});
+
+test("Git recovers in place when the first connection fails and the host comes back", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  let available = false;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    controlAvailable() {
+      return available;
+    },
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return { status: 200, body: { branch: "main", oid: null, files: [] } };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+  });
+  await screen.findByText("Could not read changes");
+
+  available = true;
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("Edits in this folder will appear here.");
+  expect(screen.queryByText("Could not read changes")).toBeNull();
 });
 
 test("a failed status read explains how to choose a repository", async () => {

@@ -27,9 +27,38 @@ use crate::error::ProviderResult;
 use runner_types::ids::RunId;
 use runner_types::types::{CompleteRequest, ExecutionContext, HeartbeatState};
 
-/// Consumer-owned handler for non-provider messages received on the shared
-/// Runner Ably subscription.
-pub trait AblySideMessageHandler: Send + Sync {
+/// The local owners used by the API provider's two control transports.
+pub struct RunControl {
+    pub cancellations: crate::RunCancellationRegistry,
+    pub input: crate::ActiveInputNotifications,
+    pub connectors: ConnectorRuntimeSyncHandle,
+    pub browser: Option<Arc<dyn BrowserControl>>,
+    pub shutdown: tokio_util::sync::CancellationToken,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum BrowserInvalidation {
+    Run,
+    Instance(uuid::Uuid),
+    Window(uuid::Uuid, i64),
+}
+
+impl BrowserInvalidation {
+    pub fn matches(self, instance: uuid::Uuid, window: i64) -> bool {
+        match self {
+            Self::Run => true,
+            Self::Instance(id) => id == instance,
+            Self::Window(id, primary) => id == instance && primary == window,
+        }
+    }
+}
+
+pub trait BrowserControl: Send + Sync {
+    /// False when a pending admission could not retain the exact scope.
+    fn invalidate(&self, run_id: RunId, scope: BrowserInvalidation) -> bool;
+}
+
+pub trait AblySideMessageHandler: BrowserControl {
     /// Return `true` when the message was recognized and consumed.
     fn handle(&self, message: &ably_subscriber::Message) -> bool;
 }
@@ -217,6 +246,10 @@ pub trait LocalJobSource: Send + Sync {
 /// Shared readiness, execution reporting and control lifecycle.
 #[async_trait::async_trait]
 pub trait JobProvider: Send + Sync {
+    fn run_control(&self) -> Option<RunControl> {
+        None
+    }
+
     /// Only independent local providers expose filesystem acquisition.
     fn local_source(self: Arc<Self>) -> Option<Arc<dyn LocalJobSource>> {
         None

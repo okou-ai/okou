@@ -18,6 +18,7 @@ export enum FeatureSwitchKey {
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",
+  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
@@ -69,4 +70,5 @@ export enum FeatureSwitchKey {
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
+  FullBleedPresentationPreview = "fullBleedPresentationPreview",
 }

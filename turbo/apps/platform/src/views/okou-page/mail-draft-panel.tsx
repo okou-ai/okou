@@ -35,6 +35,7 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { gmailAttachmentMessageId } from "../../signals/chat-page/gmail-preview-attachments.ts";
 import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
   deleteStandaloneMailDraft$,
@@ -1205,12 +1206,7 @@ function ReviewedGmailAttachments({
   if (files?.length === 0) {
     return null;
   }
-  const messageId =
-    draft.status === "sent"
-      ? draft.sentGmailMessageId
-      : draft.status === "draft"
-        ? draft.gmailMessageId
-        : undefined;
+  const messageId = gmailAttachmentMessageId(draft);
   if (google && messageId) {
     return (
       <GmailPreviewAttachments
@@ -1309,26 +1305,19 @@ function GmailPreviewAttachments({
 }) {
   const { t } = useTranslation();
   const page = useViewSignal();
-  const previewRef = useSet(signals.previewRef$);
   const selection = useGet(signals.selection$);
-  // The previous message's ref is released at commit, after this render.
+  // The retained draft can still be visible while a new revision loads.
   const current = selection?.messageId === messageId ? selection : null;
   const listed = current?.files;
-  const selectedFile = current?.selectedFile;
-  const previews = current?.previews;
+  const prompt = current?.prompt;
   const [operation, load] = useLoadableSet(signals.load$);
   const busy = operation.state === "loading";
-  const prompt = current?.prompt;
   const failed =
     operation.state === "hasError" ||
     (operation.state === "hasData" && operation.data === "failed");
   if (listed?.length === 0) {
     return (
-      <div
-        ref={previewRef}
-        role="status"
-        className="text-sm text-muted-foreground"
-      >
+      <div role="status" className="text-sm text-muted-foreground">
         {t(($) => {
           return $.chat.mail.noAttachments;
         })}
@@ -1337,16 +1326,13 @@ function GmailPreviewAttachments({
   }
   const files = listed ?? initialFiles;
   return (
-    <div
-      ref={previewRef}
-      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
-    >
+    <div className="grid gap-2 border-t border-border/60 pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {files?.map((file) => {
           const { filename, partId } = file;
           const key =
             partId === undefined ? "name:" + filename : "part:" + partId;
-          const preview = previews?.find(({ attachment }) => {
+          const preview = current?.previews.find(({ attachment }) => {
             return sameAttachment(file, attachment);
           });
           if (preview) {
@@ -1364,7 +1350,7 @@ function GmailPreviewAttachments({
                   "border-primary bg-primary/5",
               )}
               disabled={busy}
-              pending={busy && !prompt && sameAttachment(file, selectedFile)}
+              pending={busy && !prompt && sameAttachment(file, current?.file)}
               onClick={() => {
                 detach(
                   load({ messageId, file: { filename, partId } }, page),

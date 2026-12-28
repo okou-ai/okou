@@ -104,9 +104,9 @@ function parseGitStatus(
 }
 
 function createLocalPanelSignals(folder: Folder) {
-  const connection$ = state<NodeFsTunnel | "offline" | "unsupported" | null>(
-    null,
-  );
+  const connection$ = state<
+    NodeFsTunnel | "offline" | "unsupported" | "failed" | null
+  >(null);
   const bridgeFailureReported$ = state(false);
   const reload$ = state(0);
   const status$ = computed(async (get) => {
@@ -189,7 +189,7 @@ function createLocalPanelSignals(folder: Folder) {
       // A rejected ticket request has no tunnel outcome. End initial loading
       // without swallowing the error or writing after the panel closes.
       if (!signal.aborted && get(connection$) === null) {
-        set(connection$, "offline");
+        set(connection$, "failed");
       }
     });
     signal.throwIfAborted();
@@ -227,11 +227,9 @@ export const gitSummaries$ = computed((get) => {
   return get(summaries$);
 });
 const scheduled$ = state(false);
-const panelFolder$ = state<Folder | null>(null);
-const panelSignals$ = computed((get) => {
-  const folder = get(panelFolder$);
-  return folder ? createLocalPanelSignals(folder) : null;
-});
+const panelSignals$ = state<ReturnType<typeof createLocalPanelSignals> | null>(
+  null,
+);
 export const retryGitPanel$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -255,7 +253,7 @@ export const gitDetail$ = computed((get) => {
   return panel ? get(panel.detail$) : undefined;
 });
 const hasGitConsumers$ = computed((get) => {
-  return get(summaries$).size > 0 || !!get(panelFolder$);
+  return get(summaries$).size > 0 || !!get(panelSignals$);
 });
 
 export const gitProjectId$ = computed((get) => {
@@ -374,16 +372,14 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
 
 export const setupGitPanel$ = command(
   async ({ get, set }, folder: Folder, signal: AbortSignal) => {
-    set(panelFolder$, folder);
-    const panel = get(panelSignals$);
-    if (!panel) {
-      return;
-    }
+    signal.throwIfAborted();
+    const panel = createLocalPanelSignals(folder);
+    set(panelSignals$, panel);
     signal.addEventListener(
       "abort",
       () => {
-        if (get(panelFolder$) === folder) {
-          set(panelFolder$, null);
+        if (get(panelSignals$) === panel) {
+          set(panelSignals$, null);
         }
       },
       { once: true },

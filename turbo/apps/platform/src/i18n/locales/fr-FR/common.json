@@ -42,6 +42,7 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
+    "liveStatsUnavailable": "Les statistiques en temps réel sont indisponibles.",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "plan": {
@@ -6056,12 +6057,18 @@
     },
     "paidTools": {
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
+      "descriptionWithNativeFallback": "Ces outils consomment automatiquement des crédits intégrés si nécessaire. Désactivez-en un pour ne plus utiliser l'outil d'Okou ; les abonnements compatibles peuvent toujours utiliser le leur.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
+      "imageGenerationDescription": "Générez des images avec des crédits Okou. Une fois désactivé, les abonnements compatibles utilisent leur propre outil d'image.",
       "imageModel": {
         "flux": "Photos de produits et textures détaillées",
         "gptImage": "Compositions complexes et consignes précises",
         "label": "Modèle",
+        "modelNative": "Natif du modèle",
+        "modelNativeDescription": "Utilise l'outil d'image de votre abonnement",
         "nanoBanana": "Images de référence et retouches ciblées",
+        "off": "Désactivé",
+        "offDescription": "Désactive la génération d'images d'Okou",
         "qwen": "Texte chinois, affiches et visuels",
         "recraft": "Icônes et illustrations SVG modifiables",
         "saveError": "Votre modèle d’image n’a pas été enregistré.",

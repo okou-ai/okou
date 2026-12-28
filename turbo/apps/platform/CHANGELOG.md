@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1375.0](https://github.com/okou-ai/okou/compare/app-v0.1374.0...app-v0.1375.0) (2026-12-28)
+
+
+### Features
+
+* **app:** clarify native fallback and off copy for image generation ([#60520](https://github.com/okou-ai/okou/issues/60520)) ([5f678ca](https://github.com/okou-ai/okou/commit/5f678ca4c40464327748716a49e872dad2ddc4a3))
+* **app:** fill presentation preview area behind staff feature switch ([#59716](https://github.com/okou-ai/okou/issues/59716)) ([4811662](https://github.com/okou-ai/okou/commit/4811662ce13ccc05fe1e35679a31dac3f5abb089))
+* **app:** show copy hover card for same-origin links in chat replies ([#60521](https://github.com/okou-ai/okou/issues/60521)) ([78b1370](https://github.com/okou-ai/okou/commit/78b1370ad91639d18234d702cc0fd913725ada0c))
+
+
+### Bug Fixes
+
+* **app:** stop retrying live run diagnostics after a quic dial timeout ([#60471](https://github.com/okou-ai/okou/issues/60471)) ([059927f](https://github.com/okou-ai/okou/commit/059927f46f8a7876b0209dddf507a813ee6738d1))
+* **platform:** stop automatic redials after a bad local bridge reply ([#60476](https://github.com/okou-ai/okou/issues/60476)) ([d282363](https://github.com/okou-ai/okou/commit/d282363bbd2dba7178f8f62d86cb70f45a647e40))
+
+
+### Refactoring
+
+* **platform:** clean up batch mail signals and compat docs ([#60519](https://github.com/okou-ai/okou/issues/60519)) ([949828a](https://github.com/okou-ai/okou/commit/949828a501a4b0b67f60fbeb154085dcc5051780))
+* **platform:** unify website preview by artifact id and simplify panel ownership ([#60461](https://github.com/okou-ai/okou/issues/60461)) ([d427405](https://github.com/okou-ai/okou/commit/d4274050fa88af27abd8c30b390ac245a7ae491b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+    * @okouai/core bumped to 8.1045.0
+    * @okouai/ui bumped to 1.38.12
+
 ## [0.1374.0](https://github.com/okou-ai/okou/compare/app-v0.1373.1...app-v0.1374.0) (2026-12-28)
 
 

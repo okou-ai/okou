@@ -2445,6 +2445,166 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
     };
   }
 
+  it("reconciles an original after Drive accepts the bytes but loses the response", async () => {
+    const { actor, thread, artifactId, source } =
+      await prepareMemberDriveReport("lost-receipt");
+    const file = {
+      id: "accepted-report",
+      name: "report.docx",
+      mimeType: wordMime,
+      webViewLink: "https://drive.google.com/file/d/accepted-report/view",
+    };
+    const upload = mockGoogleDriveArtifactUpload(file, {
+      reuseUploadedFile: true,
+      contentResponse: () => {
+        return HttpResponse.error();
+      },
+    });
+    const save = () => {
+      return fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [200, 503],
+      );
+    };
+    const uncertain = await accept(save(), [503]);
+    expect(uncertain.body.error).toStrictEqual({
+      code: "GOOGLE_DRIVE_UPLOAD_UNCONFIRMED",
+      message:
+        "The upload could not be confirmed. Check Google Drive before trying again.",
+    });
+
+    // An incomplete search is not evidence that Drive has no copy.
+    server.use(
+      http.get(
+        googleDriveFilesUrl,
+        () => {
+          return HttpResponse.json({ files: [], incompleteSearch: true });
+        },
+        { once: true },
+      ),
+    );
+    const unavailable = await accept(save(), [503]);
+    expect(unavailable.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNAVAILABLE");
+    const recovered = await accept(save(), [200]);
+    expect(recovered.body).toStrictEqual(file);
+    expect(upload.metadata).toHaveLength(1);
+    expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+    expect(upload.folderQueries.at(-1)).toContain(
+      `key='vm0FileId' and value='${artifactId}'`,
+    );
+  });
+
+  it("verifies the existing Docs copy after a truncated upload receipt", async () => {
+    const { actor, thread, artifactId } =
+      await prepareMemberDriveReport("truncated-receipt");
+    const file = { id: "converted-report", name: "report", mimeType: docsMime };
+    const upload = mockGoogleDriveArtifactUpload(file, {
+      reuseUploadedFile: true,
+      contentResponse: () => {
+        return new HttpResponse('{"id":', { status: 201 });
+      },
+    });
+    const readback = mockGoogleWorkspaceReadback(file);
+    const save = () => {
+      return fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [200, 503],
+      );
+    };
+    const uncertain = await accept(save(), [503]);
+    expect(uncertain.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNCONFIRMED");
+    const recovered = await accept(save(), [200]);
+    expect(recovered.body).toStrictEqual({
+      ...file,
+      webViewLink: "https://docs.google.com/document/d/converted-report/edit",
+    });
+    expect(readback.readFileIds).toStrictEqual([file.id]);
+    expect(upload.bodies).toHaveLength(1);
+  });
+
+  it("preserves a new Docs file when Drive cannot confirm its type", async () => {
+    const { actor, thread, artifactId } =
+      await prepareMemberDriveReport("partial-readback");
+    const file = { id: "pending-doc", name: "report" };
+    const upload = mockGoogleDriveArtifactUpload({
+      ...file,
+      mimeType: docsMime,
+    });
+    const readback = mockGoogleWorkspaceReadback(file);
+    const result = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [503],
+      ),
+      [503],
+    );
+    expect(result.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNCONFIRMED");
+    expect(upload.bodies).toHaveLength(1);
+    expect(readback.readFileIds).toStrictEqual([file.id]);
+    expect(readback.trashedFileIds).toStrictEqual([]);
+  });
+
+  it("allows retry after storage cannot open the original stream", async () => {
+    const { actor, thread, artifactId, objectUrl, source } =
+      await prepareMemberDriveReport("source-read");
+    const file = { id: "drive-retry", name: "report.docx", mimeType: wordMime };
+    const upload = mockGoogleDriveArtifactUpload(file);
+    server.use(
+      http.get(
+        objectUrl,
+        () => {
+          return HttpResponse.xml("<Error><Code>AccessDenied</Code></Error>", {
+            status: 403,
+          });
+        },
+        { once: true },
+      ),
+    );
+    const save = () => {
+      return fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "original" },
+        [200, 503],
+      );
+    };
+    const blocked = await accept(save(), [503]);
+    expect(blocked.body.error.code).toBe("GOOGLE_DRIVE_UPLOAD_UNAVAILABLE");
+    const saved = await accept(save(), [200]);
+    expect(saved.body).toMatchObject(file);
+    expect(upload.bodies).toStrictEqual([new Uint8Array(source)]);
+  });
+
+  it("rejects a document beyond the conversion limit before reading the object body", async () => {
+    const { actor, thread, artifactId, objectUrl } =
+      await prepareMemberDriveReport("large-doc");
+    server.use(
+      http.head(objectUrl, () => {
+        return new HttpResponse(null, {
+          headers: { "Content-Length": "152753102", ETag: '"large"' },
+        });
+      }),
+    );
+    const result = await accept(
+      fixture.chat.requestUploadArtifactToGoogleDrive(
+        actor,
+        artifactId,
+        { chatThreadId: thread.id, mode: "google" },
+        [400],
+      ),
+      [400],
+    );
+    expect(result.body.error.message).toBe(
+      "This file is too large to convert to the selected Google format",
+    );
+  });
+
   it("chat-threads.bdd-111 reopens the original file after Drive consumes the body and rejects the token", async () => {
     const { actor, thread, artifactId, source, objectUrl } =
       await prepareMemberDriveReport("upload-refresh");
@@ -2487,6 +2647,11 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
       "Bearer drive-access-upload-refresh",
       "Bearer refreshed-upload",
     ]);
+    expect(
+      upload.folderQueries.filter((query) => {
+        return query.includes(`key='vm0FileId' and value='${artifactId}'`);
+      }),
+    ).toHaveLength(2);
     expect(readAfterSession).toStrictEqual([1, 2]);
     expect(upload.contentLengthHeaders).toStrictEqual([
       String(source.byteLength),

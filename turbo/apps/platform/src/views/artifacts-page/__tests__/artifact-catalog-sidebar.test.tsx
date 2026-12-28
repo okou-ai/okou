@@ -497,7 +497,12 @@ test("Reopening a private website after its preview expires requests a fresh add
     return respond(200, detail);
   });
   let grants = 0;
-  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+  context.mocks.api(artifactCatalogContract.preview, ({ params, respond }) => {
+    if (params.artifactId !== detail.id) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Artifact preview not found" },
+      });
+    }
     grants++;
     return respond(200, {
       url: `https://pv-private-release-v${grants}.okou.app/`,
@@ -549,11 +554,8 @@ test("The catalog sidebar refreshes a private website after publication changes"
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, detail);
   });
-  context.mocks.api(hostContract.sitePreview, ({ params, query, respond }) => {
-    if (
-      params.publicSlug !== "private-release" ||
-      query.hostname !== hostname
-    ) {
+  context.mocks.api(artifactCatalogContract.preview, ({ params, respond }) => {
+    if (params.artifactId !== detail.id) {
       return respond(404, {
         error: { code: "NOT_FOUND", message: "Unknown website" },
       });
@@ -686,7 +688,7 @@ test("Sharing follows a changed website URL from a publication notification", as
       isActive: true,
     });
   });
-  context.mocks.api(hostContract.sitePreview, ({ respond }) => {
+  context.mocks.api(artifactCatalogContract.preview, ({ respond }) => {
     return respond(200, { url: url(), expiresAt: null });
   });
   context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {

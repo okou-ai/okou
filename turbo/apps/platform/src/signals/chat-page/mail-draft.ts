@@ -1,4 +1,7 @@
-import { createGmailPreviewAttachments } from "./gmail-preview-attachments.ts";
+import {
+  createGmailPreviewAttachments,
+  gmailAttachmentMessageId,
+} from "./gmail-preview-attachments.ts";
 import { createGmailReview, type GmailReview } from "./gmail-reviewed-send.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import pLimit, { type LimitFunction } from "p-limit";
@@ -163,7 +166,8 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   >;
   readonly closeDetails$: Command<void, []>;
   readonly openDetails$: Command<void, [AbortSignal]>;
-  readonly reloadDraft$: Command<void, [reason?: "connector"]>;
+  readonly reloadDraft$: Command<void, []>;
+  readonly reloadForConnector$: Command<Promise<void>, [AbortSignal]>;
   /** Advances each time this draft is marked for a fresh read. */
   readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
@@ -713,18 +717,46 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
 
 function createDraftSubscription(
   mailDraftId: string,
-  reloadDraft$: MailDraftSignals["reloadDraft$"],
+  invalidate$: Command<void, []>,
+  draft$: MailDraftSignals["draft$"],
+  gmailAttachments: MailDraftSignals["gmailAttachments"],
 ) {
+  const reloadDraft$ = command(({ set }) => {
+    set(gmailAttachments.release$);
+    set(invalidate$);
+  });
+  const reloadForConnector$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      set(invalidate$);
+      // The notice can complete attachment OAuth. Only reconcile a selected
+      // message, keeping unopened drafts lazy and same-message consent alive.
+      const selected = get(gmailAttachments.selection$)?.messageId;
+      if (!selected) {
+        return;
+      }
+      const request = get(draft$);
+      const refreshed = await request;
+      signal.throwIfAborted();
+      if (
+        gmailAttachmentMessageId(refreshed) !== selected &&
+        get(gmailAttachments.selection$)?.messageId === selected &&
+        request === get(draft$)
+      ) {
+        set(gmailAttachments.release$);
+      }
+    },
+  );
+
   const reloadOnConnectorChange$ = command(
-    ({ set }, payload: unknown): boolean => {
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
       if (isMailConnectorChange(payload)) {
-        set(reloadDraft$, "connector");
+        await set(reloadForConnector$, signal);
       }
       return false;
     },
   );
 
-  return command(({ set }, signal: AbortSignal) => {
+  const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
       {
@@ -744,6 +776,7 @@ function createDraftSubscription(
       signal,
     );
   });
+  return { reloadDraft$, reloadForConnector$, subscribeChanges$ };
 }
 
 export function createMailDraftSignals(
@@ -815,12 +848,8 @@ export function createMailDraftSignals(
     }
   });
 
-  const reloadDraft$ = command(({ get, set }, reason?: "connector") => {
+  const invalidate$ = command(({ get, set }) => {
     set(approvedRead$, null);
-    // The connector notice also completes the current attachment OAuth flow.
-    if (reason !== "connector") {
-      set(gmailAttachments.release$);
-    }
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
@@ -833,11 +862,17 @@ export function createMailDraftSignals(
     set(releaseUrls$);
   });
 
+  const subscription = createDraftSubscription(
+    descriptor.mailDraftId,
+    invalidate$,
+    draft$,
+    gmailAttachments,
+  );
   const mutations = createMailDraftMutations({
     descriptor,
     draft$,
     ...write,
-    reloadDraft$,
+    reloadDraft$: subscription.reloadDraft$,
     reviewed,
   });
   return {
@@ -852,12 +887,8 @@ export function createMailDraftSignals(
       limitReads,
     ),
     gmailAttachments,
-    reloadDraft$,
     reloadVersion$,
-    subscribeChanges$: createDraftSubscription(
-      descriptor.mailDraftId,
-      reloadDraft$,
-    ),
+    ...subscription,
     approval$: reviewed.approval$,
     readGmail$,
     outcome$,
@@ -884,14 +915,18 @@ export function createMailDraftCardSignalsRegistry(
     return false;
   });
 
-  const onConnectorNotice$ = command(({ set }, payload: unknown): boolean => {
-    if (isMailConnectorChange(payload)) {
-      for (const signals of byId.values()) {
-        set(signals.reloadDraft$, "connector");
+  const onConnectorNotice$ = command(
+    async ({ set }, payload: unknown, signal: AbortSignal) => {
+      if (isMailConnectorChange(payload)) {
+        await Promise.all(
+          Array.from(byId.values(), (draft) => {
+            return set(draft.reloadForConnector$, signal);
+          }),
+        );
       }
-    }
-    return false;
-  });
+      return false;
+    },
+  );
 
   // One shared listener on the credential channel + one on connector:changed
   // covers every draft in this registry regardless of how many exist.

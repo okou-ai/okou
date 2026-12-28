@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.119.1](https://github.com/okou-ai/okou/compare/api-v3.119.0...api-v3.119.1) (2026-12-28)
+
+
+### Refactoring
+
+* **platform:** clean up batch mail signals and compat docs ([#60519](https://github.com/okou-ai/okou/issues/60519)) ([949828a](https://github.com/okou-ai/okou/commit/949828a501a4b0b67f60fbeb154085dcc5051780))
+* **platform:** unify website preview by artifact id and simplify panel ownership ([#60461](https://github.com/okou-ai/okou/issues/60461)) ([d427405](https://github.com/okou-ai/okou/commit/d4274050fa88af27abd8c30b390ac245a7ae491b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+    * @okouai/core bumped to 8.1045.0
+    * @okouai/db bumped to 3.53.20
+    * @okouai/pi-agent-runtime bumped to 1.59.76
+
 ## [3.119.0](https://github.com/okou-ai/okou/compare/api-v3.118.1...api-v3.119.0) (2026-12-28)
 
 

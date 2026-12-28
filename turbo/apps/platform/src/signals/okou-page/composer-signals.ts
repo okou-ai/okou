@@ -928,6 +928,7 @@ function joinAdditionalInfo(
 }
 
 interface SubmitCurrentInputOptions {
+  readonly inputState$: ComposerSubmissionSignals["inputState$"];
   readonly options: CreateComposerSignalsOptions;
   readonly workflowComposer: WorkflowComposerSignals;
   readonly voice: ComposerVoiceInputSignals;
@@ -936,6 +937,7 @@ interface SubmitCurrentInputOptions {
 }
 
 function createSubmitCurrentInput({
+  inputState$,
   options,
   workflowComposer,
   voice,
@@ -965,22 +967,15 @@ function createSubmitCurrentInput({
         signal,
       );
       signal.throwIfAborted();
-      if (
-        get(workflowComposer.feedback.items$).some((item) => {
-          return item.suggestionContext && !item.note.trim();
-        })
-      ) {
+      const input = get(inputState$);
+      if (input === "missingNote") {
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
       const voiceClipIds = get(draft.voiceClipIds$);
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
-      if (
-        visiblePrompt.length === 0 &&
-        attachments.length === 0 &&
-        voiceClipIds.length === 0
-      ) {
+      if (input === "withoutInput" && attachments.length === 0) {
         return false;
       }
       const mode = get(create.mode$);
@@ -1089,6 +1084,7 @@ function createComposerSubmissionSignals(
     voiceState$,
   });
   const submitInput$ = createSubmitCurrentInput({
+    inputState$: primaryAction.inputState$,
     options,
     workflowComposer,
     voice,

@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
@@ -36,14 +37,22 @@ function servePresentationSlides(slides: number) {
   return item;
 }
 
-async function openShelfWithDraft(task: "Presentation" | "Document") {
+async function openShelfWithDraft(
+  task: "Presentation" | "Document",
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
+) {
   const submitted = context.mocks.deferred<UserMessageDocument | undefined>();
   createChatRunFixtures(context).installRunChat({
     onSendRequest: (body) => {
       return submitted.resolve(body.userMessage);
     },
   });
-  await setupPage({ context, host: "app.okou.ai", path: "/" });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/",
+    ...(featureSwitches ? { featureSwitches } : {}),
+  });
   const editor = await screen.findByLabelText("Message");
   const explore = await screen.findByRole("group", {
     name: "Explore Okou capabilities",
@@ -56,7 +65,7 @@ async function openShelfWithDraft(task: "Presentation" | "Document") {
 }
 
 function previewControl(name: string) {
-  return findAction("button", "Preview template " + name);
+  return findAction("button", name);
 }
 
 function serveCustomPresentation() {
@@ -152,9 +161,11 @@ test("composer-template-recommendation-previews-002 direct previews restore focu
 
 test("composer-template-recommendation-previews-003 the shelf preview is reachable and operable with both keyboard activation keys", async () => {
   servePresentationSlides(2);
-  await openShelfWithDraft("Presentation");
+  await openShelfWithDraft("Presentation", {
+    [FeatureSwitchKey.PresentationTemplatePage]: false,
+  });
   const select = await findAction("button", title);
-  const open = await previewControl(title);
+  const open = await findAction("button", "Preview template " + title);
   select.focus();
   await userEvent.keyboard("{Tab}");
   expect(open).toHaveFocus();
@@ -317,9 +328,7 @@ async function website() {
 }
 test("composer-website-recommendation-previews-003 closing a website preview leaves the cover available to attach and send", async () => {
   const { editor, sent } = await website();
-  await userEvent.click(
-    await findAction("button", "Preview template " + site.title),
-  );
+  await userEvent.click(await findAction("button", site.title));
   const modal = await screen.findByRole("dialog");
   await waitFor(() => {
     return expect(modal.querySelector("iframe")).toHaveAttribute(
@@ -328,7 +337,7 @@ test("composer-website-recommendation-previews-003 closing a website preview lea
     );
   });
   click(await findAction("button", "Close", modal));
-  click(await findAction("button", site.title));
+  click(await findAction("button", "Use template " + site.title));
   await waitFor(() => {
     return expect(editor).toHaveTextContent(site.title);
   });
@@ -345,7 +354,7 @@ test("composer-website-recommendation-previews-003 closing a website preview lea
 });
 test("composer-website-recommendation-previews-004 the sandboxed website preview returns focus to its recommendation", async () => {
   const { editor, sent } = await website();
-  const eye = await findAction("button", "Preview template " + site.title);
+  const eye = await findAction("button", site.title);
   await userEvent.click(eye);
   const direct = await screen.findByRole("dialog");
   const frame = direct.querySelector("iframe");

@@ -174,7 +174,7 @@ test("A format switch overrides the saved preference on an attached presentation
   await fill(await findComposerEditor(), "Prepare a launch deck");
   click(
     button(
-      deck.title,
+      "Use template " + deck.title,
       screen.getByRole("group", { name: "Presentation templates" }),
     ),
   );
@@ -205,7 +205,7 @@ test("A template attached to a question keeps the question with mode context ins
   const prompt = "What prompt did you receive? Do not generate a presentation.";
   await fill(await findComposerEditor(), prompt);
   const shelf = screen.getByRole("group", { name: "Presentation templates" });
-  click(button(deck.title, shelf));
+  click(button("Use template " + deck.title, shelf));
   click(button("Send"));
 
   expect((await submission.promise).userMessage?.parts).toStrictEqual([
@@ -562,7 +562,7 @@ test("A chosen template keeps its slide range with a saved presentation format",
   const text = "Prepare the intertidal field report";
   await fill(await findComposerEditor(), text);
   const shelf = screen.getByRole("group", { name: "Presentation templates" });
-  click(button(deck.title, shelf));
+  click(button("Use template " + deck.title, shelf));
   click(button("Send"));
   const parts = (await submission.promise).userMessage?.parts;
   expect(parts).toContainEqual({ type: "text", text });

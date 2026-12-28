@@ -5,11 +5,13 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { MAX_STREAMS } from "@okouai/core/node-tunnel/protocol";
 import { TestNode } from "@okouai/core/node-tunnel/__tests__/test-node";
+import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { literal, number, object, string, tuple, enum as zEnum } from "zod";
 
 import { now } from "../lib/time.ts";
 import type { TestContext } from "../signals/__tests__/test-helpers.ts";
 import { setPureBrowserIrohDialer$ } from "../signals/node-tunnel-transport.ts";
+import { createDeferredPromise } from "../signals/utils.ts";
 const endpointId = "a".repeat(64);
 const TICKET_TTL_SECONDS = 300;
 const HEAD_END = "\r\n\r\n";
@@ -46,6 +48,7 @@ interface NodeFsResponse {
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
+  readonly controlAvailable?: () => boolean;
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
@@ -121,6 +124,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         }
         if (query.service !== "control") {
           throw new Error("Expected a Control ticket");
+        }
+        if (options.controlAvailable?.() === false) {
+          return respond(500, {
+            error: {
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Unable to connect",
+            },
+          });
         }
         const ticket = `node-ticket-${tickets.size + 1}`;
         const ticketExp =
@@ -327,12 +338,40 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     return new Blob([head, body]).stream();
   }
 
-  context.store.set(setPureBrowserIrohDialer$, () => {
+  let pendingDial: ReturnType<typeof createIrohWasmDialer> | undefined;
+  context.store.set(setPureBrowserIrohDialer$, (params) => {
+    if (pendingDial) {
+      const dial = pendingDial;
+      pendingDial = undefined;
+      return dial(params);
+    }
     const link = createNode();
     active.add(link);
     return Promise.resolve({ link });
   });
   return {
+    stallNextDial() {
+      const started = context.mocks.deferred<void>();
+      const dial = createDeferredPromise<never>(
+        { rejection: "owner" },
+        context.signal,
+      );
+      pendingDial = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn() {
+          started.resolve();
+          return dial.promise;
+        },
+      });
+      return {
+        started: started.promise,
+        timeOut() {
+          dial.reject("iroh-wasm QUIC connect failed: timed out");
+        },
+      };
+    },
     activeConnections() {
       return active.size;
     },

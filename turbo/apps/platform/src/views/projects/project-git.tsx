@@ -549,7 +549,7 @@ function ReadFailure({ reason }: { reason: GitStatusError }) {
           {hint}
         </p>
       )}
-      {reason === "offline" && (
+      {(reason === "offline" || reason === "failed") && (
         <Button
           type="button"
           variant="outline"

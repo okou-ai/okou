@@ -295,6 +295,19 @@ impl ApiProvider {
 
 #[async_trait::async_trait]
 impl JobProvider for ApiProvider {
+    fn run_control(&self) -> Option<super::RunControl> {
+        Some(super::RunControl {
+            cancellations: self.cancel_tokens.clone(),
+            input: self.active_input_notifications.clone(),
+            connectors: self.connector_runtime_sync.clone(),
+            browser: self
+                .ably_side_message_handler
+                .clone()
+                .map(|handler| handler as Arc<dyn super::BrowserControl>),
+            shutdown: self.cancellation_reconciliation.shutdown_token(),
+        })
+    }
+
     async fn prepare_startup_readiness(&self) -> ProviderResult<()> {
         self.builtin_firewall_catalog_refresh
             .prepare_startup_readiness()

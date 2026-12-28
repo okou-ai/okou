@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.3](https://github.com/okou-ai/okou/compare/runner-network-v0.16.2...runner-network-v0.16.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** keep completion independent of telemetry and avoid replaying uncertain batches ([#60493](https://github.com/okou-ai/okou/issues/60493)) ([6325673](https://github.com/okou-ai/okou/commit/6325673c16abb1e680f9d6430c3e16b55a0547e0))
+
 ## [0.16.2](https://github.com/okou-ai/okou/compare/runner-network-v0.16.1...runner-network-v0.16.2) (2026-12-25)
 
 ## [0.16.1](https://github.com/okou-ai/okou/compare/runner-network-v0.16.0...runner-network-v0.16.1) (2026-12-25)

@@ -83,6 +83,7 @@ export function createAgentActivity(
     current$,
     usage$,
     harness$,
+    timedOut$: stream.timedOut$,
     liveRunId$,
     sync$: stream.syncRows$,
     openChange$: stream.openChange$,
