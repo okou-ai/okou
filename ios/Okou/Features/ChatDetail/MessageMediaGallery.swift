@@ -326,7 +326,8 @@ private struct GalleryPicture: View {
     let alignment: Alignment =
       item.grid || item.caption != nil
       ? .center : crop ? .top : image != nil && item.resource.kind == .image ? .leading : .center
-    let unsizedVideo = item.ratio == nil && item.resource.kind == .video
+    let isVideo = item.resource.kind == .video
+    let unsizedVideo = item.ratio == nil && isVideo
     let background = thumbnail || image == nil || unsizedVideo ? OkouColor.stateHover : Color.clear
     let outline = RoundedRectangle(cornerRadius: thumbnail ? OkouRadius.small : OkouRadius.chat)
     background.frame(width: side, height: side)
@@ -336,8 +337,8 @@ private struct GalleryPicture: View {
             .clipShape(outline)
             .transition(.opacity)
         } else if loading {
-          OkouPictureLoading(icon: item.resource.symbol)
-        } else {
+          OkouPictureLoading(icon: isVideo ? nil : item.resource.symbol)
+        } else if !isVideo {
           OkouIcon(item.resource.symbol, size: OkouIconSize.large)
             .foregroundStyle(OkouColor.mutedForeground)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -350,10 +351,8 @@ private struct GalleryPicture: View {
         if thumbnail { outline.strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline) }
       }
       .overlay {
-        if item.resource.kind == .video, image != nil {
-          OkouIcon("circle-play", size: thumbnail ? OkouIconSize.large : OkouIconSize.mediaOverlay)
-            .foregroundStyle(OkouMediaColor.foreground)
-            .background(OkouMediaColor.scrim.opacity(0.55), in: Circle())
+        if isVideo {
+          OkouVideoPlayMark(size: thumbnail ? OkouIconSize.large : OkouIconSize.mediaOverlay)
         }
       }
       .contentShape(outline)

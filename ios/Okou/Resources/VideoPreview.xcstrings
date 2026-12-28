@@ -1,0 +1,43 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "This video is loading slowly. Please wait.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Das Video lädt langsam. Bitte warte einen Moment." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "El vídeo tarda en cargar. Espera un momento." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Le chargement de la vidéo est lent. Veuillez patienter." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वीडियो धीरे लोड हो रहा है। कृपया प्रतीक्षा करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Video ini lambat dimuat. Harap tunggu." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Il video si sta caricando lentamente. Attendi." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "動画の読み込みに時間がかかっています。しばらくお待ちください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "동영상을 불러오는 데 시간이 걸리고 있습니다. 잠시 기다려 주세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "O vídeo está demorando para carregar. Aguarde um momento." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "视频加载较慢，请稍候。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "影片載入較慢，請稍候。" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
