@@ -42,6 +42,7 @@
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
     "liveStatsUnavailable": "Statistik real-time tidak tersedia.",
+    "liveUpdatesPaused": "Pembaruan langsung dijeda",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "plan": {

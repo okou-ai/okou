@@ -1,5 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { ClerkRuntimeError } from "@clerk/shared/error";
+import { initSentry } from "../../../lib/sentry.ts";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -173,6 +174,63 @@ test.each(["control dial", "resource stream opening"])(
     expect(dial).toHaveBeenCalledTimes(2);
     expect(telemetry.reports).toMatchObject([
       { type: "exception", error: failure },
+    ]);
+  },
+);
+
+test.each([
+  { phase: "opening", switchTabs: false },
+  { phase: "streaming", switchTabs: false },
+  { phase: "streaming", switchTabs: true },
+])(
+  "a resource failure during $phase reports once and recovers (switch tabs on release: $switchTabs)",
+  async ({ phase, switchTabs }) => {
+    const { reports } = context.mocks.sentry();
+    initSentry();
+    const visibility = context.mocks.browser.visibilityState("visible");
+    let subscriptions = 0;
+    const node = mockResourceDevice(false, () => {
+      subscriptions++;
+      if (phase === "opening" && subscriptions === 1) {
+        node.crash();
+      }
+      return false;
+    });
+    mockResourceHost();
+    await setupPage({ context, path: "/connectors?scope=remote-control" });
+    click(await findFastControl("link", /Build Mac.*Online/));
+    const details = within(
+      await screen.findByRole("region", { name: "Build Mac" }),
+    );
+    if (phase === "streaming") {
+      await details.findByRole("meter", { name: "CPU" });
+      if (switchTabs) {
+        node.resetSubscription(() => {
+          visibility.changeTo("hidden");
+          visibility.changeTo("visible");
+        });
+      } else {
+        node.crash();
+      }
+    }
+    await waitFor(() => {
+      expect(subscriptions).toBe(2);
+    });
+    await expect(
+      details.findByRole("meter", { name: "CPU" }),
+    ).resolves.toHaveAttribute("aria-valuenow", "17");
+    expect(node.activeConnections()).toBe(1);
+    expect(reports).toMatchObject([
+      {
+        type: "exception",
+        error: {
+          diagnostics: {
+            service: "svc:resources",
+            phase,
+            owner_closed: false,
+          },
+        },
+      },
     ]);
   },
 );

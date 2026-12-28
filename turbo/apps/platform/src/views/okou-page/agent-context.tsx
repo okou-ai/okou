@@ -245,6 +245,17 @@ export function Subagents({
   );
 }
 
+export function LiveUpdatesPaused() {
+  const { t } = useTranslation();
+  return (
+    <p role="status" className="text-muted-foreground">
+      {t(($) => {
+        return $.agentContext.liveUpdatesPaused;
+      })}
+    </p>
+  );
+}
+
 function LiveUsage({
   activity,
 }: {
@@ -254,6 +265,9 @@ function LiveUsage({
   const usage = useGet(activity.usage$);
   const harness = useGet(activity.harness$);
   const timedOut = useGet(activity.timedOut$);
+  if (usage === null && !timedOut) {
+    return <LiveUpdatesPaused />;
+  }
   return (
     <div className="space-y-1.5">
       {timedOut ? (

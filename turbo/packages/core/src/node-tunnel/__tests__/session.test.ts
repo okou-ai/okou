@@ -8,11 +8,13 @@ import {
 import { openNodeExec } from "../exec";
 import { TestNode, encodeJson, type NodeHandlers } from "./test-node";
 import { nodeTunnelFetch, type NodeTunnelRequest } from "../http";
+import { openResourceStream } from "../resources";
 import {
   type NativeTunnelLink,
   NodeTunnelError,
   startTunnelSession,
 } from "../session";
+import { createNodeSubscription } from "../subscription";
 
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
@@ -127,6 +129,31 @@ describe("Control session ownership", () => {
     const next = await pool.acquire(NODE_ID, resources.signal, open);
     expect(dials).toBe(2);
     next.release();
+  });
+  it("cancels a resource read without failing the shared control session", async () => {
+    const link = fakeNode(async (stream) => {
+      await stream.accept();
+      await new Response(stream.body().readable).text();
+      stream.send(
+        encoder.encode(
+          "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {}\n\n",
+        ),
+      );
+    });
+    const session = await start(link);
+    const owner = new AbortController();
+    const body = await openResourceStream(session, owner.signal);
+    if (!body || body instanceof Error) {
+      throw new Error("Missing resource stream");
+    }
+    const chunks = body[Symbol.asyncIterator]();
+    await expect(chunks.next()).resolves.toMatchObject({ done: false });
+    const pending = chunks.next();
+    owner.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await session.reauth("next");
+    expect(session.welcome.ticketExp).toBe(42);
+    session.close();
   });
   it("keeps an admitted desktop alive when a sibling cannot renew", async () => {
     let time = 0;
@@ -502,6 +529,33 @@ describe("node tunnel session", () => {
     await expect(session.openStream("svc:fs")).rejects.toMatchObject({
       code: "refused",
     });
+  });
+
+  it("distinguishes a lost diagnostics OPEN reply from a node refusal", async () => {
+    const service = "svc:agent:context";
+    let attempts = 0;
+    const link = fakeNode(
+      (stream) => {
+        attempts++;
+        if (attempts === 1) {
+          stream.reset();
+          return;
+        }
+        return stream.sendHeader({ type: "error", code: "refused" });
+      },
+      { ...WELCOME, kind: "sandbox", services: [service] },
+    );
+    const session = await start(link);
+    const { signal } = new AbortController();
+    const subscription = createNodeSubscription(service, signal);
+    const open = () => {
+      return subscription.open(session.openStream(service, { signal }));
+    };
+    await expect(open()).rejects.toMatchObject({
+      diagnostics: { service, phase: "opening", owner_closed: false },
+    });
+    await expect(open()).rejects.toMatchObject({ code: "refused" });
+    session.close();
   });
 
   it("refuses new streams after GOAWAY", async () => {

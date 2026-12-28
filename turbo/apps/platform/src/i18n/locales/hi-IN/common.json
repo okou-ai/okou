@@ -42,6 +42,7 @@
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
     "liveStatsUnavailable": "लाइव आँकड़े उपलब्ध नहीं हैं।",
+    "liveUpdatesPaused": "लाइव अपडेट रुके हुए हैं",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "plan": {
