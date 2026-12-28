@@ -129,8 +129,6 @@ export async function buildExecutionContext(args: {
       args.run.orgId,
       {
         threadId: args.run.chatThreadId,
-        // A rollback API still needs this signed claim to suppress hidden previews.
-        threadHidden: args.run.threadHidden,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },

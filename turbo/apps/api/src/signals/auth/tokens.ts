@@ -71,13 +71,11 @@ const runIdentityPayloadSchema = jwtBaseSchema.extend({
 const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
   threadId: uuid().nullable(),
-  threadHidden: boolean().optional(),
   modelBillable: boolean(),
   modelUsageProvider: string().min(1).nullable(),
 });
 
 interface SandboxTokenClaims {
-  readonly threadHidden?: boolean;
   readonly threadId: string | null;
   readonly modelBillable: boolean;
   readonly modelUsageProvider: string | null;
@@ -109,7 +107,7 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   runId: string().min(1),
   orgId: string().min(1),
   chatThreadId: uuid().optional(),
-  browserSessionId: uuid().optional(),
+  browserSessionId: uuid(),
   nodeAssignment: object({
     runnerId: uuid(),
     heartbeatGeneration: runnerHeartbeatGenerationSchema,
@@ -334,9 +332,7 @@ export function verifyOkouToken(token: string): RunAgentClaims | null {
     ...(parsed.data.chatThreadId
       ? { chatThreadId: parsed.data.chatThreadId }
       : {}),
-    ...(parsed.data.browserSessionId
-      ? { browserSessionId: parsed.data.browserSessionId }
-      : {}),
+    browserSessionId: parsed.data.browserSessionId,
     ...(parsed.data.nodeAssignment
       ? { nodeAssignment: parsed.data.nodeAssignment }
       : {}),
@@ -410,7 +406,6 @@ export function generateSandboxToken(
     runId,
     orgId,
     threadId: claims.threadId,
-    threadHidden: claims.threadHidden,
     modelBillable: claims.modelBillable,
     modelUsageProvider: claims.modelUsageProvider,
     iat: nowSeconds,

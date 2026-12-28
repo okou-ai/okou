@@ -74,7 +74,7 @@ export type RunAgentAuthContext =
       readonly orgRole?: ApiOrgRole;
       readonly runId: string;
       readonly chatThreadId?: string;
-      readonly browserSessionId?: string;
+      readonly browserSessionId: string;
       readonly nodeAssignment?: NodeAssignment;
       readonly capabilities: readonly Capability[];
     }
@@ -133,7 +133,7 @@ export interface RunAgentClaims {
   readonly runId: string;
   readonly orgId: string;
   readonly chatThreadId?: string;
-  readonly browserSessionId?: string;
+  readonly browserSessionId: string;
   readonly nodeAssignment?: NodeAssignment;
   readonly capabilities: readonly Capability[];
 }
