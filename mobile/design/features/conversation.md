@@ -220,7 +220,10 @@ Clear the unread dot, Unread entry and Project count as soon as the latest
 known reply is visible in the foreground. Saved history must cover the unread
 point. Skeletons, older content and offscreen replies do not count. Preserve
 later unseen replies and silently restore unread status if confirmation fails.
-`Mark as unread` wins over automatic reads and pauses them until the next visit.
+
+`Mark as unread` takes priority over automatic reads of the same reply.
+Resume automatic reads on the next visit. On iOS also resume if a newer
+reply becomes visible during the same visit.
 
 ## Run activity and turn summaries
 
@@ -435,8 +438,9 @@ Combine built-in defaults and presets under `Okou`.
 
 - Check greeting, title, Project and trigger labels in narrow and wide layouts,
   with large text and RTL.
-- Compare a saved position, a search hit and a live reply. Check jump labels,
-  manual unread and access loss.
+- Compare a saved position, a search hit and a live reply. Check jump labels
+  and access loss. After `Mark as unread`, view a newer reply before leaving
+  the chat and check the unread dot on each platform.
 - Follow an active turn through another instruction, completion, failure or
   pause. Check avatar visibility settings and reduced motion.
 - Check same-name references, annotated files and voice playback through

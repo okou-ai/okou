@@ -3,7 +3,9 @@
 ## Add to chat
 
 Open `Add to chat` from `+` in the [composer](composer.md#input-layout).
-Keep `Clear draft` in a separate destructive row only for a nonempty draft.
+Show `Clear draft` in a separate destructive row when the draft has content.
+On iOS also show it for [draft errors](drafts-and-delivery.md#draft-persistence)
+even when the editor is empty.
 Reach workflows by typing [`/`](#slash-workflow-suggestions).
 
 - **Android** uses a plain `Background` panel with flat rows and inset

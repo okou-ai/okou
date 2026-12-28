@@ -29,12 +29,15 @@ independently removable. Show the saved marker again on rejection, including
 in two panes and the Status and Chats widget.
 
 On iOS show a quiet banner above the editor without dropping local edits.
+For local restore or save failures, enable `Copy draft text` only when the
+editor contains text.
 
 | Problem | Available actions |
 | --- | --- |
-| Uneditable draft | Explain the limitation and offer `Open on web`. |
+| Unsupported draft content | Explain the limitation and offer `Open on web`. |
+| Local restore failed | Show `Cannot restore the device draft. Clear it explicitly to start again.` with the reason. Disable `Save on this device`, sending and sync until the user chooses `Clear draft` in [Add to chat](composer-tools.md#add-to-chat). |
 | Cross-device conflict | `Keep this draft` or `Use other device's draft` |
-| Local save failed | `Copy draft text` and `Save on this device` |
+| Local save failed | Retry with `Save on this device`. |
 | Sync failed | `Retry draft sync` or `Sync draft` |
 | Chat or send error | `Refresh` and `Open on web` |
 
@@ -229,6 +232,8 @@ For queued triggers see [Automation Queue](conversation-tools.md#automation-queu
 
 - Switch between New Chat and existing chats. Check markers, local edits and
   quote boundaries after reopening and cross-device changes.
+- On iOS compare a draft that cannot be restored with a failed save. Check
+  that `Clear draft` remains available in an empty editor after a restore failure.
 - Share into an occupied Android draft. In the iOS Share Extension, compare
   dismissal during initial consent and upload, after an unconfirmed send
   and while retrying.
