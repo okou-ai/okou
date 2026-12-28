@@ -52,7 +52,7 @@ function openShell(
     okouDesktop?: { failed: () => void };
   } = { Clerk: provider };
   if (desktop) {
-    shell.okouDesktop = { failed: vi.fn() };
+    shell.okouDesktop = { failed: vi.fn<() => void>() };
   }
   const run = new Function(
     "location",
@@ -254,7 +254,7 @@ test.each([
 );
 
 test("Desktop reports failure to the native owner when both script sources fail", async () => {
-  const logger = { error: vi.fn() };
+  const logger = { error: vi.fn<Console["error"]>() };
   const { scripts, core, shell, runtime, provider } = openShell(
     "app.okou.ai",
     true,
@@ -275,7 +275,7 @@ test("Desktop reports failure to the native owner when both script sources fail"
 });
 
 test("A regular browser keeps the existing single Clerk script request", async () => {
-  const logger = { error: vi.fn() };
+  const logger = { error: vi.fn<Console["error"]>() };
   const { scripts, core, runtime } = openShell("app.okou.ai", false, logger);
   core.dispatchEvent(new Event("error"));
   await expect(runtime).rejects.toThrow("Clerk core resource is unavailable");
