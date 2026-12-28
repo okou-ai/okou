@@ -78,9 +78,10 @@ export function createTerminalStream(
       parent.throwIfAborted();
       const signal = set(reset$, parent);
       const element = document.createElement("div");
-      // Center whole cells without clipping the origin while a resize is in flight.
+      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+      // when the grid would otherwise fill the height exactly.
       element.className =
-        "relative flex size-full bg-[#000000] [&>canvas]:m-auto [&>canvas]:flex-none";
+        "relative flex size-full bg-[#000000] py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
       set(surface$, element);
       get(host$)?.append(element);
       set(resetView$, "connecting");

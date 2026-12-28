@@ -2054,6 +2054,7 @@ test.each(["agent", "terminal"])(
     expect(surface).toHaveStyle({
       display: "flex",
       backgroundColor: "#000000",
+      paddingBlock: "8px",
     });
     expect(canvas).toHaveStyle({
       backgroundColor: "#000000",
