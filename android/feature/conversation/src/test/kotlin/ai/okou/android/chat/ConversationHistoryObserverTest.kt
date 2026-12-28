@@ -121,11 +121,11 @@ internal class ConversationHistoryObserverTest {
                 assertEquals(thirdId, model.uiState.value.thread?.id)
                 assertEquals(readsBeforeEviction, readThreads.size)
 
-                // Reopening a recovered thread restores it and clears only that thread from
-                // unavailableThreads.
-                model.openReady(CHAT_PERSONAL)
-                assertFalse(CHAT_PERSONAL in model.unavailableThreads.value)
-                assertTrue(CHAT_IN_PROJECT in model.unavailableThreads.value)
+                runStep { model.openReady(CHAT_PERSONAL) }
+                assertEquals(HistoryPhase.Ready, firstStates.last().phase)
+                assertNotNull(firstStates.last().transcript)
+                assertEquals(HistoryPhase.Missing, secondStates.last().phase)
+                assertEquals(setOf(CHAT_IN_PROJECT), model.unavailableThreads.value)
             }
         }
 

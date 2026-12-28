@@ -96,9 +96,21 @@ internal class ConversationHistoryReadStateTest {
     @Test
     fun delayedCacheAdoptionKeepsTheAgeAtTheStartOfTheHistoryRead() = runTest {
         val confirmedAt = 1_000_000L
-        val cache =
-            FakeConversationHistoryCache().apply { saveHistory(historyCheckpoint(), confirmedAt) }
-        var now = confirmedAt + 600_000L
+        val baseline = historyCheckpoint()
+        val cache = FakeConversationHistoryCache().apply { saveHistory(baseline, confirmedAt) }
+        val restore = SuspendGate()
+        val delayedCache =
+            object : ConversationHistoryCache by cache {
+                override suspend fun restoreHistory(
+                    threadId: String,
+                    retained: CachedHistory?,
+                    pending: PendingHistory?,
+                ): CachedHistory? {
+                    restore.hold()
+                    return cache.restoreHistory(threadId, retained, pending)
+                }
+            }
+        var now = confirmedAt + ContentReadFreshnessMillis
         val requested = CompletableDeferred<Cursor>()
         val release = CompletableDeferred<Unit>()
         val service =
@@ -111,14 +123,15 @@ internal class ConversationHistoryReadStateTest {
             }
         withHistoryModel(
             service,
-            cache,
+            delayedCache,
             wallMillis = { now },
-            gates = listOf(release),
+            gates = listOf(restore.release, release),
         ) { model ->
             model.open(testConfirmedChat())
-            // The clock crosses the boundary before the queued read can restore its cache.
+            restore.started.await()
             now += 1_000
-            assertEquals(historyCheckpoint().cursor, requested.await())
+            restore.release.complete(Unit)
+            assertEquals(baseline.cursor, requested.await())
             val reading = model.state
             assertEquals(HistoryPhase.Loading, reading.phase)
             assertEquals(ChatListSource.Cache, reading.source)
