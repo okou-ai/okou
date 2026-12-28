@@ -27,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import type { HostedSiteShareSession } from "../../signals/hosted-site-sharing.ts";
 import { DomainRecords } from "./hosted-site-domain-records.tsx";
 import {
+  activeDomainUrl,
   domainVerificationTimedOut,
   hostedDomainProgress,
 } from "../../lib/hosted-site-domains.ts";
@@ -412,27 +413,31 @@ function ConnectionChecks({
     </ul>
   );
 }
-function ReadyStep({ session, domain }: DomainStepProps) {
-  const { t } = useTranslation();
+function ActivationStep({
+  session,
+  domain,
+  label,
+  activeUrl,
+}: DomainStepProps & {
+  readonly label: string;
+  readonly activeUrl: string | null;
+}) {
   const copy = useSet(session.domains.copy$);
   const signal = useViewSignal();
-  const url = `https://${domain.hostname}`;
   return (
-    <TimelineStep state={domain.ready ? "complete" : "waiting"} last>
+    <TimelineStep state={activeUrl ? "complete" : "waiting"} last>
       <h4
         className={cn("font-medium", !domain.ready && "text-muted-foreground")}
       >
-        {t(($) => {
-          return $.artifacts.customDomain.ready;
-        })}
+        {label}
       </h4>
-      {domain.ready && (
+      {activeUrl && (
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2">
-          <code className="min-w-0 flex-1 break-all text-xs">{url}</code>
+          <code className="min-w-0 flex-1 break-all text-xs">{activeUrl}</code>
           <CopyButton
             showTooltip={false}
             copyAction={() => {
-              return copy(url, signal);
+              return copy(activeUrl, signal);
             }}
           />
         </div>
@@ -445,15 +450,15 @@ function DomainTimelineActions({
   operations,
   domain,
   configuration,
-  background,
-}: TimelineProps & { readonly background: boolean }) {
+  closeOnly,
+}: TimelineProps & { readonly closeOnly: boolean }) {
   const { t } = useTranslation();
   const busy = domainBusy(operations);
   const cancel = useSet(session.domains.back$);
   const close = useSet(session.setOpen$);
   return (
     <div className="mt-4 flex justify-end gap-2">
-      {background ? (
+      {closeOnly ? (
         <Button
           variant="outline"
           onClick={() => {
@@ -490,7 +495,7 @@ function DomainTimelineActions({
           >
             {domain.ready
               ? t(($) => {
-                  return $.artifacts.siteUrl.save;
+                  return $.artifacts.customDomain.saveAndActivate;
                 })
               : domain.verification
                 ? t(($) => {
@@ -563,6 +568,18 @@ function DomainTimeline({
       : t(($) => {
           return $.artifacts.customDomain.connection;
         });
+  const activeUrl = activeDomainUrl(domain, configuration);
+  const activationLabel = !domain.ready
+    ? t(($) => {
+        return $.artifacts.customDomain.activate;
+      })
+    : t(($) => {
+        return activeUrl
+          ? $.artifacts.customDomain.active
+          : configuration.allowed
+            ? $.artifacts.customDomain.saveToActivate
+            : $.artifacts.customDomain.verified;
+      });
   const feedback =
     notice ??
     (operations.saveFailed
@@ -613,7 +630,12 @@ function DomainTimeline({
             </p>
           )}
         </TimelineStep>
-        <ReadyStep session={session} domain={domain} />
+        <ActivationStep
+          session={session}
+          domain={domain}
+          label={activationLabel}
+          activeUrl={activeUrl}
+        />
       </ol>
       <div
         role="status"
@@ -621,11 +643,7 @@ function DomainTimeline({
         className="text-xs text-muted-foreground"
       >
         <span className="sr-only">
-          {domain.ready
-            ? t(($) => {
-                return $.artifacts.customDomain.ready;
-              })
-            : connectionLabel}
+          {domain.ready ? activationLabel : connectionLabel}
         </span>
         {feedback && <p className="mt-3">{feedback}</p>}
       </div>
@@ -634,7 +652,7 @@ function DomainTimeline({
         operations={operations}
         domain={domain}
         configuration={configuration}
-        background={background}
+        closeOnly={background || activeUrl !== null}
       />
     </>
   );
