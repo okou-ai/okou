@@ -7,7 +7,6 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
 import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
@@ -39,12 +38,10 @@ import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchArtifactPage
-import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.markdownTimeFormat
-import ai.okou.android.chat.workspaceSearchMessageExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
 import ai.okou.android.preferences.MemberLocale
@@ -68,10 +65,6 @@ import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
 import java.util.Locale
-import kotlin.time.Instant
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 interface WorkspaceSession :
@@ -439,42 +432,8 @@ private constructor(
         )
     }
 
-    override suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
-        val results = api.searchChatMessages(keyword).results
-        if (results.isEmpty()) return emptyList()
-        return withContext(Dispatchers.Default) {
-            results.mapNotNull { result ->
-                ensureActive()
-                val match = result.matchedMessage
-                if (result.chatThreadId != match.chatThreadId) return@mapNotNull null
-                val ranges =
-                    result.matchedRanges.mapNotNull { range ->
-                        if (
-                            range.start < 0 ||
-                                range.end <= range.start ||
-                                range.end > match.content.length
-                        )
-                            null
-                        else range.start.toInt() until range.end.toInt()
-                    }
-                val excerpt =
-                    if (
-                        match.role ==
-                            ChatMessageSearchResponseResultsItemMatchedMessageRole.ASSISTANT
-                    )
-                        workspaceSearchMessageExcerpt(match.content, ranges)
-                    else null
-                SearchMessageHit(
-                    match.chatThreadId,
-                    match.seqId,
-                    excerpt?.text ?: match.content,
-                    excerpt?.ranges ?: ranges,
-                    sourceRange = excerpt?.sourceRange ?: ranges.minByOrNull { it.first },
-                    sentAt = Instant.parseOrNull(match.createdAt)?.toEpochMilliseconds(),
-                )
-            }
-        }
-    }
+    override suspend fun searchMessages(keyword: String) =
+        conversationService.searchMessages(keyword)
 
     override suspend fun organization(): Organization {
         val organization = api.organization()
