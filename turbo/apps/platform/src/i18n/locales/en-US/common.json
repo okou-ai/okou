@@ -3265,6 +3265,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
+      "blocked": "Couldn’t open the authorization window. Allow pop-ups for this site and try again.",
       "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "source": {

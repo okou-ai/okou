@@ -3265,6 +3265,7 @@
       "uninstalling": "Deinstallation..."
     },
     "authorizationWindow": {
+      "blocked": "Autorisierungsfenster konnte nicht geöffnet werden. Erlaube Pop-ups für diese Website und versuche es erneut.",
       "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
       "open": "{{connector}} öffnen",
       "source": {

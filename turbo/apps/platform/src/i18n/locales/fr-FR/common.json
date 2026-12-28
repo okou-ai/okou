@@ -3307,6 +3307,7 @@
       "uninstalling": "Désinstallation..."
     },
     "authorizationWindow": {
+      "blocked": "Impossible d’ouvrir la fenêtre d’autorisation. Autorisez les fenêtres contextuelles sur ce site et réessayez.",
       "description": "{{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
       "open": "Ouvrir {{connector}}",
       "source": {

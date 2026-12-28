@@ -3243,6 +3243,7 @@
       "uninstalling": "Mencopot pemasangan..."
     },
     "authorizationWindow": {
+      "blocked": "Jendela otorisasi tidak dapat dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.",
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
       "source": {

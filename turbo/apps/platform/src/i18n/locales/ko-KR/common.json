@@ -3243,6 +3243,7 @@
       "uninstalling": "제거 중..."
     },
     "authorizationWindow": {
+      "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
       "open": "{{connector}} 열기",
       "source": {

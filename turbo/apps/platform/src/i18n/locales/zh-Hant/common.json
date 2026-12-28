@@ -3243,6 +3243,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
+      "blocked": "無法開啟授權視窗。請允許此網站開啟彈出式視窗，然後再試一次。",
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "source": {
