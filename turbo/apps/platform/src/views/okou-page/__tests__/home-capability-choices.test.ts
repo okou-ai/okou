@@ -197,6 +197,12 @@ test("capability-home-page-008 Switching type within an open tray keeps the draf
   });
   await fill(editor, "Keep my launch brief.");
   const prior = transitions.startedTypes.length;
+  transitions.rejectNextReady(
+    new DOMException(
+      "Transition was aborted because of invalid state. Viewport size changed",
+      "InvalidStateError",
+    ),
+  );
   await cover("Create");
   await screen.findByRole("group", { name: "Presentation templates" });
   expect(transitions.startedTypes.slice(prior)).toStrictEqual([
