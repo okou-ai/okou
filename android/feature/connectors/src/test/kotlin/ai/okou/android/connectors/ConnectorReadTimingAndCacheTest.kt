@@ -2,6 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorTarget as Target
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -582,6 +583,60 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 }
             }
         }
+
+    @Test
+    fun cardReceiptInvalidatesBothSnapshotsWithoutRestartingPermissionRetries() = runTest {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val main = StandardTestDispatcher(testScheduler)
+        withMainModel(
+            main = main,
+            transportDispatcher = main,
+            permissionInvalidations = changes,
+        ) { fixture, model ->
+            model.setOpen(true, loadBrowse = false)
+            model.select(calendarTarget)
+            model.uiState.first {
+                it.connected.data != null && it.detail.data != null && it.accounts.data != null
+            }
+            model.showPermissions()
+            model.uiState.first {
+                it.permissions.confirmedAt != null && it.permissionGrants.confirmedAt != null
+            }
+
+            // Only the catalog and grants refresh here. Fail both before leaving the test clock.
+            val attempts = mutableListOf<Long>()
+            fixture.onToken = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            suspend fun applyDuringBackoff() {
+                model.showPermissions()
+                advanceTimeBy(1_000)
+                changes.emit(ConnectorPermissionInvalidation.CardApplied("calendar"))
+                runCurrent()
+            }
+
+            applyDuringBackoff()
+            val invalidated = model.uiState.value
+            assertAllNull(
+                invalidated.permissions.confirmedAt,
+                invalidated.permissionGrants.confirmedAt,
+            )
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 0L, 9_000L, 9_000L, 18_000L, 18_000L), attempts)
+            val settled = model.uiState.value
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissions.failure)
+            assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
+
+            attempts.clear()
+            applyDuringBackoff()
+            model.select(null)
+            advanceUntilIdle()
+            assertEquals(2, attempts.size)
+            val cleared = model.uiState.value
+            assertAllNull(cleared.permissions.data, cleared.permissionGrants.data)
+        }
+    }
 
     @Test
     fun firewallGrants403ClearsTheDraftAndRecoversOnResume() =

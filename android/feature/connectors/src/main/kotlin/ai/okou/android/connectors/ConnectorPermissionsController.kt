@@ -241,8 +241,8 @@ internal class ConnectorPermissionsController(
         }
         permissionGrantsInvalidated = true
         if (confirmedWrite) {
-            grantsRead.replace()
-            catalogRead.replace()
+            grantsRead.replace(keepScheduledRetry = true)
+            catalogRead.replace(keepScheduledRetry = true)
         } else {
             grantsRead.refresh()
             catalogRead.refresh()

@@ -237,6 +237,7 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
+    @Volatile var onPermissionReadReply: (() -> Unit)? = null
     @Volatile var firewallGrantReadStatus: Int? = null
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
@@ -471,11 +472,11 @@ class ConnectorApiFixture(
                             return rejected(it)
                         }
                     }
-                    if (
+                    val readsPermissionCatalog =
                         request.method == "GET" &&
                             parts.getOrNull(1) == "connector-catalog" &&
                             parts.getOrNull(3) == "permissions"
-                    ) {
+                    if (readsPermissionCatalog) {
                         val gate = firewallCatalogGate
                         firewallCatalogStarted?.countDown()
                         gate?.await()
@@ -552,6 +553,12 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
+                    if (
+                        readsPermissionCatalog ||
+                            (request.method == "GET" && path == "/api/connector-permissions")
+                    ) {
+                        onPermissionReadReply?.invoke()
+                    }
                     if (path == "/api/custom-connectors" && request.method == "GET") {
                         onCustomDirectoryReply?.invoke()
                     }
