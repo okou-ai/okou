@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.119.0](https://github.com/okou-ai/okou/compare/api-v3.118.1...api-v3.119.0) (2026-12-28)
+
+
+### Features
+
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **api:** bound ordered voice transcription by audio duration ([#60480](https://github.com/okou-ai/okou/issues/60480)) ([df92d0e](https://github.com/okou-ai/okou/commit/df92d0ecec297ad16d4578c40dfe944669202256)) [#60414](https://github.com/okou-ai/okou/issues/60414)
+* **api:** classify native r2 chat snapshot read failures ([#60482](https://github.com/okou-ai/okou/issues/60482)) ([2ba80e1](https://github.com/okou-ai/okou/commit/2ba80e1f657a216ba210819ba00c8c68aca4207f)) [#60422](https://github.com/okou-ai/okou/issues/60422)
+* **api:** distinguish browser lease failures before renewal ([#60465](https://github.com/okou-ai/okou/issues/60465)) ([1640160](https://github.com/okou-ai/okou/commit/16401609cb1d33ba63eb3a4a82dd414cd0bf11cf))
+* **api:** preserve run output with characters unsupported by jsonb ([#60481](https://github.com/okou-ai/okou/issues/60481)) ([2fda998](https://github.com/okou-ai/okou/commit/2fda998787d844e0a846339d7661493a10177d6b)) [#60401](https://github.com/okou-ai/okou/issues/60401)
+* **api:** stream chat event snapshot archives ([#60484](https://github.com/okou-ai/okou/issues/60484)) ([ab08825](https://github.com/okou-ai/okou/commit/ab08825f3402a34e656dae5b6d8f1a09ef6570a7))
+* **api:** suppress unsupported model warnings for member subscriptions ([#60470](https://github.com/okou-ai/okou/issues/60470)) ([9a2cabb](https://github.com/okou-ai/okou/commit/9a2cabbfd042d9472f5065421603559e7fe87bd4))
+* **connectors:** classify github oauth token failures after http success ([#60468](https://github.com/okou-ai/okou/issues/60468)) ([35e5f0c](https://github.com/okou-ai/okou/commit/35e5f0c60ce0ddd8d735524ee0d2ef44976adf80))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/connectors bumped to 3.38.4
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/db bumped to 3.53.19
+    * @okouai/pi-agent-runtime bumped to 1.59.75
+
 ## [3.118.1](https://github.com/okou-ai/okou/compare/api-v3.118.0...api-v3.118.1) (2026-12-28)
 
 

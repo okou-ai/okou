@@ -297,6 +297,14 @@ async function assertFailedImage(
   return publicResult;
 }
 
+const inputSafetyRejected = Object.freeze({
+  code: "GENERATION_INPUT_SAFETY_REJECTED",
+  message: "The prompt or reference image was blocked by the safety filter.",
+});
+const outputSafetyBlocked = Object.freeze({
+  code: "GENERATION_OUTPUT_SAFETY_BLOCKED",
+  message: "The generated image was blocked by the safety filter.",
+});
 const mediaUnreachable = Object.freeze({
   code: "GENERATION_INPUT_MEDIA_UNREACHABLE",
   message: "An input image could not be downloaded by the generation provider.",
@@ -305,6 +313,11 @@ const invalidParameters = Object.freeze({
   code: "GENERATION_INVALID_PARAMETERS",
   message: "The image generation request contains invalid parameters.",
 });
+const generationFailed = Object.freeze({
+  code: "GENERATION_FAILED",
+  message: "Image generation failed.",
+});
+const firstReferenceInput = "https://private-reference.test/image.png";
 
 function schemeError(scheme: string) {
   return {
@@ -319,16 +332,119 @@ test(
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
-      assertFalRejection(
-        inputSafety,
-        {
-          code: "GENERATION_INPUT_SAFETY_REJECTED",
-          message:
-            "The prompt or reference image was blocked by the safety filter.",
-        },
-        503,
-      ),
+      assertFalRejection(inputSafety, inputSafetyRejected, 503),
     ).resolves.toMatchObject({ status: "failed" });
+  },
+);
+
+const policyViolation = Object.freeze({
+  type: "content_policy_violation",
+  loc: ["body", "image_urls", 0],
+  msg: "Request rejected by partner content policy",
+  input: "private-provider-input",
+  categories: ["model_moderated"],
+});
+
+test.each([
+  {
+    scenario: "a partner-moderated reference image policy rejection",
+    status: 422,
+    detail: [policyViolation],
+    error: inputSafetyRejected,
+  },
+  {
+    scenario: "a generic body policy rejection without provider wording",
+    status: 422,
+    detail: [{ type: "content_policy_violation", loc: ["body"] }],
+    error: inputSafetyRejected,
+  },
+  {
+    scenario: "a policy rejection without a location",
+    status: 422,
+    detail: [
+      {
+        type: "content_policy_violation",
+        msg: "Content policy violation",
+      },
+    ],
+    error: inputSafetyRejected,
+  },
+  {
+    scenario: "multiple policy rejections across prompt and reference inputs",
+    status: 422,
+    detail: [
+      inputSafety,
+      {
+        type: "content_policy_violation",
+        loc: ["body", "input", "prompt"],
+        msg: "Prompt flagged by model moderation",
+      },
+    ],
+    error: inputSafetyRejected,
+  },
+  {
+    scenario: "a structured output safety filter policy rejection",
+    status: 422,
+    detail: [
+      {
+        type: "content_policy_violation",
+        loc: ["body"],
+        msg: outputSafetyBlocked.message,
+      },
+    ],
+    error: outputSafetyBlocked,
+  },
+  {
+    scenario: "mixed policy rejection and downstream service failure",
+    status: 422,
+    detail: [policyViolation, { type: "downstream_service_error" }],
+    error: generationFailed,
+  },
+  {
+    scenario: "mixed output safety and input policy rejections",
+    status: 422,
+    detail: [
+      {
+        type: "content_policy_violation",
+        loc: ["body"],
+        msg: outputSafetyBlocked.message,
+      },
+      policyViolation,
+    ],
+    error: generationFailed,
+  },
+  {
+    scenario: "a policy rejection with a malformed location",
+    status: 422,
+    detail: [{ ...policyViolation, loc: "body.prompt" }],
+    error: generationFailed,
+  },
+  {
+    scenario: "a policy rejection mixed with a malformed detail entry",
+    status: 422,
+    detail: [policyViolation, "unexpected-entry"],
+    error: generationFailed,
+  },
+])(
+  "classifies $scenario",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ status, detail, error }) => {
+    const image = await activeImage();
+    const { body } = await accept(
+      image.submit({ imageUrls: [firstReferenceInput] }),
+      [202],
+    );
+    const id = body.generationId;
+    await image.settle(id, {
+      status: "ERROR",
+      error: `Unexpected status code: ${status}`,
+      payload: { detail },
+    });
+    const publicResult = await assertFailedImage(image, id, error);
+    expect(publicResult.status).toBe("failed");
+    expect(JSON.stringify(publicResult)).not.toMatch(
+      /partner content policy|model_moderated|Prompt flagged by model moderation/u,
+    );
   },
 );
 
@@ -353,13 +469,9 @@ const downloadError = Object.freeze({
   type: "file_download_error",
   loc: ["body", "image_urls", 0],
   msg: "File download error",
-  input: "https://private-reference.test/image.png",
+  input: firstReferenceInput,
 });
 const secondInput = "https://private-reference.test/second.png";
-const generationFailed = Object.freeze({
-  code: "GENERATION_FAILED",
-  message: "Image generation failed.",
-});
 
 test.each([
   {

@@ -172,10 +172,18 @@ fn capture_codex_rpc(home: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::err
     let mock = common::build_and_locate_mock_codex()?;
     let capture = home.join("rpc");
     let binary = home.join("codex");
+    // Shutdown can kill the process group as soon as the mock replies. Record
+    // each JSON line before forwarding it so the final request cannot be lost.
     executable(
         &binary,
         &format!(
-            "#!/bin/sh\nset -eu\ntee {} | {} \"$@\"\n",
+            r#"#!/bin/sh
+set -eu
+while IFS= read -r request; do
+    printf '%s\n' "$request" >&3
+    printf '%s\n' "$request"
+done 3> {} | {} "$@"
+"#,
             quote_shell_arg(&capture.to_string_lossy()),
             quote_shell_arg(&mock.to_string_lossy()),
         ),

@@ -1,4 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
+import {
+  pureBrowserIrohDialer$,
+  setPureBrowserIrohDialer$,
+} from "../../../signals/node-tunnel-transport.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -846,6 +852,50 @@ async function openGitReview(
   });
   return panel;
 }
+
+test("Git reports a bridge outage once and recovers on a host change", async () => {
+  installDesktopDevice();
+  const telemetry = context.mocks.sentry();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME,
+  };
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs() {
+      return { status: 200, body: { branch: "main", oid: null, files: [] } };
+    },
+  });
+  const failure = new LocalBridgeResponseError(
+    "internal",
+    "Local bridge closed before replying",
+  );
+  const dial = vi
+    .fn<PureBrowserIrohDialer>(context.store.get(pureBrowserIrohDialer$))
+    .mockRejectedValueOnce(failure)
+    .mockRejectedValueOnce(
+      new LocalBridgeResponseError(
+        "timeout",
+        "Local bridge handshake timed out",
+      ),
+    );
+  context.store.set(setPureBrowserIrohDialer$, dial);
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: false },
+  });
+  await screen.findByText("Computer unavailable");
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await waitFor(() => {
+    expect(dial).toHaveBeenCalledTimes(2);
+  });
+  context.mocks.ably.trigger("computerUseHostsChanged");
+  await screen.findByText("No changes");
+  expect(telemetry.reports).toMatchObject([
+    { type: "exception", error: failure },
+  ]);
+});
 
 test("a clean repository before the first commit explains where changes will appear", async () => {
   await openGitReview({

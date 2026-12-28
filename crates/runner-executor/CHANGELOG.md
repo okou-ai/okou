@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.2...runner-executor-v0.39.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** retain antigravity failure evidence in execution telemetry ([#60485](https://github.com/okou-ai/okou/issues/60485)) ([07aaa38](https://github.com/okou-ai/okou/commit/07aaa38a22e6c6044269fb2febff5a7fd07cb6ea))
+
 ## [0.39.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.1...runner-executor-v0.39.2) (2026-12-25)
 
 

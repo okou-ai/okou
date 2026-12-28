@@ -1088,12 +1088,12 @@ jobs:
           token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
-            text: "*iOS TestFlight* publishing internal release..."
+            text: "*iOS TestFlight* preparing upload..."
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*iOS TestFlight* publishing internal release...\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+                  text: "*iOS TestFlight* preparing upload...\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.release_target }}
@@ -1145,11 +1145,10 @@ jobs:
       - name: Resolve internal group and next build number
         id: prepare
         env:
-          IOS_RELEASE_METADATA: ${{ runner.temp }}/okou-ios-release.json
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.IOS_APP_STORE_CONNECT_API_KEY_BASE64 }}
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_ISSUER_ID }}
-        run: node ios/scripts/testflight.mjs prepare
+        run: node ios/scripts/testflight.mjs
       - name: Sign export and upload the canonical iOS archive
         env:
           IOS_BUILD_NUMBER: ${{ steps.prepare.outputs.build_number }}
@@ -1164,15 +1163,13 @@ jobs:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_ISSUER_ID }}
         run: bash ios/scripts/release-testflight.sh --archive "$IOS_ARCHIVE_DIR/Original.xcarchive"
-      - name: Wait for processing and verify internal availability
-        env:
-          IOS_RELEASE_METADATA: ${{ runner.temp }}/okou-ios-release.json
-          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.IOS_APP_STORE_CONNECT_API_KEY_BASE64 }}
-          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_KEY_ID }}
-          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.IOS_APP_STORE_CONNECT_API_ISSUER_ID }}
-        run: node ios/scripts/testflight.mjs distribute
+      # distribution-availability.mjs matches this exact step to the verified IPA upload.
       - name: Verified iOS ${{ needs.release-please.outputs.ios_version }} (${{ steps.prepare.outputs.build_number }}) at ${{ needs.release-please.outputs.release_target }}
-        run: echo "Recorded the exact build and release commit after internal availability verification."
+        env:
+          IOS_BUILD_NUMBER: ${{ steps.prepare.outputs.build_number }}
+        run: |
+          echo "Uploaded Okou $IOS_VERSION ($IOS_BUILD_NUMBER) to App Store Connect." >> "$GITHUB_STEP_SUMMARY"
+          echo "If automatic distribution is off, assign the build to the internal group after Apple finishes processing." >> "$GITHUB_STEP_SUMMARY"
       - name: Retain release symbols
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1190,12 +1187,12 @@ jobs:
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
             ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*iOS TestFlight* ✅ Available to internal testers"
+            text: "*iOS TestFlight* ✅ Uploaded to App Store Connect"
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*iOS TestFlight* ✅ Available to internal testers\n📦 Version: `${{ needs.release-please.outputs.ios_version }}` (build `${{ steps.prepare.outputs.build_number }}`)\n👥 Group: `${{ vars.IOS_INTERNAL_GROUP_NAME }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+                  text: "*iOS TestFlight* ✅ Uploaded to App Store Connect\n📦 Version: `${{ needs.release-please.outputs.ios_version }}` (build `${{ steps.prepare.outputs.build_number }}`)\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
       - name: Notify Slack - Failure
         if: ${{ failure() && steps.slack-start.outputs.ts }}
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
@@ -1205,12 +1202,12 @@ jobs:
           payload: |
             channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
             ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*iOS TestFlight* ❌ Internal release failed"
+            text: "*iOS TestFlight* ❌ Release job failed"
             blocks:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*iOS TestFlight* ❌ Internal release failed\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+                  text: "*iOS TestFlight* ❌ Release job failed\n📦 Version: `${{ needs.release-please.outputs.ios_version }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   # A failed report can be rerun without signing or uploading another build.
   report-ios-api-usage:

@@ -51,7 +51,7 @@ export function ComposerImageModelOptions({
           detach(selectModel(model, off, signal), Reason.DomCallback);
         }}
       />
-      {showSize && !off && (
+      {showSize && (
         <ComposerImageSize create={signals.create} mobile={mobile} />
       )}
     </>

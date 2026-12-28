@@ -71,6 +71,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const encoder = new TextEncoder();
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
+  let withholdWelcome: (() => void) | undefined;
 
   const target = {
     nodeId: options.nodeId,
@@ -160,6 +161,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               throw new Error("hello carried a ticket the API did not issue");
             }
             sessionTicket = ticket;
+            if (withholdWelcome) {
+              withholdWelcome();
+              withholdWelcome = undefined;
+              return;
+            }
             return {
               type: "welcome",
               version: 3,
@@ -338,6 +344,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   return {
     activeConnections() {
       return active.size;
+    },
+    withholdNextWelcome() {
+      const hello = context.mocks.deferred<void>();
+      withholdWelcome = hello.resolve;
+      return hello.promise;
     },
     crash() {
       for (const node of active) {

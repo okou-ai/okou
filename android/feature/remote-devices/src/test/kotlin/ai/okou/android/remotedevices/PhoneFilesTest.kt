@@ -683,11 +683,12 @@ internal class PhoneFilesTest : PhoneFileFixture() {
         assertThrows(SecurityException::class.java) { paused.read() }
         assertEquals(403, session.transfer().open("list", "~").status)
         // Revoke between chunks, while the stream still has data available.
-        File(context.cacheDir, "note.txt").writeBytes(ByteArray(128 * 1024))
+        val size = 512 * 1024
+        note.writeBytes(ByteArray(size))
         var cancelled = 0
         val active = checkNotNull(phone.session).newTransfer(Long.MAX_VALUE) { cancelled++ }
         assertEquals(200, active.open("read", path).status)
-        assertTrue(checkNotNull(active.read()).isNotEmpty())
+        assertTrue(checkNotNull(active.read()).size in 1 until size)
         assertEquals(false, phone.activity.value[mount])
         phone.remove(mount)
         assertEquals(1, cancelled)

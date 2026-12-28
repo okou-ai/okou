@@ -13,19 +13,24 @@ import {
   notConfigured,
   providerUnavailable,
 } from "../../lib/error";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { settle } from "../utils";
 import type { VoiceContentPart } from "../external/voice-completion-types";
 import { writeDb$ } from "../external/db";
 import {
   generateOpenRouterVoice,
   OpenRouterVoiceError,
-  OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
 } from "../external/openrouter-voice";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
-import { loadVoiceClipAudio$, resolveVoiceClips$ } from "./voice-clips.service";
+import {
+  TRANSCRIPTION_TIMEOUT_MS,
+  clipBudgetSeconds,
+  transcriptionLimits,
+} from "./voice-transcription-limits";
+import { loadVoiceClipBytes$, resolveVoiceClips$ } from "./voice-clips.service";
 import { checkBillableOperationCredits$ } from "./billable-operation-admission.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
+import { RAW_USAGE_RETENTION_DAYS } from "./credit-usage-batch";
 import { processUsageEventKeys$ } from "./credit-usage.service";
 
 const transcriptOutput = object({ transcript: string() });
@@ -47,6 +52,14 @@ const deliverTranscript$ = command(
       );
     }
     if (receipt.settledAt === null) {
+      // A debit can commit before the receipt is marked settled. After raw
+      // usage compaction we cannot distinguish that case from a missing debit.
+      // Reserve a full request lifetime before the earliest possible removal.
+      const earliestRemoval =
+        receipt.createdAt.getTime() + RAW_USAGE_RETENTION_DAYS * 86_400_000;
+      if (now() + TRANSCRIPTION_TIMEOUT_MS >= earliestRemoval) {
+        return conflict("Transcription billing requires reconciliation");
+      }
       const events = Object.entries(categories).flatMap(([key, category]) => {
         const quantity = receipt[key as keyof typeof categories];
         if (quantity === null) {
@@ -101,7 +114,7 @@ const completeVoiceTranscription$ = command(
       typeof voiceTranscriptions.$inferInsert,
       "id" | "userId" | "orgId" | "runId" | "requestHash"
     >,
-    content: readonly VoiceContentPart[],
+    recording: { content: readonly VoiceContentPart[]; seconds: number },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
@@ -115,12 +128,13 @@ const completeVoiceTranscription$ = command(
         "Transcription already claimed; retry the same operation",
       );
     }
+    const limits = transcriptionLimits(recording.seconds);
     const generated = await settle(
       generateOpenRouterVoice(
         key,
         {
           model: VOICE_TRANSCRIPTION_MODEL,
-          content,
+          content: recording.content,
           systemPrompt:
             "Faithfully transcribe these audio clips in order in their original languages. Return the speech as text. For silence return an empty transcript.",
           jsonSchema: {
@@ -128,13 +142,19 @@ const completeVoiceTranscription$ = command(
             properties: { transcript: {} },
             required: ["transcript"],
           },
-          maxOutputTokens: OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
+          maxOutputTokens: limits.maxOutputTokens,
+          timeoutMs: limits.timeoutMs,
         },
         (text, usage) => {
-          return {
-            transcript: transcriptOutput.parse(JSON.parse(text)).transcript,
-            ...voiceTranscriptionUsage(usage),
-          };
+          const { transcript } = transcriptOutput.parse(JSON.parse(text));
+          const counts = voiceTranscriptionUsage(usage);
+          if (
+            counts.outputTokens > limits.maxOutputTokens ||
+            transcript.length > limits.maxTranscriptCharacters
+          ) {
+            throw new Error("Transcription exceeded the recording budget");
+          }
+          return { transcript, ...counts };
         },
         signal,
       ),
@@ -249,11 +269,17 @@ export const transcribeClips$ = command(
       return notConfigured("Voice transcription pricing is incomplete");
     }
 
-    const audio = await set(loadVoiceClipAudio$, resolved.clips, signal);
-    const content = audio.map((clip): VoiceContentPart => {
-      return { type: "audio", audio: clip };
-    });
-    signal.throwIfAborted();
+    const content: VoiceContentPart[] = [];
+    let seconds = 0;
+    for (const clip of resolved.clips) {
+      const bytes = await set(loadVoiceClipBytes$, clip, signal);
+      seconds += await clipBudgetSeconds(bytes, clip.mimeType);
+      signal.throwIfAborted();
+      content.push({
+        type: "audio",
+        audio: { data: bytes.toString("base64"), mimeType: clip.mimeType },
+      });
+    }
     // Acknowledge only after the receipt. An interrupted provider attempt
     // leaves its claim in place for reconciliation, never automatic replay.
     return await set(
@@ -266,8 +292,8 @@ export const transcribeClips$ = command(
         runId: args.runId,
         requestHash: hash,
       },
-      content,
-      AbortSignal.timeout(240_000),
+      { content, seconds },
+      AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
     );
   },
 );
