@@ -215,23 +215,19 @@ test.each(["collapse", "close"] as const)(
     await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
     expect(within(panel).queryByText("plan.pdf")).toBeNull();
     click(await findMailButton("Expand all", panel));
-    try {
-      await within(panel).findByText("plan.pdf");
-      await started.promise;
-      if (action === "collapse") {
-        click(await findMailButton("Collapse all", panel));
-      } else {
-        await closeBatch(panel);
-      }
-      await waitFor(() => {
-        expect(screen.queryByText("plan.pdf")).toBeNull();
-      });
-      if (action === "collapse") {
-        click(await findMailButton("Expand all", panel));
-        await findMailButton("Open pdf preview for plan.pdf", panel);
-      }
-    } finally {
-      release.resolve();
+    await within(panel).findByText("plan.pdf");
+    await started.promise;
+    if (action === "collapse") {
+      click(await findMailButton("Collapse all", panel));
+    } else {
+      await closeBatch(panel);
+    }
+    await waitFor(() => {
+      expect(screen.queryByText("plan.pdf")).toBeNull();
+    });
+    if (action === "collapse") {
+      click(await findMailButton("Expand all", panel));
+      await findMailButton("Open pdf preview for plan.pdf", panel);
     }
   },
 );
