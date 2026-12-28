@@ -486,27 +486,32 @@ describe("usage compaction", () => {
   );
 
   it(
-    "keeps unpriced usage inside the compaction window and deletes it after the window",
+    "compacts only expired unpriced usage and recovers only the completion push missed by Tail",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       onTestFinished(() => {
         clearMockNow();
       });
-      // Compaction deletes expired rows across every tenant.
-      const compactApi = (
-        await setupApp({
-          context,
-          routes: cronCompactUsageEventsRoutes,
-          isolatePg: true,
-        })
-      )(cronCompactUsageEventsContract);
-      const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
-        chatThreadUsageContract,
-      );
-      const telemetryApi = setupApp({
+      // Both cron jobs can change other tenants' data.
+      const app = await setupApp({
         context,
-        routes: webhooksAgentHealthUsageRoutes,
-      })(runWebhookContract);
+        routes: [
+          ...cronCompactUsageEventsRoutes,
+          ...cronProcessBackgroundJobsRoutes,
+          ...chatThreadUsageRoutes,
+          ...webhooksAgentHealthUsageRoutes,
+        ],
+        isolatePg: true,
+      });
+      const compactApi = app(cronCompactUsageEventsContract);
+      const jobs = app(cronProcessBackgroundJobsContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const usageApi = app(chatThreadUsageContract);
+      const telemetryApi = app(runWebhookContract);
+      const host = workerHost();
+      const trace = captureCompletionPushes();
+      const chat = createChatCallbacksApi(context);
+      const memberships = createStore();
 
       const settleUnpricedTurn = async (prompt: string) => {
         const owner = await publicChatActor(context, {
@@ -514,6 +519,8 @@ describe("usage compaction", () => {
           stripeTransport: "http",
           clockTime: now,
         });
+        chat.enableVapid();
+        const endpoint = await chat.registerPushSubscription(owner.actor);
         const turn = await owner.sendChatRun(owner.actor, {
           prompt,
           model: null,
@@ -537,16 +544,29 @@ describe("usage compaction", () => {
           }),
           [200],
         );
-        await callbacks.requestAgentComplete(
-          {
+        const receipt = await host.request("/api/webhooks/run/complete", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${execution.sandboxToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
             runId: turn.runId,
             exitCode: 0,
             completion: {},
-          },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
+          }),
+        });
+        expect(receipt.status).toBe(200);
+        const { userId, orgId } = owner.actor;
+        if (!orgId) {
+          throw new Error("Expected a workspace member");
+        }
+        await memberships.set(
+          seedOrgMembership$,
+          { userId, orgId },
+          context.signal,
         );
-        return { ...turn, actor: owner.actor };
+        return { ...turn, actor: owner.actor, endpoint };
       };
       const readTurnUsage = async (turn: {
         readonly actor: ApiTestUser;
@@ -594,9 +614,7 @@ describe("usage compaction", () => {
       );
 
       const compacted = await accept(
-        compactApi.compact({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
+        compactApi.compact({ headers: cronHeaders }),
         [200],
       );
       // The held-row signal still reports the error row it removes.
@@ -609,6 +627,33 @@ describe("usage compaction", () => {
       await expect(readTurnUsage(recent)).resolves.toStrictEqual(
         unpricedUsage(recent.runId),
       );
+
+      // Hold cron's first push while Tail takes the second pending job.
+      const send = context.mocks.webpush.sendNotification;
+      expect(send).not.toHaveBeenCalled();
+      const started = createDeferredPromise<void>(context.signal);
+      const resume = createDeferredPromise<void>(context.signal);
+      send.mockImplementationOnce(() => {
+        started.resolve();
+        return resume.promise;
+      });
+      function recover() {
+        return accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
+      }
+      const sweep = recover();
+      await started.promise;
+      await host.tail([trace]);
+      resume.resolve();
+      expect((await sweep).body.processed).toBe(1);
+      expect((await recover()).body.processed).toBe(0);
+      expect(send).toHaveBeenCalledTimes(2);
+      for (const { endpoint, threadId } of [expired, recent]) {
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({ endpoint }),
+          expect.stringContaining(`/chats/${threadId}`),
+          expect.any(Object),
+        );
+      }
     },
   );
 });
@@ -4996,16 +5041,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   } = createRunCompletionFixture(context);
 
   it(
-    "recalls a paused schedule on edit, recovers a missed completion push once and preserves loop and timeout outcomes",
+    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // The scheduler, cleanup and push recovery can advance other tenants' work.
+      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
       const app = await setupApp({
         context,
         routes: [
           ...cronCleanupSandboxesRoutes,
           ...cronExecuteWorkflowAutomationsRoutes,
-          ...cronProcessBackgroundJobsRoutes,
           ...workflowAutomationsRoutes,
         ],
         isolatePg: true,
@@ -5123,32 +5167,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           revokesEventId: queuedOnce.id,
         }),
       );
-      // The manual Run finishes on the Worker, but its Tail arrives after cron.
-      const chat = createChatCallbacksApi(context);
-      chat.enableVapid();
-      await chat.registerPushSubscription(actor);
-      const host = workerHost();
-      const trace = captureCompletionPushes();
-      const receipt = await host.request("/api/webhooks/run/complete", {
-        method: "POST",
-        headers: {
-          ...sandboxHeaders(manualRun.sandboxToken),
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          runId: manualRun.runId,
-          exitCode: 0,
-          completion: {},
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(manualRun.sandboxToken),
+          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
         }),
-      });
-      expect(receipt.status).toBe(200);
-      const jobs = app(cronProcessBackgroundJobsContract);
-      expect(context.mocks.webpush.sendNotification).not.toHaveBeenCalled();
-      await accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
-      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
-      await host.tail([trace]);
-      await accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
-      expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
+        [200],
+      );
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],

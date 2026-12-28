@@ -215,7 +215,7 @@ export const consumeCompletionPush$ = command(
   async ({ set }, id: string, signal: AbortSignal) => {
     const row = await set(takeCompletionPush$, id, signal);
     if (!row || isExternalDeliveryContextType(row.contextType)) {
-      return;
+      return false;
     }
     const result = await settle(
       set(
@@ -234,6 +234,7 @@ export const consumeCompletionPush$ = command(
         failure: completedChatCallbackFailure(result.error),
       });
     }
+    return true;
   },
 );
 
@@ -248,9 +249,13 @@ export const processPendingCompletionPushes$ = command(
       .orderBy(asc(backgroundJobs.availableAt), asc(backgroundJobs.id))
       .limit(4);
     signal.throwIfAborted();
+    // Tail can take a later candidate while cron is sending an earlier one.
+    let processed = 0;
     for (const { id } of jobs) {
-      await set(consumeCompletionPush$, id, signal);
+      if (await set(consumeCompletionPush$, id, signal)) {
+        processed++;
+      }
     }
-    return jobs.length;
+    return processed;
   },
 );
