@@ -41,7 +41,8 @@ private const val RECENT_READ_LIMIT = 8
 private class ReceiptAccountReadSuperseded : CancellationException()
 
 private class OverviewAttempt {
-    val updatedTargets = mutableSetOf<ConnectorTarget>()
+    // Keep the selection with each update. The search query may change before the overview arrives.
+    val updates = mutableMapOf<ConnectorTarget, ConnectorEntry?>()
 
     // Account lists are serialized. A list already in flight when this overview began is older.
     var accountListStarted = false
@@ -513,9 +514,12 @@ class ConnectorModel(
             },
             onSuccess = { accounts ->
                 if (accountsRead.pending) return@CoalescedRead
-                val target = mutableState.value.target ?: return@CoalescedRead
+                val state = mutableState.value
+                val target = state.target ?: return@CoalescedRead
                 val overview = overviewAttempt
-                if (overview?.accountListStarted == true) overview.updatedTargets += target
+                if (overview?.accountListStarted == true) {
+                    overview.updates[target] = state.selectedPreview
+                }
                 publishAccounts(target, accounts)
             },
             onFailure = { error, denied ->
@@ -955,7 +959,7 @@ class ConnectorModel(
     private fun clearMissingPermissionAccounts(target: ConnectorTarget) {
         invalidateReceiptAccountRead(target)
         invalidateRename(target)
-        overviewAttempt?.updatedTargets?.add(target)
+        overviewAttempt?.updates?.set(target, null)
         if (mutableState.value.target == target) {
             accountsRead.cancel()
         }
@@ -1851,11 +1855,11 @@ class ConnectorModel(
     private fun reconcileOverview(
         incoming: Map<ConnectorTarget, ConnectedService>,
     ): Map<ConnectorTarget, ConnectedService> {
-        val updatedTargets = overviewAttempt?.updatedTargets
-        if (updatedTargets.isNullOrEmpty()) return incoming
+        val updates = overviewAttempt?.updates
+        if (updates.isNullOrEmpty()) return incoming
         val state = mutableState.value
         val merged = incoming.toMutableMap()
-        for (target in updatedTargets) {
+        for ((target, preview) in updates) {
             val current = state.connected.data?.get(target)
             // A scoped read can finish before the first overview has any rows to update.
             val cached = if (current == null) recentServices.getFresh(target) else null
@@ -1867,7 +1871,8 @@ class ConnectorModel(
                 merged.remove(target)
                 continue
             }
-            val entry = incoming[target]?.entry ?: state.accountEntry(target, cached) ?: continue
+            val entry =
+                incoming[target]?.entry ?: state.accountEntry(target, cached, preview) ?: continue
             merged[target] = ConnectedService(entry, accounts)
         }
         return merged
@@ -1877,12 +1882,16 @@ class ConnectorModel(
     private fun ConnectorUiState.accountEntry(
         target: ConnectorTarget,
         cached: ServiceReadSnapshot?,
+        preview: ConnectorEntry? = selectedPreview,
     ): ConnectorEntry? {
         val cachedEntry = cached?.detail?.data?.entry
         return connected.data?.get(target)?.entry
             ?: detail.data?.entry?.takeIf { it.target == target }
             ?: when (target) {
-                is ConnectorTarget.Builtin -> cachedEntry ?: builtinCatalogEntry(target, filter)
+                is ConnectorTarget.Builtin ->
+                    cachedEntry
+                        ?: builtinCatalogEntry(target, filter)
+                        ?: preview?.takeIf { it.target == target }
                 is ConnectorTarget.Custom ->
                     userCustomByTarget?.get(target)?.toConnectorEntry() ?: cachedEntry
             }
@@ -2036,7 +2045,7 @@ class ConnectorModel(
     private fun evictServiceAccounts(target: ConnectorTarget) {
         invalidateRename(target)
         permissions.forgetGrants(target)
-        overviewAttempt?.updatedTargets?.add(target)
+        overviewAttempt?.updates?.set(target, null)
         val denied =
             ConnectorRead<List<ConnectorSavedAccount>>(
                 failure = ConnectorReadFailure.Unavailable,

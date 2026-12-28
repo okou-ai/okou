@@ -845,12 +845,12 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
         withOverviewAndDetailPending(loadBrowse = true) { fixture, model, release ->
             val catalog = checkNotNull(model.await { it.browse.data != null }.browse.data)
             val gmail = catalog.entries.single { it.slug == "gmail" }
-            model.select(gmail.target, gmail)
+            model.select(gmail.target)
             model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
 
             model.select(null)
             withLatch({ fixture.accountsReplyGate = it }) {
-                model.select(gmail.target, gmail)
+                model.select(gmail.target)
                 val pending = model.await { it.accounts.startedAt != null }
                 assertEquals(CONNECTOR_GMAIL_ACCOUNT, pending.selectedAccountContent?.single()?.id)
 
@@ -862,7 +862,7 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
         }
 
     @Test
-    fun firstOverviewKeepsSearchAccountAfterLeavingBeforeDetailLoads() =
+    fun firstOverviewKeepsSearchAccountAfterQueryChangesBeforeDetailLoads() =
         withOverviewAndDetailPending(loadBrowse = false) { _, model, release ->
             model.setFilter(ConnectorBrowseFilter("gmail", null))
             val found = model.await { it.matches?.entries?.data != null }
@@ -872,6 +872,7 @@ internal class ConnectorOverviewReadTest : ConnectorModelTestFixture() {
             model.await { it.accounts.data?.singleOrNull()?.id == CONNECTOR_GMAIL_ACCOUNT }
 
             model.select(null)
+            model.setFilter(ConnectorBrowseFilter("slack", null))
             release.countDown()
             val connected = model.await { it.connected.startedAt == null }.visibleConnected
             assertEquals(
