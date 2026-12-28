@@ -463,9 +463,8 @@ test("connector-callbacks-002 GitHub publishes its account only after authentica
   expect(query.has("state")).toBeFalsy();
 });
 
-test("a native denial keeps the connector error and an app return fallback after automatic opening", async () => {
-  const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
-  const destination = `ai.okou.ios://connector-authorization/${attempt}`;
+test("a cancelled browser confirmation returns to the initiating iOS app", async () => {
+  const destination = `ai.okou.ios://connector-authorization/${attemptId}`;
   const navigation = context.mocks.browser.locationAssign();
   stageBrowserReturn();
   context.mocks.api(
@@ -473,10 +472,10 @@ test("a native denial keeps the connector error and an app return fallback after
     ({ respond }) => {
       return respond(200, {
         status: "error",
-        message: "Provider denied access.",
+        message: "Connector authorization cancelled",
         nativeAppReturn: {
           platform: "ios",
-          attemptId: attempt,
+          attemptId,
           httpsHost: "app.okou.ai",
         },
       });
@@ -491,7 +490,9 @@ test("a native denial keeps the connector error and an app return fallback after
     destination,
   );
   expect(
-    screen.getByText("Provider denied access. Return to Okou to try again."),
+    screen.getByText(
+      /Connector authorization cancelled.*Return to Okou to try again/u,
+    ),
   ).toBeInTheDocument();
   expect(location.pathname).toBe("/connectors/strava/callback/error");
   await waitFor(() => {
@@ -499,66 +500,63 @@ test("a native denial keeps the connector error and an app return fallback after
   });
 });
 
-test.each([null, "app.okou.ai"] as const)(
-  "A Google Search Console confirmation returns to iOS with the attempt identifier over %s",
-  async (host) => {
-    const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
-    const destination = "ai.okou.ios://connector-authorization/" + attempt;
-    const navigation = context.mocks.browser.locationAssign();
-    const grant = context.mocks.deferred<void>();
-    context.mocks.api(
-      connectorOAuthCompletionContract.submitReturn,
-      async ({ body, respond }) => {
-        await grant.promise;
-        expect(body.query).toStrictEqual({
-          code: "console-grant",
-          state: "browser-state",
-          scope: "read",
-        });
-        return respond(200, { attemptId, ticket });
-      },
-    );
-    context.mocks.api(
-      connectorOAuthCompletionContract.complete,
-      ({ respond }) => {
-        return respond(200, {
-          status: "success",
-          username: null,
-          nativeAppReturn: {
-            platform: "ios",
-            attemptId: attempt,
-            ...(host ? { httpsHost: host } : {}),
-          },
-        });
-      },
-    );
-    const page = await startPage({
-      context,
-      host: "app.okou.ai",
-      path: "/connectors/google-search-console/callback?code=console-grant&state=browser-state&scope=read",
-    });
-    await page.content;
-    const image = screen.getByAltText("");
-    expect(image).toHaveAttribute(
-      "src",
-      "https://api.okou.ai/api/connector-catalog/google-search-console/icon",
-    );
-    expect(image).toHaveAttribute("loading", "eager");
-    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
-    grant.resolve();
-    await page.ready;
-    const link = await findNamedLink("Return to Okou");
-    expect(link).toHaveAttribute("href", destination);
-    expect(
-      screen.getByText("Your account has been connected. Returning to Okou…"),
-    ).toBeInTheDocument();
-    expect(new URLSearchParams(location.search).has("code")).toBeFalsy();
-    expect(new URLSearchParams(location.search).has("state")).toBeFalsy();
-    await waitFor(() => {
-      expect(navigation.calls).toStrictEqual([destination]);
-    });
-  },
-);
+test("a Google Search Console browser confirmation returns the saved attempt to iOS", async () => {
+  const host = "app.okou.ai";
+  const destination = "ai.okou.ios://connector-authorization/" + attemptId;
+  const navigation = context.mocks.browser.locationAssign();
+  const grant = context.mocks.deferred<void>();
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    async ({ body, respond }) => {
+      await grant.promise;
+      expect(body.query).toStrictEqual({
+        code: "console-grant",
+        state: "browser-state",
+        scope: "read",
+      });
+      return respond(200, { attemptId, ticket });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ respond }) => {
+      return respond(200, {
+        status: "success",
+        username: null,
+        nativeAppReturn: { platform: "ios", attemptId, httpsHost: host },
+      });
+    },
+  );
+  const page = await startPage({
+    context,
+    host,
+    path: "/connectors/google-search-console/callback?code=console-grant&state=browser-state&scope=read",
+  });
+  await page.content;
+  const image = screen.getByAltText("");
+  expect(image).toHaveAttribute(
+    "src",
+    "https://api.okou.ai/api/connector-catalog/google-search-console/icon",
+  );
+  expect(image).toHaveAttribute("loading", "eager");
+  expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+  grant.resolve();
+  await page.ready;
+  const link = await findNamedLink("Return to Okou");
+  expect(link).toHaveAttribute("href", destination);
+  expect(
+    screen.getByText("Your account has been connected. Returning to Okou…"),
+  ).toBeInTheDocument();
+  const saved = new URL(window.location.href);
+  expect(saved.searchParams.get("nativeAppAttemptId")).toBe(attemptId);
+  expect(saved.searchParams.get("nativeAppHttpsHost")).toBe(host);
+  expect(saved.searchParams.has("code")).toBeFalsy();
+  expect(saved.searchParams.has("state")).toBeFalsy();
+  await waitFor(() => {
+    expect(navigation.calls).toStrictEqual([destination]);
+  });
+});
+
 test.each([
   [null, "error"],
   ["staging-app.omby.ai", "error"],
@@ -595,73 +593,47 @@ test.each([
   },
 );
 
-test("an Android browser handoff forwards the ticket without publishing a connection", async () => {
-  const navigation = context.mocks.browser.locationAssign();
-  context.mocks.api(
-    connectorOAuthCompletionContract.submitReturn,
-    ({ respond }) => {
-      return respond(200, {
-        attemptId,
-        ticket,
-        nativeAppReturn: {
-          platform: "android",
+test.each([
+  ["android", false, "app.okou.ai"],
+  ["android", true, "app.okou.ai"],
+  ["ios", false, "staging-app.omby.ai"],
+  ["ios", true, "app.okou.ai"],
+] as const)(
+  "returns the ticket to %s without completing in the browser (signed in = %s, host = %s)",
+  async (platform, signedIn, host) => {
+    const navigation = context.mocks.browser.locationAssign();
+    context.mocks.api(
+      connectorOAuthCompletionContract.submitReturn,
+      ({ body, respond }) => {
+        expect(body).toStrictEqual({
+          target: { kind: "builtin", connectorSlug: "github" },
+          query: { code: "mobile-grant", state: "mobile-state" },
+        });
+        return respond(200, {
           attemptId,
-          httpsHost: "app.okou.ai",
-        },
-      });
-    },
-  );
-  await setupPage({
-    context,
-    auth: null,
-    host: "app.okou.ai",
-    path: "/connectors/github/callback?code=android-grant&state=android-state",
-  });
-  const destination = `https://app.okou.ai/native/connector-authorization?attemptId=${attemptId}&platform=android#ticket=${ticket}`;
-  await waitFor(() => {
+          ticket,
+          nativeAppReturn: { platform, attemptId, httpsHost: host },
+        });
+      },
+    );
+    await setupPage({
+      context,
+      auth: signedIn ? undefined : null,
+      host,
+      path: "/connectors/github/callback?code=mobile-grant&state=mobile-state",
+    });
+    const destination = `https://${host}/native/connector-authorization?attemptId=${attemptId}${platform === "android" ? "&platform=android" : ""}#ticket=${ticket}`;
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      destination,
+    );
     expect(navigation.calls).toStrictEqual([destination]);
-  });
-  expect(location.pathname).toBe("/connectors/oauth/return");
-  expect(location.search).toBe("");
-});
-
-test("an Android callback returns via the Android scheme and persists nativeAppPlatform", async () => {
-  const attempt = "b86a89e2-052a-4c88-ae3e-1d71aa1631d2";
-  const destination = `ai.okou.android://connector-authorization/${attempt}`;
-  const navigation = context.mocks.browser.locationAssign();
-  stageBrowserReturn();
-  context.mocks.api(
-    connectorOAuthCompletionContract.complete,
-    ({ respond }) => {
-      return respond(200, {
-        status: "success",
-        username: "octocat",
-        nativeAppReturn: {
-          platform: "android",
-          attemptId: attempt,
-          httpsHost: "app.okou.ai",
-        },
-      });
-    },
-  );
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: "/connectors/github/callback?code=android-grant&state=android-state",
-  });
-  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
-    "href",
-    destination,
-  );
-  const saved = new URL(window.location.href);
-  expect(saved.pathname).toBe("/connectors/github/callback/success");
-  expect(saved.searchParams.get("nativeAppAttemptId")).toBe(attempt);
-  expect(saved.searchParams.get("nativeAppPlatform")).toBe("android");
-  expect(saved.searchParams.get("nativeAppHttpsHost")).toBe("app.okou.ai");
-  await waitFor(() => {
-    expect(navigation.calls).toStrictEqual([destination]);
-  });
-});
+    expect(location.href).toBe(`https://${host}/connectors/oauth/return`);
+    expect(
+      screen.getByText("Open the app where you started to finish connecting."),
+    ).toBeInTheDocument();
+  },
+);
 
 test("a saved Android callback result reopens Android via nativeAppPlatform", async () => {
   const attempt = "b9a238d5-0fb4-43ec-9cd2-d8d5547911a9";
