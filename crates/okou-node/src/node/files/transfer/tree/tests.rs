@@ -146,11 +146,51 @@ async fn a_lost_receipt_only_fails_the_receiver_for_an_incomplete_tree() {
     }
 }
 
+fn batch_with_link() -> Value {
+    json!([
+        dir(), file("fresh"),
+        {"type":"link","name":"occupied","target":"fresh"},
+        {"type":"leave"}
+    ])
+}
+
 #[tokio::test]
-async fn partial_failure_exposes_the_committed_file_before_the_receipt() {
+async fn known_link_conflicts_reject_the_batch_before_requesting_data() {
+    for existing_link in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path();
+        let occupied = path.join("occupied");
+        if existing_link {
+            // Resolves to the same path, but the literal link text differs.
+            std::os::unix::fs::symlink("./fresh", &occupied).unwrap();
+        } else {
+            fs::write(&occupied, b"keep").unwrap();
+        }
+        let dest = Target::pin(path.to_owned()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        frame::write_json(&mut peer, &batch_with_link())
+            .await
+            .unwrap();
+        peer.shutdown().await.unwrap();
+        let result = receive::tree(io, dest, None).await;
+        let first: Value = frame::read_json(&mut peer).await.unwrap();
+        assert_eq!(first["failed"]["code"], "transfer_failed", "{first}");
+        assert!(
+            matches!(result, Err(TransferError::Rejected(msg)) if msg.contains("already_exists"))
+        );
+        assert!(!path.join("fresh").exists());
+        if existing_link {
+            assert_eq!(fs::read_link(occupied).unwrap().as_os_str(), "./fresh");
+        } else {
+            assert_eq!(fs::read(occupied).unwrap(), b"keep");
+        }
+    }
+}
+
+#[tokio::test]
+async fn late_link_conflict_exposes_the_committed_file_before_the_receipt() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
-    fs::write(path.join("occupied"), b"keep").unwrap();
     let caches = Caches {
         index: Default::default(),
         pages: Default::default(),
@@ -165,14 +205,14 @@ async fn partial_failure_exposes_the_committed_file_before_the_receipt() {
     );
     let (mut peer, io) = duplex(1024);
     let send = async {
-        let link = json!({"type":"link","name":"occupied","target":"fresh"});
-        frame::write_json(
-            &mut peer,
-            &vec![dir(), file("fresh"), link, json!({"type":"leave"})],
-        )
-        .await
-        .unwrap();
-        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        frame::write_json(&mut peer, &batch_with_link())
+            .await
+            .unwrap();
+        assert_eq!(
+            frame::read_json::<Value>(&mut peer).await.unwrap(),
+            json!({"decisions":["copy"]})
+        );
+        fs::write(path.join("occupied"), b"keep").unwrap();
         peer.write_all(b"one").await.unwrap();
         frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
@@ -211,10 +251,10 @@ fn cancelling_a_queued_batch_prevents_directory_creation() {
 }
 
 #[tokio::test]
-async fn link_commit_preserves_concurrent_deletion_and_creation() {
+async fn link_commit_preserves_concurrent_deletion_creation_and_replacement() {
     use std::os::unix::fs::symlink;
 
-    for existed in [true, false] {
+    for (existed, present_at_commit) in [(true, false), (false, true), (true, true)] {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("link");
         if existed {
@@ -229,17 +269,23 @@ async fn link_commit_preserves_concurrent_deletion_and_creation() {
             )
             .await
             .unwrap();
-            let _: Value = frame::read_json(&mut peer).await.unwrap();
-            if existed {
-                fs::remove_file(&path).unwrap();
+            assert_eq!(
+                frame::read_json::<Value>(&mut peer).await.unwrap(),
+                json!({"decisions":[]})
+            );
+            if present_at_commit {
+                // A replacement with identical link text must still change the version.
+                let new = tmp.path().join("new");
+                symlink("relative", &new).unwrap();
+                fs::rename(new, &path).unwrap();
             } else {
-                symlink("relative", &path).unwrap();
+                fs::remove_file(&path).unwrap();
             }
             frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
             frame::read_json::<Value>(&mut peer).await.unwrap()
         };
         let (result, receipt) = tokio::join!(receive::tree(io, dest, None), send);
-        assert_eq!(path.is_symlink(), !existed);
+        assert_eq!(path.is_symlink(), present_at_commit);
         assert!(result.is_err());
         assert_eq!(receipt["failed"]["code"], "transfer_failed");
     }

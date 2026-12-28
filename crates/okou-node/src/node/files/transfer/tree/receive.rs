@@ -2,7 +2,9 @@ use super::{
     Conflict, Decision, Entry, Error, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, ResponseFrame, Stats,
     TransferError, check_location, check_name, files, frame, native, stream,
 };
-use crate::node::files::transfer::{Destination, FileAttributes, Offer, Plan, verify_version};
+use crate::node::files::transfer::{
+    Destination, FileAttributes, Offer, Plan, Stamp, Upload, verify_version,
+};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rustix::fs::{Mode, OFlags, mkdirat, openat, readlinkat, symlinkat};
 use serde::Deserialize;
@@ -78,12 +80,74 @@ impl Target {
         };
         Ok(Self { entry, directory })
     }
+
+    fn directory(
+        self,
+        attrs: FileAttributes,
+        cancelled: &CancellationToken,
+    ) -> files::Result<Directory> {
+        let entry = self.entry;
+        let created = entry.existing.is_none();
+        let handle = match self.directory {
+            Some(handle) => handle,
+            None if created => {
+                let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
+                native::check_active(cancelled)?;
+                mkdirat(&entry.directory, leaf, attrs.mode | Mode::RWXU)?;
+                open_directory(&entry)?
+            }
+            None => return Err(Error::NotDirectory),
+        };
+        check_location(&entry.path, &handle)?;
+        Ok(Directory {
+            path: entry.path,
+            handle,
+            attrs,
+            created,
+            names: HashSet::new(),
+        })
+    }
+
+    fn file(self, offer: Offer) -> files::Result<PreparedFile> {
+        let dest = self.entry.regular_file()?;
+        let decision = match offer.stamp.plan(dest.existing.as_ref().map(Stamp::from)) {
+            Plan::Copy => Decision::Copy,
+            Plan::Skip => Decision::Skip,
+            Plan::Compare => Decision::Compare,
+        };
+        Ok(PreparedFile {
+            dest,
+            attrs: offer.attributes()?,
+            size: offer.stamp.size,
+            decision,
+        })
+    }
+
+    fn link(self, target: String) -> files::Result<Link> {
+        let dest = self.entry;
+        if let Some(old) = &dest.existing {
+            let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
+            if !old.is_symlink()
+                || readlinkat(&dest.directory, name, Vec::new())?.as_bytes() != target.as_bytes()
+            {
+                return Err(Error::Conflict(Conflict::AlreadyExists));
+            }
+        }
+        Ok(Link { dest, target })
+    }
 }
 
 struct Tree {
     root: Option<Target>,
     stack: Vec<Directory>,
     names_size: usize,
+}
+
+struct PreparedFile {
+    dest: Destination,
+    attrs: FileAttributes,
+    size: u64,
+    decision: Decision,
 }
 
 struct Link {
@@ -94,26 +158,20 @@ struct Link {
 impl Link {
     fn publish(self) -> files::Result<()> {
         let dest = self.dest;
-        let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
         native::check_parent(&dest.path, &dest.directory)?;
         if let Some(old) = dest.existing {
-            // An existing link can only be skipped. Never recreate it after a deletion.
-            if !old.is_symlink()
-                || readlinkat(&dest.directory, name, Vec::new())?.as_bytes()
-                    != self.target.as_bytes()
-            {
-                return Err(Error::Conflict(Conflict::AlreadyExists));
-            }
+            // The literal target matched during preparation. Only the original link can be skipped.
             return verify_version(&old, &fs::symlink_metadata(dest.path)?);
         }
+        let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
         symlinkat(self.target.as_str(), &dest.directory, name)?;
         Ok(())
     }
 }
 
 #[derive(Default)]
-struct Pending {
-    files: Vec<(Destination, Offer)>,
+struct Prepared {
+    files: Vec<PreparedFile>,
     links: Vec<Link>,
     finished: Vec<Directory>,
 }
@@ -159,7 +217,7 @@ impl Tree {
         &mut self,
         entries: Vec<Entry>,
         cancelled: &CancellationToken,
-    ) -> files::Result<Pending> {
+    ) -> files::Result<Prepared> {
         if entries.is_empty()
             || entries.len() > MAX_ENTRIES
             || (entries.len() > 1
@@ -170,7 +228,7 @@ impl Tree {
         {
             return Err(Error::BadRequest("Invalid tree batch size"));
         }
-        let mut pending = Pending::default();
+        let mut batch = Prepared::default();
         for entry in entries {
             match entry {
                 Entry::Directory { name, directory } => {
@@ -178,27 +236,8 @@ impl Tree {
                     if self.stack.len() >= MAX_DEPTH {
                         return Err(Error::BadRequest("Directory tree exceeds depth limit"));
                     }
-                    let Target { entry, directory } = self.target(name)?;
-                    let created = entry.existing.is_none();
-                    let handle = if let Some(handle) = directory {
-                        handle
-                    } else {
-                        if !created {
-                            return Err(Error::NotDirectory);
-                        }
-                        let leaf = entry.path.file_name().ok_or(Error::PermissionDenied)?;
-                        native::check_active(cancelled)?;
-                        mkdirat(&entry.directory, leaf, attrs.mode | Mode::RWXU)?;
-                        open_directory(&entry)?
-                    };
-                    check_location(&entry.path, &handle)?;
-                    self.stack.push(Directory {
-                        path: entry.path,
-                        handle,
-                        attrs,
-                        created,
-                        names: HashSet::new(),
-                    });
+                    let dir = self.target(name)?.directory(attrs, cancelled)?;
+                    self.stack.push(dir);
                 }
                 Entry::Leave => {
                     let mut dir = self
@@ -208,165 +247,141 @@ impl Tree {
                     for name in dir.names.drain() {
                         self.names_size -= name.len() + 48;
                     }
-                    pending.finished.push(dir);
+                    batch.finished.push(dir);
                 }
-                Entry::Link { name, target } => {
-                    pending.links.push(Link {
-                        dest: self.target(name)?.entry,
-                        target,
-                    });
-                }
-                Entry::File { name, file } => {
-                    file.attributes()?;
-                    pending
-                        .files
-                        .push((self.target(name)?.entry.regular_file()?, file));
-                }
+                Entry::Link { name, target } => batch.links.push(self.target(name)?.link(target)?),
+                Entry::File { name, file } => batch.files.push(self.target(name)?.file(file)?),
             }
         }
-        Ok(pending)
+        Ok(batch)
     }
 }
 
-// A sequential provider can return no basis. A missing or unreadable basis
-// always means a regular staged copy, never a metadata-only guess.
-async fn compare(dest: &Destination, hash: [u8; 32]) -> Result<Decision, TransferError> {
-    Ok(if stream::destination_digest(dest).await? == Some(hash) {
-        Decision::Skip
-    } else {
-        Decision::Copy
-    })
-}
+impl Prepared {
+    async fn send_decisions(&self, io: &mut (impl AsyncWrite + Unpin)) -> io::Result<()> {
+        let decisions = self.files.iter().map(|file| file.decision).collect();
+        frame::write_json(io, &ResponseFrame::Decisions { decisions }).await
+    }
 
-async fn decide(
-    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    pending: &Pending,
-) -> Result<Vec<Decision>, TransferError> {
-    let mut decisions: Vec<_> = pending
-        .files
-        .iter()
-        .map(|(dest, file)| {
-            match file
-                .stamp
-                .plan(dest.existing.as_ref().map(super::super::Stamp::from))
-            {
-                Plan::Copy => Decision::Copy,
-                Plan::Skip => Decision::Skip,
-                Plan::Compare => Decision::Compare,
-            }
-        })
-        .collect();
-    frame::write_json(
-        io,
-        &ResponseFrame::Decisions {
-            decisions: decisions.clone(),
-        },
-    )
-    .await?;
-    if decisions.contains(&Decision::Compare) {
-        let mut hashes = Vec::new();
-        for decision in &decisions {
-            if *decision == Decision::Compare {
+    async fn transfer(
+        mut self,
+        io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    ) -> Result<Commit, TransferError> {
+        self.send_decisions(io).await?;
+        // Read every digest before treating further input as a premature payload.
+        let mut comparisons = Vec::new();
+        for file in &mut self.files {
+            if file.decision == Decision::Compare {
                 let mut hash = [0; 32];
                 io.read_exact(&mut hash).await?;
-                hashes.push(hash);
+                comparisons.push((file, hash));
             }
         }
-        let mut hashes = hashes.into_iter();
-        for ((dest, _), decision) in pending.files.iter().zip(&mut decisions) {
-            if *decision == Decision::Compare {
-                let hash = hashes
-                    .next()
-                    .ok_or(Error::BadRequest("Missing file digest"))?;
-                *decision = stream::scan_while_connected(io, compare(dest, hash)).await?;
+        if !comparisons.is_empty() {
+            for (file, hash) in comparisons {
+                let local =
+                    stream::scan_while_connected(io, stream::destination_digest(&file.dest))
+                        .await?;
+                // A missing or unreadable basis requires a staged copy.
+                file.decision = if local == Some(hash) {
+                    Decision::Skip
+                } else {
+                    Decision::Copy
+                };
+            }
+            self.send_decisions(io).await?;
+        }
+
+        let mut staged = Vec::new();
+        let mut skipped = Vec::new();
+        for file in self.files {
+            if file.decision == Decision::Skip {
+                skipped.push(file.dest);
+            } else {
+                let mut stage = file.dest.stage(None).await?;
+                stream::read_data(io, &mut stage, file.size).await?;
+                staged.push((stage, file.attrs, file.size));
             }
         }
-        frame::write_json(
-            io,
-            &ResponseFrame::Decisions {
-                decisions: decisions.clone(),
-            },
-        )
-        .await?;
+        if frame::read_json::<String>(io).await? != stream::COMMIT {
+            return Err(Error::BadRequest("Expected tree commit after source verification").into());
+        }
+        Ok(Commit {
+            staged,
+            skipped,
+            links: self.links,
+            finished: self.finished,
+        })
     }
-    Ok(decisions)
+}
+
+struct Commit {
+    staged: Vec<(Upload, FileAttributes, u64)>,
+    skipped: Vec<Destination>,
+    links: Vec<Link>,
+    finished: Vec<Directory>,
 }
 
 const PUBLICATIONS: usize = 4;
 
-async fn receive_batch(
-    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    pending: Pending,
-    caches: Option<&super::Caches>,
-    stats: &mut Stats,
-) -> Result<(), TransferError> {
-    let decisions = decide(io, &pending).await?;
-    let mut staged = Vec::new();
-    let mut skipped = Vec::new();
-    for ((dest, file), decision) in pending.files.into_iter().zip(decisions) {
-        if decision == Decision::Skip {
-            skipped.push(dest);
-            continue;
+impl Commit {
+    async fn publish(self, caches: Option<&super::Caches>, stats: &mut Stats) -> files::Result<()> {
+        stats.skipped += self.skipped.len() as u64;
+        stats.files += (self.skipped.len() + self.staged.len()) as u64;
+        if !self.skipped.is_empty() {
+            tokio::task::spawn_blocking(move || {
+                for dest in self.skipped {
+                    let old = dest
+                        .existing
+                        .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
+                    verify_version(&old, &fs::symlink_metadata(dest.path)?)?;
+                }
+                Ok::<_, Error>(())
+            })
+            .await
+            .map_err(io::Error::other)??;
         }
-        let mut stage = dest.stage(None).await?;
-        stream::read_data(io, &mut stage, file.stamp.size).await?;
-        staged.push((stage, file));
-    }
-    if frame::read_json::<String>(io).await? != stream::COMMIT {
-        return Err(Error::BadRequest("Expected tree commit after source verification").into());
-    }
-    stats.skipped += skipped.len() as u64;
-    stats.files += (skipped.len() + staged.len()) as u64;
-    if !skipped.is_empty() {
-        tokio::task::spawn_blocking(move || {
-            for dest in skipped {
-                let old = dest
-                    .existing
-                    .ok_or(Error::BadRequest("Cannot skip a missing file"))?;
-                verify_version(&old, &fs::symlink_metadata(dest.path)?)?;
+        let mut files = self
+            .staged
+            .into_iter()
+            .map(|(stage, attrs, size)| async move {
+                stage.finish(Some(attrs)).await?;
+                Ok::<_, Error>(size)
+            });
+        let mut commits: FuturesUnordered<_> = files.by_ref().take(PUBLICATIONS).collect();
+        while let Some(result) = commits.next().await {
+            match result {
+                Ok(bytes) => stats.bytes += bytes,
+                Err(error) => {
+                    // A blocking rename can outlive its future. Stop scheduling new
+                    // files and settle in-flight writes before reporting partial success.
+                    while commits.next().await.is_some() {}
+                    return Err(error);
+                }
             }
-            Ok::<_, Error>(())
+            if let Some(next) = files.next() {
+                commits.push(next);
+            }
+        }
+        let caches = caches.cloned();
+        native::run_change(move |cancelled| {
+            for link in self.links {
+                native::check_active(cancelled)?;
+                link.publish()?;
+            }
+            for dir in self.finished {
+                native::check_active(cancelled)?;
+                dir.finish()?;
+            }
+            if let Some(caches) = caches {
+                caches.invalidate();
+            }
+            Ok(())
         })
-        .await
-        .map_err(io::Error::other)??;
-    }
-    let mut files = staged.into_iter().map(|(stage, file)| async move {
-        stage.finish(Some(file.attributes()?)).await?;
-        Ok::<_, Error>(file.stamp.size)
-    });
-    let mut commits: FuturesUnordered<_> = files.by_ref().take(PUBLICATIONS).collect();
-    while let Some(result) = commits.next().await {
-        match result {
-            Ok(bytes) => stats.bytes += bytes,
-            Err(error) => {
-                // A blocking rename can outlive its future. Stop scheduling new
-                // files and settle in-flight writes before reporting partial success.
-                while commits.next().await.is_some() {}
-                return Err(error.into());
-            }
-        }
-        if let Some(next) = files.next() {
-            commits.push(next);
-        }
-    }
-    let caches = caches.cloned();
-    native::run_change(move |cancelled| {
-        for link in pending.links {
-            native::check_active(cancelled)?;
-            link.publish()?;
-        }
-        for dir in pending.finished {
-            native::check_active(cancelled)?;
-            dir.finish()?;
-        }
-        if let Some(caches) = caches {
-            caches.invalidate();
-        }
+        .await?;
+        stats.batches += 1;
         Ok(())
-    })
-    .await?;
-    stats.batches += 1;
-    Ok(())
+    }
 }
 
 async fn receive(
@@ -385,13 +400,14 @@ async fn receive(
             Batch::Failure { scan_error } => return Err(TransferError::Rejected(scan_error)),
             Batch::Entries(entries) => entries,
         };
-        let (next, pending) = native::run_change(move |cancelled| {
-            let pending = tree.prepare(entries, cancelled)?;
-            Ok((tree, pending))
+        let (next, batch) = native::run_change(move |cancelled| {
+            let batch = tree.prepare(entries, cancelled)?;
+            Ok((tree, batch))
         })
         .await?;
         tree = next;
-        receive_batch(io, pending, caches, &mut stats).await?;
+        let commit = batch.transfer(io).await?;
+        commit.publish(caches, &mut stats).await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;
             return Ok(stats);

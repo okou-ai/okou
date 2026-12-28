@@ -1094,7 +1094,13 @@ other conflicts. Hard-linked files are independent copies. A source
 enumeration failure can send `{"scanError":"…"}` in place of
 the next batch. EOF before the root is complete indicates interruption.
 
-The receiver replies with `{"decisions":["copy","skip","compare"]}`, one
+Reject known destination conflicts before requesting any file data for the
+batch. This includes a link offered over a non-link or a different literal
+link target. Recheck the original destinations at commit. Earlier batches
+and directories created during inspection can remain after a rejection.
+
+For an accepted batch the receiver replies with
+`{"decisions":["copy","skip","compare"]}`, one
 decision per regular file in order. Use the single-file metadata rule.
 For matching whole-second stamps, compare even small files. The sender
 provides one raw 32-byte SHA-256 digest per comparison. The receiver sends
