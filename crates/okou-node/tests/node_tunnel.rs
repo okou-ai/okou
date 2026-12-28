@@ -2001,17 +2001,29 @@ async fn fs_transfer_rejects_invalid_opens_before_staging() {
     let upload = json!({
         "direction": "upload",
         "path": path,
-        "file": {"size": 1, "mtime": 100, "mtimeNs": 0}
+        "file": {"stamp": {"size": 1, "mtime": 100, "mtimeNs": 0}, "mode": 0o644}
     });
     let mut mixed = upload.clone();
     mixed["existing"] = Value::Null;
     let mut invalid = upload.clone();
-    invalid["file"]["mtimeNs"] = json!(1_000_000_000);
+    invalid["file"]["stamp"]["mtimeNs"] = json!(1_000_000_000);
+    let invalid_existing = json!({
+        "direction": "download",
+        "path": path,
+        "existing": invalid["file"]["stamp"]
+    });
+    let mut special = upload.clone();
+    special["file"]["mode"] = json!(0o4755);
+    let mut missing = upload.clone();
+    missing["file"] = json!({"stamp": upload["file"]["stamp"]});
     for (protocol, query, body) in [
         ("okou-transfer/2", "", upload.clone()),
         ("okou-transfer/1", "?overwrite=true", upload),
         ("okou-transfer/1", "", mixed),
         ("okou-transfer/1", "", invalid),
+        ("okou-transfer/1", "", invalid_existing),
+        ("okou-transfer/1", "", special),
+        ("okou-transfer/1", "", missing),
     ] {
         let body = body.to_string();
         let request = format!(

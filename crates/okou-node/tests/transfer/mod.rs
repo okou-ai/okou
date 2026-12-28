@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -106,6 +107,56 @@ async fn round_trip(session: &IrohSession, dir: &Path) -> TestResult {
     assert!(session.download_file("~", &download).await.is_err());
     assert_eq!(fs::read(&download)?, fs::read(&source)?);
     assert_eq!(fs::read_dir(dir)?.count(), 3);
+    transfer_permissions(session, dir).await
+}
+
+async fn transfer_permissions(session: &IrohSession, dir: &Path) -> TestResult {
+    let source = dir.join("script");
+    let uploaded = dir.join("uploaded");
+    let downloaded = dir.join("downloaded");
+    let remote = "~/uploaded";
+    fs::write(&source, b"script")?;
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o1777))?;
+    fs::File::open(&source)?
+        .set_modified(UNIX_EPOCH + Duration::new(1_728_000_000, 123_456_789))?;
+    // Account for the receiver's umask without changing it for parallel tests.
+    let reference = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o777)
+        .open(dir.join("reference"))?;
+    let expected = reference.metadata()?.mode() & 0o777;
+    session.upload_file(&source, remote).await?;
+    session.download_file(remote, &downloaded).await?;
+    for path in [&uploaded, &downloaded] {
+        assert_eq!(path.metadata()?.mode() & 0o7777, expected);
+    }
+
+    // Mode differences alone neither trigger payloads nor change existing access.
+    fs::set_permissions(&uploaded, fs::Permissions::from_mode(0o640))?;
+    fs::set_permissions(&downloaded, fs::Permissions::from_mode(0o750))?;
+    assert_eq!(
+        session.upload_file(&source, remote).await?,
+        Outcome::Skipped
+    );
+    assert_eq!(
+        session.download_file(remote, &downloaded).await?,
+        Outcome::Skipped
+    );
+    assert_eq!(uploaded.metadata()?.mode() & 0o777, 0o640);
+    assert_eq!(downloaded.metadata()?.mode() & 0o777, 0o750);
+
+    fs::write(&source, b"changed")?;
+    assert_eq!(
+        session.upload_file(&source, remote).await?,
+        Outcome::Transferred(7)
+    );
+    assert_eq!(
+        session.download_file(remote, &downloaded).await?,
+        Outcome::Transferred(7)
+    );
+    assert_eq!(uploaded.metadata()?.mode() & 0o777, 0o640);
+    assert_eq!(downloaded.metadata()?.mode() & 0o777, 0o750);
     Ok(())
 }
 

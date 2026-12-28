@@ -1,10 +1,15 @@
 use super::*;
-use crate::node::files::transfer::{Destination, Info};
+use crate::node::files::transfer::{Destination, Stamp};
 use futures_util::FutureExt;
 use serde_json::json;
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::io::{AsyncWriteExt, duplex};
+
+const ATTRIBUTES: FileAttributes = FileAttributes {
+    modified: UNIX_EPOCH,
+    mode: rustix::fs::Mode::RWXU,
+};
 
 async fn stage(path: &Path) -> Upload {
     Destination::inspect(path.to_owned())
@@ -32,7 +37,7 @@ async fn payload_without_sender_confirmation_never_publishes() {
         }
         peer.shutdown().await.unwrap();
         assert!(
-            receive(io, stage(&path).await, 3, UNIX_EPOCH)
+            receive(io, stage(&path).await, 3, ATTRIBUTES)
                 .await
                 .is_err()
         );
@@ -48,7 +53,7 @@ async fn cancelling_a_stalled_transfer_only_discards_its_own_stage() {
     let other = stage(&path).await;
     let (_peer, io) = duplex(1);
     assert!(
-        receive(io, stage(&path).await, 1, UNIX_EPOCH)
+        receive(io, stage(&path).await, 1, ATTRIBUTES)
             .now_or_never()
             .is_none()
     );
@@ -67,7 +72,7 @@ async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
     fs::rename(&parent, &moved).unwrap();
     fs::create_dir(&parent).unwrap();
     let pending = destination.stage(None).await.unwrap();
-    assert!(pending.finish(Some(UNIX_EPOCH)).await.is_err());
+    assert!(pending.finish(Some(ATTRIBUTES)).await.is_err());
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
     assert_eq!(fs::read_dir(moved).unwrap().count(), 0);
 }
@@ -82,7 +87,7 @@ async fn competing_create_or_replacement_survives_commit() {
         let (mut peer, io) = duplex(1024);
         peer.write_all(b"new").await.unwrap();
         frame::write_json(&mut peer, &"commit").await.unwrap();
-        assert!(receive(io, pending, 3, UNIX_EPOCH).await.is_err());
+        assert!(receive(io, pending, 3, ATTRIBUTES).await.is_err());
         let reply: Value = frame::read_json(&mut peer).await.unwrap();
         assert!(reply.pointer("/failed/code").is_some_and(Value::is_string));
         assert_eq!(fs::read(&path).unwrap(), content);
@@ -173,13 +178,13 @@ async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
 
 #[test]
 fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
-    let coarse = Info {
+    let coarse = Stamp {
         size: 3,
         mtime: -1,
         mtime_ns: 0,
     };
     assert!(!coarse.matches(Some(coarse)));
-    let precise = Info {
+    let precise = Stamp {
         mtime_ns: 500_000_000,
         ..coarse
     };
@@ -187,9 +192,9 @@ fn quick_check_avoids_ambiguous_times_and_rejects_invalid_metadata() {
         precise.modified().unwrap(),
         UNIX_EPOCH - Duration::from_millis(500)
     );
-    assert!(!precise.matches(Some(Info { size: 4, ..precise })));
+    assert!(!precise.matches(Some(Stamp { size: 4, ..precise })));
     assert!(
-        Info {
+        Stamp {
             mtime_ns: 1_000_000_000,
             ..coarse
         }

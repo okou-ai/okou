@@ -21,7 +21,7 @@ use tokio::io::AsyncReadExt;
 use super::{
     Conflict, Error, Native,
     local::FileVersion,
-    native::{self, Destination, LocalFile, Upload},
+    native::{self, Destination, FileAttributes, LocalFile, Upload},
 };
 use crate::node::{
     frame::{self, MAX_HEADER_BYTES},
@@ -38,23 +38,53 @@ const ROUTE: &str = "/v1/fs/transfer";
 enum Open {
     Upload {
         path: String,
-        file: Info,
+        file: Offer,
     },
     Download {
         path: String,
-        existing: Option<Info>,
+        existing: Option<Stamp>,
     },
+}
+
+// Only a source offers permissions. An existing destination retains its
+// access rules, so the quick check needs just its size and modification time.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offer {
+    stamp: Stamp,
+    mode: u32,
+}
+
+impl From<&Metadata> for Offer {
+    fn from(meta: &Metadata) -> Self {
+        Self {
+            stamp: Stamp::from(meta),
+            mode: meta.mode() & 0o777,
+        }
+    }
+}
+
+impl Offer {
+    fn attributes(&self) -> super::Result<FileAttributes> {
+        if self.mode > 0o777 {
+            return Err(Error::BadRequest("Invalid file permissions"));
+        }
+        Ok(FileAttributes {
+            modified: self.stamp.modified()?,
+            mode: rustix::fs::Mode::from_raw_mode(self.mode as _),
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Info {
+struct Stamp {
     size: u64,
     mtime: i64,
     mtime_ns: u32,
 }
 
-impl From<&Metadata> for Info {
+impl From<&Metadata> for Stamp {
     fn from(meta: &Metadata) -> Self {
         Self {
             size: meta.len(),
@@ -64,7 +94,7 @@ impl From<&Metadata> for Info {
     }
 }
 
-impl Info {
+impl Stamp {
     fn modified(self) -> super::Result<SystemTime> {
         if self.mtime_ns >= 1_000_000_000 {
             return Err(Error::BadRequest("Invalid modification time"));
@@ -144,23 +174,26 @@ async fn accept(
     let resolve = |path| native::resolve(&host.ctx.directories, &super::target_address(path)?);
     match open {
         Open::Upload { path, file } => {
-            let modified = file.modified()?;
+            let attributes = file.attributes()?;
             let dest = Destination::inspect(resolve(path)?).await?;
-            if file.matches(dest.existing.as_ref().map(Info::from)) {
+            if file.stamp.matches(dest.existing.as_ref().map(Stamp::from)) {
                 return Ok(http::empty_response(StatusCode::NO_CONTENT));
             }
             let stage = dest.stage(Some(host)).await?;
             upgrade.arm(on_upgrade, move |io| async move {
-                stream::receive(io, stage, file.size, modified)
+                stream::receive(io, stage, file.stamp.size, attributes)
                     .await
                     .map_err(io::Error::other)
             });
         }
         Open::Download { path, existing } => {
+            if let Some(stamp) = existing {
+                stamp.modified()?;
+            }
             let path = resolve(path)?;
             let source = open_source(&path).await?;
-            let file = Info::from(&source.meta);
-            if file.matches(existing) {
+            let file = Offer::from(&source.meta);
+            if file.stamp.matches(existing) {
                 return Ok(http::empty_response(StatusCode::NO_CONTENT));
             }
             upgrade.arm(on_upgrade, move |mut io| async move {
@@ -215,17 +248,17 @@ impl IrohSession {
     /// Copy one local file to an exact remote destination under the session's file grant.
     pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
         let source = open_source(local).await?;
-        let file = Info::from(&source.meta);
+        let size = source.meta.len();
         let open = Open::Upload {
             path: remote.to_owned(),
-            file,
+            file: Offer::from(&source.meta),
         };
         let Some(io) = self.open_transfer(open).await? else {
             verify(local, &source.meta).await?;
             return Ok(Outcome::Skipped);
         };
         stream::send(io, source, local).await?;
-        Ok(Outcome::Transferred(file.size))
+        Ok(Outcome::Transferred(size))
     }
 
     /// Download to a local file using the same publication rules as the host.
@@ -243,7 +276,7 @@ impl IrohSession {
         let dest = Destination::inspect(std::path::absolute(local)?).await?;
         let open = Open::Download {
             path: remote.to_owned(),
-            existing: dest.existing.as_ref().map(Info::from),
+            existing: dest.existing.as_ref().map(Stamp::from),
         };
         let Some(mut io) = self.open_transfer(open).await? else {
             let old = dest
@@ -252,11 +285,11 @@ impl IrohSession {
             verify(&dest.path, &old).await?;
             return Ok(Outcome::Skipped);
         };
-        let file: Info = frame::read_json(&mut io).await?;
-        let modified = file.modified()?;
+        let file: Offer = frame::read_json(&mut io).await?;
+        let attributes = file.attributes()?;
         let stage = dest.stage(None).await?;
-        stream::receive(io, stage, file.size, modified).await?;
-        Ok(Outcome::Transferred(file.size))
+        stream::receive(io, stage, file.stamp.size, attributes).await?;
+        Ok(Outcome::Transferred(file.stamp.size))
     }
 }
 

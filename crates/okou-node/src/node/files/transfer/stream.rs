@@ -1,12 +1,12 @@
 //! Exactly the offered byte count, followed by permission to publish. A clean
 //! EOF alone cannot distinguish cancellation from a complete, stable source.
-use std::{io, path::Path, time::SystemTime};
+use std::{io, path::Path};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
 
-use super::{LocalFile, TransferError, Upload, frame, verify};
+use super::{FileAttributes, LocalFile, TransferError, Upload, frame, verify};
 use crate::node::files::Error;
 
 #[cfg(test)]
@@ -87,7 +87,7 @@ pub(super) async fn receive(
     mut io: impl AsyncRead + AsyncWrite + Unpin,
     mut stage: Upload,
     size: u64,
-    modified: SystemTime,
+    attributes: FileAttributes,
 ) -> Result<(), TransferError> {
     let result = async {
         let mut left = size;
@@ -99,7 +99,7 @@ pub(super) async fn receive(
             left -= chunk.len() as u64;
         }
         match frame::read_json::<String>(&mut io).await?.as_str() {
-            COMMIT => stage.finish(Some(modified)).await.map(|_| ()),
+            COMMIT => stage.finish(Some(attributes)).await.map(|_| ()),
             SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),
             _ => Err(Error::BadRequest("Invalid transfer completion")),
         }

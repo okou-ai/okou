@@ -1,6 +1,7 @@
 //! Desktop and standalone storage for the node file service.
 
 use bytes::Bytes;
+use rustix::fs::Mode;
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
@@ -535,8 +536,8 @@ struct StagedFile {
 }
 
 impl StagedFile {
-    fn create(directory: fs::File) -> io::Result<(Self, tokio::fs::File)> {
-        use rustix::fs::{Mode, OFlags, openat};
+    fn create(directory: fs::File, mode: Mode) -> io::Result<(Self, fs::File)> {
+        use rustix::fs::{OFlags, openat};
         // The destination name may already use the entire component length.
         let name = format!(".okou-tmp-{}", uuid::Uuid::new_v4());
         active_uploads().insert(name.clone());
@@ -544,7 +545,7 @@ impl StagedFile {
             &directory,
             &name,
             OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
+            mode,
         )
         .inspect_err(|_| {
             active_uploads().remove(&name);
@@ -555,8 +556,18 @@ impl StagedFile {
                 name,
                 published: false,
             },
-            tokio::fs::File::from_std(file.into()),
+            file.into(),
         ))
+    }
+
+    fn apply_creation_mode(&self, file: &fs::File, requested: Mode) -> io::Result<()> {
+        // Let the kernel apply the receiving directory's defaults and umask
+        // to an empty sibling. The data stage stays private during transfer,
+        // and we never change the process-wide umask on a worker thread.
+        let (_probe, empty) = Self::create(self.directory.try_clone()?, requested)?;
+        let allowed = Mode::from_raw_mode(empty.metadata()?.mode() as _);
+        rustix::fs::fchmod(file, requested & allowed)?;
+        Ok(())
     }
 
     fn publish(
@@ -564,6 +575,7 @@ impl StagedFile {
         file: &fs::File,
         target: &Path,
         mode: WriteMode,
+        creation_mode: Option<Mode>,
     ) -> Result<Option<String>> {
         // The wire path must still reach this directory. The temporary name
         // can exceed PATH_MAX when joined to it, even if the target fits.
@@ -574,6 +586,13 @@ impl StagedFile {
         let pinned = self.directory.metadata()?;
         if (current.dev(), current.ino()) != (pinned.dev(), pinned.ino()) {
             return Err(Error::Conflict(Conflict::DirectoryChanged));
+        }
+        // As with PUT replacements, only grant access after syncing the bytes
+        // and checking that the destination directory is still current.
+        if matches!(mode, WriteMode::Create)
+            && let Some(requested) = creation_mode
+        {
+            self.apply_creation_mode(file, requested)?;
         }
         // A restrictive umask can prevent reopening the staging name for writing.
         let version = local::publish_in(
@@ -595,6 +614,11 @@ impl Drop for StagedFile {
         }
         active_uploads().remove(&self.name);
     }
+}
+
+pub(super) struct FileAttributes {
+    pub modified: std::time::SystemTime,
+    pub mode: Mode,
 }
 
 struct HostUpload {
@@ -692,11 +716,11 @@ impl Upload {
         mode: WriteMode,
         host: Option<HostUpload>,
     ) -> Result<Self> {
-        let (stage, file) = StagedFile::create(directory)?;
+        let (stage, file) = StagedFile::create(directory, Mode::RUSR | Mode::WUSR)?;
         Ok(Self {
             host,
             stage,
-            file,
+            file: tokio::fs::File::from_std(file),
             mode,
             path,
             written: 0,
@@ -711,18 +735,20 @@ impl Upload {
 
     pub(super) async fn finish(
         mut self,
-        modified: Option<std::time::SystemTime>,
+        attributes: Option<FileAttributes>,
     ) -> Result<Option<String>> {
         // Tokio may defer the final write error until flush.
         self.file.flush().await?;
         let file = self.file.into_std().await;
         run_change(move |cancelled| {
-            if let Some(time) = modified {
-                file.set_modified(time)?;
+            if let Some(attrs) = &attributes {
+                file.set_modified(attrs.modified)?;
             }
             file.sync_all()?;
             check_active(cancelled)?;
-            let version = self.stage.publish(&file, &self.path, self.mode)?;
+            let version =
+                self.stage
+                    .publish(&file, &self.path, self.mode, attributes.map(|a| a.mode))?;
             let Some(host) = self.host else {
                 return Ok(version);
             };
@@ -1163,7 +1189,12 @@ mod tests {
             .unwrap();
         let result = async {
             stage.write(b"data").await?;
-            stage.finish(Some(std::time::UNIX_EPOCH)).await
+            stage
+                .finish(Some(FileAttributes {
+                    modified: std::time::UNIX_EPOCH,
+                    mode: Mode::RUSR | Mode::WUSR,
+                }))
+                .await
         }
         .await;
         assert!(matches!(result, Err(Error::InsufficientSpace)));

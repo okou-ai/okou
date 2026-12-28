@@ -985,7 +985,10 @@ file address under the existing file grant. The local address stays local.
 {
   "direction": "upload",
   "path": "~/note",
-  "file": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 }
+  "file": {
+    "stamp": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 },
+    "mode": 493
+  }
 }
 ```
 
@@ -993,9 +996,13 @@ file address under the existing file grant. The local address stays local.
 { "direction": "download", "path": "~/note", "existing": null }
 ```
 
-For a download with an existing destination, supply its file metadata in
-`existing`. Size is the unsigned byte count. The modification time consists
+For a download with an existing destination, supply just its `stamp` object
+as `existing`. Size is the unsigned byte count. The modification time consists
 of signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
+The source must supply `mode` as an integer from 0 to 511 containing only the
+nine ordinary Unix permission bits (493 represents octal `0755`). Never send
+special bits, ownership or access control lists.
+
 No query options or HTTP preconditions apply. Reject directories, unknown
 directions and unsupported versions before staging. The sender needs a
 reliable byte count. If a source reports zero length but yields data, reject
@@ -1013,10 +1020,12 @@ it as unsupported before offering or skipping the file.
   still current and sends the JSON string `"commit"` or `"sourceChanged"`.
   The receiver requires the explicit commit even for an empty file. End of
   stream, incomplete records and source changes discard the unpublished stage.
-- The receiver flushes the stage, sets its modification time and syncs it.
-  It checks the pinned parent and publishes with the same access rules as
-  PUT, requiring exclusive creation or the destination version observed at
-  open. A completed publication returns the JSON string `"committed"`.
+- The receiver flushes the stage, sets its modification time, syncs it and
+  checks the pinned parent. Before exclusive creation it applies the source
+  mode subject to the receiver's creation defaults (umask or inherited
+  permissions). A version-checked replacement retains the destination's
+  access rules as in PUT. A skip leaves permissions untouched. A completed
+  publication returns the JSON string `"committed"`.
   The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
   including the usual file error reason when available. The sender must
   read replies while writing to avoid waiting on a full stream.
