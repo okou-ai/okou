@@ -78,6 +78,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
   let withholdWelcome: (() => void) | undefined;
+  let pauseProfiles: (() => void) | undefined;
   let resetSubscription: ((onClose: () => void) => void) | undefined;
 
   const target = {
@@ -270,6 +271,15 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             const frame = new Uint8Array(data.length + 4);
             new DataView(frame.buffer).setUint32(0, data.length);
             frame.set(data, 4);
+            if (pauseProfiles) {
+              const partial = pauseProfiles;
+              pauseProfiles = undefined;
+              const writer = stream.body().writable.getWriter();
+              await writer.write(frame.subarray(0, 2));
+              writer.releaseLock();
+              partial();
+              return;
+            }
             stream.send(frame.subarray(0, 2));
             stream.send(frame.subarray(2));
             stream.end();
@@ -411,6 +421,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       const hello = context.mocks.deferred<void>();
       withholdWelcome = hello.resolve;
       return hello.promise;
+    },
+    withholdNextProfileList() {
+      const partial = context.mocks.deferred<void>();
+      pauseProfiles = partial.resolve;
+      return partial.promise;
     },
     crash() {
       for (const node of active) {
