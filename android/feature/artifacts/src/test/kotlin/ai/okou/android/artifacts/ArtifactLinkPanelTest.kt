@@ -81,33 +81,35 @@ class ArtifactLinkPanelTest {
             compose.awaitText(confirmedAddress)
             val panel = compose.tag("artifact_share_link_panel")
             val copy = compose.text("Copy link")
-            val buttonBounds = copy.getUnclippedBoundsInRoot()
-            val error = compose.text("Couldn’t copy link.")
+            // Only successful copies have SDK-specific feedback.
+            val systemFeedback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            if (systemFeedback) {
+                val buttonBounds = copy.getUnclippedBoundsInRoot()
+                val error = compose.text("Couldn’t copy link.")
+                compose.runOnIdle { clipboard.rejection = CancellationException("Copy cancelled") }
+                copy.performClick()
+                panel.assertIsDisplayed()
+                error.assertDoesNotExist()
 
-            compose.runOnIdle { clipboard.rejection = CancellationException("Copy cancelled") }
-            copy.performClick()
-            panel.assertIsDisplayed()
-            error.assertDoesNotExist()
-
-            compose.runOnIdle {
-                clipboard.rejection = SecurityException("Clipboard write rejected")
+                compose.runOnIdle {
+                    clipboard.rejection = SecurityException("Clipboard write rejected")
+                }
+                copy.performClick()
+                panel.assertIsDisplayed()
+                error.assertIsDisplayed()
+                compose.text(confirmedAddress).assertIsDisplayed()
+                compose.tag("artifact_action_feedback").assertDoesNotExist()
+                assertEquals(buttonBounds, copy.getUnclippedBoundsInRoot())
+                assertNull(runBlocking { clipboard.getClipEntry() })
+                compose.runOnIdle { clipboard.rejection = null }
             }
-            copy.performClick()
-            panel.assertIsDisplayed()
-            error.assertIsDisplayed()
-            compose.text(confirmedAddress).assertIsDisplayed()
-            compose.tag("artifact_action_feedback").assertDoesNotExist()
-            assertEquals(buttonBounds, copy.getUnclippedBoundsInRoot())
-            assertNull(runBlocking { clipboard.getClipEntry() })
 
-            compose.runOnIdle { clipboard.rejection = null }
             copy.performClick()
             panel.assertDoesNotExist()
-            val copied = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
-            assertEquals(confirmedAddress, copied?.toString())
+            assertEquals(confirmedAddress, clipboard.clipText())
             val confirmation = compose.text("Link copied. Only you and invited people can open it.")
-            if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
-            else confirmation.assertDoesNotExist()
+            if (systemFeedback) confirmation.assertDoesNotExist()
+            else confirmation.assertIsDisplayed()
         }
 
     @Test

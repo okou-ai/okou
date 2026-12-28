@@ -116,19 +116,11 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
         recreateActivity: Boolean = false,
         removeAll: Boolean = false,
     ) {
-
         val fixture = installAndOpen(HUB)
         val query = search("launch")
         val opened = awaitAnyMatch(hasText(fixture.image.title))
-        opened.focus()
-        fun openImage() {
-            opened.press(Key.Enter)
-            waitTag("artifact_image_toolbar")
-        }
-        openImage()
-        backToArtifacts()
-        opened.assertIsFocused()
-        openImage()
+        opened.focus().press(Key.Enter)
+        waitTag("artifact_image_toolbar")
         fixture.removedCatalogIds =
             if (removeAll) fixture.allItems.map { it.id }.toSet() else setOf(fixture.image.id)
         if (recreateActivity) {

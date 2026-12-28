@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -285,34 +284,28 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         val longProjectName =
             "Quarterly planning notes for international customer operations and launch readiness"
         var naming = false
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(true)
-        try {
-            compose.activityRule.scenario.recreate()
-            compose.setOkouContent {
-                FirstInputDestinationSheet(
-                    projects = listOf(confirmedProject("p-1", longProjectName)),
-                    selected = DraftSendDestination(projectId = "p-1"),
-                    dismiss = {},
-                    select = {},
-                    nameProject = { naming = true },
-                )
-            }
-            val row = dialogText(longProjectName)
-            row.assertIsDisplayed()
-                .assertHeightIsAtLeast(56.dp)
-                .assertRadioButton(selected = true)
-                .assertIsNotFocused()
-            // As on iOS the chosen row has no fill: its checkmark alone carries the choice.
-            assertSameRowGround(row, dialogText("New project"))
-            val labelLayout = unmergedText(longProjectName).textLayoutResult()
-            assertTrue(labelLayout.lineCount > 1)
-            assertFalse(labelLayout.hasVisualOverflow)
-            dialogText("New project").performClick()
-            compose.runOnIdle { assertTrue(naming) }
-        } finally {
-            instrumentation.resetInTouchMode()
+        compose.setOkouContent {
+            FirstInputDestinationSheet(
+                projects = listOf(confirmedProject("p-1", longProjectName)),
+                selected = DraftSendDestination(projectId = "p-1"),
+                dismiss = {},
+                select = {},
+                nameProject = { naming = true },
+            )
         }
+        dialogText("Outside projects").assertIsNotFocused()
+        val row = dialogText(longProjectName)
+        row.assertIsDisplayed()
+            .assertHeightIsAtLeast(56.dp)
+            .assertRadioButton(selected = true)
+            .assertIsNotFocused()
+        // As on iOS the chosen row has no fill: its checkmark alone carries the choice.
+        assertSameRowGround(row, dialogText("New project"))
+        val labelLayout = unmergedText(longProjectName).textLayoutResult()
+        assertTrue(labelLayout.lineCount > 1)
+        assertFalse(labelLayout.hasVisualOverflow)
+        dialogText("New project").performClick()
+        compose.runOnIdle { assertTrue(naming) }
     }
 
     @Test
