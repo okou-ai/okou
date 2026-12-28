@@ -432,7 +432,6 @@
         "text": "텍스트",
         "video": "비디오"
       },
-      "slideTitle": "슬라이드 {{number}}",
       "unavailable": "{{kind}} 미리보기를 사용할 수 없습니다.",
       "videoLabel": "{{filename}} 비디오 미리보기"
     },

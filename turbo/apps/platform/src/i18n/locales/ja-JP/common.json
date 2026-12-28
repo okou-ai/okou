@@ -432,7 +432,6 @@
         "text": "テキスト",
         "video": "ビデオ"
       },
-      "slideTitle": "スライド {{number}}",
       "unavailable": "{{kind}} プレビューは利用できません。",
       "videoLabel": "{{filename}} のビデオ プレビュー"
     },
