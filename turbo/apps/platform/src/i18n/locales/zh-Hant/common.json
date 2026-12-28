@@ -1695,6 +1695,7 @@
       "presentationFormat": {
         "html": "網頁簡報",
         "htmlDescription": "快速靈活地製作網頁投影片。",
+        "htmlOnlyHint": "此範本僅支援網頁簡報。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生投影片，方便團隊修改與重複使用。"
       },

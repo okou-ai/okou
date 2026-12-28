@@ -1714,6 +1714,7 @@
       "presentationFormat": {
         "html": "Slides web",
         "htmlDescription": "Crie slides com rapidez e flexibilidade.",
+        "htmlOnlyHint": "Este modelo oferece suporte apenas a Slides web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar."
       },

@@ -1695,6 +1695,7 @@
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "htmlOnlyHint": "此模板仅支持网页演示。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },

@@ -1695,6 +1695,7 @@
       "presentationFormat": {
         "html": "Slide web",
         "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
+        "htmlOnlyHint": "Templat ini hanya mendukung Slide web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slide asli PowerPoint yang dapat tim Anda edit dan gunakan kembali."
       },

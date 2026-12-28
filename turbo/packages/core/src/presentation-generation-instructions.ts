@@ -20,7 +20,8 @@ const PRESENTATION_FORMAT_INSTRUCTION =
 export const PRESENTATION_DELIVERY_INSTRUCTION = [
   PRESENTATION_FORMAT_INSTRUCTION,
   "- Presentation slide count: use the user's requested count or range; otherwise use 8 slides. Auto means choose based on the content.",
-  "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Author HTML-only templates as HTML; if a new presentation's resolved output is PPTX, use conversion only when the platform supports it. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
+  "- Presentation delivery: use a selected native PPTX package's native authoring and verification workflow, not HTML conversion. Built-in HTML-only templates are always authored and delivered as HTML (web slides) first rather than auto-converted to PPTX; when the user's saved default or request was PPTX, deliver the hosted HTML deck and end with one short sentence noting that this template only supports HTML (web slides) and asking whether they want to convert it to PPTX. Report unavailable or failed output instead of silently changing format or style. An existing HTML deck requires an explicit conversion request or confirmation; a default alone does not request its conversion. Deliver one format unless the user requests multiple formats.",
+  "- HTML-to-PPTX conversion verification: whenever converting an HTML deck to PPTX after explicit user request or confirmation, do not rely on CLI conversion alone. Prepare a fully expanded static HTML state if the deck has step-by-step reveals (such as `?view=all`), run `okou presentation convert --input <html-or-url> --out deck.pptx --verify --json`, inspect the JSON diagnostics (`verify`, `unsupported`, `layout`), render `okou presentation screenshot --input deck.pptx --out <preview-dir>`, and visually compare every slide with the source HTML to confirm conversion succeeded. Repair layout, font, clipping, or visual issues and re-verify before uploading the `.pptx`; report unresolved failures or limitations instead of delivering an unverified file.",
 ].join("\n");
 
 /** One input's frozen default; an active input restates it only when it changes. */
@@ -56,28 +57,28 @@ export function presentationDeliveryInstructions(
     readonly hostCommand?: string;
   } = {},
 ): readonly string[] {
-  if (options.outputFormat === "pptx") {
-    const authoring =
-      options.authoringFormat === "html"
-        ? [
-            "- Author and verify the selected HTML template locally. Skip HTML hosting. Convert the checked deck with `okou presentation convert --input <output-dir>/index.html --out deck.pptx --verify --json`.",
-            "- Verification checks editable text only. Render `okou presentation screenshot --input deck.pptx --out <preview-dir>` and compare every page with the HTML. Fix layout or readability issues and reconvert. Report unresolved errors or unavailable conversion instead of substituting another output.",
-          ]
-        : [
-            "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
-            "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
-          ];
+  const hostCommand =
+    options.hostCommand ??
+    'okou host <output-dir> --site <slug> --title "<presentation title>" --artifact-kind presentation-html --preview ./generated/previews/cover.png --json';
+  if (options.outputFormat === "pptx" && options.authoringFormat === "html") {
     return [
-      ...authoring,
+      "- This built-in template only supports HTML (web slides), while the user's preference or request is PPTX. Author, verify, and deliver it as HTML first; do not auto-convert it to PPTX in this turn.",
+      ...artifactPreviewInstructions(),
+      `- For HTML delivery, host the finished deck: ${hostCommand}`,
+      "- Return the exact URL printed by the host command.",
+      "- End with one short sentence noting that this template is delivered as web slides (HTML) and asking whether the user would like to convert it to PPTX. Do not append the generic saved-default format-switch footer.",
+      "- Only if the user confirms conversion to PPTX: prepare a fully expanded static HTML state if the deck uses step-by-step reveals (such as `?view=all`), convert with `okou presentation convert --input <output-dir>/index.html --out deck.pptx --verify --json`, inspect the JSON diagnostics (`verify`, `unsupported`, `layout`), render `okou presentation screenshot --input deck.pptx --out <preview-dir>`, and visually compare every slide with the source HTML to verify conversion succeeded. Fix any layout, font, clipping, or visual issues and re-verify before uploading the `.pptx`; report unresolved failures or limitations instead of delivering an unverified file.",
+    ];
+  }
+  if (options.outputFormat === "pptx") {
+    return [
+      "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
+      "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
       "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead.",
       "- Return the exact URL printed by the file delivery command.",
     ];
   }
-  const hostCommand =
-    options.hostCommand ??
-    'okou host <output-dir> --site <slug> --title "<presentation title>" --artifact-kind presentation-html --preview ./generated/previews/cover.png --json';
   return [
-    "- If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions. Otherwise, follow the HTML preview and hosting steps below.",
     ...artifactPreviewInstructions(),
     `- For HTML delivery, host the finished deck: ${hostCommand}`,
     "- Return the exact URL printed by the selected delivery command.",

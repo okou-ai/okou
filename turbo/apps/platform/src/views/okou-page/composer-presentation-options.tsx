@@ -5,9 +5,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui/components/ui/select";
+import { TooltipHint } from "@okouai/ui/components/ui/tooltip";
 import { PRESENTATION_OUTPUT_FORMATS } from "@okouai/core/presentation-output-format";
 import { presentationFormatPreference$ } from "../../signals/okou-page/presentation-output-format.ts";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { isFreeBillingPlan$ } from "../../signals/okou-page/billing.ts";
 import {
@@ -21,7 +22,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
 const TRIGGER_CLASS =
-  "h-8 w-auto min-w-8 gap-0.5 border-transparent bg-transparent px-1 text-xs composer-wide:gap-1 composer-wide:px-2 @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3";
+  "h-8 w-auto min-w-8 gap-0.5 border-transparent bg-transparent px-1 text-xs composer-wide:gap-1 composer-wide:px-2 @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover disabled:hover:bg-transparent [&>[data-slot=select-icon]>svg]:size-3";
 
 export function ComposerPresentationOptions({
   signals,
@@ -48,9 +49,18 @@ function PresentationFormatSelect({
 }) {
   const { t } = useTranslation();
   const preference = useLoadable(presentationFormatPreference$);
+  const lockedToHtmlLoadable = useLastLoadable(
+    signals.create.presentationFormatLockedToHtml$,
+  );
   const selected = useGet(signals.create.presentationFormat$);
   const selectFormat = useSet(signals.create.selectPresentationFormat$);
   const rootSignal = useGet(rootSignal$);
+
+  const lockedToHtml =
+    lockedToHtmlLoadable.state === "hasData" && lockedToHtmlLoadable.data;
+  const htmlOnlyHint = t(($) => {
+    return $.chat.composer.presentationFormat.htmlOnlyHint;
+  });
 
   const items = PRESENTATION_OUTPUT_FORMATS.map((value) => {
     return {
@@ -65,31 +75,45 @@ function PresentationFormatSelect({
             }),
     };
   });
-  const format =
-    selected ??
-    (preference.state === "hasData" ? preference.data : null) ??
-    "html";
+  const format = lockedToHtml
+    ? "html"
+    : (selected ??
+      (preference.state === "hasData" ? preference.data : null) ??
+      "html");
+  const selectTrigger = (
+    <SelectTrigger
+      disabled={lockedToHtml}
+      aria-label={t(($) => {
+        return $.chat.taskChips.visualization.outputFormat;
+      })}
+      aria-description={lockedToHtml ? htmlOnlyHint : undefined}
+      className={TRIGGER_CLASS}
+    >
+      <SelectValue className="@max-[12rem]/task:sr-only" />
+      <span aria-hidden className="hidden truncate @max-[12rem]/task:block">
+        {format.toUpperCase()}
+      </span>
+    </SelectTrigger>
+  );
   return (
     <Select
+      disabled={lockedToHtml}
       items={items}
       value={format}
-      onValueChange={(format) => {
-        if (format !== null) {
-          detach(selectFormat(format, rootSignal), Reason.DomCallback);
+      onValueChange={(nextFormat) => {
+        if (!lockedToHtml && nextFormat !== null) {
+          detach(selectFormat(nextFormat, rootSignal), Reason.DomCallback);
         }
       }}
     >
-      <SelectTrigger
-        aria-label={t(($) => {
-          return $.chat.taskChips.visualization.outputFormat;
-        })}
-        className={TRIGGER_CLASS}
+      <TooltipHint
+        disabled={!lockedToHtml}
+        delay={200}
+        side="top"
+        render={<span className="inline-flex">{selectTrigger}</span>}
       >
-        <SelectValue className="@max-[12rem]/task:sr-only" />
-        <span aria-hidden className="hidden truncate @max-[12rem]/task:block">
-          {format.toUpperCase()}
-        </span>
-      </SelectTrigger>
+        <p className="text-xs">{htmlOnlyHint}</p>
+      </TooltipHint>
       <SelectContent
         side="top"
         align="start"
