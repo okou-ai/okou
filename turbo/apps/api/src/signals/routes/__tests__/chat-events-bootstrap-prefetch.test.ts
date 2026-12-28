@@ -860,7 +860,6 @@ describe("chat-events-bootstrap-prefetch", () => {
           message.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       const runId = replacement?.runId;
       if (!runId) {
         throw new Error("Expected Run-associated replacement of clientEventId");
@@ -979,7 +978,6 @@ describe("chat-events-bootstrap-prefetch", () => {
           message.runId !== undefined
         );
       });
-      expect(replacement?.runId).toBeDefined();
       const runId = replacement?.runId;
       if (!runId) {
         throw new Error("Expected Run-associated replacement of clientEventId");

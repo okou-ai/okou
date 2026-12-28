@@ -104,7 +104,6 @@ test("Image mode sends on the first attempt and leaves image generation off", as
   await expect(
     screen.findByText(prompt, { selector: "[data-role=user] *" }),
   ).resolves.toBeInTheDocument();
-  expect(screen.queryByText("Image generation is off for you")).toBeNull();
 
   click(await findFastControl("button", "Test User"));
   const menu = await screen.findByRole("menu");

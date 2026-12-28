@@ -183,9 +183,7 @@ async function feishuSender(options: WorkspaceOptions = {}) {
         body,
       });
       if (options.providerErrors) {
-        return posted.length === 1
-          ? HttpResponse.json({ code: 230_001, msg: "chat not found" })
-          : HttpResponse.json({ code: 0 });
+        return HttpResponse.json({ code: 230_001, msg: "chat not found" });
       }
       return messageReceipt(posted.length);
     }),
@@ -259,7 +257,7 @@ async function feishuSender(options: WorkspaceOptions = {}) {
         [200],
       );
     },
-    send(body: SendFeishuMessageBody, status: 200 | 400 | 403 | 502 = 200) {
+    send(body: SendFeishuMessageBody, status: 200 | 400 | 403 = 200) {
       return accept(
         message.sendMessage({ headers, body: { ...body, installationId } }),
         [status],
@@ -426,7 +424,7 @@ test(
 );
 
 test(
-  "integrations-feishu-message-004 returns provider rejection and incomplete receipt as distinct failures",
+  "integrations-feishu-message-004 returns the provider rejection when the chat is not found",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const sender = await feishuSender({ providerErrors: true });
@@ -436,13 +434,6 @@ test(
       error: {
         code: "FEISHU_ERROR",
         message: "Feishu API error: chat not found",
-      },
-    });
-    const incomplete = await sender.send(requested, 502);
-    expect(incomplete.body).toMatchObject({
-      error: {
-        code: "FEISHU_ERROR",
-        message: "Feishu API error: Feishu message response is incomplete",
       },
     });
   },

@@ -955,7 +955,6 @@ describe("Email integration", () => {
     const storedAttachment = harness.s3Puts.find((put) => {
       return put.bodyText === "A private comparison";
     });
-    expect(storedAttachment).toBeDefined();
     expect(storedAttachment?.contentType).toBe("text/plain");
     expect(filePart.filenameSnapshot).toBe("comparison.txt");
     expect(filePart.contentType).toBe("text/plain");

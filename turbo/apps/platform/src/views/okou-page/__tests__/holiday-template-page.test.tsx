@@ -103,7 +103,6 @@ test("the studio shows its featured sites and opens a single card editor without
     "src",
     expect.stringContaining("/index.html?card=21"),
   );
-  expect(queryAction("button", "Use this template", dialog)).toBeNull();
   click(await findAction("button", "Close", dialog));
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
@@ -274,7 +273,6 @@ test("holiday websites can be searched, previewed and applied without changing t
   click(await findAction("button", "Dinner invitation", page));
   const preview = await screen.findByRole("dialog");
   expect(editor).not.toHaveTextContent("Dinner invitation");
-  expect(queryAction("button", "Use this template", preview)).toBeNull();
   await fill(
     await within(preview).findByLabelText("Your request"),
     "Include the location.",

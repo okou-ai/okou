@@ -1032,7 +1032,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         launched.execution.startupInputs.contentBundles.skills.find((skill) => {
           return skill.name === workflowName;
         });
-      expect(workflowSkill).toBeDefined();
       if (!workflowSkill) {
         throw new Error("Expected workflow skill bundle in execution input");
       }

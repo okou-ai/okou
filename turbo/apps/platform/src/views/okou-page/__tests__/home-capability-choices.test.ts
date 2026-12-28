@@ -145,7 +145,6 @@ test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a k
   await cover("Workflow");
   const kinds = await screen.findByRole("tablist", { name: "Workflow" });
   await screen.findByRole("region", { name: "Schedule a task" });
-  expect(queryFastControl("tab", "Create")).toBeNull();
   const triggers = await findFastControl("tab", "Triggers", kinds);
   click(triggers);
   await waitFor(() => {

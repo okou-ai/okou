@@ -1073,8 +1073,6 @@ describe("Independent finalizing resource dispatch", () => {
 
       expect(replacement.dispatches).toHaveLength(2);
       const [firstPreferred, secondPreferred] = replacement.dispatches;
-      expect(firstPreferred).toBeDefined();
-      expect(secondPreferred).toBeDefined();
       if (!firstPreferred || !secondPreferred) {
         throw new Error("Expected two preferred dispatches to replacement");
       }
@@ -1105,7 +1103,6 @@ describe("Independent finalizing resource dispatch", () => {
 
       expect(alternative.dispatches).toHaveLength(1);
       const [fallbackDispatch] = alternative.dispatches;
-      expect(fallbackDispatch).toBeDefined();
       if (!fallbackDispatch) {
         throw new Error("Expected one fallback dispatch to alternative");
       }

@@ -363,7 +363,6 @@ test("clicking a Markdown table does not focus its scroll viewport", async () =>
   const viewport = cell.closest<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   );
-  expect(viewport).not.toBeNull();
   expect(viewport).not.toHaveAttribute("tabindex");
 
   const user = userEvent.setup({ delay: null });

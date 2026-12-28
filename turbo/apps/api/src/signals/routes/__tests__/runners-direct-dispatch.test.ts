@@ -749,7 +749,6 @@ describe("Direct Runner dispatch", () => {
       expect(setup.registry.allDispatches).toStrictEqual([]);
 
       const [firstRunId] = await setup.readThreadPromptRunIds(threadId);
-      expect(firstRunId).toBeDefined();
       if (!firstRunId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
@@ -959,7 +958,6 @@ describe("Direct Runner dispatch", () => {
       });
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
-      expect(runId).toBeDefined();
       if (!runId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
@@ -1300,7 +1298,6 @@ describe("Direct Runner dispatch", () => {
       });
 
       const [runId] = await setup.readThreadPromptRunIds(sent.threadId);
-      expect(runId).toBeDefined();
       if (!runId) {
         throw new Error("Expected admitted Run ID in thread events");
       }
