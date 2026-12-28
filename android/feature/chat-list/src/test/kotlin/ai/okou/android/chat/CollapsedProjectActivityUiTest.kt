@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -15,11 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -462,120 +465,199 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         }
     }
 
-    @Test
-    @Config(
-        qualifiers = "en-rUS-w400dp-h800dp-mdpi",
-        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
-    )
-    fun chatListScreenPreservesFolderBadgeMotionAndReducedMotionAcrossFoldAndUnfold() {
-        val project = confirmedProject("Research", CHAT_PROJECT)
+    private fun showProject(
+        animationScale: FloatState,
+        indicators: () -> Indicators = { EmptyIndicators },
+    ): SemanticsNodeInteraction {
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val expansion = compose.runOnUiThread {
+            compose.activity.viewModelStore.testModel {
+                ProjectExpansionModel(ProjectExpansionStore(InMemoryPreferences()), identity)
+            }
+        }
         val child =
             testConfirmedChat(
                 id = CHAT_IN_PROJECT,
                 title = "Project chat",
                 projectId = CHAT_PROJECT,
             )
-        val unread =
-            Indicators(mapOf(child.id to IndicatorValue.UNREAD), mapOf(child.id to CHAT_DATE))
-        val running = Indicators(mapOf(child.id to IndicatorValue.ACTIVE), emptyMap())
-        val animationScale = mutableFloatStateOf(1f)
-        val identity =
-            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-        val store = ViewModelStore()
-        try {
-            val expansion = store.testModel {
-                ProjectExpansionModel(ProjectExpansionStore(InMemoryPreferences()), identity)
-            }
-            val uiState =
-                mutableStateOf(
-                    ChatListUiState(
-                        threads = listOf(child),
-                        listPhase = ChatReadPhase.Ready,
-                        confirmedAt = 100L,
+        val state =
+            ChatListUiState(
+                threads = listOf(child),
+                listPhase = ChatReadPhase.Ready,
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+                projectList =
+                    ProjectListUiState(
+                        rows = listOf(confirmedProject("Research", CHAT_PROJECT)),
+                        phase = ChatReadPhase.Ready,
                         source = ChatListSource.Network,
-                        projectList =
-                            ProjectListUiState(
-                                rows = listOf(project),
-                                phase = ChatReadPhase.Ready,
-                                source = ChatListSource.Network,
-                            ),
-                        indicators = unread,
                     ),
-                )
-            compose.setOkouContent {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides animationScale) {
-                    TestChatListScreen(uiState.value, expansion)
+            )
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides animationScale) {
+                TestChatListScreen(state.copy(indicators = indicators()), expansion)
+            }
+        }
+        compose.waitUntil(5_000) { expansion.state.value.expandedIds != null }
+        return text("Research").assertIsDisplayed()
+    }
+
+    private fun SemanticsNodeInteraction.toggle(expand: Boolean) {
+        val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
+        val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
+        performSemanticsAction(action)
+        compose.mainClock.advanceTimeUntil(128) { next in fetchSemanticsNode().config }
+        compose.waitForIdle()
+    }
+
+    private fun updateProjectFrame(update: () -> Unit) {
+        // Deliver state changes before advancing the single frame under test.
+        updateAndSettle(update)
+        nextFrameAndSettle()
+    }
+
+    @Test
+    @Config(
+        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
+        // Let the JVM animator invoke setPathData on the non-public path class.
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
+        val animationScale = mutableFloatStateOf(1f)
+        val project = showProject(animationScale)
+        assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
+        val header = project.bounds()
+        fun icons(): Array<IntArray> {
+            // Each half contains one icon. Both must move during a reversal.
+            val image = project.captureToImage().asAndroidBitmap()
+            val half = image.width / 2
+            return Array(2) { i ->
+                IntArray(half * image.height).also {
+                    image.getPixels(it, 0, half, i * half, 0, half, image.height)
                 }
             }
-            compose.waitUntil(5_000) { expansion.state.value.expandedIds != null }
+        }
+        val closed = icons()
+        compose.runWithManualClock {
+            project.toggle(expand = true)
+            advance(80)
+            val opening = icons()
+            advance(1_000)
+            val open = icons()
+            project.toggle(expand = false)
+            advance(80)
+            val closing = icons()
+            project.toggle(expand = true)
+            advance(80)
+            val reversing = icons()
+            for (i in closed.indices) {
+                assertFalse(closed[i].contentEquals(open[i]))
+                assertFalse(closing[i].contentEquals(reversing[i]))
+                for (frame in listOf(opening, closing, reversing)) {
+                    assertFalse("Icon $i is still closed", frame[i].contentEquals(closed[i]))
+                    assertFalse("Icon $i has already settled", frame[i].contentEquals(open[i]))
+                }
+            }
+            updateProjectFrame { animationScale.floatValue = 0f }
+            assertTrue(open.contentDeepEquals(icons()))
+            project.toggle(expand = false)
+            assertTrue(closed.contentDeepEquals(icons()))
+            assertEquals(header, project.bounds())
+        }
+    }
 
-            val header = text("Research")
-            val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
-            header.assertIsDisplayed().assert(stateDesc("Unread 1"))
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun chatListScreenPreservesFolderBadgeMotionAndReducedMotionAcrossFoldAndUnfold() {
+        val unread =
+            Indicators(
+                mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),
+                mapOf(CHAT_IN_PROJECT to CHAT_DATE),
+            )
+        val running = Indicators(mapOf(CHAT_IN_PROJECT to IndicatorValue.ACTIVE), emptyMap())
+        var indicators by mutableStateOf(unread)
+        val animationScale = mutableFloatStateOf(1f)
+        val header = showProject(animationScale) { indicators }
+        val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
+
+        val badgeColor = okouColors(false).running
+        fun IntArray.hasSolidBadge() = any { isColorClose(Color(it), badgeColor, 0.02f) }
+
+        // A fading badge can still tint the neutral folder after its unread tag is gone.
+        fun IntArray.hasBadgeTint() = any {
+            val pixel = Color(it)
+            pixel.blue - pixel.red > 0.08f
+        }
+
+        fun assertBadgeVisible() = assertTrue(header.pixels().buffer.hasSolidBadge())
+        fun assertBadgeHidden() = assertFalse(header.pixels().buffer.hasBadgeTint())
+
+        header.assert(stateDesc("Unread 1"))
+        unreadBadge.assertIsDisplayed()
+        assertBadgeVisible()
+        assertMissing("Project chat")
+        compose.runWithManualClock {
+            updateProjectFrame { indicators = running }
+            advanceAndSettle(200)
+            header.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            updateProjectFrame { indicators = unread }
+            advanceAndSettle(200)
             unreadBadge.assertIsDisplayed()
+            header.toggle(expand = true)
+            advanceAndSettle(64)
+            val opening = header.pixels().buffer
+            assertTrue("Badge disappeared as soon as the folder opened", opening.hasBadgeTint())
+            assertFalse("Badge stayed opaque while the folder opened", opening.hasSolidBadge())
+            advanceAndSettle(1_000)
+            unreadBadge.assertDoesNotExist()
+            header.assert(noStateDesc)
+            assertBadgeHidden()
+            text("Project chat").assertIsDisplayed()
+
+            updateProjectFrame { indicators = running }
+            header.toggle(expand = false)
+            advanceAndSettle(32)
+            assertBadgeHidden()
+            advanceAndSettle(1_000)
+            assertBadgeVisible()
+
+            header.toggle(expand = true)
+            advanceAndSettle(1_000)
+            updateProjectFrame { indicators = EmptyIndicators }
+            header.toggle(expand = false)
+            advanceAndSettle(160)
+            assertBadgeHidden()
+            advanceAndSettle(1_000)
+            assertBadgeHidden()
+            unreadBadge.assertDoesNotExist()
+            header.assert(noStateDesc)
             assertMissing("Project chat")
 
-            fun toggle(expand: Boolean) {
-                val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
-                val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
-                header.performSemanticsAction(action)
-                compose.mainClock.advanceTimeUntil(128) {
-                    next in header.fetchSemanticsNode().config
-                }
-                compose.waitForIdle()
+            updateProjectFrame {
+                animationScale.floatValue = 0f
+                indicators = unread
             }
-
-            fun updateManual(block: () -> Unit) {
-                compose.runOnUiThread(block)
-                compose.waitForIdle()
-                nextFrameAndSettle()
-            }
-
-            compose.runWithManualClock {
-                // Collapsed status transition from unread to running settles cleanly with motion.
-                updateManual { uiState.value = uiState.value.copy(indicators = running) }
-                advanceAndSettle(64)
-                advanceAndSettle(200)
-                header.assert(stateDesc("Active 1"))
-                unreadBadge.assertDoesNotExist()
-
-                // Expand and collapse with motion; clearing activity while expanded stays clean.
-                updateManual { uiState.value = uiState.value.copy(indicators = unread) }
-                advanceAndSettle(200)
-                unreadBadge.assertIsDisplayed()
-                toggle(expand = true)
-                advanceAndSettle(32)
-                advanceAndSettle(1_000)
-                unreadBadge.assertDoesNotExist()
-                header.assert(noStateDesc)
-                text("Project chat").assertIsDisplayed()
-
-                updateManual { uiState.value = uiState.value.copy(indicators = EmptyIndicators) }
-                nextFrameAndSettle()
-                toggle(expand = false)
-                advanceAndSettle(160)
-                advanceAndSettle(1_000)
-                unreadBadge.assertDoesNotExist()
-                header.assert(noStateDesc)
-                assertMissing("Project chat")
-
-                // Reduced motion settles status and fold transitions immediately.
-                updateManual {
-                    animationScale.floatValue = 0f
-                    uiState.value = uiState.value.copy(indicators = unread)
-                }
-                unreadBadge.assertIsDisplayed()
-                header.assert(stateDesc("Unread 1"))
-                toggle(expand = true)
-                unreadBadge.assertDoesNotExist()
-                text("Project chat").assertIsDisplayed()
-                toggle(expand = false)
-                unreadBadge.assertIsDisplayed()
-                header.assert(stateDesc("Unread 1"))
-                assertMissing("Project chat")
-            }
-        } finally {
-            store.clear()
+            unreadBadge.assertIsDisplayed()
+            assertBadgeVisible()
+            header.assert(stateDesc("Unread 1"))
+            header.toggle(expand = true)
+            unreadBadge.assertDoesNotExist()
+            assertBadgeHidden()
+            text("Project chat").assertIsDisplayed()
+            header.toggle(expand = false)
+            unreadBadge.assertIsDisplayed()
+            assertBadgeVisible()
+            header.assert(stateDesc("Unread 1"))
+            assertMissing("Project chat")
         }
     }
 }

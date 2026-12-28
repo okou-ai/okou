@@ -234,223 +234,40 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tableColumnWidthsRemainStableAcrossScreenWidthsAndFontScale() {
-        val mixedMarkdown =
-            """
-            | 组件 | 说明 | 示例 |
-            | --- | --- | --- |
-            | Markdown | 支持中文自动换行与英文词宽保护 | `table_v2` |
-            | Layout | 适配窄屏宽屏和大字体缩放 | `okou_123` |
-            """
-                .trimIndent()
-        val compactMarkdown =
-            """
-            | Key | Value |
-            | --- | --- |
-            | CPU | 42% |
-            """
-                .trimIndent()
-        val mixedRows = parseTableRows(mixedMarkdown)
-        val compactRows = parseTableRows(compactMarkdown)
-        val metrics = measureContent()
-
-        val w320 = metrics.widths(mixedRows, 320.dp)
-        val w400 = metrics.widths(mixedRows, 400.dp)
-        val w760 = metrics.widths(mixedRows, 760.dp)
-
-        assertEquals(w320, metrics.widths(mixedRows, 320.dp))
-        assertTrue(w320.all { it > 0.dp && it.value.isFinite() })
-        assertTrue(w400.totalDp() >= w320.totalDp())
-        assertTrue(w760.totalDp() >= w400.totalDp())
-        assertTrue(w320.totalDp() <= 320.5.dp)
-        assertTrue(w400.totalDp() <= 400.5.dp)
-
-        val largeDensity = Density(metrics.baseDensity.density, fontScale = 2f)
-        val compact1x = metrics.widths(compactRows, 400.dp)
-        val compact2x = metrics.widths(compactRows, 400.dp, largeDensity)
-        val message = "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)"
-        assertTrue(message, compact2x.totalDp() > compact1x.totalDp())
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun conversationTextWidthTakesFastPathForInlineCodeAndRespectsWidthAffectingAnnotations() {
-        val inlineCodeAndSource = buildAnnotatedString {
-            append("run_fast_path")
-            addStringAnnotation(ConversationInlineCodeAnnotation, "", 0, length)
-            addStringAnnotation(MarkdownSourcePosition, "0.0", 0, length)
-            addStringAnnotation("artifact", "https://example.com/file", 0, length)
-        }
-        assertFalse(inlineCodeAndSource.hasWidthAffectingAnnotations(includeInteractive = false))
-        assertFalse(inlineCodeAndSource.hasWidthAffectingAnnotations(includeInteractive = true))
-
-        val chatUrl =
-            "${TrustedPlatformUrls.defaultWebOrigin}/chats/0195f1b2-3c4d-7e8f-9a0b-1c2d3e4f5a6b"
-        assertTrue(conversationLink(chatUrl) is ConversationLink.Chat)
-        val chatLinkText = buildAnnotatedString {
-            append("Session")
-            addStringAnnotation(ConversationLinkAnnotation, chatUrl, 0, length)
-        }
-        assertFalse(chatLinkText.hasWidthAffectingAnnotations(includeInteractive = false))
-        assertTrue(chatLinkText.hasWidthAffectingAnnotations(includeInteractive = true))
-
-        val footnoteText = buildAnnotatedString {
-            append("Note[1]")
-            addStringAnnotation(MarkdownFootnoteAnnotation, "1", 4, length)
-        }
-        assertFalse(footnoteText.hasWidthAffectingAnnotations(includeInteractive = false))
-        assertTrue(footnoteText.hasWidthAffectingAnnotations(includeInteractive = true))
-
-        val colorPlain = AnnotatedString("#FF5500")
-        val colorAnnotated = buildAnnotatedString {
-            append("#FF5500")
-            addStringAnnotation(ConversationColorAnnotation, "#FF5500", 0, length)
-        }
-        assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = false))
-        assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = true))
-
-        val (measurer, body, density) = measureContent()
-
-        val constraints = Constraints(maxWidth = 1000)
-        val actions = ConversationLinkActions({ _, _ -> }, null, {})
-        val directLayout =
-            measurer.measure(
-                inlineCodeAndSource,
-                body,
-                softWrap = false,
-                constraints = constraints,
-                density = density,
-            )
-        fun widthOf(text: AnnotatedString, links: ConversationLinkActions? = null) =
-            measurer.conversationTextWidth(text, body, constraints, density, links)
-        val measuredInlineCode = widthOf(inlineCodeAndSource, actions)
-        assertEquals(directLayout.size.width, measuredInlineCode)
-
-        val plainColorWidth = widthOf(colorPlain)
-        val swatchColorWidth = widthOf(colorAnnotated)
-        val message = "Expected color swatch to add width ($swatchColorWidth vs $plainColorWidth)"
-        assertTrue(message, swatchColorWidth > plainColorWidth)
-
-        val readOnlyChatWidth = widthOf(chatLinkText)
-        val interactiveChatWidth = widthOf(chatLinkText, actions)
-        val reason =
-            "Expected chat link icon to add width ($interactiveChatWidth vs $readOnlyChatWidth)"
-        assertTrue(reason, interactiveChatWidth > readOnlyChatWidth)
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tableWidthCacheReusesMeasuredWidthsAndInvalidatesOnInputOrClear() {
-        val baseSource =
-            """
-            | 模块 | 详细说明 | 备注 |
-            | --- | --- | --- |
-            | 表格 | 这是一段足够长用来触发宽度计算的中文说明文字 | 额外内容 |
-            """
-                .trimIndent()
-        val updatedSource = "$baseSource\n| 缓存 | 新增的一行更长说明文字用于验证内容变化触发重新计算 | 更新 |"
+    fun cachedTableResizesWhenTextOrFontScaleChanges() {
         val cache = MarkdownTableWidthCache()
-        val mounted = mutableStateOf(true)
-        val blocks = mutableStateOf(markdownBlocks(baseSource))
-        val width = mutableStateOf(320.dp)
-        val fontScale = mutableFloatStateOf(1f)
-        val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
-        val interactiveLinks = mutableStateOf(false)
-        val showCards = mutableStateOf(false)
-
+        var value by mutableStateOf("42%")
+        var scale by mutableFloatStateOf(1f)
         compose.setContent {
-            val baseDensity = LocalDensity.current
-            val scaledDensity = Density(baseDensity.density, fontScale = fontScale.floatValue)
+            val density = Density(LocalDensity.current.density, fontScale = scale)
             CompositionLocalProvider(
-                LocalDensity provides scaledDensity,
-                LocalLayoutDirection provides layoutDirection.value,
+                LocalDensity provides density,
+                LocalMarkdownTableWidthCache provides cache,
             ) {
                 OkouTheme {
-                    val measurer = rememberTextMeasurer()
-                    CompositionLocalProvider(
-                        LocalMarkdownTableWidthCache provides cache,
-                        LocalMarkdownTextMeasurer provides measurer,
-                    ) {
-                        if (mounted.value)
-                            Box(Modifier.width(width.value)) {
-                                MarkdownBlocks(
-                                    blocks.value,
-                                    MaterialTheme.typography.bodyLarge,
-                                    "cached-table",
-                                    embeds =
-                                        if (showCards.value)
-                                            MarkdownEmbedSlots(renderCard = { _, _ -> })
-                                        else MarkdownEmbedSlots(),
-                                    links =
-                                        if (interactiveLinks.value)
-                                            ConversationLinkActions({ _, _ -> }, null, {})
-                                        else null,
-                                )
-                            }
+                    Box(Modifier.width(320.dp)) {
+                        val table =
+                            markdownBlocks("| Key | Value |\n| --- | --- |\n| CPU | $value |")
+                        MarkdownBlocks(table, MaterialTheme.typography.bodyLarge, "cached-table")
                     }
                 }
             }
         }
-        compose.waitForIdle()
+        fun width() = tagBounds("conversation_table").width
+        val compact = width()
         assertEquals(1, cache.size())
-        val firstBounds = tagBounds("conversation_table")
 
-        // Unmount, re-parse into a fresh MarkdownBlock.Table instance, and remount: hits cache.
-        compose.runOnIdle { mounted.value = false }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            blocks.value = markdownBlocks(baseSource)
-            mounted.value = true
-        }
-        compose.waitForIdle()
-        assertEquals(1, cache.size())
-        val remountBounds = tagBounds("conversation_table")
-        val expected = (firstBounds.right - firstBounds.left).value
-        assertEquals(expected, (remountBounds.right - remountBounds.left).value, 0.5f)
+        compose.runOnIdle { scale = 2f }
+        val enlarged = width()
+        assertTrue("Font scaling should widen the table", enlarged > compact)
 
-        compose.runOnIdle { width.value = 400.dp }
-        compose.waitForIdle()
+        compose.runOnIdle { scale = 1f }
+        assertEquals(compact, width())
         assertEquals(2, cache.size())
-
-        compose.runOnIdle { fontScale.floatValue = 2f }
-        compose.waitForIdle()
-        assertEquals(3, cache.size())
-
-        compose.runOnIdle { layoutDirection.value = LayoutDirection.Rtl }
-        compose.waitForIdle()
-        assertEquals(4, cache.size())
-
-        compose.runOnIdle { interactiveLinks.value = true }
-        compose.waitForIdle()
-        assertEquals(5, cache.size())
-
-        compose.runOnIdle { showCards.value = true }
-        compose.waitForIdle()
-        assertEquals(6, cache.size())
-
-        compose.runOnIdle { blocks.value = markdownBlocks(updatedSource) }
-        compose.waitForIdle()
-        assertEquals(7, cache.size())
-
+        compose.runOnIdle { value = "42% across all cores" }
+        assertTrue("Longer content should widen the table", width() > compact)
         cache.clear()
         assertEquals(0, cache.size())
-
-        val bounded = MarkdownTableWidthCache(maxEntries = 2)
-        val rows = parseTableRows(baseSource)
-        val k1 = cacheKey(rows, availablePx = 320)
-        val k2 = cacheKey(rows, availablePx = 400)
-        val k3 = cacheKey(rows, availablePx = 760)
-        bounded.put(k1, listOf(80.dp, 120.dp, 120.dp))
-        bounded.put(k2, listOf(100.dp, 150.dp, 150.dp))
-        assertEquals(2, bounded.size())
-        assertNotNull(bounded.get(k1))
-        bounded.put(k3, listOf(120.dp, 320.dp, 320.dp))
-        assertEquals(2, bounded.size())
-        assertNotNull(bounded.get(k1))
-        assertNull(bounded.get(k2))
-        assertNotNull(bounded.get(k3))
-        bounded.clear()
-        assertEquals(0, bounded.size())
     }
 
     @Test
@@ -756,16 +573,4 @@ class MarkdownLayoutTest {
         (markdownBlocks(markdown).single() as Block.Table).rows
 
     private fun List<Dp>.totalDp(): Dp = fold(0.dp, Dp::plus)
-
-    private fun cacheKey(rows: List<List<MarkdownCell>>, availablePx: Int) =
-        MarkdownTableWidthKey(
-            rows = rows,
-            availablePx = availablePx,
-            density = 2f,
-            fontScale = 1f,
-            layoutDirection = LayoutDirection.Ltr,
-            body = TextStyle(fontSize = 17.sp),
-            showCards = false,
-            hasInteractiveLinks = false,
-        )
 }

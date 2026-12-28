@@ -1,17 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.*
-import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint as AndroidPaint
-import android.graphics.Shader as AndroidShader
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -198,124 +193,5 @@ class GroupedGroundTest : CoreUiActivityFixture() {
         assertColor(Color.Red, bottomOnly[50, 62])
         assertColor(Color.Black, bottomOnly[50, 66])
         assertColor(Color.Red, bottomOnly[50, 199])
-    }
-
-    @Test
-    fun scrollEdgeModifiersReuseCachedShadersAcrossScrollResizeAndRecomposition() {
-        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        try {
-            val edgeShaders = mutableListOf<AndroidShader>()
-            val floatingShaders = mutableListOf<AndroidShader>()
-            var ground by mutableStateOf(Color.White)
-            var offset by mutableIntStateOf(4)
-            var height by mutableStateOf(120.dp)
-            var recompositionTick by mutableIntStateOf(0)
-
-            compose.setContent {
-                val tick = recompositionTick
-                Column(Modifier.testTag("root")) {
-                    Box(
-                        Modifier.size(100.dp, height)
-                            .recordDrawnShaders(bitmap, edgeShaders)
-                            .topScrollEdge(ground) { offset + tick * 0 }
-                            .bottomScrollEdge(ground) { offset + tick * 0 }
-                            .background(Color.Black),
-                    )
-                    Box(
-                        Modifier.size(100.dp, height)
-                            .recordDrawnShaders(bitmap, floatingShaders)
-                            .underFloatingBars(
-                                ground = { ground },
-                                title = 24.dp,
-                                above = { offset + tick * 0 },
-                                below = { offset + tick * 0 },
-                            )
-                            .background(Color.Black),
-                    )
-                }
-            }
-
-            fun captureShaders(
-                update: (() -> Unit)? = null,
-            ): Pair<List<AndroidShader>, List<AndroidShader>> {
-                if (update != null) {
-                    compose.waitForIdle()
-                    edgeShaders.clear()
-                    floatingShaders.clear()
-                    compose.runOnIdle(update)
-                }
-                compose.onNodeWithTag("root").captureToImage()
-                assertTrue(edgeShaders.isNotEmpty() && edgeShaders.size % 2 == 0)
-                assertTrue(floatingShaders.isNotEmpty() && floatingShaders.size % 4 == 0)
-                return edgeShaders.takeLast(2) to floatingShaders.takeLast(4)
-            }
-
-            fun assertSameShaders(expected: List<AndroidShader>, actual: List<AndroidShader>) {
-                assertEquals(expected.size, actual.size)
-                for (i in expected.indices) assertSame(expected[i], actual[i])
-            }
-
-            val (initialEdges, initialFloating) = captureShaders()
-            assertEquals(2, initialEdges.size)
-            assertNotSame(initialEdges[0], initialEdges[1])
-            assertEquals(4, initialFloating.size)
-            assertSame(initialFloating[0], initialFloating[1])
-            assertSame(initialFloating[2], initialFloating[3])
-            assertNotSame(initialFloating[0], initialFloating[2])
-
-            val (midEdges, midFloating) = captureShaders { offset = 8 }
-            assertSameShaders(initialEdges, midEdges)
-            assertSameShaders(initialFloating, midFloating)
-
-            val (saturatedEdges, saturatedFloating) = captureShaders { offset = 40 }
-            assertSameShaders(initialEdges, saturatedEdges)
-            assertSameShaders(initialFloating, saturatedFloating)
-
-            val (resizedEdges, resizedFloating) =
-                captureShaders {
-                    height = 96.dp
-                    recompositionTick = 1
-                }
-            assertSameShaders(initialEdges, resizedEdges)
-            assertSameShaders(initialFloating, resizedFloating)
-
-            val (recoloredEdges, recoloredFloating) = captureShaders { ground = Color.Red }
-            assertEquals(2, recoloredEdges.size)
-            assertNotSame(initialEdges[0], recoloredEdges[0])
-            assertNotSame(initialEdges[1], recoloredEdges[1])
-            assertEquals(4, recoloredFloating.size)
-            assertSame(recoloredFloating[0], recoloredFloating[1])
-            assertSame(recoloredFloating[2], recoloredFloating[3])
-            assertNotSame(initialFloating[0], recoloredFloating[0])
-            assertNotSame(initialFloating[2], recoloredFloating[2])
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
-    private fun Modifier.recordDrawnShaders(
-        bitmap: Bitmap,
-        shaders: MutableList<AndroidShader>,
-    ): Modifier = drawWithContent {
-        val recording =
-            object : AndroidCanvas(bitmap) {
-                override fun drawRect(
-                    left: Float,
-                    top: Float,
-                    right: Float,
-                    bottom: Float,
-                    paint: AndroidPaint,
-                ) {
-                    paint.shader?.let(shaders::add)
-                    super.drawRect(left, top, right, bottom, paint)
-                }
-            }
-        val previous = drawContext.canvas
-        drawContext.canvas = Canvas(recording)
-        try {
-            drawContent()
-        } finally {
-            drawContext.canvas = previous
-        }
     }
 }

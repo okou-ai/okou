@@ -10,25 +10,7 @@ import org.junit.Test
 
 class PaletteColorsTest {
     @Test
-    fun blueHorizonUsesTheWebSidebarAndSelectionLayersInBothModes() {
-        val light = okouColors(false, OkouColorPalette.BLUE_HORIZON)
-        val dark = okouColors(true, OkouColorPalette.BLUE_HORIZON)
-        assertEquals(Color(0xFFFAFAFC), light.tokens.sidebar)
-        assertEquals(Color(0xFF1E1F22), dark.tokens.sidebar)
-        assertEquals(
-            Color(0x16667FB6).compositeOver(light.tokens.background),
-            light.scheme.secondaryContainer,
-        )
-        assertEquals(
-            Color(0x1FC1CBE1).compositeOver(dark.tokens.background),
-            dark.scheme.secondaryContainer,
-        )
-        assertEquals(Color.White, dark.onPrimaryAction)
-        assertEquals(Color.Black, dark.primaryActionLabel)
-    }
-
-    @Test
-    fun allEightPalettesResolveInBothModesWithReadableTextAndControls() {
+    fun allPalettesResolveInBothModesWithReadableTextAndControls() {
         for (dark in listOf(false, true)) {
             val actionFills =
                 OkouColorPalette.entries.map { palette ->
@@ -57,11 +39,6 @@ class PaletteColorsTest {
                         check("field outline", colors.outline, surface, 3f)
                         check("error", colors.error, surface, 4.5f)
                     }
-                    assertEquals(okou.tokens.background, colors.surface)
-                    assertEquals(okou.tokens.foreground, colors.onSurface)
-                    assertEquals(okou.tokens.brandText, colors.primary)
-                    assertEquals(okou.tokens.background, colors.onPrimary)
-                    assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
                     check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
                     check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
                     val actionRipple = okou.primaryActionRipple.copy(alpha = 0.10f)

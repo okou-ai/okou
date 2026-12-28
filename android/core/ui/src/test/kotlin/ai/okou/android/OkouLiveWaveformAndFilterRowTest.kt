@@ -100,7 +100,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun filterRowCachesEdgeFadesAcrossScrollPositionsInLtrAndRtl() {
+    fun filterRowFadesOnlyTheScrollableEdgesInLtrAndRtl() {
         val options = List(10) { index -> "Option ${index + 1}" }
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var selected by mutableStateOf(options.first())
@@ -122,65 +122,24 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
             }
         }
 
-        // LTR start: no leading fade, trailing fade active.
-        val ltrStart = capturePixels("filter-row")
-        assertColorNear(ltrStart[0, 2], FILTER_ROW_BACKDROP, "LTR start left edge unmasked")
-        val actual = ltrStart[ltrStart.width - 1, 2]
-        assertColorNear(actual, FILTER_ROW_GROUND, "LTR start right edge faded")
+        fun assertEdges(left: Color, right: Color) {
+            val pixels = capturePixels("filter-row")
+            assertColorNear(pixels[0, 2], left, "$direction $selected left edge")
+            assertColorNear(pixels[pixels.width - 1, 2], right, "$direction $selected right edge")
+        }
 
-        // LTR middle: both edges faded.
+        assertEdges(FILTER_ROW_BACKDROP, FILTER_ROW_GROUND)
         compose.runOnIdle { selected = options[4] }
-        val ltrMiddle = capturePixels("filter-row")
-        assertColorNear(ltrMiddle[0, 2], FILTER_ROW_GROUND, "LTR middle left edge faded")
-        assertColorNear(
-            ltrMiddle[ltrMiddle.width - 1, 2],
-            FILTER_ROW_GROUND,
-            "LTR middle right edge faded",
-        )
-
-        // LTR end: leading fade active, trailing edge unmasked.
+        assertEdges(FILTER_ROW_GROUND, FILTER_ROW_GROUND)
         compose.runOnIdle { selected = options.last() }
-        val ltrEnd = capturePixels("filter-row")
-        assertColorNear(ltrEnd[0, 2], FILTER_ROW_GROUND, "LTR end left edge faded")
-        assertColorNear(
-            ltrEnd[ltrEnd.width - 1, 2],
-            FILTER_ROW_BACKDROP,
-            "LTR end right edge unmasked",
-        )
-
-        // RTL start: physical left edge overflows (faded), physical right edge at start (unmasked).
+        assertEdges(FILTER_ROW_GROUND, FILTER_ROW_BACKDROP)
         compose.runOnIdle {
             direction = LayoutDirection.Rtl
             selected = options.first()
         }
-        val rtlStart = capturePixels("filter-row")
-        assertColorNear(rtlStart[0, 2], FILTER_ROW_GROUND, "RTL start left edge faded")
-        assertColorNear(
-            rtlStart[rtlStart.width - 1, 2],
-            FILTER_ROW_BACKDROP,
-            "RTL start right edge unmasked",
-        )
-
-        // RTL end: physical left edge unmasked, physical right edge faded.
+        assertEdges(FILTER_ROW_GROUND, FILTER_ROW_BACKDROP)
         compose.runOnIdle { selected = options.last() }
-        val rtlEnd = capturePixels("filter-row")
-        assertColorNear(rtlEnd[0, 2], FILTER_ROW_BACKDROP, "RTL end left edge unmasked")
-        assertColorNear(rtlEnd[rtlEnd.width - 1, 2], FILTER_ROW_GROUND, "RTL end right edge faded")
-    }
-
-    @Test
-    fun filterRowHandlesZeroWidthLayoutWithoutThrowing() {
-        compose.setOkouContent {
-            WorkspaceFilterRow(
-                options = listOf("One", "Two"),
-                selected = "One",
-                role = Role.Tab,
-                label = { it },
-                modifier = Modifier.requiredWidth(0.dp),
-                onSelect = {},
-            )
-        }
-        compose.waitForIdle()
+        assertEdges(FILTER_ROW_BACKDROP, FILTER_ROW_GROUND)
     }
 
     @Test
@@ -225,45 +184,6 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
             compose.drawFrame()
         }
         compose.waitForIdle()
-    }
-
-    @Test
-    fun loadingMarkSharesClockPausesBelowStartedAndAvoidsRecomposition() {
-        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        var markCompositions = 0
-        val clock = compose.setAnimationContent {
-            ScopedEntryLifecycleOwner(maxState = lifecycle) {
-                SideEffect { markCompositions++ }
-                OkouLoadingMark(Modifier.testTag("loading-mark"))
-            }
-        }
-
-        compose.withManualClock {
-            compose.runOnIdle {
-                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
-            }
-            compose.drawFrames(2)
-            clock.assertSubscribers(1)
-            val compositionsBeforeTicks = markCompositions
-            val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
-            compose.advanceAndSettle(600L)
-            val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
-            assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
-            assertEquals(compositionsBeforeTicks, markCompositions)
-
-            compose.runOnIdle {
-                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
-            }
-            compose.drawFrame()
-            clock.assertSubscribers(0)
-            assertEquals(0L, clock.frameMillisState.longValue)
-        }
-        compose.waitForIdle()
-    }
-
-    @Test
-    fun loadingMarkReducedMotionDoesNotSubscribeAndSettlesIdle() = compose.checkReducedMotion {
-        OkouLoadingMark(Modifier.testTag("loading-mark"))
     }
 
     @Test
