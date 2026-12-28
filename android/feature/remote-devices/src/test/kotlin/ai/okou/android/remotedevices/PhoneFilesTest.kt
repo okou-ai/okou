@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import java.io.EOFException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -52,6 +53,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
 
 // Robolectric backs pipes with regular files. Model an unknown size only on the
@@ -59,6 +61,7 @@ import org.robolectric.shadows.ShadowContentResolver
 @Implements(ContentResolver::class)
 class StreamingDocumentResolver : ShadowContentResolver() {
     @RealObject private lateinit var resolver: ContentResolver
+    var failure: IOException? = null
 
     @Implementation
     fun openFileDescriptor(
@@ -69,6 +72,12 @@ class StreamingDocumentResolver : ShadowContentResolver() {
         val asset = resolver.openAssetFileDescriptor(uri, mode, signal) ?: return null
         return object : ParcelFileDescriptor(asset.parcelFileDescriptor) {
             override fun getStatSize() = -1L
+
+            override fun canDetectErrors() = true
+
+            override fun checkError() {
+                failure?.let { throw it }
+            }
         }
     }
 }
@@ -463,7 +472,7 @@ internal class PhoneFilesTest {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
-    fun unknownLengthStreamReadsToEofDespiteAShorterListing() = runTest {
+    fun unknownLengthStreamDeliversIndependentChunksUntilEofDespiteAShorterListing() = runTest {
         installProvider(listedSize = 2)
         val store =
             FolderStore(
@@ -483,8 +492,56 @@ internal class PhoneFilesTest {
             val result = read.open("read", path)
             assertEquals(200, result.status)
             assertFalse("length" in result)
-            assertEquals("hello", checkNotNull(read.read()).decodeToString())
+            // Make each batch available only after the previous read returns.
+            val note = File(context.cacheDir, "note.txt")
+            val first = read.read()
+            note.appendText("!")
+            val second = read.read()
+            val full = ByteArray(64 * 1024) { it.toByte() }
+            note.appendBytes(full)
+            val third = read.read()
+            note.appendText("end")
+            assertArrayEquals("end".encodeToByteArray(), read.read())
             assertNull(read.read())
+            assertArrayEquals("hello".encodeToByteArray(), first)
+            assertArrayEquals("!".encodeToByteArray(), second)
+            assertArrayEquals(full, third)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentResolver::class])
+    fun unknownLengthReadPropagatesProviderFailureAtEof() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "stream-error")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val read = checkNotNull(phone.session).transfer()
+            assertEquals(200, read.open("read", path).status)
+            assertArrayEquals("hello".encodeToByteArray(), read.read())
+            val failure = IOException("Provider failed")
+            Shadow.extract<StreamingDocumentResolver>(phone.resolver).failure = failure
+            assertSame(failure, assertThrows(IOException::class.java) { read.read() })
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun knownLengthReadRejectsPrematureEofAfterAShortRead() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "truncated-file")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val read = checkNotNull(phone.session).transfer()
+            assertEquals(200, read.open("read", path).status)
+            File(context.cacheDir, "note.txt").writeText("he")
+            assertArrayEquals("he".encodeToByteArray(), read.read())
+            assertThrows(EOFException::class.java) { read.read() }
         } finally {
             phone.deactivate()
         }
@@ -905,7 +962,12 @@ internal class PhoneFilesTest {
         assertEquals(200, result.status)
         assertEquals("5", result.getValue("length").jsonPrimitive.content)
         assertEquals(200, read.selectRange(1, 3))
-        assertEquals("ell", checkNotNull(read.read()).decodeToString())
+        val note = File(context.cacheDir, "note.txt")
+        note.writeText("he")
+        val first = read.read()
+        note.appendText("llo")
+        assertArrayEquals("ll".encodeToByteArray(), read.read())
+        assertArrayEquals("e".encodeToByteArray(), first)
         assertNull(read.read())
         read.cancel()
         extraRows = 0

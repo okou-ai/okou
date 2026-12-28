@@ -122,6 +122,7 @@ internal class PhoneFileTransfer(
     @Volatile private var homeMounts: Set<String>? = null
     private var search: PhoneFileSearch? = null
     private var remaining: Long? = null
+    private var readBuffer: ByteArray? = null
     private var parent = emptyList<String>()
 
     // An open descriptor can still be rejected by the host's range check.
@@ -356,13 +357,19 @@ internal class PhoneFileTransfer(
             reading = true
             owner.updateActivity(session)
         }
-        val data = ByteArray(minOf(65536L, length ?: Long.MAX_VALUE).toInt())
-        val count = checkNotNull(input).read(data)
+        val limit = minOf(65536L, length ?: Long.MAX_VALUE).toInt()
+        val data = readBuffer ?: ByteArray(limit)
+        val count = checkNotNull(input).read(data, 0, limit)
         checkGrant()
         if (count < 0 && length == null) return null
         if (count <= 0) throw EOFException()
         if (length != null) remaining = length - count
-        return if (count == data.size) data else data.copyOf(count)
+        if (count == data.size) {
+            readBuffer = null
+            return data
+        }
+        readBuffer = data
+        return data.copyOf(count)
     }
 
     @Synchronized
