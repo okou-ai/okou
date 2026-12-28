@@ -280,6 +280,7 @@ fn report_ingest_failure(failure: IngestFailure) {
             tracing::warn!(status = %status, "debug event Axiom ingest rejected");
         }
         IngestFailure::DeadlineExceeded => tracing::warn!("debug event Axiom ingest timed out"),
+        IngestFailure::Interrupted => tracing::warn!("debug event Axiom ingest interrupted"),
         IngestFailure::Request { timeout } => {
             tracing::warn!(timeout, "debug event Axiom ingest failed");
         }

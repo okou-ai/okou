@@ -271,7 +271,8 @@ limit, cancellation and terminal response checks. An independent incident
 slot keeps memory evidence deliverable during an ordinary upload.
 
 The Runner acknowledges a batch only after Axiom confirms every row. A timeout
-can hide a successful write. Failure logs identify the sink, delivery mode,
+or cancellation can hide a successful write. The Runner records an interrupted
+upload as unconfirmed. Failure logs identify the sink, delivery mode,
 row count, encoded size, elapsed time and receipt outcome without payloads.
 
 For ordinary diagnostics, one Guest uploader remembers its read position and

@@ -36,6 +36,8 @@ pub enum IngestFailure {
     },
     /// The caller's deadline expired while waiting for the upload or receipt.
     DeadlineExceeded,
+    /// The caller stopped awaiting a send before its outcome was known.
+    Interrupted,
     /// The response body could not be read as a bounded receipt.
     UnverifiedReceipt {
         /// Event count in the submitted batch.
@@ -72,9 +74,25 @@ impl FailedBatch {
             IngestFailure::InvalidBatch => "invalid_batch",
             IngestFailure::Rejected(_) => "rejected",
             IngestFailure::DeadlineExceeded
+            | IngestFailure::Interrupted
             | IngestFailure::Request { .. }
             | IngestFailure::UnverifiedReceipt { .. } => "unconfirmed",
             IngestFailure::IncompleteReceipt { .. } => "incomplete_receipt",
+        }
+    }
+}
+
+// An outer timeout or cancellation can drop the send after Axiom has read the POST.
+// Keep the attempt unconfirmed until the send supplies a final result.
+struct BatchAttempt<F: Fn(IngestFailure)> {
+    report: F,
+    failure: Option<IngestFailure>,
+}
+
+impl<F: Fn(IngestFailure)> Drop for BatchAttempt<F> {
+    fn drop(&mut self) {
+        if let Some(failure) = self.failure {
+            (self.report)(failure);
         }
     }
 }
@@ -267,6 +285,18 @@ impl AxiomIngest {
     ) -> Result<(), IngestFailure> {
         let started = Instant::now();
         let body_bytes = body.as_ref().map_or(0, Vec::len);
+        let mut attempt = BatchAttempt {
+            failure: Some(IngestFailure::Interrupted),
+            report: |failure| {
+                (self.report_failure)(FailedBatch {
+                    failure,
+                    event_count,
+                    body_bytes,
+                    elapsed_ms: started.elapsed().as_millis(),
+                    mode,
+                })
+            },
+        };
         let send = async { self.send(body?, event_count).await.map(|_| ()) };
         let result = match deadline {
             Some(deadline) => timeout_at(deadline, send)
@@ -274,15 +304,8 @@ impl AxiomIngest {
                 .unwrap_or(Err(IngestFailure::DeadlineExceeded)),
             None => send.await,
         };
-        result.inspect_err(|&failure| {
-            (self.report_failure)(FailedBatch {
-                failure,
-                event_count,
-                body_bytes,
-                elapsed_ms: started.elapsed().as_millis(),
-                mode,
-            })
-        })
+        attempt.failure = result.err();
+        result
     }
 
     /// Return the HTTP status only after verifying the full receipt.

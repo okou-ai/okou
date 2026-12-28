@@ -354,6 +354,9 @@ fn report_ingest_failure(failure: IngestFailure) {
         IngestFailure::DeadlineExceeded => {
             tracing::warn!("run-context mounts Axiom ingest timed out")
         }
+        IngestFailure::Interrupted => {
+            tracing::warn!("run-context mounts Axiom ingest interrupted")
+        }
         IngestFailure::Request { timeout } => {
             tracing::warn!(timeout, "run-context mounts Axiom ingest failed");
         }

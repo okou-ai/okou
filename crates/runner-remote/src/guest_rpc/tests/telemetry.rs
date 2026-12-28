@@ -154,15 +154,26 @@ async fn cooperative_cancel_preserves_in_flight_evidence_and_final_logs() {
 #[tokio::test]
 async fn hard_cancel_interrupts_an_upload_during_cooperative_shutdown() {
     let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitForDisconnect]).await;
-    let hard_cancel = CancellationToken::new();
-    let h = assigned_at(&server.url(), &hard_cancel);
-    h.cancelled.cancel();
-    let pending = request(&h, json!({"systemLog":"pending"})).await;
-    server.next_request("final log upload").await;
-    hard_cancel.cancel();
-    closed(pending).await;
+    let (post, events) = tracing_test_support::capture_current_thread_events(async {
+        let hard_cancel = CancellationToken::new();
+        let h = assigned_at(&server.url(), &hard_cancel);
+        h.cancelled.cancel();
+        let pending = request(&h, json!({"systemLog":"pending"})).await;
+        let post = server.next_request("final log upload").await;
+        hard_cancel.cancel();
+        closed(pending).await;
+        h.shutdown().await;
+        post
+    })
+    .await;
     server.assert_finished().await;
-    h.shutdown().await;
+    let body = post.split_once("\r\n\r\n").unwrap().1;
+    let fields = &only_failed_batch(&events).fields;
+    assert_eq!(fields["sink"], "sandbox-telemetry-system");
+    assert_eq!(fields["failure"], "Interrupted");
+    assert_eq!(fields["outcome"], "unconfirmed");
+    assert_eq!(fields["event_count"], "1");
+    assert_eq!(fields["body_bytes"], body.len().to_string());
 }
 
 #[tokio::test]
@@ -195,14 +206,7 @@ async fn assert_unconfirmed_batch(budget_ms: u64, wait_ms: u64, code: &str, fail
         body.len()
     }).await;
     server.cancel_and_reap().await;
-    let mut failures = events.iter().filter(|event| {
-        event
-            .fields
-            .get("message")
-            .is_some_and(|message| message == "telemetry ingest failed")
-    });
-    let fields = &failures.next().expect("failed batch").fields;
-    assert!(failures.next().is_none());
+    let fields = &only_failed_batch(&events).fields;
     assert_eq!(fields["sink"], "sandbox-op-log");
     assert_eq!(fields["delivery_mode"], "receipt_required");
     assert_eq!(fields["outcome"], "unconfirmed");
@@ -218,6 +222,20 @@ async fn assert_unconfirmed_batch(budget_ms: u64, wait_ms: u64, code: &str, fail
     ] {
         assert!(fields.values().all(|field| !field.contains(private)));
     }
+}
+
+fn only_failed_batch(
+    events: &[tracing_test_support::CapturedEvent],
+) -> &tracing_test_support::CapturedEvent {
+    let mut failures = events.iter().filter(|event| {
+        event
+            .fields
+            .get("message")
+            .is_some_and(|message| message == "telemetry ingest failed")
+    });
+    let failure = failures.next().expect("failed batch");
+    assert!(failures.next().is_none());
+    failure
 }
 
 #[tokio::test]
