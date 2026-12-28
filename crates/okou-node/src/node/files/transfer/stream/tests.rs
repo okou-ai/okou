@@ -309,6 +309,30 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
 }
 
 #[tokio::test]
+async fn a_partial_commit_cannot_be_acknowledged_as_successful() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("source");
+    fs::write(&path, b"file").unwrap();
+    let source = LocalFile::open(&path).await.unwrap();
+    let (mut peer, io) = duplex(1);
+    let respond = async move {
+        peer.read_exact(&mut [0; 4]).await.unwrap();
+        // Read only the length. The one-byte window cannot hold the commit body.
+        assert_eq!(peer.read_u32().await.unwrap(), 8);
+        frame::write_json(&mut peer, &"committed").await.unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(send(io, source, &path, false), respond)
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(result, Err(TransferError::UnknownOutcome)),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
 async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");

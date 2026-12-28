@@ -200,16 +200,16 @@ pub(super) async fn send(
     };
     // A full disk can stop the receiver at any write, including the last one.
     // Keep reading its reply even if the commit itself is flow controlled.
-    let reply = tokio::select! {
+    let (reply, commit_sent) = tokio::select! {
         biased;
-        early = &mut receipt => early,
+        early = &mut receipt => (early, false),
         sent = transmit => {
             sent?;
-            receipt.await
+            (receipt.await, true)
         }
     };
     match reply {
-        Ok(Receipt::Status(status)) if commit_started && status == COMMITTED => {
+        Ok(Receipt::Status(status)) if commit_sent && status == COMMITTED => {
             Ok(Outcome::Transferred(size))
         }
         Ok(Receipt::Failure { failed })

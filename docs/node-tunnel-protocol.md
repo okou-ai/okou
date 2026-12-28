@@ -1045,7 +1045,8 @@ it as unsupported before offering or skipping the file.
   publication returns the JSON string `"committed"`.
   The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
   including the usual file error reason when available. The sender must
-  read replies while writing to avoid waiting on a full stream.
+  read replies while writing to avoid waiting on a full stream. It accepts
+  `"committed"` only after writing the entire `"commit"` record.
 
 After attempting commit, a sender without a valid receipt must report an
 unknown outcome and must not replay the write. The receiver already knows
