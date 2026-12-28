@@ -102,8 +102,13 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         provider: CapturingToolbarProvider,
         text: String,
     ) {
-        val quote = longClickMenu(provider, text).single { it.key == MenuKeys.Quote }
-        invokeMenuItem(provider, quote)
+        val node = partialText(text)
+        val layout = node.textLayoutResult()
+        val offset = layout.layoutInput.text.text.indexOf(text) + text.length / 2
+        val point = layout.getBoundingBox(offset).center
+        node.performTouchInput { longClick(point) }
+        waitMainIdle(5_000) { provider.dataProvider != null }
+        invokeMenuItem(provider, readMenuItems(provider).item(MenuKeys.Quote))
     }
 
     private fun recordingQuoteTarget(
@@ -273,14 +278,11 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val provider = renderArtifactPreview(preview::value, target = { target })
         awaitSyntaxHighlight("region")
         longClickQuote(provider, "region")
-        val selected = quoted.single().quote
-        assertTrue(selected.isNotBlank() && "{\n  \"region\": \"us-west\"\n}".contains(selected))
+        assertEquals("region", quoted.single().quote)
         updateAndSettle { preview.value = log }
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         longClickQuote(provider, "timeout")
-        assertEquals(2, quoted.size)
-        val excerpt = quoted.last().quote
-        assertTrue(excerpt.isNotBlank() && "ERROR timeout waiting for worker".contains(excerpt))
+        assertEquals(listOf("region", "timeout"), quoted.map { it.quote })
     }
 
     private fun csvPreviewWithExpectedBody(): Pair<ArtifactPreviewState, String> {

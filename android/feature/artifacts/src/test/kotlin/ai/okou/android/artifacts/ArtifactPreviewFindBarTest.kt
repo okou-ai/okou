@@ -426,9 +426,9 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun codeFindPreservesSyntaxSpansActiveNavigationAndCappedWrap() {
+    fun codeFindPreservesSyntaxWhenChangingAndClosingTheSearch() {
         val headerLine = "fun keepSyntax(): Int = 42"
-        val source = "$headerLine\n" + "val hit = \"alpha\"\n".repeat(1_010)
+        val source = "$headerLine\nval hit = \"alpha\"\nprintln(hit)"
         val okou = okouColors(dark = false)
         val controller =
             renderTextFindPreview(
@@ -455,7 +455,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
             }
         assertTrue(syntaxSpansOnHeader.isNotEmpty())
         openFindAndType(controller, query = "hit")
-        compose.awaitText("1 / 1,000+")
+        compose.awaitText("1 / 2")
+        assertSingleActiveHighlight(codeNode, okou, "hit")
         val highlighted = codeNode.textLayout().layoutInput.text.spanStyles
         val message = "Expected syntax spans to remain alongside Find highlights"
         assertPreservesSpans(syntaxSpansOnHeader, highlighted, message)

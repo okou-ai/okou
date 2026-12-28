@@ -170,13 +170,15 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                val next = "/artifacts/seconddoc1.md"
+                actions.media.open(next, "link:second")
                 val replaced = model.overlay as ArtifactDocumentOverlay.Visit
+                assertEquals(next, replaced.visit.initialLink)
                 // A second tap from the outgoing document must not replace its successor.
-                actions.media.open("/artifacts/seconddoc1.md", "link:second")
+                actions.media.open("/artifacts/otherdoc01.md", "link:other")
                 assertSame(replaced, model.overlay)
                 val expected = CopyFeedbackNotice(UiR.string.okou_link_unavailable, true)
-                assertEquals(expected, feedback.last())
+                assertEquals(expected, feedback.single())
             }
         }
     }
