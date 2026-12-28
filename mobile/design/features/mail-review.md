@@ -389,7 +389,7 @@ that stops being ready.
       omit `Save` and `Open with`.
     - Open supported attachments in the full-screen local viewer above the
       panel as they download. Use the shared viewers for
-      [images](media-viewers.md#image-viewer) (including `Image details`),
+      [images](media-viewers.md#image-viewer) and [Image details](artifacts.md#details),
       [PDFs](media-viewers.md#pdf-viewer), and
       [video and audio](media-viewers.md#video-and-audio-playback).
       Apply the individual preview limits for
