@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.OkouActionButton
@@ -21,7 +22,9 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberPageBottomInset
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
@@ -50,6 +53,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -76,11 +82,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -135,6 +144,54 @@ internal data class ReadingViewport(
             Box(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) { content() }
         }
     }
+}
+
+@Composable
+internal fun ReadingList(
+    state: LazyListState,
+    modifier: Modifier,
+    horizontalInset: Dp,
+    problem: ArtifactProblem?,
+    content: LazyListScope.() -> Unit,
+) {
+    val bottomInset = rememberPageBottomInset()
+    // Keep both side insets on the scrolling surface.
+    LazyColumn(
+        modifier = modifier.fillMaxWidth().then(bottomInset.modifier),
+        state = state,
+        contentPadding =
+            bottomInset.contentPadding(
+                top = ReadingTopPadding,
+                bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
+                horizontal = horizontalInset,
+            ),
+    ) {
+        content()
+        if (problem != null) {
+            item(key = "feedback", contentType = "feedback") {
+                PreviewFeedback(problem.previewLabel(), Modifier.padding(top = OkouSpace.sm))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.readingRowFocus(
+    key: String,
+    returnKey: String?,
+    onReturnFocusConsumed: () -> Unit,
+): Modifier {
+    if (key != returnKey) return this
+    val requester = remember { FocusRequester() }
+    val reveal = remember { BringIntoViewRequester() }
+    val input = LocalInputModeManager.current
+    val consume by rememberUpdatedState(onReturnFocusConsumed)
+    LaunchedWhenInteractive(key) {
+        reveal.bringIntoView()
+        requester.restoreFocusIfKeyboard(input)
+        consume()
+    }
+    return bringIntoViewRequester(reveal).focusRequester(requester)
 }
 
 @Composable
@@ -527,7 +584,6 @@ internal fun ReadingViewport.FilePreviewBody(
     val status =
         when (content) {
             is ArtifactContent.Zip -> {
-                // Keep drags inside either side inset on the list's scrolling surface.
                 ArtifactZipArchiveBody(
                     index = content.index,
                     problem = footerProblem,
@@ -542,16 +598,16 @@ internal fun ReadingViewport.FilePreviewBody(
                 return
             }
             is ArtifactContent.Sqlite -> {
-                ReadingColumn {
-                    ArtifactSqliteOverviewBody(
-                        index = content.index,
-                        active = active && settled,
-                        onOpenObject = { onOpenObject(content, it) },
-                        modifier = Modifier.fillMaxWidth().testTag("artifact_preview_surface"),
-                        returnFocusKey = returnFocusKey,
-                        onReturnFocusConsumed = onReturnFocusConsumed,
-                    )
-                }
+                ArtifactSqliteOverviewBody(
+                    index = content.index,
+                    active = active && settled,
+                    onOpenObject = { onOpenObject(content, it) },
+                    modifier = frame.testTag("artifact_preview_surface"),
+                    horizontalInset = horizontalInset,
+                    problem = footerProblem,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                )
                 return
             }
             ArtifactContent.ZipEmpty -> R.string.artifact_zip_empty

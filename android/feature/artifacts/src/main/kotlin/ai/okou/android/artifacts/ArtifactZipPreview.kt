@@ -10,10 +10,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
-import ai.okou.android.rememberPageBottomInset
-import ai.okou.android.restoreFocusIfKeyboard
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -25,11 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -42,10 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -193,17 +184,7 @@ fun ArtifactZipArchiveBody(
             }
         }
     }
-    val bottomInset = rememberPageBottomInset()
-    LazyColumn(
-        modifier = modifier.fillMaxWidth().then(bottomInset.modifier),
-        state = position,
-        contentPadding =
-            bottomInset.contentPadding(
-                top = ReadingTopPadding,
-                bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
-                horizontal = horizontalInset,
-            ),
-    ) {
+    ReadingList(position, modifier, horizontalInset, problem) {
         item(key = "summary", contentType = "summary") {
             val colors = MaterialTheme.colorScheme
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -249,33 +230,18 @@ fun ArtifactZipArchiveBody(
                         group.isRoot -> 12.dp
                         else -> 0.dp
                     }
-                val focus =
-                    if (entry.key == returnKey) {
-                        val requester = remember { FocusRequester() }
-                        val reveal = remember { BringIntoViewRequester() }
-                        val inputMode = LocalInputModeManager.current
-                        LaunchedWhenInteractive(entry.key) {
-                            reveal.bringIntoView()
-                            requester.restoreFocusIfKeyboard(inputMode)
-                            currentOnReturnFocusConsumed()
-                        }
-                        Modifier.bringIntoViewRequester(reveal).focusRequester(requester)
-                    } else Modifier
                 ZipFileRow(
                     entry = entry,
                     position = SegmentedRowPosition(i, group.entries.size),
                     query = activeHighlightQuery,
-                    modifier = Modifier.padding(top = top).then(focus),
+                    modifier =
+                        Modifier.padding(top = top)
+                            .readingRowFocus(entry.key, returnKey, onReturnFocusConsumed),
                     onClick = {
                         // The pager uses the complete sorted sequence, even during Find.
                         if (interactiveActive) onOpenEntry(index.entries.indexOf(entry))
                     },
                 )
-            }
-        }
-        if (problem != null) {
-            item(key = "feedback", contentType = "feedback") {
-                PreviewFeedback(problem.previewLabel(), Modifier.padding(top = OkouSpace.sm))
             }
         }
     }
