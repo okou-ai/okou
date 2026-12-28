@@ -1,3 +1,4 @@
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { feishuOauthContract } from "@okouai/api-contracts/contracts/feishu-oauth";
 import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
 import {
@@ -168,14 +169,30 @@ test("connector-provider-pages-011 the signed Telegram invitation leads to the o
 
 test("The signed-out Feishu callback renders its catalog mark before opening the connected bot", async () => {
   const destination = "https://applink.feishu.cn/client/chat/open?id=review";
+  const state = "a".repeat(64);
   const browser = context.mocks.browser.locationAssign();
   const allow = context.mocks.deferred<void>();
+  context.mocks.api(
+    connectorOAuthCompletionContract.submitReturn,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        target: { kind: "custom" },
+        query: { code: "oauth-code", state },
+      });
+      return respond(409, {
+        error: {
+          code: "CONFLICT",
+          message: "Use the Feishu installation callback",
+        },
+      });
+    },
+  );
   context.mocks.api(
     feishuOauthContract.callback,
     async ({ query, respond }) => {
       await allow.promise;
       return query.code === "oauth-code" &&
-        query.state === "signed.return" &&
+        query.state === state &&
         query.responseMode === "json"
         ? respond(200, { redirectUrl: destination })
         : respond(400, {
@@ -187,7 +204,7 @@ test("The signed-out Feishu callback renders its catalog mark before opening the
     context,
     auth: null,
     host,
-    path: "/connectors/feishu/callback?code=oauth-code&state=signed.return",
+    path: `/connectors/feishu/callback?code=oauth-code&state=${state}`,
   });
   await page.content;
   await screen.findByText("Connecting Feishu…");

@@ -1000,38 +1000,31 @@ async function assertAuthenticatedOAuthConnectAndWelcome(platform: Platform) {
     memberOpenId,
   );
 
-  const memberStatus = await accept(
-    feishuClient(platform).getStatus({ headers: await signIn(member) }),
-    [200],
-  );
-  const connectUrl = memberStatus.body.connectUrl;
-  if (!connectUrl) {
-    throw new Error("Expected a signed connect URL for member");
-  }
-  const signedState = new URL(connectUrl).searchParams.get("state") ?? "";
-
-  const startDefault = await accept(
-    oauthClient().connect({ query: { state: signedState } }),
-    [307],
-  );
-  const authorizeDefault = new URL(startDefault.headers.get("location") ?? "");
-  expect(authorizeDefault.origin).toBe(PLATFORMS[platform].accountsOrigin);
-  expect(authorizeDefault.searchParams.get("client_id")).toBe(bot.appId);
-  expect(authorizeDefault.searchParams.get("redirect_uri")).toBe(appCallback);
-  expect(
-    (authorizeDefault.searchParams.get("scope") ?? "").split(" "),
-  ).toStrictEqual([...FEISHU_OAUTH_SCOPES]);
-
-  const startAppTarget = await accept(
-    oauthClient().connect({
-      query: { state: signedState, callbackTarget: "app" },
+  const connectUrl = await memberConnectUrl(platform, member);
+  const connectState = new URL(connectUrl).searchParams.get("state") ?? "";
+  // The member's connect link can start authorization, but only the
+  // provider state issued for that attempt can complete it.
+  await accept(
+    oauthClient().callback({
+      headers: { authorization: "Bearer clerk-session" },
+      query: {
+        code: "member-oauth-code",
+        state: connectState,
+        responseMode: "json",
+      },
     }),
-    [307],
+    [400],
   );
-  const authorizeApp = new URL(startAppTarget.headers.get("location") ?? "");
-  expect(authorizeApp.origin).toBe(PLATFORMS[platform].accountsOrigin);
-  expect(authorizeApp.searchParams.get("redirect_uri")).toBe(appCallback);
-  const oauthState = authorizeApp.searchParams.get("state") ?? "";
+  expect(exchanges).toHaveLength(0);
+
+  const authorize = await startAuthorization(connectUrl);
+  expect(authorize.origin).toBe(PLATFORMS[platform].accountsOrigin);
+  expect(authorize.searchParams.get("client_id")).toBe(bot.appId);
+  expect(authorize.searchParams.get("redirect_uri")).toBe(appCallback);
+  expect((authorize.searchParams.get("scope") ?? "").split(" ")).toStrictEqual([
+    ...FEISHU_OAUTH_SCOPES,
+  ]);
+  const oauthState = authorize.searchParams.get("state") ?? "";
 
   const handoff = await completeAuthorization({
     code: "member-oauth-code",
@@ -1043,6 +1036,19 @@ async function assertAuthenticatedOAuthConnectAndWelcome(platform: Platform) {
   expect(handoffUrl.searchParams.get("code")).toBe("member-oauth-code");
   expect(handoffUrl.searchParams.get("state")).toBe(oauthState);
 
+  const returns = setupApp({
+    context,
+    routes: connectorOAuthCompletionRoutes,
+  })(connectorOAuthCompletionContract);
+  await accept(
+    returns.submitReturn({
+      body: {
+        target: { kind: "custom" },
+        query: { code: "member-oauth-code", state: oauthState },
+      },
+    }),
+    [409],
+  );
   const completed = await completeAuthorization({
     code: "member-oauth-code",
     state: oauthState,
@@ -1054,7 +1060,7 @@ async function assertAuthenticatedOAuthConnectAndWelcome(platform: Platform) {
   const completedRedirect = new URL(completed.body.redirectUrl);
   expect(completedRedirect.origin).toBe(PLATFORMS[platform].appLinkOrigin);
   expect(completedRedirect.searchParams.get("appId")).toBe(bot.appId);
-  expect(exchanges.at(-1)).toStrictEqual({ redirectUri: appCallback });
+  expect(exchanges).toStrictEqual([{ redirectUri: appCallback }]);
 
   expect(welcomes).toStrictEqual([
     {

@@ -18,16 +18,11 @@ import {
 import { ROUTES } from "../route-paths.ts";
 import { replacePathSilently$, searchParams$ } from "../route.ts";
 
-function searchParam(
-  searchParams: URLSearchParams,
-  name: string,
-): string | undefined {
-  return searchParams.get(name) ?? undefined;
-}
-
 export const setupFeishuOAuthCallbackPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const searchParams = set(takeConnectorProviderQuery$) ?? get(searchParams$);
+    const query = Object.fromEntries(
+      set(takeConnectorProviderQuery$) ?? get(searchParams$),
+    );
     set(updatePage$, createElement(FeishuOAuthCallbackPage));
     set(
       updateDocumentTitle$,
@@ -37,23 +32,17 @@ export const setupFeishuOAuthCallbackPage$ = command(
     );
     await set(hideAppSkeleton$, signal);
 
-    // Dedicated installation callbacks carry signed state. Only managed
-    // connector starts use the opaque connector state and issue a receipt.
-    if (
-      searchParams.has("state") &&
-      !searchParams.get("state")?.includes(".")
-    ) {
-      const status = await set(
-        stageConnectorReturn$,
-        { kind: "custom" },
-        Object.fromEntries(searchParams),
-        signal,
-      );
-      if (status !== "feishu-installation") {
-        set(replacePathSilently$, ROUTES.connectorOAuthReturn);
-        await set(setupConnectorOAuthReturnPage$, signal);
-        return;
-      }
+    // The API identifies dedicated installations from the stored attempt.
+    const status = await set(
+      stageConnectorReturn$,
+      { kind: "custom" },
+      query,
+      signal,
+    );
+    if (status !== "feishu-installation") {
+      set(replacePathSilently$, ROUTES.connectorOAuthReturn);
+      await set(setupConnectorOAuthReturnPage$, signal);
+      return;
     }
     const client = get(apiClient$)(feishuOauthContract, {
       apiBase: "api",
@@ -61,11 +50,11 @@ export const setupFeishuOAuthCallbackPage$ = command(
     const result = await accept(
       client.callback({
         query: {
-          code: searchParam(searchParams, "code"),
-          error: searchParam(searchParams, "error"),
-          error_description: searchParam(searchParams, "error_description"),
+          code: query.code,
+          error: query.error,
+          error_description: query.error_description,
           responseMode: "json",
-          state: searchParam(searchParams, "state"),
+          state: query.state,
         },
         fetchOptions: { signal },
       }),
