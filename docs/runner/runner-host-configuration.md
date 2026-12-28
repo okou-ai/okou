@@ -185,11 +185,12 @@ through destruction. This policy also applies after an activated blank completes
 first run; the initial tenant-free blank preparation still skips reclamation.
 
 Before host finalization starts, a direct successor waits up to 600 ms for
-its local predecessor, bounded by the dispatch deadline. If the API's
-`completedPredecessorRunId` matches that exact predecessor, the Guest has
-already reported completion. The successor can then wait until the original
-dispatch deadline for host cleanup to start. Cancellation still interrupts
-the wait. This hint grants no Home or Sandbox access.
+its local predecessor, bounded by the dispatch deadline. The API sends
+`completedPredecessorRunId` only to the process that owned the terminal Run.
+If it matches the local predecessor, the successor can wait until the original
+dispatch deadline for host cleanup to start. Cancellation still interrupts the
+wait. This hint grants no Home or Sandbox access. A replacement process on the
+same host uses the separate `preferredHomeCheckout` hint for disk reuse.
 
 The handoff acceptance grace remains 1.5 seconds, starting from the later of
 predecessor finalization and successor wait initiation so late demand gets an

@@ -250,7 +250,7 @@ function startPreCommitOffer(
         heartbeatGeneration: target.heartbeatGeneration,
         profile: args.input.profile,
         notAfter: window.notAfter,
-        completedPredecessorRunId: args.input.predecessorRunId ?? undefined,
+        completedPredecessorRunId: first.completedPredecessorRunId,
         executionContext: completion.executionContext,
       });
       if (
@@ -1083,7 +1083,7 @@ function resolveTargetDispatchBody(args: {
         heartbeatGeneration: target.heartbeatGeneration,
         profile: delivery.input.profile,
         notAfter: window.notAfter,
-        completedPredecessorRunId: delivery.input.predecessorRunId ?? undefined,
+        completedPredecessorRunId: target.completedPredecessorRunId,
         executionContext: delivery.executionContext,
       });
   const offerEncodeSource = usePreEncoded
