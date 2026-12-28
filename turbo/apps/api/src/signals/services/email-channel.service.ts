@@ -34,7 +34,7 @@ import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue
 
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
-  connectedOAuthMailConnectorCondition,
+  connectedOAuthConnectorCondition,
   linkEmailIdentity$,
   loadActiveEmailOrgMember$,
   ownsVerifiedEmail,
@@ -438,17 +438,16 @@ export const processEmailChannelMessage$ = command(
   },
 );
 
-const resolveConnectedMailSender$ = command(
+const resolveGmailSender$ = command(
   async ({ set }, sender: string, signal: AbortSignal) => {
-    // Resolve the workspace from a verified OAuth mailbox even when it differs
-    // from the sign-in address and has no Email binding yet.
     const owners = await set(writeDb$)
       .selectDistinct({ userId: connectors.userId, orgId: connectors.orgId })
       .from(connectors)
       .where(
         and(
           eq(sql`lower(${connectors.externalEmail})`, sender),
-          connectedOAuthMailConnectorCondition(),
+          eq(connectors.connectorSlug, "gmail"),
+          connectedOAuthConnectorCondition(),
         ),
       )
       .limit(2);
@@ -491,7 +490,7 @@ const resolveEmailSender$ = command(
       }
       return { kind: "connected", link } as const;
     }
-    const mailSender = await set(resolveConnectedMailSender$, sender, signal);
+    const mailSender = await set(resolveGmailSender$, sender, signal);
     signal.throwIfAborted();
     if (mailSender) {
       return mailSender;

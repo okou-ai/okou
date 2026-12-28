@@ -28,7 +28,7 @@ import {
   linkEmailIdentity$,
   createEmailConnectionCode$,
   connectedMailAccounts$,
-  syncConnectedMailAccounts$,
+  syncGmailAddresses$,
   connectSignInEmail$,
 } from "../services/email-connection.service";
 import type { RouteEntry } from "../route-entry";
@@ -43,13 +43,17 @@ const emailAccount$ = command(async ({ get }, signal: AbortSignal) => {
 const getLinkStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   const user = await set(emailAccount$, signal);
   const auth = get(organizationAuthContext$);
-  const accounts = await set(connectedMailAccounts$, auth, signal);
+  const { accounts, gmailAddresses } = await set(
+    connectedMailAccounts$,
+    auth,
+    signal,
+  );
   if (!user.banned) {
     await set(connectSignInEmail$, { user, orgId: auth.orgId }, signal);
     signal.throwIfAborted();
     await set(
-      syncConnectedMailAccounts$,
-      { userId: auth.userId, orgId: auth.orgId, accounts },
+      syncGmailAddresses$,
+      { userId: auth.userId, orgId: auth.orgId, addresses: gmailAddresses },
       signal,
     );
     signal.throwIfAborted();
@@ -97,9 +101,7 @@ const getLinkStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
         ? []
         : [
             ...new Set([
-              ...accounts.flatMap((account) => {
-                return account.email ? [account.email.toLowerCase()] : [];
-              }),
+              ...gmailAddresses,
               ...user.emailAddresses
                 .filter((entry) => {
                   return entry.verification?.status === "verified";
@@ -123,11 +125,11 @@ const connectAddress$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const email = body.data.emailAddress.toLowerCase();
-  const accounts = await set(connectedMailAccounts$, auth, signal);
-  const account = accounts.find((entry) => {
-    return entry.email?.toLowerCase() === email;
-  });
-  if (user.banned || (!ownsVerifiedEmail(user, email) && !account)) {
+  const { gmailAddresses } = await set(connectedMailAccounts$, auth, signal);
+  if (
+    user.banned ||
+    (!ownsVerifiedEmail(user, email) && !gmailAddresses.has(email))
+  ) {
     return resourceUnavailable(
       "Connect a verified email address belonging to your account.",
     );
