@@ -27,16 +27,12 @@ async function apple(t, handler) {
           Buffer.from(signature, "base64url"),
         ),
       );
-      let body = "";
-      for await (const chunk of request) body += chunk;
-      const url = new URL(request.url, "http://localhost");
       const call = {
-        url,
+        url: new URL(request.url, "http://localhost"),
         method: request.method,
-        body: body ? JSON.parse(body) : undefined,
       };
       requests.push(call);
-      const result = await handler(call, requests);
+      const result = await handler(call);
       response.writeHead(result.status ?? 200, {
         "Content-Type": "application/json",
       });
@@ -137,20 +133,20 @@ test("pagination cannot forward Apple credentials to another origin", async (t) 
   await assert.rejects(client.list("/v1/apps"), /pagination origin/);
 });
 
-test("App Review failures report structured fields without exposing Apple account data", async (t) => {
+test("preflight reports structured errors without exposing Apple account data", async (t) => {
   const { client } = await apple(t, () => ({
-    status: 409,
+    status: 400,
     body: {
       errors: [
         {
-          code: "STATE_ERROR",
-          detail: "private reviewer information",
+          code: "PARAMETER_ERROR.INVALID",
+          detail: "private account information",
           meta: {
             associatedErrors: {
-              version: [
+              app: [
                 {
-                  code: "ENTITY_ERROR.ATTRIBUTE.REQUIRED",
-                  source: { pointer: "/data/attributes/reviewNotes" },
+                  code: "ENTITY_ERROR.ATTRIBUTE.INVALID",
+                  source: { pointer: "/data/attributes/bundleId" },
                 },
               ],
             },
@@ -159,18 +155,13 @@ test("App Review failures report structured fields without exposing Apple accoun
       ],
     },
   }));
-  await assert.rejects(
-    client.request("/v1/reviewSubmissions/draft", {
-      method: "PATCH",
-      body: { data: {} },
-    }),
-    (error) => {
-      assert.match(
-        error.message,
-        /HTTP 409.*STATE_ERROR.*ENTITY_ERROR.ATTRIBUTE.REQUIRED at \/data\/attributes\/reviewNotes/u,
-      );
-      assert.doesNotMatch(error.message, /private reviewer/u);
-      return true;
-    },
-  );
+  await assert.rejects(prepare(client, "0.1.1", "Internal"), (error) => {
+    assert.match(error.message, /HTTP 400.*PARAMETER_ERROR\.INVALID/u);
+    assert.match(
+      error.message,
+      /ENTITY_ERROR\.ATTRIBUTE\.INVALID at \/data\/attributes\/bundleId/u,
+    );
+    assert.doesNotMatch(error.message, /private account/u);
+    return true;
+  });
 });

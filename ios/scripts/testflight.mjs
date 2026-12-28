@@ -15,7 +15,7 @@ export class AppStoreConnect {
     this.origin = apiOrigin;
   }
 
-  async request(path, { method = "GET", body } = {}) {
+  async request(path) {
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin)
       throw new Error("Unexpected Apple API pagination origin");
@@ -28,12 +28,7 @@ export class AppStoreConnect {
       dsaEncoding: "ieee-p1363",
     }).toString("base64url");
     const response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${payload}.${signature}`,
-        "Content-Type": "application/json",
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { Authorization: `Bearer ${payload}.${signature}` },
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
@@ -59,14 +54,11 @@ export class AppStoreConnect {
         }
       }
       const details = [...reasons].slice(0, 8).join(", ");
-      throw Object.assign(
-        new Error(
-          `App Store Connect ${method} ${url.pathname}: HTTP ${response.status}${details ? ` (${details})` : ""}`,
-        ),
-        { status: response.status },
+      throw new Error(
+        `App Store Connect GET ${url.pathname}: HTTP ${response.status}${details ? ` (${details})` : ""}`,
       );
     }
-    return response.status === 204 ? undefined : response.json();
+    return response.json();
   }
 
   async list(path) {
