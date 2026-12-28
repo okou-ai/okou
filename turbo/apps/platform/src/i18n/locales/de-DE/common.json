@@ -1577,6 +1577,7 @@
       "back": "Alle Funktionen",
       "capabilities": "Was kann Okou?",
       "create": {
+        "challengeTemplates": "Wettbewerbsvorlagen",
         "description": "Mach aus deiner Idee etwas zum Teilen.",
         "documentFormats": "Dokument · PDF · Tabelle",
         "title": "Erstellen"

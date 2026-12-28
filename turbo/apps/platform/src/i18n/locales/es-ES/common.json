@@ -1591,6 +1591,7 @@
       "back": "Todas las funciones",
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
+        "challengeTemplates": "Plantillas de concursos",
         "description": "Convierte tu idea en algo que puedas compartir.",
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"

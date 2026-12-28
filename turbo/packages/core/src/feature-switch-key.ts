@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",
   ComposerImageCategories = "composerImageCategories",
+  ChallengeTemplates = "challengeTemplates",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
   ComposerWebsiteCategories = "composerWebsiteCategories",

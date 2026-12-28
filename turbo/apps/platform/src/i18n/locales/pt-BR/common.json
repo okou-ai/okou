@@ -1591,6 +1591,7 @@
       "back": "Todos os recursos",
       "capabilities": "O que o Okou pode fazer?",
       "create": {
+        "challengeTemplates": "Modelos de concursos",
         "description": "Dê forma às suas ideias e compartilhe o resultado.",
         "documentFormats": "Documento · PDF · Planilha",
         "title": "Criar"

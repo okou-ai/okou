@@ -1591,6 +1591,7 @@
       "back": "Tutte le funzionalità",
       "capabilities": "Cosa può fare Okou?",
       "create": {
+        "challengeTemplates": "Modelli per concorsi",
         "description": "Dai forma alle tue idee e condividile.",
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"

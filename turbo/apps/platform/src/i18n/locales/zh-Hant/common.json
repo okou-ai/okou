@@ -1572,6 +1572,7 @@
       "back": "返回所有功能",
       "capabilities": "Okou 能做什麼",
       "create": {
+        "challengeTemplates": "競賽範本",
         "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"

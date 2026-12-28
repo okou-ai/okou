@@ -1577,6 +1577,7 @@
       "back": "सभी क्षमताएँ",
       "capabilities": "Okou क्या कर सकता है?",
       "create": {
+        "challengeTemplates": "प्रतियोगिता टेम्पलेट",
         "description": "अपने आइडिया को ऐसा रूप दें जिसे आप शेयर कर सकें।",
         "documentFormats": "दस्तावेज़ · PDF · स्प्रेडशीट",
         "title": "बनाएँ"

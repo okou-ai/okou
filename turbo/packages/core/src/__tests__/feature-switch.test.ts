@@ -93,8 +93,10 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("keeps voice-only recording opt-in for all workspaces", () => {
-    const key = FeatureSwitchKey.ComposerVoiceOnly;
+  it.each([
+    FeatureSwitchKey.ComposerVoiceOnly,
+    FeatureSwitchKey.ChallengeTemplates,
+  ])("keeps %s opt-in for all workspaces", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);

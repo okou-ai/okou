@@ -126,6 +126,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChallengeTemplates]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
+    enabled: false,
+  },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
     description: "Open Christmas templates from the Create card.",
