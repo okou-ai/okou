@@ -201,19 +201,24 @@ Lock the chosen destination until the first send settles.
 
 ### Queue and Stop
 
-During an active run with an empty draft, replace Send with
-[`Stop`](../shared/foundations.md#theme-and-color). Show a spinner and
-`Stopping…` while stopping. If the stop fails or remains uncertain, show
-`Stopping has not been confirmed.` above the composer. `Check status` checks
-the displayed run without sending another stop. Clear the banner on
-confirmation or run completion.
+With an empty draft, put [`Stop`](../shared/foundations.md#theme-and-color)
+in the Send slot when there is work to stop. For recovery, show
+`Stopping has not been confirmed.` above the composer. `Check status`
+checks the outcome without repeating the stop. Clear the banner when the
+stop is confirmed or the affected work ends.
 
-- **Android** keeps `Check status` and `Stop again` on one line when possible,
-  stacking them in that order when space is short. Disable both in place
-  while checking. Re-enable them if the run is still active or checking fails.
-- **iOS** offers `Stop again` only for a rejected stop when history is
-  available. For an uncertain result, offer `Check status` alone. Retrying
-  leaves newer work untouched.
+- **Android** targets the displayed run. While waiting for confirmation,
+  disable Stop, show a spinner and announce `Stopping…`. If a fresh check
+  shows the run still active without a confirmed stop, show the banner with
+  `Check status` and `Stop again`. Keep them on one line or stack them in
+  that order when space is short. Disable both in place during a status
+  check. Re-enable them if the run is still active or the check fails.
+- **iOS** offers Stop even when work is only queued. Recall queued items
+  before interrupting active runs. Return to Send while the stop is pending
+  unless other work remains available to stop. Show the banner for rejected
+  or uncertain stops. Offer `Check status` alone unless history is available
+  and at least one stop was rejected. In that case, `Stop again` retries only
+  the rejected stops, leaving newer work untouched.
 
 For queued triggers see [Automation Queue](conversation-tools.md#automation-queue).
 
@@ -229,5 +234,5 @@ For queued triggers see [Automation Queue](conversation-tools.md#automation-queu
 - Type while sending and check the next draft after rejection or interruption.
 - Compare first-send recovery inside and outside a Project. Confirm that a
   status check never creates a duplicate.
-- Compare rejected and uncertain stops in a narrow window. Check which actions
-  remain after a failed check and when the run ends.
+- Check Stop with queued and running work in a narrow window. Compare the
+  actions after rejection, an uncertain result and a failed status check.
