@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -131,6 +132,38 @@ class ConnectorsApiModelsTest {
             ),
             customPolicyQuery.toQueryParameters(),
         )
+    }
+
+    @Test
+    fun connectorAccountsValidateSearchLengthInCodePoints() {
+        fun queries(search: String) =
+            listOf(
+                ConnectorAccountsQueryVariant1(
+                    kind = ConnectorAccountsQueryVariant1Kind.BUILTIN,
+                    connectorSlug = "gmail",
+                    limit = 50,
+                    search = search,
+                ),
+                ConnectorAccountsQueryVariant2(
+                    kind = ConnectorAccountsQueryVariant2Kind.CUSTOM,
+                    customConnectorId = "40000000-0000-4000-8000-000000000001",
+                    limit = 50,
+                    search = search,
+                ),
+            )
+
+        val atLimit = listOf("a".repeat(255), "a".repeat(254) + "🚀", "a".repeat(253) + "e\u0301")
+        val valid = listOf("a", "🚀", "e\u0301") + atLimit.map { it.drop(1) } + atLimit
+        for (search in valid) {
+            for (query in queries(search)) {
+                assertEquals(search, query.toQueryParameters()["search"])
+            }
+        }
+        for (search in listOf("") + atLimit.map { it + "a" }) {
+            for (query in queries(search)) {
+                assertThrows(IllegalArgumentException::class.java) { query.toQueryParameters() }
+            }
+        }
     }
 
     @Test
