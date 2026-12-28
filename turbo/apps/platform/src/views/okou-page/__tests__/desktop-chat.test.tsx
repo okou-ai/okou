@@ -38,6 +38,7 @@ import type {
 } from "../../../lib/desktop-chat.ts";
 import { deviceId } from "./remote-device-approval-test-helpers.ts";
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -506,11 +507,7 @@ test("Mac sidebar context actions pin the targeted chat while the current compos
   expect(editor).toHaveTextContent("Keep this outline");
 });
 
-test("Mac preview saves the authorized original, ignores its margin and never offers sharing for an upload", async () => {
-  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
-  const show = vi
-    .fn<DesktopMenu>()
-    .mockResolvedValue({ action: "saveImage", deliver });
+async function openMacImagePreview(show: DesktopMenu) {
   desktop(undefined, show);
   const fileId = "quay.png";
   mockAttachmentChat(context, {
@@ -543,6 +540,15 @@ test("Mac preview saves the authorized original, ignores its margin and never of
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
   click(await findNamedLink("Preview quay.png"));
   const viewer = await screen.findByTestId("artifact-sidebar");
+  return { viewer, fileId, downloadUrl };
+}
+
+test("Mac preview saves the authorized original, ignores its margin and never offers sharing for an upload", async () => {
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const show = vi
+    .fn<DesktopMenu>()
+    .mockResolvedValue({ action: "saveImage", deliver });
+  const { viewer, fileId, downloadUrl } = await openMacImagePreview(show);
   fireEvent.contextMenu(
     await within(viewer).findByTestId("zoomable-image-canvas"),
   );
@@ -557,6 +563,30 @@ test("Mac preview saves the authorized original, ignores its margin and never of
   await waitFor(() => {
     expect(deliver).toHaveBeenCalledWith(downloadUrl);
   });
+});
+
+test("Mac Copy Image requests fresh pixels and reports a failed image read without replacing the clipboard", async () => {
+  context.mocks.browser.requestCacheMode();
+  const reads: RequestCache[] = [];
+  context.mocks.http.get(
+    "https://media.example.test/inline.png",
+    ({ request }) => {
+      reads.push(request.cache);
+      return HttpResponse.error();
+    },
+  );
+  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const { viewer } = await openMacImagePreview(() => {
+    return Promise.resolve({ action: "copyImage", deliver });
+  });
+  fireEvent.contextMenu(
+    await within(viewer).findByTestId("artifact-sidebar-body-image"),
+  );
+  await expect(
+    screen.findByText("Download failed"),
+  ).resolves.toBeInTheDocument();
+  expect(reads).toStrictEqual(["reload"]);
+  expect(deliver).not.toHaveBeenCalled();
 });
 
 test("Mac code menus preserve indentation and do not leak into the reply menu", async () => {

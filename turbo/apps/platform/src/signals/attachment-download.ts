@@ -18,6 +18,7 @@ import { now } from "../lib/time.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
 import {
   downloadAttachmentUrl,
+  fetchBlobForDownload,
   triggerBlobDownload,
 } from "../views/okou-page/attachment-url.ts";
 import { i18n } from "../i18n/index.ts";
@@ -399,11 +400,12 @@ const downloadHostedPublication$ = command(
 // Decode the authorized original. Copying the displayed element would
 // include the temporary URL in HTML and may copy only a thumbnail.
 async function clipboardImage(url: string, signal: AbortSignal) {
-  const response = await fetchResource(url, {}, signal);
-  if (!response.ok) {
+  // The preview's cached image response may not be readable by a CORS fetch.
+  const blob = await fetchBlobForDownload(url, undefined, signal);
+  if (!blob) {
     return;
   }
-  const bitmap = await createImageBitmap(await response.blob());
+  const bitmap = await createImageBitmap(blob);
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const context = canvas.getContext("2d");
   context?.drawImage(bitmap, 0, 0);
