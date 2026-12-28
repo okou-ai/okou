@@ -17,6 +17,7 @@ const {
   acceptsIdentity,
   previewAPI,
   canNavigate,
+  commandWAction,
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
@@ -285,6 +286,14 @@ async function openChat(config, lines) {
 
   let ready = false;
   let wantsWindow = false;
+  contents.on("before-input-event", (event, input) => {
+    if (!ready || exiting) return;
+    const action = commandWAction(input, contents, origin);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "home") contents.send("chat:home");
+    if (action === "close") win.close();
+  });
   const show = () => {
     if (!ready || !wantsWindow || exiting) return;
     wantsWindow = false;

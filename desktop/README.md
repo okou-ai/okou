@@ -12,6 +12,9 @@ Closing chat leaves the host running. Sign-in, workspace changes, required
 updates and startup recovery stay native. With the switch off, Desktop keeps
 its native Status page and opens the configured Web app in the default browser.
 
+In the chat window, Command-W returns to the home page (`/`). On the home
+page, Command-W closes the window. The red close button works from any page.
+
 Open **Settings → This Mac** to manage the local host, even before it
 registers. Set up **Computer use**, manage the **Chrome extension** when
 enabled, view logs, check for updates or take this Mac online or offline.
