@@ -5,7 +5,7 @@ import { chatTeamsContext } from "@okouai/db/schema/chat-teams-context";
 import { and, eq } from "drizzle-orm";
 
 import { inferMimetype } from "../../lib/mimetype";
-import { isAllowedTeamsDownloadUrl } from "../../lib/teams-file-url";
+import { teamsFileDownloadKind } from "../../lib/teams-file-url";
 import {
   buildDownloadFileHeaders,
   filenameFromContentDisposition,
@@ -226,7 +226,15 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (payload instanceof Response) {
     return payload;
   }
-  if (!payload.downloadInfo && !isAllowedTeamsDownloadUrl(payload.url)) {
+  const download = {
+    tenantId: payload.tenantId,
+    url: payload.url,
+    downloadInfo: payload.downloadInfo,
+    downloadMode:
+      payload.downloadMode ??
+      (payload.contentType === "reference" ? ("graph" as const) : undefined),
+  };
+  if (!teamsFileDownloadKind(download)) {
     return jsonErrorResponse(
       400,
       "Only Microsoft Teams file attachment URLs can be downloaded",
@@ -235,15 +243,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const downloadResult = await fetchTeamsFile(
-    {
-      tenantId: payload.tenantId,
-      url: payload.url,
-      downloadInfo: payload.downloadInfo,
-      returnDownloadUrl: true,
-      downloadMode:
-        payload.downloadMode ??
-        (payload.contentType === "reference" ? "graph" : undefined),
-    },
+    { ...download, returnDownloadUrl: true },
     signal,
   );
   signal.throwIfAborted();
