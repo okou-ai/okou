@@ -219,11 +219,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.TemplateUsage]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Send committed template usage to PostHog.",
-    enabled: true,
-  },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:

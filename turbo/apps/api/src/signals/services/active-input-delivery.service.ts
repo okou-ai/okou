@@ -19,7 +19,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { requestIO } from "../context/request-io";
 import {
-  captureTemplateUsage$,
+  captureTemplateUsage,
   steeredTemplates,
 } from "./template-usage-telemetry";
 import { db$, writeDb$ } from "../external/db";
@@ -451,8 +451,7 @@ export const declareSteeredInput$ = command(
               : [];
           if (templates.length > 0) {
             requestIO().telemetry(
-              set(
-                captureTemplateUsage$,
+              captureTemplateUsage(
                 {
                   userId: scope.userId,
                   orgId: scope.orgId,
