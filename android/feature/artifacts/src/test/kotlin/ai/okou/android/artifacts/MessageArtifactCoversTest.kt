@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
@@ -377,7 +378,6 @@ class MessageArtifactCoversTest {
 
             val infoGate = RequestGate()
             val thumbGate = RequestGate()
-            val thumbSent = CompletableDeferred<Unit>()
             val thumbRefCalls = AtomicInteger(0)
 
             api.commandResponse = { req ->
@@ -407,40 +407,43 @@ class MessageArtifactCoversTest {
                     "/covers/delay-info.png" -> pngResponse(coverBytes)
                     "/covers/delay-thumb.png" -> {
                         thumbGate.blockOnce()
-                        thumbSent.complete(Unit)
                         pngResponse(coverBytes)
                     }
                     else -> null
                 }
             }
 
-            val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
-            val covers = images.covers
-
-            val infoReq = MessageCoverRequest("chat-a", "/artifacts/$infoRef", maxWidth = 640)
-            val infoState = watch(covers, infoReq)
-            whileBlocked(infoGate) {
-                images.revoke("/artifacts/$infoRef", ArtifactProblem.Denied)
-                infoState.first { it.status == MessageCoverStatus.Denied }
-            }
-            api.cancelledRequests.receive()
-            testScheduler.advanceUntilIdle()
-            val denied = MessageArtifactCover(MessageCoverStatus.Denied)
-            assertEquals(denied, infoState.value)
-            assertEquals(denied, covers.get(infoReq))
-
             val thumbReqA = MessageCoverRequest("chat-a", "/artifacts/$thumbRef", maxWidth = 640)
-            val thumbReqB =
-                MessageCoverRequest("chat-b", "/artifacts/$thumbRef#page=4", maxWidth = 800)
-            val thumbStateA = watch(covers, thumbReqA)
-            whileBlocked(thumbGate) {
-                val missing = covers.observe(thumbReqB).awaitResult()
-                assertEquals(MessageArtifactCover(MessageCoverStatus.Unavailable), missing)
-                thumbStateA.first { it.status == MessageCoverStatus.Unavailable }
+            // Join the client reads before checking what a returning card would see.
+            val settled = coroutineScope {
+                val images = InlineArtifactImages(api.artifacts, this, ::artifactProblem)
+                val covers = images.covers
+
+                val infoReq = MessageCoverRequest("chat-a", "/artifacts/$infoRef", maxWidth = 640)
+                val infoState = watch(covers, infoReq)
+                whileBlocked(infoGate) {
+                    images.revoke("/artifacts/$infoRef", ArtifactProblem.Denied)
+                    infoState.first { it.status == MessageCoverStatus.Denied }
+                }
+                api.cancelledRequests.receive()
+                val denied = MessageArtifactCover(MessageCoverStatus.Denied)
+                assertEquals(denied, infoState.value)
+                assertEquals(denied, covers.get(infoReq))
+
+                val thumbReqB =
+                    MessageCoverRequest("chat-b", "/artifacts/$thumbRef#page=4", maxWidth = 800)
+                val thumbStateA = watch(covers, thumbReqA)
+                whileBlocked(thumbGate) {
+                    val missing = covers.observe(thumbReqB).awaitResult()
+                    assertEquals(MessageArtifactCover(MessageCoverStatus.Unavailable), missing)
+                    thumbStateA.first { it.status == MessageCoverStatus.Unavailable }
+                }
+                covers
             }
-            thumbSent.await()
-            testScheduler.advanceUntilIdle()
-            assertEquals(MessageArtifactCover(MessageCoverStatus.Unavailable), thumbStateA.value)
+            assertEquals(
+                MessageArtifactCover(MessageCoverStatus.Unavailable),
+                settled.get(thumbReqA),
+            )
         }
 
     @Test
@@ -453,7 +456,7 @@ class MessageArtifactCoversTest {
         val fileUrl = api.server.url("/downloads/doc.pdf").toString()
         val coverBytes = pngOf(640, 480, Color.RED)
         val thumbTmpStatus = AtomicInteger(500)
-        val tempInfoStatus = AtomicInteger(200)
+        val stableLookups = AtomicInteger()
 
         api.commandResponse = { req ->
             when (req.requestUrl?.encodedPath) {
@@ -482,8 +485,8 @@ class MessageArtifactCoversTest {
                         api.server.url("/covers/thumb-500.png").toString(),
                     )
                 "/api/artifact-references/$tempInfoRef" ->
-                    if (tempInfoStatus.get() != 200)
-                        MockResponse().setResponseCode(tempInfoStatus.get())
+                    if (stableLookups.incrementAndGet() > 1)
+                        MockResponse().setResponseCode(500).addHeader("Retry-After", "0")
                     else
                         fileResponse(
                             fileUrl,
@@ -502,46 +505,49 @@ class MessageArtifactCoversTest {
             }
         }
 
-        val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
-        val covers = images.covers
+        val stableReq = MessageCoverRequest("chat-b", "/artifacts/$tempInfoRef", maxWidth = 640)
+        // A failed refresh keeps the same value, so wait for the read itself to finish.
+        val (settled, original) =
+            coroutineScope {
+                val images = InlineArtifactImages(api.artifacts, this, ::artifactProblem)
+                val covers = images.covers
 
-        val deniedThumb = covers.awaitCover(thumbDenyRef, threadId = "chat-a")
-        assertEquals(MessageCoverStatus.Missing, deniedThumb.status)
-        assertEquals("thumb-403.pdf", deniedThumb.filename)
-        assertEquals(524_288L, deniedThumb.sizeBytes)
-        assertNull(deniedThumb.bitmap)
-        assertEquals(emptySet<String>(), images.unavailableSources("chat-a"))
+                val deniedThumb = covers.awaitCover(thumbDenyRef, threadId = "chat-a")
+                assertEquals(MessageCoverStatus.Missing, deniedThumb.status)
+                assertEquals("thumb-403.pdf", deniedThumb.filename)
+                assertEquals(524_288L, deniedThumb.sizeBytes)
+                assertNull(deniedThumb.bitmap)
+                assertEquals(emptySet<String>(), images.unavailableSources("chat-a"))
 
-        val missingThumb = covers.awaitCover(thumbMissRef, threadId = "chat-a")
-        assertEquals(MessageCoverStatus.Missing, missingThumb.status)
-        assertEquals("thumb-404.pdf", missingThumb.filename)
-        assertEquals(312_000L, missingThumb.sizeBytes)
-        assertNull(missingThumb.bitmap)
+                val missingThumb = covers.awaitCover(thumbMissRef, threadId = "chat-a")
+                assertEquals(MessageCoverStatus.Missing, missingThumb.status)
+                assertEquals("thumb-404.pdf", missingThumb.filename)
+                assertEquals(312_000L, missingThumb.sizeBytes)
+                assertNull(missingThumb.bitmap)
 
-        val tmpReq = MessageCoverRequest("chat-a", "/artifacts/$thumbTmpRef", maxWidth = 640)
-        val tmpState = watch(covers, tmpReq)
-        val failedThumb = tmpState.first { it.status == MessageCoverStatus.Failed }
-        assertEquals("thumb-500.pdf", failedThumb.filename)
-        assertEquals(400_000L, failedThumb.sizeBytes)
-        assertNull(failedThumb.bitmap)
+                val tmpReq =
+                    MessageCoverRequest("chat-a", "/artifacts/$thumbTmpRef", maxWidth = 640)
+                val tmpState = watch(covers, tmpReq)
+                val failedThumb = tmpState.first { it.status == MessageCoverStatus.Failed }
+                assertEquals("thumb-500.pdf", failedThumb.filename)
+                assertEquals(400_000L, failedThumb.sizeBytes)
+                assertNull(failedThumb.bitmap)
 
-        thumbTmpStatus.set(200)
-        covers.retry(tmpReq)
-        val recoveredThumb = tmpState.first { it.status == MessageCoverStatus.Ready }
-        assertNotNull(recoveredThumb.bitmap)
-        assertEquals("thumb-500.pdf", recoveredThumb.filename)
+                thumbTmpStatus.set(200)
+                covers.retry(tmpReq)
+                val recoveredThumb = tmpState.first { it.status == MessageCoverStatus.Ready }
+                assertNotNull(recoveredThumb.bitmap)
+                assertEquals("thumb-500.pdf", recoveredThumb.filename)
 
-        val stableReq = MessageCoverRequest("chat-a", "/artifacts/$tempInfoRef", maxWidth = 640)
-        val stableState = watch(covers, stableReq)
-        val firstStable = stableState.first { it.status == MessageCoverStatus.Ready }
-        assertNotNull(firstStable.bitmap)
-
-        tempInfoStatus.set(500)
-        covers.invalidate(setOf("chat-a"), discard = false)
-        testScheduler.advanceUntilIdle()
-        assertEquals(MessageCoverStatus.Ready, stableState.value.status)
-        assertEquals("stable.pdf", stableState.value.filename)
-        assertNotNull(stableState.value.bitmap)
+                val stableState = watch(covers, stableReq)
+                val firstStable = stableState.first { it.status == MessageCoverStatus.Ready }
+                assertNotNull(firstStable.bitmap)
+                covers.invalidate(setOf(stableReq.threadId), discard = false)
+                covers to firstStable
+            }
+        assertTrue(stableLookups.get() > 1)
+        assertEquals("stable.pdf", original.filename)
+        assertEquals(original, settled.get(stableReq))
     }
 
     @Test
@@ -861,23 +867,24 @@ class MessageArtifactCoversTest {
         val targetStatus = AtomicInteger(200)
         val targetLookups = AtomicInteger(0)
         val thumbGate = RequestGate()
-        val thumbSent = CompletableDeferred<Unit>()
         val catalogSummary =
             """{"id":"$targetId","kind":"file","title":"chart.pdf","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}"""
 
         api.commandResponse = { req ->
             when (req.requestUrl?.encodedPath) {
                 "/api/artifact-references/$targetRef" -> {
-                    targetLookups.incrementAndGet()
+                    val attempt = targetLookups.incrementAndGet()
                     val code = targetStatus.get()
                     if (code != 200) MockResponse().setResponseCode(code)
-                    else fileResponse(fileUrl, targetId, "chart.pdf", 245_760L, targetCoverUrl)
+                    else {
+                        val filename = if (attempt == 1) "original.pdf" else "chart.pdf"
+                        fileResponse(fileUrl, targetId, filename, 245_760L, targetCoverUrl)
+                    }
                 }
                 "/api/artifact-references/$otherRef" ->
                     fileResponse(fileUrl, "art-first-del-keep", "keep.pdf", 128_000L, otherCoverUrl)
                 "/covers/first-del.png" -> {
                     thumbGate.blockOnce()
-                    thumbSent.complete(Unit)
                     pngResponse(coverBytes)
                 }
                 "/covers/keep-del.png" -> pngResponse(coverBytes)
@@ -941,22 +948,20 @@ class MessageArtifactCoversTest {
             invalidate()
             if (!delete)
                 assertEquals(cleared, paused.first { it.status == MessageCoverStatus.Unavailable })
+            assertEquals(cleared, paused.value)
+            assertEquals(cleared, covers.get(targetReq))
+            if (!delete) assertEquals(cleared, covers.observe(targetReq).awaitResult())
+            assertEquals(1, targetLookups.get())
+
+            // A fresh lookup must finish without waiting for the discarded thumbnail.
+            targetStatus.set(404)
+            chat.inlineImages.revisit("chat-a")
+            assertEquals(
+                MessageArtifactCover(MessageCoverStatus.Unavailable),
+                covers.observe(targetReq).awaitResult(),
+            )
+            assertEquals(2, targetLookups.get())
         }
-        thumbSent.await()
-        testScheduler.advanceUntilIdle()
-
-        assertEquals(cleared, paused.value)
-        assertEquals(cleared, covers.get(targetReq))
-        if (!delete) assertEquals(cleared, covers.observe(targetReq).awaitResult())
-        assertEquals(1, targetLookups.get())
-
-        targetStatus.set(404)
-        chat.inlineImages.revisit("chat-a")
-        assertEquals(
-            MessageArtifactCover(MessageCoverStatus.Unavailable),
-            covers.observe(targetReq).awaitResult(),
-        )
-        assertEquals(2, targetLookups.get())
 
         targetStatus.set(200)
         chat.inlineImages.revisit("chat-a")
