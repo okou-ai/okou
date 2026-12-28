@@ -119,11 +119,11 @@
         "artifacts": "成果",
         "connectors": "连接器",
         "settings": "设置",
-        "workflows": "工作流",
+        "workflows": "技能",
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
-        "workflows": "工作流",
+        "workflows": "技能",
         "works": "渠道"
       },
       "resizeChatList": "调整聊天列表宽度",
@@ -986,7 +986,7 @@
         "memberManagement": "成员角色、用量包与限时授权",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
-        "sharedWorkflows": "团队共享工作流与 Webhook 触发",
+        "sharedWorkflows": "团队共享技能与 Webhook 触发",
         "supportPriority": "优先支持",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
         "templates": "现成与自定义模板",
@@ -1390,7 +1390,7 @@
       "disabled": "已停用",
       "displaysIn": "按 {{timezone}} 显示",
       "edit": "编辑自动化",
-      "editDescription": "更新这个工作流自动化。",
+      "editDescription": "编辑此自动化。",
       "emptyDescription": "在这个对话里运行的自动化会显示在这里。",
       "emptyTitle": "还没有自动化",
       "event": "事件",
@@ -1623,7 +1623,7 @@
         "advanced": {
           "description": "串联工具与多个步骤。",
           "shortTitle": "高级",
-          "title": "高级工作流"
+          "title": "高级技能"
         },
         "description": "简单设置，让琐事自动完成。",
         "scheduled": {
@@ -1638,10 +1638,10 @@
           "title": "定时任务"
         },
         "suggestions": "从一条建议开始，按你的需要调整。",
-        "summary": "按计划运行，或由事件触发",
+        "summary": "重复使用，或让它自动运行",
         "triggers": {
           "description": "事件发生时自动开始。",
-          "eventPrompt": "帮我使用 {{source}} 设置「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先确认具体来源、筛选条件和输出位置，准备工作流草稿，确认设置后再启用。",
+          "eventPrompt": "帮我用 {{source}} 设置{{task}}。步骤为 {{event}} → {{action}} → {{result}}。先问我使用哪个来源、筛选条件和输出位置。创建技能草稿，启用自动化前先和我确认设置。",
           "items": {
             "calendar": {
               "action": "研究参会人",
@@ -1742,7 +1742,7 @@
         "unpin": "取消置顶"
       },
       "slashPanel": {
-        "hint": "搜索操作或工作流…",
+        "hint": "搜索操作或技能…",
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "临时切换到",
@@ -1751,11 +1751,11 @@
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
-        "loading": "正在加载工作流…",
-        "manage": "管理工作流",
-        "newWorkflow": "新建工作流",
+        "loading": "正在加载技能…",
+        "manage": "管理技能",
+        "newWorkflow": "新建技能",
         "showMore": "再显示 {{total}} 个",
-        "title": "工作流"
+        "title": "技能"
       }
     },
     "computerUse": {
@@ -2086,7 +2086,7 @@
           "checkin": {
             "amount": "+{{amount}} 积分",
             "confirm": "知道了",
-            "description": "执行任务、生成内容和定时运行工作流都会消耗积分。",
+            "description": "执行任务、生成内容和定时运行技能都会消耗积分。",
             "pendingDescription": "签到已记录。符合奖励条件的积分通常会在 10 分钟内到账。",
             "title": "今日已签到"
           },
@@ -2102,8 +2102,8 @@
           "invite": {
             "confirm": "邀请同事",
             "description": "邀请同事加入这个工作区。",
-            "note": "你分享的工作流，同事可以直接用，不用从头设置。",
-            "title": "邀请同事，共享工作流"
+            "note": "你分享的技能，同事可以直接用，不用从头设置。",
+            "title": "邀请同事，共享技能"
           },
           "later": "以后再说",
           "slack": {
@@ -2113,8 +2113,8 @@
             "title": "在 Slack 里和 {{assistantName}} 协作"
           },
           "workflow": {
-            "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
-            "title": "让重复的工作自动完成"
+            "description": "把重复任务的做法保存为技能，团队成员都能复用。",
+            "title": "把团队常做的事保存为技能"
           }
         },
         "invite": {
@@ -2137,7 +2137,7 @@
         "workflow": {
           "action": "搭建",
           "description": "把重复的任务变成可复用的技能",
-          "name": "搭一个工作流"
+          "name": "创建技能"
         }
       },
       "taglines": {
@@ -2591,7 +2591,7 @@
         "presentation": "演示稿",
         "visualization": "图表",
         "website": "网站",
-        "workflow": "工作流"
+        "workflow": "技能"
       },
       "visualization": {
         "allCharts": "全部图表",
@@ -2715,7 +2715,7 @@
         "visualMethods": "可视化方式"
       },
       "workflows": {
-        "browse": "浏览工作流",
+        "browse": "浏览技能",
         "items": {
           "competitors": {
             "description": "追踪定价、产品和对外表述的变化，并附上来源链接。",
@@ -2811,13 +2811,13 @@
         "technical": "3D 与技术",
         "video": "视频",
         "website": "网站",
-        "workflow": "工作流"
+        "workflow": "技能"
       },
       "noMatches": "没有匹配的模板",
       "previewTemplate": "预览模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除网站模板 {{title}}",
-      "removeWorkflow": "移除工作流模板 {{title}}",
+      "removeWorkflow": "移除技能模板 {{title}}",
       "search": "搜索模板",
       "searchCharts": "搜索图表",
       "socialFormats": {
@@ -3109,8 +3109,8 @@
       "use": "用这个示例"
     },
     "workflows": {
-      "named": "工作流 {{title}}",
-      "open": "打开工作流 {{title}}"
+      "named": "技能 {{title}}",
+      "open": "打开技能 {{title}}"
     },
     "workspace": {
       "back": "返回",
@@ -3562,7 +3562,7 @@
         "edit": "还可编辑连接器配置",
         "failed": "权限保存失败，请重试。",
         "help": "仅分享连接器配置，每位成员需自行连接账号。",
-        "revoke": "其他成员将失去访问权限，相关工作流可能无法运行。",
+        "revoke": "其他成员将失去访问权限，相关技能可能无法运行。",
         "saved": "权限已更新",
         "title": "分享 {{connector}}",
         "view": "查看配置并连接自己的账号"
@@ -3665,7 +3665,7 @@
         "accountFallback": "此 GitHub 账号",
         "alreadyDescription": "已以 {{account}} 身份连接。在 GitHub 的议题或拉取请求中提及 Okou 即可聊天。",
         "alreadyTitle": "已连接到 GitHub",
-        "back": "返回工作流",
+        "back": "返回技能",
         "checkingConnectionDescription": "我们正在检查你的 GitHub 连接，请稍候。",
         "checkingConnectionTitle": "正在检查连接…",
         "checkingSession": "我们正在验证你的 {{brandName}} 登录状态，请稍候。",
@@ -4036,7 +4036,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "这次操作没能完成，请重试。",
-      "backToWorkflows": "返回工作流",
+      "backToWorkflows": "返回技能",
       "disabledAt": "{{time}} 暂停",
       "enable": "启用",
       "loadFailed": "无法加载此自动化",
@@ -4442,7 +4442,7 @@
     },
     "categoryFilter": "按分类筛选",
     "chat": "聊天",
-    "description": "点击任意卡片即可开始对话。它可以变成一次性任务、定期运行的工作流，或者一个子智能体。",
+    "description": "点击任意卡片即可开始对话。它可以变成一次性任务、定期运行的技能，或者一个子智能体。",
     "search": {
       "accessibilityLabel": "搜索用例",
       "empty": "没有匹配的用例。",
@@ -4930,7 +4930,7 @@
           }
         },
         "hideFullPrompt": "收起完整提示词",
-        "importedCopy": "已保存为 Okou 工作流。",
+        "importedCopy": "已导入为私有技能。",
         "importedCount_other": "已导入 {{count}} 个技能 · 等待后续导入",
         "importedLabel": "已导入的技能",
         "importedTitle": "技能已导入 Okou",
@@ -5748,7 +5748,7 @@
         "starting": "正在开始导出"
       },
       "backToAssistant": "返回 {{assistantName}}",
-      "description": "下载你在 {{assistantName}} 中的聊天、记忆、指令及可访问的工作流指令。",
+      "description": "下载你在 {{assistantName}} 中的聊天、记忆、指令及可访问的技能指令。",
       "documentTitle": "导出数据",
       "duration": {
         "soon": "很快"
@@ -5761,9 +5761,9 @@
       "scope": {
         "chatMessages": "你的聊天消息",
         "chatThreads": "你的对话",
-        "filesExcluded": "不包含成果、附件和工作流的相关文件。",
+        "filesExcluded": "不包含成果、附件和技能的相关文件。",
         "memoryFiles": "你当前的记忆文件",
-        "workflowInstructions": "你可访问的工作流指令"
+        "workflowInstructions": "你可访问的技能指令"
       },
       "status": {
         "checkingDescription": "最新的导出状态会显示在这里。",
@@ -6423,7 +6423,7 @@
     },
     "notFound": {
       "action": "返回首页",
-      "browse": "浏览工作流",
+      "browse": "浏览技能",
       "description": "它可能已经换了位置，也可能是链接太旧了。其他内容都还在原处。",
       "title": "这个页面不在这里。"
     }
@@ -6588,9 +6588,9 @@
         "actionRequiredPaused": "需要处理——投递已暂停",
         "addAction": "添加日历自动化",
         "addAria": "添加 Google Calendar 自动化",
-        "addDescriptionCancelled": "当 Google Calendar 日程被取消时运行此工作流。",
-        "addDescriptionCreated": "当 Google Calendar 创建新日程时运行此工作流。",
-        "addDescriptionUpdated": "当 Google Calendar 日程更新时运行此工作流。",
+        "addDescriptionCancelled": "当 Google Calendar 日程被取消时运行此技能。",
+        "addDescriptionCreated": "当 Google Calendar 创建新日程时运行此技能。",
+        "addDescriptionUpdated": "当 Google Calendar 日程更新时运行此技能。",
         "addTitle": "添加 Google Calendar 自动化",
         "calendarId": "日历 ID",
         "calendarIdPlaceholder": "primary",
@@ -6616,7 +6616,7 @@
       "chat": {
         "addAction": "添加聊天自动化",
         "addAria": "添加聊天运行完成自动化",
-        "addDescription": "指定对话中的任务结束后，自动执行此工作流。",
+        "addDescription": "指定对话中的任务结束后，自动执行此技能。",
         "addTitle": "添加聊天自动化",
         "anyOutput": "任意输出",
         "anyStatus": "任意结束状态",
@@ -6640,7 +6640,7 @@
         "addAutomation": "添加自动化",
         "automation": "自动化",
         "cancel": "取消",
-        "chooseAutomation": "选择一个用于启动此工作流的自动化。",
+        "chooseAutomation": "选择一个用于启动此技能的自动化。",
         "deleteAutomation": "删除自动化",
         "disable": "停用{{title}}",
         "disabledPaidPlan": "已停用——需要付费套餐",
@@ -6650,7 +6650,7 @@
         "eventAutomation": "事件自动化",
         "moreActions": "更多操作",
         "noAutomations": "暂无自动化",
-        "noAutomationsDescription": "添加一个自动化，每当它触发时就运行此工作流。",
+        "noAutomationsDescription": "添加自动化，让技能按计划运行，或在特定事件发生时运行。",
         "runNow": "立即运行",
         "schedule": "定时任务",
         "scheduleAutomation": "定时自动化",
@@ -6668,7 +6668,7 @@
       "forms": {
         "addAction": "添加 Google Forms 自动化",
         "addAria": "添加 Google Forms 回复自动化",
-        "addDescription": "当所选 Google Forms 表单收到新回复时运行此工作流。",
+        "addDescription": "当所选 Google Forms 表单收到新回复时运行此技能。",
         "addTitle": "添加 Google Forms 自动化",
         "formUrl": "表单链接",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6681,10 +6681,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "添加自动化",
         "addWebhookAria": "添加{{title}}自动化",
-        "addWebhookDescription": "当收到匹配的 GitHub webhook 事件时运行此工作流。",
+        "addWebhookDescription": "当收到匹配的 GitHub webhook 事件时运行此技能。",
         "addWorkflowAction": "添加工作流自动化",
         "addWorkflowAria": "添加 GitHub 工作流自动化",
-        "addWorkflowDescription": "当匹配的 GitHub Actions 工作流运行完成时运行此工作流。",
+        "addWorkflowDescription": "当匹配的 GitHub Actions 工作流运行完成时，执行此技能。",
         "addWorkflowTitle": "添加 GitHub 工作流自动化",
         "aJob": "某个 GitHub 工作流作业",
         "any": "任意",
@@ -6821,11 +6821,11 @@
         "addCondition": "添加条件",
         "addLabelAction": "添加标签自动化",
         "addLabelAria": "添加 Gmail 标签自动化",
-        "addLabelDescription": "当指定的 Gmail 标签被添加时运行此工作流。",
+        "addLabelDescription": "当指定的 Gmail 标签被添加时运行此技能。",
         "addLabelTitle": "添加 Gmail 标签自动化",
         "addMessageAction": "添加 Gmail 自动化",
         "addMessageAria": "添加 Gmail 自动化",
-        "addMessageDescription": "当收到匹配的邮件时运行此工作流。",
+        "addMessageDescription": "当收到匹配的邮件时运行此技能。",
         "addMessageTitle": "添加 Gmail 自动化",
         "allInboundMessages": "所有收到的邮件",
         "anyMessageRule": "当收到任意 Gmail 邮件时",
@@ -6853,7 +6853,7 @@
         "labelSummary": "标签{{label}}",
         "mailbox": "你想让我留意哪个邮箱？",
         "messageMatchesRule": "当 Gmail 邮件匹配{{summary}}时",
-        "newMessageDescription": "由匹配的邮件触发此工作流。",
+        "newMessageDescription": "由匹配的邮件触发此技能。",
         "newMessageTitle": "Gmail 新邮件",
         "operator": {
           "contains": "包含",
@@ -6879,7 +6879,7 @@
       "meet": {
         "addAction": "添加 Meet 自动化",
         "addAria": "添加 Google Meet 转录自动化",
-        "addDescription": "当 Google Meet 为所连接账号组织的会议生成好转录时运行此工作流。",
+        "addDescription": "当 Google Meet 为所连接账号组织的会议生成好转录时运行此技能。",
         "addTitle": "添加 Google Meet 自动化",
         "rule": "当 Google Meet 生成好转录时",
         "summary": "你组织的会议",
@@ -6891,7 +6891,7 @@
         "addAction": "添加 Notion 自动化",
         "childPageAddAria": "添加 Notion 子页面自动化",
         "childPageDescription": "当创建下一级子页面时运行。",
-        "childPageDialogDescription": "当某个 Notion 页面下创建下一级子页面时运行此工作流。",
+        "childPageDialogDescription": "当某个 Notion 页面下创建下一级子页面时运行此技能。",
         "childPageRule": "当{{title}}下创建 Notion 子页面时",
         "childPageRuleGeneric": "当创建 Notion 子页面时",
         "childPageTitle": "新的 Notion 子页面",
@@ -6900,12 +6900,12 @@
         "configuredParentPage": "已配置的父页面",
         "contentUpdatedAddAria": "添加 Notion 页面内容更新自动化",
         "contentUpdatedDescription": "当页面或数据库条目的内容变化时运行。",
-        "contentUpdatedDialogDescription": "当 Notion 页面内容更新完成后运行此工作流。",
+        "contentUpdatedDialogDescription": "当 Notion 页面内容更新完成后运行此技能。",
         "contentUpdatedTitle": "Notion 页面内容已更新",
         "database": "数据库",
         "databaseItemAddAria": "添加 Notion 数据库条目自动化",
         "databaseItemDescription": "当有页面被添加到 Notion 数据库时运行。",
-        "databaseItemDialogDescription": "当有页面被添加到 Notion 数据库时运行此工作流。",
+        "databaseItemDialogDescription": "当有页面被添加到 Notion 数据库时运行此技能。",
         "databaseItemRule": "当 Notion 数据库{{title}}新增条目时",
         "databaseItemRuleGeneric": "当 Notion 数据库新增条目时",
         "databaseItemTitle": "新的 Notion 数据库条目",
@@ -6939,15 +6939,15 @@
       "schedule": {
         "addIntervalAction": "添加间隔",
         "addIntervalAria": "添加间隔自动化",
-        "addIntervalDescription": "选择此工作流的运行频率。",
+        "addIntervalDescription": "选择此技能的运行频率。",
         "addIntervalTitle": "添加间隔自动化",
         "addOnceAction": "添加单次运行",
         "addOnceAria": "添加单次自动化",
-        "addOnceDescription": "选择此工作流单次运行的日期和时间。",
+        "addOnceDescription": "选择此技能单次运行的日期和时间。",
         "addOnceTitle": "添加单次自动化",
         "addScheduleAction": "添加定时任务",
         "addScheduleAria": "添加定时自动化",
-        "addScheduleDescription": "选择此工作流的运行时间。",
+        "addScheduleDescription": "选择此技能的运行时间。",
         "addScheduleTitle": "添加定时自动化",
         "cronExpression": "Cron 表达式",
         "customCron": "自定义 cron",
@@ -6965,11 +6965,11 @@
         "everyWeekday": "每个工作日",
         "everyWeekdayAt": "每个工作日{{time}}",
         "everyWeekOn": "每周{{days}}{{time}}",
-        "frequencyIntervalDescription": "按固定间隔运行此工作流。",
+        "frequencyIntervalDescription": "按固定间隔运行此技能。",
         "frequencyIntervalTitle": "间隔",
-        "frequencyOnceDescription": "在指定的日期和时间运行此工作流一次。",
+        "frequencyOnceDescription": "在指定的日期和时间运行此技能一次。",
         "frequencyOnceTitle": "单次运行",
-        "frequencyScheduleDescription": "按时间规则运行此工作流。",
+        "frequencyScheduleDescription": "按时间规则运行此技能。",
         "frequencyScheduleTitle": "定时运行",
         "hour": "小时",
         "last": "上次",
@@ -7009,11 +7009,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "为此工作流创建一个带签名的接入地址。",
+        "addDescription": "为此技能创建一个带签名的接入地址。",
         "addTitle": "添加 Webhook 自动化",
         "copy": "复制",
         "create": "创建 Webhook",
-        "createDescription": "通过带签名的 POST 请求运行此工作流。",
+        "createDescription": "通过带签名的 POST 请求运行此技能。",
         "createTitle": "Webhook",
         "hidden": "Webhook URL 已隐藏",
         "paidBadge": "团队版",
@@ -7026,8 +7026,8 @@
         "signedCurl": "已签名的 curl",
         "upgrade": {
           "adminHint": "请工作区管理员升级。",
-          "benefitDescription": "创建带签名的接口地址，让外部系统触发工作流。",
-          "benefitTitle": "安全地从外部触发工作流",
+          "benefitDescription": "创建带签名的接口地址，让外部系统触发技能。",
+          "benefitTitle": "安全地从外部触发技能",
           "description": "Webhook 自动化需要 Team 工作区。",
           "title": "升级后可用 webhook 自动化",
           "upgradeAction": "升级到 Team"
@@ -7039,58 +7039,58 @@
       "cancel": "取消",
       "close": "关闭",
       "delete": "删除",
-      "deleteWorkflow": "删除工作流",
+      "deleteWorkflow": "删除技能",
       "instructions": "指令",
       "manual": "手动",
       "private": "私有",
       "settings": "设置",
-      "workflow": "工作流",
-      "workflows": "工作流"
+      "workflow": "技能",
+      "workflows": "技能"
     },
     "detail": {
       "access": {
         "editorHelp": "成员可以修改内容和文件",
-        "help": "选择谁可以使用和编辑此工作流。",
+        "help": "选择谁可以使用和编辑此技能。",
         "label": "访问权限",
         "onlyMeHelp": "仅你可以访问",
-        "ownerHelp": "只有你可以更改访问权限或删除此工作流。",
-        "sharedHelp": "只有所有者可以更改访问权限或删除此工作流。",
+        "ownerHelp": "只有你可以更改访问权限或删除此技能。",
+        "sharedHelp": "只有所有者可以更改访问权限或删除此技能。",
         "viewerHelp": "成员可以使用和复制"
       },
       "delete": {
         "confirm": "{{title}}及其绑定的所有自动化都会被删除。",
-        "dangerDescription": "删除这个工作流及其自动化。此操作无法撤销。",
+        "dangerDescription": "删除这个技能及其自动化。此操作无法撤销。",
         "dangerTitle": "危险操作",
-        "description": "这是危险操作。删除这个工作流，会同时删除绑定在它上面的所有自动化，包括其他用户创建的自动化。",
-        "title": "删除工作流"
+        "description": "这是危险操作。删除这个技能，会同时删除绑定在它上面的所有自动化，包括其他用户创建的自动化。",
+        "title": "删除技能"
       },
       "files": {
-        "aria": "工作流文件",
+        "aria": "技能文件",
         "deleteAria": "删除{{path}}",
         "deleteSelected": "删除所选文件",
-        "fileContent": "工作流文件内容",
+        "fileContent": "技能文件内容",
         "filePlaceholder": "编辑这个 markdown 文件…",
-        "instruction": "工作流指令",
-        "instructionPlaceholder": "写下工作流指令…",
+        "instruction": "技能指令",
+        "instructionPlaceholder": "写下技能指令…",
         "instructions": "指令",
         "noContent": "这个文件暂无内容。",
         "sizeBytes": "{{size}} B",
         "upload": "上传文本文件",
-        "uploadAria": "上传工作流文件"
+        "uploadAria": "上传技能文件"
       },
       "metadata": {
-        "aria": "工作流信息",
+        "aria": "技能信息",
         "description": "描述",
         "name": "名称",
-        "nameHelp": "会显示在工作流列表中，以及选择工作流时。",
-        "namePlaceholder": "工作流名称",
-        "saved": "工作流已保存",
+        "nameHelp": "会显示在技能列表中，以及选择技能时。",
+        "namePlaceholder": "技能名称",
+        "saved": "技能已保存",
         "slug": "标识符",
-        "slugHelp": "只能包含小写字母、数字和连字符 -。在对话中输入{{command}}就能使用这个工作流。",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "只能包含小写字母、数字和连字符 -。在对话中输入{{command}}就能使用这个技能。",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "只能使用小写字母、数字和连字符"
       },
-      "notFound": "未找到该工作流。",
+      "notFound": "未找到该技能。",
       "overview": {
         "flow": "流程",
         "showFewerSteps": "收起",
@@ -7099,18 +7099,18 @@
         "triggers": "触发"
       },
       "refineWith": "用{{assistantName}}优化",
-      "sectionNavigation": "工作流详情栏目",
+      "sectionNavigation": "技能详情栏目",
       "visibility": {
-        "confirmDescription": "这是危险操作。工作流设为私有后，其他成员基于它建立的自动化会停止运行。",
-        "confirmTitle": "把这个工作流设为私有？",
+        "confirmDescription": "这是危险操作。技能设为私有后，其他成员基于它建立的自动化会停止运行。",
+        "confirmTitle": "把这个技能设为私有？",
         "makePrivate": "设为私有",
         "workflowHidden": "{{title}}将对其他成员隐藏，他们的自动化也会停止。"
       }
     },
     "editor": {
       "aria": "指令编辑器",
-      "footer": "编辑此工作流的指令。",
-      "placeholder": "为此工作流编写指令…",
+      "footer": "编辑此技能的指令。",
+      "placeholder": "为此技能编写指令…",
       "toolbar": {
         "blockquote": "引用",
         "bold": "加粗",
@@ -7132,28 +7132,28 @@
       "clearSearch": "清除搜索",
       "createdBy": "创建者",
       "createInChat": "在对话中创建",
-      "directoryDescription": "可复用的标准流程（SOP），可随时运行、编辑或自动化。其他产品中也叫技能（Skills）。",
+      "directoryDescription": "技能告诉 Okou 怎么做一件事。你可以随时使用，也可以添加自动化，让它定时运行或在特定事件发生时运行。",
       "empty": {
-        "all": "在对话中创建工作流，或把一次好用的运行保存下来。",
+        "all": "在对话中描述任务，或让 Okou 把这次的做法保存为技能。",
         "search": "试试其他关键词，或调整筛选条件。"
       },
-      "filter": "筛选工作流",
+      "filter": "筛选技能",
       "filters": "筛选",
-      "noResults": "没有匹配的工作流",
-      "noWorkflows": "没有工作流",
+      "noResults": "没有匹配的技能",
+      "noWorkflows": "没有技能",
       "open": "打开{{title}}",
       "openRecovery": "打开{{title}}的恢复",
       "ownerLoading": "正在加载作者…",
       "ownerUnavailable": "无法获取作者",
-      "search": "搜索工作流…",
+      "search": "搜索技能…",
       "sort": {
         "alphabetical": "按名称",
         "created": "最近创建",
         "heading": "排序方式",
-        "label": "工作流排序",
+        "label": "技能排序",
         "nextRun": "下次运行"
       },
-      "title": "工作流",
+      "title": "技能",
       "viewAutomations": "查看自动化",
       "visibility": "可见范围",
       "withAutomations": "有自动化",
@@ -7162,7 +7162,7 @@
     },
     "skillImport": {
       "action": "导入技能",
-      "description": "在保存技能的应用中运行这段提示词。每个技能都会在 Okou 中保存为一个私有工作流。",
+      "description": "在保存技能的应用中运行这段提示词。导入的技能默认仅你可见。",
       "emptyAction": "从 Claude Code 或 Codex 导入",
       "providerLabel": "导入来源",
       "source": {
@@ -7170,12 +7170,12 @@
         "codex": "导入自 Codex"
       },
       "title": "导入你的技能",
-      "viewWorkflows": "查看工作流"
+      "viewWorkflows": "查看技能"
     },
     "workspace": {
-      "copyDescription": "在此工作区创建你自己的私有工作流。只会复制你自己的自动化。",
-      "copyExists": "你已有同名私有工作流，可打开它继续编辑。",
-      "descriptionHelp": "告诉 Okou 何时使用这个工作流。",
+      "copyDescription": "在此工作区创建你自己的私有技能。只会复制你自己的自动化。",
+      "copyExists": "你已有同名私有技能，可打开它继续编辑。",
+      "descriptionHelp": "告诉 Okou 何时使用这个技能。",
       "makePrivateCopy": "创建私有副本",
       "openPrivateCopy": "打开私有副本",
       "overridden": "已使用你的私有版本",
@@ -7218,7 +7218,7 @@
     "channelExamples": {
       "email": "把邮件转发给 Okou，请它归纳重点，或帮你起草一封回复。",
       "feishu": "把草稿发给飞书里的 Okou，请它写成一段方便分享的团队更新。",
-      "github": "有人新建拉取请求时，运行工作流，准备一份代码审查清单。",
+      "github": "有人新建拉取请求时，运行技能，准备一份代码审查清单。",
       "lark": "把草稿发给 Lark 里的 Okou，请它写成一段方便分享的团队更新。",
       "phone": "用 iPhone 给 {{assistantName}} 发条短信，说说你的想法，请它写个初稿。",
       "slack": "在 Slack 频道里 @Okou，把草稿发给它，请它提修改意见。",

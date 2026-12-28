@@ -119,11 +119,11 @@
         "artifacts": "Artefakte",
         "connectors": "Integrationen",
         "settings": "Einstellungen",
-        "workflows": "Workflows",
+        "workflows": "Skills",
         "works": "Einsatzorte von {{assistantName}}"
       },
       "rail": {
-        "workflows": "Workflows",
+        "workflows": "Skills",
         "works": "Kanäle"
       },
       "resizeChatList": "Größe der Chatliste ändern",
@@ -989,7 +989,7 @@
         "memberManagement": "Mitgliederrollen & gezielte App-Zugriffe",
         "projectContext": "Projektkontext über Chats hinweg",
         "research": "Personensuche & Recherche",
-        "sharedWorkflows": "Team-Workflows & Webhook-Trigger",
+        "sharedWorkflows": "Team-Skills & Webhook-Trigger",
         "supportPriority": "Priorisierter Support",
         "teamCompliance": "SOC 2 Type II in Bearbeitung · GDPR- und CCPA/CPRA-konform",
         "templates": "Fertige & eigene Vorlagen",
@@ -1394,7 +1394,7 @@
       "disabled": "Deaktiviert",
       "displaysIn": "Wird angezeigt in {{timezone}}",
       "edit": "Automatisierung bearbeiten",
-      "editDescription": "Aktualisieren Sie diese Workflow-Automatisierung.",
+      "editDescription": "Diese Automatisierung bearbeiten.",
       "emptyDescription": "Automatisierungen, die in diesem Chat laufen, werden hier angezeigt.",
       "emptyTitle": "Noch keine Automatisierungen",
       "event": "Ereignis",
@@ -1628,7 +1628,7 @@
         "advanced": {
           "description": "Verbinde deine Tools und Arbeitsschritte.",
           "shortTitle": "Erweitert",
-          "title": "Erweiterte Workflows"
+          "title": "Erweiterte Skills"
         },
         "description": "Richte wiederkehrende Aufgaben einmal ein und lass sie automatisch laufen.",
         "scheduled": {
@@ -1643,10 +1643,10 @@
           "title": "Geplante Aufgaben"
         },
         "suggestions": "Starte mit einem Vorschlag und passe ihn an.",
-        "summary": "Nach Zeitplan oder bei einem Ereignis",
+        "summary": "Aufgaben wiederholen oder automatisieren",
         "triggers": {
           "description": "Starten, sobald etwas passiert.",
-          "eventPrompt": "Hilf mir, {{task}} mit {{source}} einzurichten. Ablauf: {{event}} → {{action}} → {{result}}. Frage nach Quelle, Filtern und Ausgabeziel. Erstelle einen Workflow-Entwurf und bestätige die Einrichtung vor der Aktivierung.",
+          "eventPrompt": "Hilf mir, {{task}} mit {{source}} einzurichten. Ablauf: {{event}} → {{action}} → {{result}}. Frage nach Quelle, Filtern und Ausgabeziel. Erstelle einen Skill-Entwurf und bestätige die Einrichtung vor der Aktivierung.",
           "items": {
             "calendar": {
               "action": "Teilnehmer prüfen",
@@ -1747,7 +1747,7 @@
         "unpin": "Chat lösen"
       },
       "slashPanel": {
-        "hint": "Aktionen und Workflows suchen…",
+        "hint": "Aktionen und Skills suchen…",
         "useTemplate": "Vorlage {{title}} verwenden"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",
@@ -1756,11 +1756,11 @@
       "useForFutureChats": "Dieses Modell für zukünftige Chats verwenden",
       "useSuggestion": "Diesen Vorschlag verwenden",
       "workflows": {
-        "loading": "Workflows werden geladen...",
-        "manage": "Workflows verwalten",
-        "newWorkflow": "Neuer Workflow",
+        "loading": "Skills werden geladen...",
+        "manage": "Skills verwalten",
+        "newWorkflow": "Neuer Skill",
         "showMore": "{{total}} weitere anzeigen",
-        "title": "Workflows"
+        "title": "Skills"
       }
     },
     "computerUse": {
@@ -2091,7 +2091,7 @@
           "checkin": {
             "amount": "+{{amount}} Credits",
             "confirm": "Zurück an die Arbeit",
-            "description": "Credits bezahlen die Arbeit selbst: jeden Durchlauf, jedes Artefakt, jeden Workflow, der nach Zeitplan läuft.",
+            "description": "Credits bezahlen die Arbeit selbst: jeden Durchlauf, jedes Artefakt, jeden Skill, der nach Zeitplan läuft.",
             "pendingDescription": "Dein Check-in wurde gespeichert. Berechtigte Credits werden in der Regel innerhalb von 10 Minuten gutgeschrieben.",
             "title": "Für heute erledigt"
           },
@@ -2107,8 +2107,8 @@
           "invite": {
             "confirm": "Team einladen",
             "description": "Lade dein Team in diesen Workspace ein.",
-            "note": "Dein Team kann geteilte Workflows direkt ausführen, ohne sie erneut einzurichten.",
-            "title": "Workflows im Team teilen"
+            "note": "Dein Team kann geteilte Skills direkt ausführen, ohne sie erneut einzurichten.",
+            "title": "Skills im Team teilen"
           },
           "later": "Später",
           "slack": {
@@ -2118,7 +2118,7 @@
             "title": "Mit {{assistantName}} in Slack zusammenarbeiten"
           },
           "workflow": {
-            "description": "Erstelle aus einer wiederkehrenden Aufgabe einen Workflow, den dein Team ausführen kann.",
+            "description": "Erstelle aus einer wiederkehrenden Aufgabe einen Skill, den dein Team ausführen kann.",
             "title": "Wiederkehrende Aufgaben im Team automatisieren"
           }
         },
@@ -2142,7 +2142,7 @@
         "workflow": {
           "action": "Bauen",
           "description": "Mach aus einer Routineaufgabe eine wiederverwendbare Fähigkeit",
-          "name": "Workflow bauen"
+          "name": "Skill erstellen"
         }
       },
       "taglines": {
@@ -2611,7 +2611,7 @@
         "presentation": "Folien",
         "visualization": "Diagramm",
         "website": "Website",
-        "workflow": "Workflow"
+        "workflow": "Skill"
       },
       "visualization": {
         "allCharts": "Alle Diagramme",
@@ -2735,7 +2735,7 @@
         "visualMethods": "Darstellungsarten"
       },
       "workflows": {
-        "browse": "Workflows entdecken",
+        "browse": "Skills entdecken",
         "items": {
           "competitors": {
             "description": "Beobachte Preise, Funktionen und Werbeaussagen mit Quellenangaben.",
@@ -2831,13 +2831,13 @@
         "technical": "3D & Technik",
         "video": "Video",
         "website": "Webseite",
-        "workflow": "Workflow"
+        "workflow": "Skill"
       },
       "noMatches": "Keine passenden Vorlagen",
       "previewTemplate": "Vorschauvorlage {{title}}",
       "removeTemplate": "Vorlage {{title}} entfernen",
       "removeWebsite": "Website-Vorlage {{title}} entfernen",
-      "removeWorkflow": "Workflow-Vorlage {{title}} entfernen",
+      "removeWorkflow": "Skill-Vorlage {{title}} entfernen",
       "search": "Vorlagen suchen",
       "searchCharts": "Diagramme suchen",
       "socialFormats": {
@@ -3129,8 +3129,8 @@
       "use": "Dieses Beispiel verwenden"
     },
     "workflows": {
-      "named": "Workflow {{title}}",
-      "open": "Workflow öffnen {{title}}"
+      "named": "Skill {{title}}",
+      "open": "Skill öffnen {{title}}"
     },
     "workspace": {
       "back": "Zurück",
@@ -3584,7 +3584,7 @@
         "edit": "Auch Einstellungen bearbeiten",
         "failed": "Speichern fehlgeschlagen. Versuche es erneut.",
         "help": "Nur die Einstellungen werden geteilt. Jedes Mitglied verbindet sein eigenes Konto.",
-        "revoke": "Andere Mitglieder verlieren den Zugriff. Ihre Workflows funktionieren eventuell nicht mehr.",
+        "revoke": "Andere Mitglieder verlieren den Zugriff. Ihre Skills funktionieren eventuell nicht mehr.",
         "saved": "Zugriff aktualisiert",
         "title": "{{connector}} teilen",
         "view": "Einstellungen ansehen und Konto verbinden"
@@ -3687,7 +3687,7 @@
         "accountFallback": "dieses GitHub-Konto",
         "alreadyDescription": "Du bist als {{account}} verbunden. Erwähne Okou in einem GitHub-Issue oder Pull Request, um zu chatten.",
         "alreadyTitle": "Bereits mit GitHub verbunden",
-        "back": "Zurück zu den Workflowsn",
+        "back": "Zurück zu den Skillsn",
         "checkingConnectionDescription": "Bitte warten Sie, während wir Ihre GitHub-Verbindung überprüfen.",
         "checkingConnectionTitle": "Verbindung prüfen...",
         "checkingSession": "Bitte warten Sie, während wir Ihre {{brandName}}-Sitzung überprüfen.",
@@ -4058,7 +4058,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "Die Aktion konnte nicht abgeschlossen werden. Versuche es erneut.",
-      "backToWorkflows": "Zurück zu Workflows",
+      "backToWorkflows": "Zurück zu Skills",
       "disabledAt": "Pausiert am {{time}}",
       "enable": "Aktivieren",
       "loadFailed": "Diese Automatisierung konnte nicht geladen werden",
@@ -4464,7 +4464,7 @@
     },
     "categoryFilter": "Nach Kategorie filtern",
     "chat": "Chatten",
-    "description": "Klicken Sie auf eine beliebige Karte, um eine Unterhaltung zu beginnen. Es könnte sich um eine On-Demand-Aufgabe, einen wiederkehrenden Workflow oder einen Sub-Agenten handeln.",
+    "description": "Klicken Sie auf eine beliebige Karte, um eine Unterhaltung zu beginnen. Es könnte sich um eine On-Demand-Aufgabe, einen wiederkehrenden Skill oder einen Sub-Agenten handeln.",
     "search": {
       "accessibilityLabel": "Anwendungsfälle suchen",
       "empty": "Zu Ihrer Suche passen keine Anwendungsfälle.",
@@ -4954,7 +4954,7 @@
           }
         },
         "hideFullPrompt": "Vollständigen Prompt ausblenden",
-        "importedCopy": "Als Okou-Workflow importiert.",
+        "importedCopy": "Als privater Skill importiert.",
         "importedCount_one": "{{count}} importiert · Warten auf weitere",
         "importedCount_other": "{{count}} importiert · Warten auf weitere",
         "importedLabel": "Importierte Skills",
@@ -5776,7 +5776,7 @@
         "starting": "Export wird gestartet"
       },
       "backToAssistant": "Zurück zu {{assistantName}}",
-      "description": "Lade deine Chats, Erinnerungen, Anweisungen und zugänglichen Workflow-Anweisungen in {{assistantName}} herunter.",
+      "description": "Lade deine Chats, Erinnerungen, Anweisungen und zugänglichen Skill-Anweisungen in {{assistantName}} herunter.",
       "documentTitle": "Daten exportieren",
       "duration": {
         "soon": "bald"
@@ -5789,9 +5789,9 @@
       "scope": {
         "chatMessages": "Ihre Chatnachrichten",
         "chatThreads": "Ihre Chatverläufe",
-        "filesExcluded": "Artefakte, Anhänge und zusätzliche Workflow-Dateien sind nicht enthalten.",
+        "filesExcluded": "Artefakte, Anhänge und zusätzliche Skill-Dateien sind nicht enthalten.",
         "memoryFiles": "Ihre aktuellen Speicherdateien",
-        "workflowInstructions": "Anweisungen der Workflows, auf die Sie zugreifen können"
+        "workflowInstructions": "Anweisungen der Skills, auf die Sie zugreifen können"
       },
       "status": {
         "checkingDescription": "Ihr aktueller Exportstatus wird hier angezeigt.",
@@ -6452,7 +6452,7 @@
     },
     "notFound": {
       "action": "Zurück zur Startseite",
-      "browse": "Workflows durchsuchen",
+      "browse": "Skills durchsuchen",
       "description": "Sie wurde möglicherweise verschoben oder der Link ist veraltet. Alles andere ist dort, wo Sie es verlassen haben.",
       "title": "Diese Seite ist nicht hier."
     }
@@ -6618,9 +6618,9 @@
         "actionRequiredPaused": "Aktion erforderlich — Zustellung pausiert",
         "addAction": "Kalenderautomatisierung hinzufügen",
         "addAria": "Google Calendar-Automatisierung hinzufügen",
-        "addDescriptionCancelled": "Führen Sie diesen Workflow aus, wenn ein Ereignis in Google Calendar abgesagt wird.",
-        "addDescriptionCreated": "Führen Sie diesen Workflow aus, wenn ein neues Ereignis in Google Calendar erstellt wird.",
-        "addDescriptionUpdated": "Führen Sie diesen Workflow aus, wenn ein Ereignis in Google Calendar aktualisiert wird.",
+        "addDescriptionCancelled": "Führen Sie diesen Skill aus, wenn ein Ereignis in Google Calendar abgesagt wird.",
+        "addDescriptionCreated": "Führen Sie diesen Skill aus, wenn ein neues Ereignis in Google Calendar erstellt wird.",
+        "addDescriptionUpdated": "Führen Sie diesen Skill aus, wenn ein Ereignis in Google Calendar aktualisiert wird.",
         "addTitle": "Google Calendar-Automatisierung hinzufügen",
         "calendarId": "Kalender-ID",
         "calendarIdPlaceholder": "primary",
@@ -6646,7 +6646,7 @@
       "chat": {
         "addAction": "Chat-Automatisierung hinzufügen",
         "addAria": "Automatisierung für abgeschlossene Chat-Ausführungen hinzufügen",
-        "addDescription": "Führen Sie diesen Workflow aus, wenn eine Ausführung im überwachten Chat-Thread abgeschlossen ist.",
+        "addDescription": "Führen Sie diesen Skill aus, wenn eine Ausführung im überwachten Chat-Thread abgeschlossen ist.",
         "addTitle": "Chat-Automatisierung hinzufügen",
         "anyOutput": "Beliebige Ausgabe",
         "anyStatus": "Beliebiger Endstatus",
@@ -6670,7 +6670,7 @@
         "addAutomation": "Fügen Sie Automatisierung hinzu",
         "automation": "Automatisierung",
         "cancel": "Abbrechen",
-        "chooseAutomation": "Wählen Sie eine Automatisierung aus, um diesen Workflow zu starten.",
+        "chooseAutomation": "Wählen Sie eine Automatisierung aus, um diesen Skill zu starten.",
         "deleteAutomation": "Automatisierung löschen",
         "disable": "Deaktivieren Sie {{title}}",
         "disabledPaidPlan": "Deaktiviert – kostenpflichtiger Tarif erforderlich",
@@ -6680,7 +6680,7 @@
         "eventAutomation": "Eventautomatisierung",
         "moreActions": "Weitere Aktionen",
         "noAutomations": "Keine Automatisierungen",
-        "noAutomationsDescription": "Fügen Sie eine Automatisierung hinzu, um diesen Workflow immer dann auszuführen, wenn seine Automatisierung ausgelöst wird.",
+        "noAutomationsDescription": "Mit einer Automatisierung läuft dieser Skill nach Zeitplan oder bei einem Ereignis.",
         "runNow": "Jetzt ausführen",
         "schedule": "Zeitplan",
         "scheduleAutomation": "Planen Sie die Automatisierung",
@@ -6698,7 +6698,7 @@
       "forms": {
         "addAction": "Google Forms-Automatisierung hinzufügen",
         "addAria": "Automatisierung für Google Forms-Antworten hinzufügen",
-        "addDescription": "Diesen Workflow ausführen, wenn das ausgewählte Google-Formular eine neue Antwort erhält.",
+        "addDescription": "Diesen Skill ausführen, wenn das ausgewählte Google-Formular eine neue Antwort erhält.",
         "addTitle": "Google Forms-Automatisierung hinzufügen",
         "formUrl": "Formularlink",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6711,10 +6711,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "Automatisierung hinzufügen",
         "addWebhookAria": "{{title}}-Automatisierung hinzufügen",
-        "addWebhookDescription": "Führen Sie diesen Workflow aus, wenn ein passendes GitHub-Webhook-Ereignis eintrifft.",
+        "addWebhookDescription": "Führen Sie diesen Skill aus, wenn ein passendes GitHub-Webhook-Ereignis eintrifft.",
         "addWorkflowAction": "Workflow-Automatisierung hinzufügen",
         "addWorkflowAria": "GitHub-Workflow-Automatisierung hinzufügen",
-        "addWorkflowDescription": "Führen Sie diesen Workflow aus, wenn die Ausführung eines passenden GitHub Actions-Workflows abgeschlossen ist.",
+        "addWorkflowDescription": "Führe diesen Skill aus, wenn ein passender GitHub Actions-Workflow abgeschlossen ist.",
         "addWorkflowTitle": "GitHub-Workflow-Automatisierung hinzufügen",
         "aJob": "ein GitHub-Workflow-Job",
         "any": "Beliebig",
@@ -6851,11 +6851,11 @@
         "addCondition": "Bedingung hinzufügen",
         "addLabelAction": "Label-Automatisierung hinzufügen",
         "addLabelAria": "Gmail-Label-Automatisierung hinzufügen",
-        "addLabelDescription": "Führen Sie diesen Workflow aus, wenn ein benanntes Gmail-Label angewendet wird.",
+        "addLabelDescription": "Führen Sie diesen Skill aus, wenn ein benanntes Gmail-Label angewendet wird.",
         "addLabelTitle": "Gmail-Label-Automatisierung hinzufügen",
         "addMessageAction": "Gmail-Automatisierung hinzufügen",
         "addMessageAria": "Gmail-Automatisierung hinzufügen",
-        "addMessageDescription": "Führen Sie diesen Workflow aus, wenn eine passende Nachricht eintrifft.",
+        "addMessageDescription": "Führen Sie diesen Skill aus, wenn eine passende Nachricht eintrifft.",
         "addMessageTitle": "Gmail-Automatisierung hinzufügen",
         "allInboundMessages": "alle eingehenden Nachrichten",
         "anyMessageRule": "Wenn eine Gmail-Nachricht eintrifft",
@@ -6883,7 +6883,7 @@
         "labelSummary": "Label {{label}}",
         "mailbox": "Welches Postfach soll ich im Blick behalten?",
         "messageMatchesRule": "Wenn die Gmail-Nachricht mit {{summary}} übereinstimmt",
-        "newMessageDescription": "Führen Sie diesen Workflow über die passende E-Mail aus.",
+        "newMessageDescription": "Führen Sie diesen Skill über die passende E-Mail aus.",
         "newMessageTitle": "Neue Gmail-Nachricht",
         "operator": {
           "contains": "Enthält",
@@ -6909,7 +6909,7 @@
       "meet": {
         "addAction": "Fügen Sie Meet-Automatisierung hinzu",
         "addAria": "Fügen Sie die Transkriptautomatisierung von Google Meet hinzu",
-        "addDescription": "Führen Sie diesen Workflow aus, wenn Google Meet die Erstellung eines Transkripts für ein Meeting abgeschlossen hat, das vom verbundenen Google Meet-Konto organisiert wurde.",
+        "addDescription": "Führen Sie diesen Skill aus, wenn Google Meet die Erstellung eines Transkripts für ein Meeting abgeschlossen hat, das vom verbundenen Google Meet-Konto organisiert wurde.",
         "addTitle": "Fügen Sie die Google Meet-Automatisierung hinzu",
         "rule": "Wenn Google Meet die Generierung eines Transkripts abgeschlossen hat",
         "summary": "Von Ihnen organisierte Meetings",
@@ -6921,7 +6921,7 @@
         "addAction": "Notion-Automatisierung hinzufügen",
         "childPageAddAria": "Fügen Sie die Automatisierung untergeordneter Notion-Seiten hinzu",
         "childPageDescription": "Wird ausgeführt, wenn eine direkte untergeordnete Seite erstellt wird.",
-        "childPageDialogDescription": "Führen Sie diesen Workflow aus, wenn eine direkte untergeordnete Seite unter einer Notion-Seite erstellt wird.",
+        "childPageDialogDescription": "Führen Sie diesen Skill aus, wenn eine direkte untergeordnete Seite unter einer Notion-Seite erstellt wird.",
         "childPageRule": "Wenn die untergeordnete Notion-Seite unter {{title}} erstellt wird",
         "childPageRuleGeneric": "Wenn eine untergeordnete Notion-Seite erstellt wird",
         "childPageTitle": "Neue untergeordnete Notion-Seite",
@@ -6930,12 +6930,12 @@
         "configuredParentPage": "Konfigurierte übergeordnete Seite",
         "contentUpdatedAddAria": "Fügen Sie eine aktualisierte Automatisierung für den Inhalt der Notion-Seite hinzu",
         "contentUpdatedDescription": "Wird ausgeführt, wenn sich der Inhalt einer Seite oder eines Datenbankelements ändert.",
-        "contentUpdatedDialogDescription": "Führen Sie diesen Workflow aus, wenn eine Aktualisierung des Inhalts einer Notion-Seite abgeschlossen ist.",
+        "contentUpdatedDialogDescription": "Führen Sie diesen Skill aus, wenn eine Aktualisierung des Inhalts einer Notion-Seite abgeschlossen ist.",
         "contentUpdatedTitle": "Inhalt der Notion-Seite aktualisiert",
         "database": "Datenbank",
         "databaseItemAddAria": "Fügen Sie die Automatisierung von Notion-Datenbankelementen hinzu",
         "databaseItemDescription": "Wird ausgeführt, wenn eine Seite zu einer Notion-Datenbank hinzugefügt wird.",
-        "databaseItemDialogDescription": "Führen Sie diesen Workflow aus, wenn eine Seite zu einer Notion-Datenbank hinzugefügt wird.",
+        "databaseItemDialogDescription": "Führen Sie diesen Skill aus, wenn eine Seite zu einer Notion-Datenbank hinzugefügt wird.",
         "databaseItemRule": "Wenn die Notion-Datenbank {{title}} ein neues Element erhält",
         "databaseItemRuleGeneric": "Wenn eine Notion-Datenbank ein neues Element erhält",
         "databaseItemTitle": "Neues Notion-Datenbankelement",
@@ -6969,15 +6969,15 @@
       "schedule": {
         "addIntervalAction": "Intervall hinzufügen",
         "addIntervalAria": "Fügen Sie eine Intervallautomatisierung hinzu",
-        "addIntervalDescription": "Wählen Sie aus, wie oft dieser Workflow ausgeführt werden soll.",
+        "addIntervalDescription": "Wählen Sie aus, wie oft dieser Skill ausgeführt werden soll.",
         "addIntervalTitle": "Fügen Sie eine Intervallautomatisierung hinzu",
         "addOnceAction": "Einmalige Ausführung hinzufügen",
         "addOnceAria": "Fügen Sie eine einmalige Automatisierung hinzu",
-        "addOnceDescription": "Wählen Sie das Datum und die Uhrzeit für die einmalige Ausführung dieses Workflows aus.",
+        "addOnceDescription": "Wählen Sie das Datum und die Uhrzeit für die einmalige Ausführung dieses Skills aus.",
         "addOnceTitle": "Fügen Sie eine einmalige Automatisierung hinzu",
         "addScheduleAction": "Zeitplan hinzufügen",
         "addScheduleAria": "Fügen Sie eine Zeitplanautomatisierung hinzu",
-        "addScheduleDescription": "Wählen Sie aus, wann dieser Workflow ausgeführt werden soll.",
+        "addScheduleDescription": "Wählen Sie aus, wann dieser Skill ausgeführt werden soll.",
         "addScheduleTitle": "Fügen Sie eine Zeitplanautomatisierung hinzu",
         "cronExpression": "Cron-Ausdruck",
         "customCron": "Benutzerdefinierter Cron",
@@ -6995,11 +6995,11 @@
         "everyWeekday": "Jeden Wochentag",
         "everyWeekdayAt": "Jeden Wochentag um {{time}}",
         "everyWeekOn": "Jede Woche am {{days}} um {{time}}",
-        "frequencyIntervalDescription": "Führen Sie diesen Workflow in einem festen Intervall aus.",
+        "frequencyIntervalDescription": "Führen Sie diesen Skill in einem festen Intervall aus.",
         "frequencyIntervalTitle": "Intervall",
-        "frequencyOnceDescription": "Führen Sie diesen Workflow einmal zu einem bestimmten Datum und zu einer bestimmten Uhrzeit aus.",
+        "frequencyOnceDescription": "Führen Sie diesen Skill einmal zu einem bestimmten Datum und zu einer bestimmten Uhrzeit aus.",
         "frequencyOnceTitle": "Einmalige Ausführung",
-        "frequencyScheduleDescription": "Führen Sie diesen Workflow anhand einer Zeitregel aus.",
+        "frequencyScheduleDescription": "Führen Sie diesen Skill anhand einer Zeitregel aus.",
         "frequencyScheduleTitle": "Geplante Zeit",
         "hour": "Stunde",
         "last": "Zuletzt",
@@ -7039,11 +7039,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "Erstellen Sie einen signierten Endpunkt für diesen Workflow.",
+        "addDescription": "Erstellen Sie einen signierten Endpunkt für diesen Skill.",
         "addTitle": "Webhook-Automatisierung hinzufügen",
         "copy": "Kopieren",
         "create": "Webhook erstellen",
-        "createDescription": "Führen Sie diesen Workflow von einem signierten POST aus.",
+        "createDescription": "Führen Sie diesen Skill von einem signierten POST aus.",
         "createTitle": "Webhook",
         "hidden": "Webhook-URL ausgeblendet",
         "paidBadge": "Team",
@@ -7056,8 +7056,8 @@
         "signedCurl": "Signierter curl-Befehl",
         "upgrade": {
           "adminHint": "Bitten Sie einen Arbeitsbereichsadministrator um ein Upgrade.",
-          "benefitDescription": "Erstellen Sie signierte Endpunkte, die Workflows von externen Systemen starten.",
-          "benefitTitle": "Sichere Automatisierung des Inbound-Workflows",
+          "benefitDescription": "Erstellen Sie signierte Endpunkte, die Skills von externen Systemen starten.",
+          "benefitTitle": "Sichere Automatisierung des Inbound-Skills",
           "description": "Webhook-Automatisierungen erfordern einen Team-Arbeitsbereich.",
           "title": "Upgrade für Webhook-Automatisierungen",
           "upgradeAction": "Upgrade auf Team"
@@ -7069,58 +7069,58 @@
       "cancel": "Abbrechen",
       "close": "Schließen",
       "delete": "Löschen",
-      "deleteWorkflow": "Workflow löschen",
+      "deleteWorkflow": "Skill löschen",
       "instructions": "Anweisungen",
       "manual": "Manuell",
       "private": "Privat",
       "settings": "Einstellungen",
-      "workflow": "Workflow",
-      "workflows": "Workflows"
+      "workflow": "Skill",
+      "workflows": "Skills"
     },
     "detail": {
       "access": {
         "editorHelp": "Mitglieder können Inhalte und Dateien bearbeiten",
-        "help": "Wähle, wer diesen Workflow verwenden und bearbeiten darf.",
+        "help": "Wähle, wer diesen Skill verwenden und bearbeiten darf.",
         "label": "Zugriff",
         "onlyMeHelp": "Nur du hast Zugriff",
-        "ownerHelp": "Nur du kannst den Zugriff ändern oder diesen Workflow löschen.",
-        "sharedHelp": "Nur der Eigentümer kann den Zugriff ändern oder diesen Workflow löschen.",
+        "ownerHelp": "Nur du kannst den Zugriff ändern oder diesen Skill löschen.",
+        "sharedHelp": "Nur der Eigentümer kann den Zugriff ändern oder diesen Skill löschen.",
         "viewerHelp": "Mitglieder können verwenden und kopieren"
       },
       "delete": {
         "confirm": "{{title}} und alle gebundenen Automatisierungen werden gelöscht.",
-        "dangerDescription": "Löschen Sie diesen Workflow und seine Automatisierungen. Diese Aktion kann nicht rückgängig gemacht werden.",
+        "dangerDescription": "Löschen Sie diesen Skill und seine Automatisierungen. Diese Aktion kann nicht rückgängig gemacht werden.",
         "dangerTitle": "Gefahrenzone",
-        "description": "Dies ist eine gefährliche Operation. Durch das Löschen dieses Workflows werden auch alle daran gebundenen Automatisierungen gelöscht, einschließlich der von anderen Benutzern erstellten Automatisierungen.",
-        "title": "Workflow löschen"
+        "description": "Dies ist eine gefährliche Operation. Durch das Löschen dieses Skills werden auch alle daran gebundenen Automatisierungen gelöscht, einschließlich der von anderen Benutzern erstellten Automatisierungen.",
+        "title": "Skill löschen"
       },
       "files": {
-        "aria": "Workflow-Dateien",
+        "aria": "Skill-Dateien",
         "deleteAria": "{{path}} löschen",
         "deleteSelected": "Ausgewählte Datei löschen",
-        "fileContent": "Inhalt der Workflow-Datei",
+        "fileContent": "Inhalt der Skill-Datei",
         "filePlaceholder": "Bearbeiten Sie diese Markdown-Datei...",
-        "instruction": "Workflowanweisung",
-        "instructionPlaceholder": "Workflow-Anweisungen schreiben...",
+        "instruction": "Skillanweisung",
+        "instructionPlaceholder": "Skill-Anweisungen schreiben...",
         "instructions": "Anweisungen",
         "noContent": "Für diese Datei ist kein Inhalt verfügbar.",
         "sizeBytes": "{{size}} B",
         "upload": "Laden Sie Textdateien hoch",
-        "uploadAria": "Laden Sie Workflow-Dateien hoch"
+        "uploadAria": "Laden Sie Skill-Dateien hoch"
       },
       "metadata": {
-        "aria": "Workflow-Metadaten",
+        "aria": "Skill-Metadaten",
         "description": "Beschreibung",
         "name": "Name",
-        "nameHelp": "Wird in Workflow-Listen und bei der Auswahl eines Workflows angezeigt.",
-        "namePlaceholder": "Workflowname",
-        "saved": "Workflow gespeichert",
+        "nameHelp": "Wird in Skill-Listen und bei der Auswahl eines Skills angezeigt.",
+        "namePlaceholder": "Skillname",
+        "saved": "Skill gespeichert",
         "slug": "Slug",
-        "slugHelp": "Nur Kleinbuchstaben, Zahlen und -. Verwenden Sie {{command}} im Chat, um diesen Workflow zu verwenden.",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "Nur Kleinbuchstaben, Zahlen und -. Verwenden Sie {{command}} im Chat, um diesen Skill zu verwenden.",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche"
       },
-      "notFound": "Workflow nicht gefunden.",
+      "notFound": "Skill nicht gefunden.",
       "overview": {
         "flow": "Ablauf",
         "showFewerSteps": "Weniger anzeigen",
@@ -7129,18 +7129,18 @@
         "triggers": "Trigger"
       },
       "refineWith": "Verfeinern mit {{assistantName}}",
-      "sectionNavigation": "Bereich der Workflow-Details",
+      "sectionNavigation": "Bereich der Skill-Details",
       "visibility": {
-        "confirmDescription": "Dies ist eine gefährliche Operation. Während dieser Workflow privat ist, werden darauf basierende Automatisierungen anderer Mitglieder nicht mehr ausgeführt.",
-        "confirmTitle": "Diesen Workflow privat machen?",
+        "confirmDescription": "Dies ist eine gefährliche Operation. Während dieser Skill privat ist, werden darauf basierende Automatisierungen anderer Mitglieder nicht mehr ausgeführt.",
+        "confirmTitle": "Diesen Skill privat machen?",
         "makePrivate": "Privat machen",
         "workflowHidden": "{{title}} wird für andere Mitglieder ausgeblendet und ihre Automatisierungen werden gestoppt."
       }
     },
     "editor": {
       "aria": "Anleitungseditor",
-      "footer": "Bearbeite die Anweisungen für diesen Workflow.",
-      "placeholder": "Anweisungen für diesen Workflow eingeben …",
+      "footer": "Bearbeite die Anweisungen für diesen Skill.",
+      "placeholder": "Anweisungen für diesen Skill eingeben …",
       "toolbar": {
         "blockquote": "Blockzitat",
         "bold": "Deutlich",
@@ -7162,28 +7162,28 @@
       "clearSearch": "Suche löschen",
       "createdBy": "Erstellt von",
       "createInChat": "Im Chat erstellen",
-      "directoryDescription": "Wiederverwendbare SOPs zum Ausführen und Automatisieren. Anderswo heißen sie Skills.",
+      "directoryDescription": "Ein Skill zeigt Okou, wie eine Aufgabe erledigt wird. Starte ihn bei Bedarf oder lege per Automatisierung fest, wann er läuft.",
       "empty": {
-        "all": "Erstellen Sie einen Workflow aus dem Chat oder speichern Sie einen aus einer nützlichen Ausführung.",
+        "all": "Beschreibe eine Aufgabe im Chat oder bitte Okou, die Schritte als Skill zu speichern.",
         "search": "Versuche einen anderen Suchbegriff oder ändere den Filter."
       },
-      "filter": "Workflows filtern",
+      "filter": "Skills filtern",
       "filters": "Filter",
-      "noResults": "Keine passenden Workflows",
-      "noWorkflows": "Keine Workflows",
+      "noResults": "Keine passenden Skills",
+      "noWorkflows": "Keine Skills",
       "open": "Öffnen Sie {{title}}",
       "openRecovery": "Wiederherstellung für {{title}} öffnen",
       "ownerLoading": "Autor wird geladen…",
       "ownerUnavailable": "Autor nicht verfügbar",
-      "search": "Workflows suchen…",
+      "search": "Skills suchen…",
       "sort": {
         "alphabetical": "Alphabetisch",
         "created": "Zuletzt erstellt",
         "heading": "Sortieren nach",
-        "label": "Workflows sortieren",
+        "label": "Skills sortieren",
         "nextRun": "Nächste Ausführung"
       },
-      "title": "Workflows",
+      "title": "Skills",
       "viewAutomations": "Automatisierungen anzeigen",
       "visibility": "Sichtbarkeit",
       "withAutomations": "Mit Automatisierungen",
@@ -7192,7 +7192,7 @@
     },
     "skillImport": {
       "action": "Skills importieren",
-      "description": "Führe diesen Prompt in der App aus, in der du deine Skills gespeichert hast. Aus jedem Skill wird ein privater Workflow.",
+      "description": "Führe diesen Prompt dort aus, wo deine Skills gespeichert sind. Importierte Skills sind zunächst privat.",
       "emptyAction": "Aus Claude Code oder Codex importieren",
       "providerLabel": "Importieren aus",
       "source": {
@@ -7200,12 +7200,12 @@
         "codex": "Aus Codex importiert"
       },
       "title": "Deine Skills importieren",
-      "viewWorkflows": "Workflows ansehen"
+      "viewWorkflows": "Skills ansehen"
     },
     "workspace": {
-      "copyDescription": "Erstelle deinen eigenen privaten Workflow in diesem Workspace. Nur deine Automatisierungen werden kopiert.",
-      "copyExists": "Du hast bereits einen privaten Workflow mit diesem Namen. Öffne ihn, um weiterzuarbeiten.",
-      "descriptionHelp": "Sag Okou, wann dieser Workflow verwendet werden soll.",
+      "copyDescription": "Erstelle deinen eigenen privaten Skill in diesem Workspace. Nur deine Automatisierungen werden kopiert.",
+      "copyExists": "Du hast bereits einen privaten Skill mit diesem Namen. Öffne ihn, um weiterzuarbeiten.",
+      "descriptionHelp": "Sag Okou, wann dieser Skill verwendet werden soll.",
       "makePrivateCopy": "Private Kopie erstellen",
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
@@ -7248,7 +7248,7 @@
     "channelExamples": {
       "email": "Leiten Sie eine E-Mail an Okou weiter und bitten Sie um eine Zusammenfassung oder einen Antwortentwurf.",
       "feishu": "Schicken Sie Okou in Feishu einen Entwurf und bitten Sie um eine Kurzfassung für Ihr Team.",
-      "github": "Starten Sie beim Öffnen eines Pull Requests einen Workflow für eine Review-Checkliste.",
+      "github": "Starten Sie beim Öffnen eines Pull Requests einen Skill für eine Review-Checkliste.",
       "lark": "Schicken Sie Okou in Lark einen Entwurf und bitten Sie um eine Kurzfassung für Ihr Team.",
       "phone": "Senden Sie {{assistantName}} eine Idee von Ihrem iPhone und bitten Sie um einen ersten Entwurf.",
       "slack": "Erwähnen Sie Okou in einem Slack-Kanal und bitten Sie um Feedback zu einem Entwurf.",

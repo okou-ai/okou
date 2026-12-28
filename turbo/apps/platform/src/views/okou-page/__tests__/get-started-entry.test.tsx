@@ -168,7 +168,7 @@ test("get-started-entry-002 browser history returns to chat with the invitation 
     return true;
   });
   await home();
-  click(await findFastControl("link", "Workflows"));
+  click(await findFastControl("link", "Skills"));
   await waitFor(() => {
     expect(location.pathname).toBe("/workflows");
   });

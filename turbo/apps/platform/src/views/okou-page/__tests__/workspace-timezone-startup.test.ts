@@ -49,11 +49,11 @@ function preferences(timezone: string | null) {
   return { current, calls };
 }
 
-test("user-timezone-initialization-001 A first visit to Workflows saves the member's Shanghai timezone and English locale", async () => {
+test("user-timezone-initialization-001 A first visit to Skills saves the member's Shanghai timezone and English locale", async () => {
   const saved = preferences(null);
   await setupPage({ context, path: "/workflows" });
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   expect(saved.current).toMatchObject({
     timezone: "Asia/Shanghai",
@@ -72,7 +72,7 @@ test("user-timezone-initialization-003 Account preferences show the saved Pacifi
   expect(saved.calls).toStrictEqual(["read"]);
 });
 
-test("A failed preference read stops the member’s first visit to Workflows", async () => {
+test("A failed preference read stops the member’s first visit to Skills", async () => {
   context.mocks.api(userPreferencesContract.get, ({ respond }) => {
     return respond(500, {
       error: {
@@ -105,7 +105,7 @@ test("A prefetched preferences conflict initializes the workspace without anothe
   try {
     await setupPage({ context, path: "/workflows" });
     await expect(
-      screen.findByRole("heading", { name: "Workflows" }),
+      screen.findByRole("heading", { name: "Skills" }),
     ).resolves.toBeVisible();
     expect(saved.calls).toStrictEqual(["initialize"]);
     expect(saved.current.timezone).toBe("Asia/Shanghai");

@@ -133,7 +133,7 @@ test.each([
     ],
   },
   {
-    name: "Workflow",
+    name: "Skill",
     card: "workflow",
     choices: [
       ["Scheduled", "scheduled"],
@@ -200,7 +200,7 @@ test("a quick click in an empty conversation carries its own impression without 
   const threadId = crypto.randomUUID();
   mockChatLifecycle(context, { threadId, chatEvents: [] });
   await setupPage({ context, path: "/chats/" + threadId, host: "app.okou.ai" });
-  await openCard("Workflow", "Scheduled");
+  await openCard("Skill", "Scheduled");
   expect(events("shown")).toStrictEqual([
     {
       surface: "empty_thread",

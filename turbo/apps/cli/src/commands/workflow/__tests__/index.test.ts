@@ -188,6 +188,7 @@ test("renders workspace examples and nested help", async () => {
   });
   workflowCommand.outputHelp();
   const rootHelp = help.join("\n");
+  expect(rootHelp).toContain("Manage workspace skills");
   expect(rootHelp).toContain("publish");
   expect(rootHelp).toContain("access");
   expect(rootHelp).toContain("[private|viewer|editor]");
@@ -217,6 +218,9 @@ test("renders workspace examples and nested help", async () => {
 
 test("shows a valid recap example for workflow saves", async () => {
   await workflowCommand.parseAsync(["guide"], { from: "user" });
+  expect(text()).toContain(
+    "A skill defines what to do. An automation defines when to run it.",
+  );
   expect(text()).toContain("--recap-file");
   const example = text().match(/\{.*\}/u)?.[0];
   expect(workflowRecapSchema.safeParse(JSON.parse(example!)).success).toBe(

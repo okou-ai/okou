@@ -346,7 +346,7 @@ test.each([
   "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
   async ({ x, width }) => {
     const { panel, list, user } = await workspace(1000, true);
-    const workflows = await findFastControl("link", "Workflows");
+    const workflows = await findFastControl("link", "Skills");
     capture(panel);
     pointer(panel, "pointerdown", 450);
     pointer(panel, "pointermove", x);
@@ -356,7 +356,7 @@ test.each([
     expect(panel.hasPointerCapture(pointerId)).toBeTruthy();
 
     click(workflows);
-    await screen.findByRole("heading", { name: "Workflows" });
+    await screen.findByRole("heading", { name: "Skills" });
     expect(overlay()).toBeNull();
     expect(panel.hasPointerCapture(pointerId)).toBeFalsy();
     const retained = await screen.findByRole("separator", {
@@ -380,7 +380,7 @@ test.each([
 
 test("A remounted chat list ignores releases from the previous page during its next drag", async () => {
   const { list } = await workspace(1440);
-  const workflows = await findFastControl("link", "Workflows");
+  const workflows = await findFastControl("link", "Skills");
   capture(list);
   pointer(list, "pointerdown", 300);
   pointer(list, "pointermove", 357);
@@ -388,7 +388,7 @@ test("A remounted chat list ignores releases from the previous page during its n
     expect(list).toHaveAttribute("aria-valuenow", "357");
   });
   click(workflows);
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   expect(list.hasPointerCapture(pointerId)).toBeFalsy();
   expect(listOverlay()).toBeNull();
 

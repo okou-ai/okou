@@ -352,7 +352,7 @@ function expectWorkflowsPage(): void {
   expect(location.pathname).toBe("/workflows");
   expect(location.search).toBe("");
   expect(
-    screen.getByRole("heading", { name: "Workflows", level: 1 }),
+    screen.getByRole("heading", { name: "Skills", level: 1 }),
   ).toBeInTheDocument();
 }
 
@@ -369,7 +369,7 @@ test("A temporary authentication refresh keeps the active workspace", async () =
     },
   });
   await expect(
-    screen.findByRole("heading", { name: "Workflows", level: 1 }),
+    screen.findByRole("heading", { name: "Skills", level: 1 }),
   ).resolves.toBeInTheDocument();
   click(await findFastControl("button", "Switch workspace"));
   await expect(screen.findByRole("menu")).resolves.toHaveTextContent("Org A");

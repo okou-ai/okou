@@ -380,7 +380,7 @@ test("skill-import-dialog-005 Modified and auxiliary workflow-link activations p
   const { trigger, upload } = await openSkillImportPage();
   const dialog = await openImportDialog(trigger);
   const d = within(dialog);
-  const link = await findFastControl("link", "View workflows", dialog);
+  const link = await findFastControl("link", "View skills", dialog);
   expect(link).toHaveAttribute("href", "/workflows");
   await readyFeed();
   for (const gesture of [
@@ -411,11 +411,11 @@ test.each([
   ["skill-import-dialog-006", "click"],
   ["skill-import-dialog-007", "keyboard"],
 ] as const)(
-  "%s View workflows closes the import dialog and clears the source query via %s",
+  "%s View skills closes the import dialog and clears the source query via %s",
   async (_id, method) => {
     const { trigger } = await openSkillImportPage();
     const dialog = await openImportDialog(trigger);
-    const link = await findFastControl("link", "View workflows", dialog);
+    const link = await findFastControl("link", "View skills", dialog);
     if (method === "keyboard") {
       link.focus();
       await userEvent.setup({ delay: null }).keyboard("{Enter}");
@@ -450,8 +450,8 @@ test("skill-import-dialog-014 Escape returns focus to Import skills and releases
 });
 
 test.each([
-  ["workflow-instructions-003", "Workflow instruction", ""],
-  ["workflow-instructions-004", "Workflow file content", "?file=notes.md"],
+  ["workflow-instructions-003", "Skill instruction", ""],
+  ["workflow-instructions-004", "Skill file content", "?file=notes.md"],
 ])(
   "%s preserves the editable draft after a conflict and saves it on retry",
   async (_id, label, query) => {
@@ -510,7 +510,7 @@ test("workflow-instructions-006 a discarded notes edit cannot be restored by und
     context,
     path: "/workflows/" + work.id + "/instructions?file=notes.md",
   });
-  const label = "Workflow file content";
+  const label = "Skill file content";
   await fill(await screen.findByLabelText(label), "Unpublished notes");
   click(await findAction("button", "Discard"));
   await screen.findByText("Keep notes");
@@ -543,7 +543,7 @@ test("opens a retired snapshot file from its original URL with read-only content
     return [archived];
   });
   await setupPage({ context, path: `/workflows/${archived.id}?file=plan.txt` });
-  const file = await screen.findByLabelText("Workflow file content");
+  const file = await screen.findByLabelText("Skill file content");
   expect(file).toHaveValue("Original plan");
   expect(file).toBeDisabled();
   expect(screen.queryByText("Save")).toBeNull();
@@ -557,10 +557,10 @@ test("returning to Instructions without a file shows the main text and keeps the
   const path = `/workflows/${work.id}/instructions`;
   await setupPage({ context, path: path + "?pnl_type=queue" });
   const user = userEvent.setup({ delay: null });
-  await user.click(await screen.findByLabelText("Workflow files"));
+  await user.click(await screen.findByLabelText("Skill files"));
   await user.click(await screen.findByText("notes.md"));
   await fill(
-    await screen.findByLabelText("Workflow file content"),
+    await screen.findByLabelText("Skill file content"),
     "Unpublished notes",
   );
   await screen.findByText("You have unsaved changes");
@@ -571,13 +571,13 @@ test("returning to Instructions without a file shows the main text and keeps the
   click(await findAction("tab", "Instructions"));
   expect(location.pathname + location.search).toBe(path + "?pnl_type=queue");
   await expect(
-    screen.findByLabelText("Workflow instruction"),
+    screen.findByLabelText("Skill instruction"),
   ).resolves.toHaveTextContent("Review the pipeline");
 
-  await user.click(screen.getByLabelText("Workflow files"));
+  await user.click(screen.getByLabelText("Skill files"));
   await user.click(await screen.findByText("notes.md"));
   await expect(
-    screen.findByLabelText("Workflow file content"),
+    screen.findByLabelText("Skill file content"),
   ).resolves.toHaveTextContent("Unpublished notes");
 });
 
@@ -591,7 +591,7 @@ test("workflow directory combines visibility and automation filters and restores
     "Bravo ops",
     "Alpha sales",
   ]);
-  const filter = await findAction("button", "Filter workflows");
+  const filter = await findAction("button", "Filter skills");
   click(filter);
   click(menuChoice("menuitemradio", "Private"));
   click(menuChoice("menuitemradio", "With automations"));
@@ -607,7 +607,7 @@ test("workflow directory combines visibility and automation filters and restores
   click(menuChoice("menuitemradio", "Workspace shared"));
   click(menuChoice("menuitemradio", "Without automations"));
   await user.keyboard("{Escape}");
-  await screen.findByText("No matching workflows");
+  await screen.findByText("No matching skills");
   click(await findAction("button", "Clear filters"));
   await expectTitles([
     "Charlie launch",
@@ -625,18 +625,18 @@ test("workflow search restores URL state and preserves both filters and sorting"
     path: "/workflows?filter=private&automation=without&sort=alphabetical&q=APPROVALS",
   });
   await expectTitles(["Charlie launch"]);
-  const input = screen.getByRole("searchbox", { name: "Search workflows…" });
+  const input = screen.getByRole("searchbox", { name: "Search skills…" });
   expect(input).toHaveValue("APPROVALS");
   await fill(input, " /charlie-launch ");
   await expectTitles(["Charlie launch"]);
   await fill(input, "outreach");
-  await screen.findByText("No matching workflows");
+  await screen.findByText("No matching skills");
   const user = userEvent.setup();
   await user.click(
     await findAction(
       "button",
       "Clear search",
-      screen.getByRole("group", { name: "Workflows" }),
+      screen.getByRole("group", { name: "Skills" }),
     ),
   );
   await expectTitles(["Charlie launch"]);
@@ -645,7 +645,7 @@ test("workflow search restores URL state and preserves both filters and sorting"
   expect(new URLSearchParams(location.search).get("automation")).toBe(
     "without",
   );
-  click(await findAction("button", "Filter workflows"));
+  click(await findAction("button", "Filter skills"));
   click(menuChoice("menuitem", "Clear filters"));
   await expectTitles([
     "Alpha sales",
@@ -654,7 +654,7 @@ test("workflow search restores URL state and preserves both filters and sorting"
     "Delta research",
   ]);
   expect(location.search).toBe("?sort=alphabetical");
-  click(await findAction("button", "Sort workflows"));
+  click(await findAction("button", "Sort skills"));
   click(menuChoice("menuitemradio", "Newest created"));
   await expectTitles([
     "Charlie launch",
@@ -672,7 +672,7 @@ test("next run orders by the earliest enabled schedule and leaves unscheduled wo
     path: "/workflows?sort=next-run&filter=automated",
   });
   await expectTitles(["Delta research", "Alpha sales", "Bravo ops"]);
-  click(await findAction("button", "Filter workflows"));
+  click(await findAction("button", "Filter skills"));
   expect(menuChoice("menuitemradio", "With automations")).toHaveAttribute(
     "aria-checked",
     "true",
@@ -815,13 +815,14 @@ test("a shared editor can save the original instructions while sharing and delet
     context,
     path: `/workflows/${work.id}/instructions`,
   });
-  await screen.findByLabelText("Workflow instruction");
+  await screen.findByLabelText("Skill instruction");
   await waitFor(() => {
-    return expect(
-      screen.getByLabelText("Workflow instruction"),
-    ).toHaveAttribute("contenteditable", "true");
+    return expect(screen.getByLabelText("Skill instruction")).toHaveAttribute(
+      "contenteditable",
+      "true",
+    );
   });
-  await fill(screen.getByLabelText("Workflow instruction"), "Shared revision");
+  await fill(screen.getByLabelText("Skill instruction"), "Shared revision");
   click(await findAction("button", "Save"));
   await waitFor(() => {
     return expect(screen.queryByText("You have unsaved changes")).toBeNull();
@@ -836,7 +837,7 @@ test("a shared editor can save the original instructions while sharing and delet
   expect(role).toBeDisabled();
   expect(
     queryAllByRoleFast("button").find((button) => {
-      return button.textContent?.trim() === "Delete workflow";
+      return button.textContent?.trim() === "Delete skill";
     }),
   ).toBeUndefined();
 });

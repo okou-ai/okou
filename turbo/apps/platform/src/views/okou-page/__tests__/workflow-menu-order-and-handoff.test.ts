@@ -16,8 +16,8 @@ function labels(panel: HTMLElement) {
     return b.textContent?.trim() ?? "";
   });
 }
-const names = ["Find people", "Research", "Create", "Workflow"] as const;
-test("chat-composer-slash-panel-013 Workflows lead the desktop list above the composer while upward navigation reaches Find people then Research", async () => {
+const names = ["Find people", "Research", "Create", "Skill"] as const;
+test("chat-composer-slash-panel-013 Skills lead the desktop list above the composer while upward navigation reaches Find people then Research", async () => {
   const { panel, editor } = await slashMenu(context);
   const rows = labels(panel);
   expect(
@@ -69,7 +69,7 @@ test("chat-composer-slash-panel-020 The desktop workflow expander waits for acti
     }),
   ).toBeTruthy();
   expect(within(results).queryByText("Show 8 more")).toBeNull();
-  expect(within(results).queryByText("New workflow")).toBeNull();
+  expect(within(results).queryByText("New skill")).toBeNull();
 });
 test("chat-composer-slash-panel-024 Website stays selected as the pointer moves onto the cover inserted into the focused draft", async () => {
   const path = "/chats/b0000000-0000-4000-a000-000000000900";
@@ -113,7 +113,7 @@ test("chat-composer-slash-panel-011 Mobile keyboard selection follows the visibl
   expect(active(panel)).toHaveTextContent("/axiom-traces");
   move(editor, "ArrowUp");
   expect(active(panel)).toHaveTextContent("/axiom-status");
-  for (const label of ["/axiom-red", "Workflow", "Create"]) {
+  for (const label of ["/axiom-red", "Skill", "Create"]) {
     move(editor, "ArrowUp");
     expect(active(panel)).toHaveTextContent(label);
   }

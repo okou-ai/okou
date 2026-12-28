@@ -388,8 +388,8 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);
 
@@ -504,8 +504,8 @@ test("A confirmed send survives leaving the chat but stops when the app closes",
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(location.pathname).toBe("/workflows");
   expect(send.aborted).toBeFalsy();
   app.dispose();

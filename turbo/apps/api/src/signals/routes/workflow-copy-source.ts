@@ -41,7 +41,7 @@ export interface WorkflowCopyInput {
 }
 
 const WORKFLOW_COPY_CHANGED_MESSAGE =
-  "Workflow copy source or target changed during preparation; retry the copy";
+  "The source or target skill changed. Try copying the skill again.";
 export function workflowCopyConflict(message = WORKFLOW_COPY_CHANGED_MESSAGE) {
   return { kind: "conflict" as const, message };
 }

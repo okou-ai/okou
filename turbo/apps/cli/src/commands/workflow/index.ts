@@ -11,10 +11,10 @@ import { automationCommand } from "./automation";
 import { accessCommand } from "./access";
 
 export const workflowCommand = new Command("workflow")
-  .description("Manage workspace workflows")
+  .description("Manage workspace skills")
   .addCommand(
     new Command("guide")
-      .description("Read workflow setup and automation guidance")
+      .description("Read skill setup and automation guidance")
       .action(() => {
         console.log(WORKFLOW_GUIDE);
       }),
@@ -34,17 +34,17 @@ export const workflowCommand = new Command("workflow")
     "after",
     `
 Examples:
-  Create a workflow:   okou workflow create my-workflow --instruction "Do things"
-  List workflows:          okou workflow list
-  View workflow content:   okou workflow view <workflow>
-  Update workflow content: okou workflow edit <workflow> --instruction "New steps"
-  Make a private copy: okou workflow copy <workflow>
+  Create a skill:          okou workflow create my-workflow --instruction "Do things"
+  List skills:             okou workflow list
+  View skill content:      okou workflow view <workflow>
+  Update skill content:    okou workflow edit <workflow> --instruction "New steps"
+  Make a private copy:     okou workflow copy <workflow>
   Read or change access:   okou workflow access <workflow> [private|viewer|editor]
   Manage automations:      okou workflow automation --help
-  Delete a workflow:       okou workflow delete <workflow> -y
+  Delete a skill:          okou workflow delete <workflow> -y
 
 Persistence:
-  create and edit persist a durable workflow through the API. Supply the workflow
+  create and edit persist a durable skill through the API. Supply the skill
   body with --instruction or --instruction-file; SKILL.md is synthesized from
   the name, description, and instruction. --dir uploads supplementary files only
   and rejects a SKILL.md. Editing or creating folders under
@@ -52,7 +52,7 @@ Persistence:
   sync back.
 
 Automations:
-  Use workflow automation commands for schedules, monitoring, reminders, and
+  Use okou workflow automation commands for schedules, monitoring, reminders, and
   event triggers. /loop, CronCreate/CronList/CronDelete, and ScheduleWakeup are
   not available alternatives.`,
   );

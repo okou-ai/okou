@@ -1,5 +1,6 @@
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Tabs,
@@ -7,14 +8,19 @@ import {
   TabsTrigger,
   TabsContent,
   Button,
+  buttonVariants,
   Skeleton,
   surfaceVariants,
 } from "@okouai/ui";
+import { skillsInMyOkou$ } from "../../../../../signals/external/feature-switch.ts";
+import { ROUTES } from "../../../../../signals/route-paths.ts";
+import { Link } from "../../../../router/link.tsx";
 import {
   myOkouSignals$,
   type MyOkouSignals,
 } from "../../../../../signals/my-okou.ts";
 import {
+  closeSettingsModal$,
   myOkouTab$,
   setMyOkouTab$,
   settingsActionSignal$,
@@ -29,6 +35,8 @@ import { ProactiveSection } from "./proactive-section.tsx";
 export function MyOkouSection() {
   const { t } = useTranslation();
   const tab = useGet(myOkouTab$);
+  const skillsInMyOkou = useGet(skillsInMyOkou$);
+  const closeSettings = useSet(closeSettingsModal$);
   const setTab = useSet(setMyOkouTab$);
   const signal = useGet(settingsActionSignal$);
   return (
@@ -40,22 +48,36 @@ export function MyOkouSection() {
         }
       }}
     >
-      <TabsList
-        aria-label={t(($) => {
-          return $.myOkou.title;
-        })}
-      >
-        <TabsTrigger value="proactive">
-          {t(($) => {
-            return $.settings.dialog.sections.proactiveLearning.title;
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <TabsList
+          aria-label={t(($) => {
+            return $.myOkou.title;
           })}
-        </TabsTrigger>
-        <TabsTrigger value="instructions">
-          {t(($) => {
-            return $.myOkou.instructions;
-          })}
-        </TabsTrigger>
-      </TabsList>
+        >
+          <TabsTrigger value="proactive">
+            {t(($) => {
+              return $.settings.dialog.sections.proactiveLearning.title;
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="instructions">
+            {t(($) => {
+              return $.myOkou.instructions;
+            })}
+          </TabsTrigger>
+        </TabsList>
+        {skillsInMyOkou && (
+          <Link
+            pathname={ROUTES.workflows}
+            beforeNavigate={closeSettings}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t(($) => {
+              return $.workflows.list.title;
+            })}
+            <ArrowRight aria-hidden="true" size={14} />
+          </Link>
+        )}
+      </div>
       <TabsContent value="proactive" className="mt-4">
         <ProactiveSection />
       </TabsContent>

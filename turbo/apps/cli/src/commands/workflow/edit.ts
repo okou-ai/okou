@@ -9,8 +9,8 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 
 export const editCommand = new Command()
   .name("edit")
-  .description("Update a workflow's instruction, files, or metadata")
-  .argument("<workflow>", "Workflow ID or name")
+  .description("Update a skill's instruction, files, or metadata")
+  .argument("<workflow>", "Skill ID or name")
 
   .option("--instruction <text>", "New instruction text")
   .option(
@@ -35,7 +35,7 @@ Examples:
   okou workflow edit <workflow-id> --instruction "New steps"
   okou workflow edit <workflow-id> --instruction-file ./instruction.md
   okou workflow edit <workflow-id> --dir ./workflows/my-workflow/files/
-  okou workflow edit <workflow-id> --display-name "My Workflow" --description "Does things"
+  okou workflow edit <workflow-id> --display-name "My Skill" --description "Does things"
 
 Notes:
   - SKILL.md is synthesized automatically; --dir uploads supplementary files only and rejects SKILL.md
@@ -95,7 +95,7 @@ Notes:
           description: options.description,
         });
 
-        console.log(chalk.green(`✓ Workflow "${workflow.name}" updated`));
+        console.log(chalk.green(`✓ Skill "${workflow.name}" updated`));
         if (instruction !== undefined) {
           console.log(`  Instruction:  updated`);
         }

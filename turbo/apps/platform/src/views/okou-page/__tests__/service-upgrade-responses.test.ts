@@ -112,7 +112,7 @@ test.each([
       path: "/workflows",
     });
     await expect(
-      screen.findByRole("heading", { name: "Workflows" }),
+      screen.findByRole("heading", { name: "Skills" }),
     ).resolves.toBeInTheDocument();
   },
 );

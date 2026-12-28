@@ -90,7 +90,7 @@ test("workflows-page-004 a forbidden legacy detail returns to the accessible dir
     return respond(403, { error: { code: "FORBIDDEN", message: "Private" } });
   });
   await setupPage({ context, path: base });
-  await screen.findByText("Workflow not found.");
+  await screen.findByText("Skill not found.");
   await expect(screen.findByText("Ops Playbook")).resolves.toBeVisible();
   expect(location.pathname).toBe("/workflows");
 });
@@ -98,7 +98,7 @@ test("workflows-page-004 a forbidden legacy detail returns to the accessible dir
 test("workflows-page-014 refining Sales Research opens its own My Okou chat with the prepared prompt", async () => {
   createChatRunFixtures(context).installRunChat();
   const { base, sales } = directory();
-  const prompt = "help me refine the workflow /sales-research";
+  const prompt = "help me refine the skill /sales-research";
   context.mocks.api(
     workflowsDetailContract.chatThread,
     ({ params, respond }) => {
@@ -132,7 +132,7 @@ test("workflows-page-020 failed deletion leaves the confirmation available for a
     return respond(204);
   });
   await setupPage({ context, path: base + "/info" });
-  click(await findAction("button", "Delete workflow"));
+  click(await findAction("button", "Delete skill"));
   const dialog = await screen.findByRole("dialog");
   click(await findAction("button", "Delete", dialog));
   await screen.findByText("Sales Research is still in use");
@@ -166,9 +166,7 @@ test("workflows-page-021 the settings form sends the revised title, slug and des
   expect(slug).toHaveValue("sales-research");
   expect(desc).toHaveValue("Collect leads");
   expect(screen.getByText(/Lowercase letters, numbers/)).toBeVisible();
-  expect(
-    screen.getByText("Tell Okou when to use this workflow."),
-  ).toBeVisible();
+  expect(screen.getByText("Tell Okou when to use this skill.")).toBeVisible();
   for (const [el, value] of [
     [name, next.displayName],
     [slug, next.name],
@@ -178,7 +176,7 @@ test("workflows-page-021 the settings form sends the revised title, slug and des
   }
   await screen.findByText("You have unsaved changes");
   click(await findAction("button", "Save"));
-  await screen.findByText("Workflow saved");
+  await screen.findByText("Skill saved");
   expect(screen.getByLabelText("Slug")).toHaveValue(next.name);
 });
 
@@ -972,7 +970,7 @@ function editableFiles() {
   return { sales, path: base + "/instructions", documents };
 }
 
-test("a direct Queue link can close while the Workflow is still loading", async () => {
+test("a direct Queue link can close while the skill is still loading", async () => {
   const { sales, path, documents } = editableFiles();
   const release = context.mocks.deferred<void>();
   const reading = context.mocks.deferred<void>();
@@ -1028,7 +1026,7 @@ test("the file URL and the default instructions survive independent Queue and ta
     name: /Okou Computers/,
   });
   const user = userEvent.setup({ delay: null });
-  await user.click(await screen.findByLabelText("Workflow files"));
+  await user.click(await screen.findByLabelText("Skill files"));
   click(await findMenuItem("menuitemradio", documents[1].path));
   await screen.findByText(documents[1].content);
   expect(new URLSearchParams(location.search).get("file")).toBe(
@@ -1039,7 +1037,7 @@ test("the file URL and the default instructions survive independent Queue and ta
   click(await findAction("tab", "Instructions"));
   const main = await screen.findByText("Review the pipeline");
   expect(location.pathname + location.search).toBe(path + panel);
-  expect(screen.getByLabelText("Workflow files")).toHaveTextContent(
+  expect(screen.getByLabelText("Skill files")).toHaveTextContent(
     "instructions",
   );
   expect(queue).toBeInTheDocument();
@@ -1062,7 +1060,7 @@ test("workflows-page-058 the file picker commits Enter and Space selections and 
   const { path, documents } = editableFiles();
   await setupPage({ context, path: path + "?file=config/settings.json" });
   await screen.findByText(documents[0].content);
-  const picker = await screen.findByLabelText("Workflow files");
+  const picker = await screen.findByLabelText("Skill files");
   const user = userEvent.setup({ delay: null });
   await user.click(picker);
   const instructions = await findMenuItem("menuitemradio", "instructions");
@@ -1101,7 +1099,7 @@ test("workflows-page-060 keyboard file actions delete the chosen JSON and retain
   const { path, documents, sales } = editableFiles();
   await setupPage({ context, path });
   await screen.findByText("Review the pipeline");
-  const picker = screen.getByLabelText("Workflow files");
+  const picker = screen.getByLabelText("Skill files");
   const user = userEvent.setup({ delay: null });
   await user.click(picker);
   await user.keyboard("{Home}{ArrowDown}");
@@ -1132,22 +1130,22 @@ test("workflows-page-061 a failed upload leaves the selected JSON open and allow
   });
   await setupPage({ context, path: path + "?file=config/settings.json" });
   await screen.findByText(documents[0].content);
-  const input = screen.getByLabelText("Upload workflow files");
+  const input = screen.getByLabelText("Upload skill files");
   await userEvent.upload(
     input,
     new File(["brief"], "notes.md", { type: "text/markdown" }),
   );
   await screen.findByText("File revision changed");
-  expect(screen.getByLabelText("Workflow files")).toHaveTextContent(
+  expect(screen.getByLabelText("Skill files")).toHaveTextContent(
     documents[0].path,
   );
-  expect(screen.getByLabelText("Workflow file content")).toHaveTextContent(
+  expect(screen.getByLabelText("Skill file content")).toHaveTextContent(
     documents[0].content,
   );
   expect(new URLSearchParams(location.search).get("file")).toBe(
     documents[0].path,
   );
-  click(screen.getByLabelText("Workflow files"));
+  click(screen.getByLabelText("Skill files"));
   const upload = await findMenuItem("menuitem", "Upload text files");
   expect(upload).toBeVisible();
   expect(upload).not.toHaveAttribute("aria-disabled", "true");
@@ -1156,11 +1154,11 @@ test("workflows-page-061 a failed upload leaves the selected JSON open and allow
 test("workflows-page-063 cancelling the file chooser and uploading revised notes preserve the selection and existing files", async () => {
   const { path, sales, documents } = editableFiles();
   await setupPage({ context, path });
-  const picker = await screen.findByLabelText("Workflow files");
+  const picker = await screen.findByLabelText("Skill files");
   const user = userEvent.setup({ delay: null });
   await user.click(picker);
   await user.keyboard("{Escape}");
-  const input = screen.getByLabelText("Upload workflow files");
+  const input = screen.getByLabelText("Upload skill files");
   await user.upload(input, new File(["First edition"], "notes.md"));
   await screen.findByText("First edition");
   expect(sales.fileContents).toContainEqual(documents[0]);
@@ -1178,7 +1176,7 @@ test("workflows-page-063 cancelling the file chooser and uploading revised notes
 test("workflows-page-064 a nested upload replaces one path and leaves the other file readable", async () => {
   const { path, documents, sales } = editableFiles();
   await setupPage({ context, path });
-  const input = await screen.findByLabelText("Upload workflow files");
+  const input = await screen.findByLabelText("Upload skill files");
   const file = new File(["Updated outline"], "prompt.md");
   Object.defineProperty(file, "webkitRelativePath", {
     value: documents[1].path,
@@ -1192,7 +1190,7 @@ test("workflows-page-064 a nested upload replaces one path and leaves the other 
     documents[0],
     { path: documents[1].path, content: "Updated outline" },
   ]);
-  click(screen.getByLabelText("Workflow files"));
+  click(screen.getByLabelText("Skill files"));
   expect(matchingMenuItems("menuitemradio", "examples/prompt.md")).toHaveLength(
     1,
   );
@@ -1831,7 +1829,7 @@ test("workflows-page-068 the Sales Research title reveals the initials of its ow
     },
   );
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   const title = await screen.findByText("Sales Research", { exact: true });
   expect(screen.queryByText("TU", { exact: true })).toBeNull();
   await userEvent.hover(title);

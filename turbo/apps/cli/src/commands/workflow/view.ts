@@ -6,8 +6,8 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 
 export const viewCommand = new Command()
   .name("view")
-  .description("View a workflow")
-  .argument("<workflow>", "Workflow ID or name")
+  .description("View a skill")
+  .argument("<workflow>", "Skill ID or name")
 
   .addHelpText(
     "after",

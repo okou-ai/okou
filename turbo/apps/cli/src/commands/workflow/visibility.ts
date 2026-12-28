@@ -11,10 +11,10 @@ function visibilityCommand(visibility: "public" | "private") {
   const command = new Command(verb)
     .description(
       visibility === "public"
-        ? "Share your workflow with the workspace"
-        : "Make your shared workflow private",
+        ? "Share your skill with the workspace"
+        : "Make your shared skill private",
     )
-    .argument("<workflow>", "Workflow ID or name")
+    .argument("<workflow>", "Skill ID or name")
     .action(
       withErrorHandler(
         async (ref: string, options: { role?: "viewer" | "editor" }) => {
@@ -25,15 +25,13 @@ function visibilityCommand(visibility: "public" | "private") {
               organizationRole: options.role,
             });
             console.log(
-              `Workflow is shared with workspace ${access.organizationRole}s`,
+              `Skill is shared with workspace ${access.organizationRole}s`,
             );
             console.log(`View it: okou workflow view ${id}`);
             return;
           }
           const workflow = await setWorkflowVisibility(id, visibility);
-          console.log(
-            `Workflow "${workflow.name}" is now ${workflow.visibility}`,
-          );
+          console.log(`Skill "${workflow.name}" is now ${workflow.visibility}`);
           console.log(`View it: okou workflow view ${workflow.id}`);
         },
       ),
@@ -42,7 +40,7 @@ function visibilityCommand(visibility: "public" | "private") {
     command.addOption(
       new Option(
         "--role <role>",
-        "Workspace members can view or edit the original workflow",
+        "Workspace members can view or edit the original skill",
       ).choices(["viewer", "editor"]),
     );
   }

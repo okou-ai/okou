@@ -6,7 +6,7 @@ import { mockChatLifecycle } from "../../okou-page/__tests__/chat-test-helpers.t
 
 const context = testContext();
 
-test("notification-navigation-001 revised Workflows notification opens the conversation named by the relative link", async () => {
+test("notification-navigation-001 revised Skills notification opens the conversation named by the relative link", async () => {
   const destination = crypto.randomUUID();
   const message = "The shipment cleared customs";
   mockChatLifecycle(context, {
@@ -21,7 +21,7 @@ test("notification-navigation-001 revised Workflows notification opens the conve
   });
   const worker = context.mocks.browser.serviceWorker();
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   worker.dispatchMessage({
     type: "NOTIFICATION_CLICK",
     url: "/chats/" + destination,

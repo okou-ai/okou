@@ -46,7 +46,7 @@ async function countSlides() {
   click(await screen.findByRole("option", { name: /16.20 slides/ }));
 }
 async function workflows() {
-  await press("Advanced workflows");
+  await press("Advanced skills");
   await screen.findByText(options[0]!);
 }
 test("Project and model menus keep presentation controls and Send available with a draft", async () => {
@@ -150,7 +150,7 @@ test("composer-task-chips-012 Website presents the full recommendation shelf and
   await expectInlineTemplateInComposer("Posterfield");
   expect(editor).toHaveTextContent(draft);
 });
-test("composer-task-chips-015 Advanced workflows keeps nine ordered recommendations beside the unsent draft", async () => {
+test("composer-task-chips-015 Advanced skills keeps nine ordered recommendations beside the unsent draft", async () => {
   const { editor, sent } = await home();
   await workflows();
   const shelf = Array.from(

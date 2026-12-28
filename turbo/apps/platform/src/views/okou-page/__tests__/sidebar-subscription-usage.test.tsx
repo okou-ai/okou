@@ -379,7 +379,7 @@ function robinBalance() {
     return billing("pro", { credits: 12_500 });
   });
 }
-test("sidebar-subscription-usage-015 Robin stays signed in on Workflows while provider usage rejects the saved session", async () => {
+test("sidebar-subscription-usage-015 Robin stays signed in on Skills while provider usage rejects the saved session", async () => {
   robinBalance();
   context.mocks.data.userPreferences({ locale: null });
   mockedClerk.signOut.mockImplementation(() => {

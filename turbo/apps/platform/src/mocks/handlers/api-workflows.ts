@@ -27,7 +27,7 @@ const mockWorkflowRoles = new Map<string, WorkflowAccess["organizationRole"]>();
 
 function notFound(workflowId: string) {
   return {
-    error: { message: `Workflow not found: ${workflowId}`, code: "NOT_FOUND" },
+    error: { message: `Skill not found: ${workflowId}`, code: "NOT_FOUND" },
   };
 }
 
@@ -294,7 +294,7 @@ export const apiWorkflowsHandlers = [
     }
     return respond(200, {
       chatThreadId: "00000000-0000-4000-a000-000000000fff",
-      prompt: `help me refine the workflow /${workflow.name}`,
+      prompt: `help me refine the skill /${workflow.name}`,
     });
   }),
 
@@ -386,7 +386,7 @@ function updateChatThreadAutomation(
 function notFoundAutomation() {
   return {
     error: {
-      message: "Workflow automation not found",
+      message: "Automation not found",
       code: "NOT_FOUND",
     },
   };

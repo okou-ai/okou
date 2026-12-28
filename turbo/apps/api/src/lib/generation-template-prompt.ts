@@ -292,7 +292,7 @@ function buildWorkflowGenerationTemplatePrompt(
     generationTemplate.selection.workflowTemplateId,
   );
   if (!template) {
-    return { status: "invalid", message: "Unknown workflow template" };
+    return { status: "invalid", message: "Unknown skill template" };
   }
   return {
     status: "resolved",

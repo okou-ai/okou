@@ -120,11 +120,11 @@
         "artifacts": "Artefatos",
         "connectors": "Conectores",
         "settings": "Configurações",
-        "workflows": "Fluxos de trabalho",
+        "workflows": "Skills",
         "works": "Onde {{assistantName}} trabalha"
       },
       "rail": {
-        "workflows": "Fluxos de trabalho",
+        "workflows": "Skills",
         "works": "Trabalha"
       },
       "resizeChatList": "Redimensionar lista de conversas",
@@ -997,7 +997,7 @@
         "memberManagement": "Funções e acesso específico a apps",
         "projectContext": "Contexto do projeto entre chats",
         "research": "Busca de pessoas e pesquisa",
-        "sharedWorkflows": "Workflows de equipe e webhooks",
+        "sharedWorkflows": "Skills de equipe e webhooks",
         "supportPriority": "Suporte prioritário",
         "teamCompliance": "SOC 2 Type II em andamento · Em conformidade com GDPR e CCPA/CPRA",
         "templates": "Modelos prontos ou próprios",
@@ -1404,7 +1404,7 @@
       "disabled": "Desativada",
       "displaysIn": "Exibido em {{timezone}}",
       "edit": "Editar automação",
-      "editDescription": "Atualize esta automação de fluxo de trabalho.",
+      "editDescription": "Edite esta automação.",
       "emptyDescription": "Automações executadas nesta conversa aparecerão aqui.",
       "emptyTitle": "Nenhuma automação ainda",
       "event": "Evento",
@@ -1642,7 +1642,7 @@
         "advanced": {
           "description": "Conecte suas ferramentas e etapas.",
           "shortTitle": "Avançado",
-          "title": "Fluxos de trabalho avançados"
+          "title": "Skills avançadas"
         },
         "description": "Configure uma vez e automatize suas tarefas repetitivas.",
         "scheduled": {
@@ -1657,10 +1657,10 @@
           "title": "Tarefas agendadas"
         },
         "suggestions": "Comece com uma sugestão e adapte ao que você precisa.",
-        "summary": "Por horário ou por evento",
+        "summary": "Reutilize ou automatize uma tarefa",
         "triggers": {
           "description": "Comece quando algo acontecer.",
-          "eventPrompt": "Ajude-me a configurar {{task}} com {{source}}. Fluxo: {{event}} → {{action}} → {{result}}. Pergunte a fonte, os filtros e o destino dos resultados. Prepare um rascunho do fluxo e confirme a configuração antes de ativar.",
+          "eventPrompt": "Ajude-me a configurar {{task}} com {{source}}. Etapas: {{event}} → {{action}} → {{result}}. Pergunte a fonte, os filtros e o destino dos resultados. Prepare um rascunho da skill e confirme a configuração antes de ativar.",
           "items": {
             "calendar": {
               "action": "Pesquisar convidados",
@@ -1761,7 +1761,7 @@
         "unpin": "Desafixar conversa"
       },
       "slashPanel": {
-        "hint": "Buscar ações e fluxos…",
+        "hint": "Buscar ações e skills…",
         "useTemplate": "Usar o modelo {{title}}"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
@@ -1770,11 +1770,11 @@
       "useForFutureChats": "Usar este modelo em chats futuros",
       "useSuggestion": "Usar esta sugestão",
       "workflows": {
-        "loading": "Carregando fluxos de trabalho...",
-        "manage": "Gerenciar fluxos de trabalho",
-        "newWorkflow": "Novo fluxo de trabalho",
+        "loading": "Carregando skills...",
+        "manage": "Gerenciar skills",
+        "newWorkflow": "Nova skill",
         "showMore": "Mostrar mais {{total}}",
-        "title": "Fluxos de trabalho"
+        "title": "Skills"
       }
     },
     "computerUse": {
@@ -2108,7 +2108,7 @@
           "checkin": {
             "amount": "+{{amount}} créditos",
             "confirm": "Voltar ao trabalho",
-            "description": "Os créditos pagam o trabalho em si: cada execução, cada artefato, cada fluxo que roda no horário.",
+            "description": "Os créditos pagam o trabalho em si: cada execução, cada artefato, cada skill que roda no horário.",
             "pendingDescription": "Seu check-in foi registrado. Os créditos elegíveis costumam ser adicionados em até 10 minutos.",
             "title": "O de hoje está feito"
           },
@@ -2124,8 +2124,8 @@
           "invite": {
             "confirm": "Convidar o time",
             "description": "Convide seus colegas para este espaço de trabalho.",
-            "note": "A equipe pode executar os fluxos de trabalho que você compartilhar sem precisar configurá-los de novo.",
-            "title": "Compartilhe fluxos de trabalho com sua equipe"
+            "note": "A equipe pode executar as skills que você compartilhar sem precisar configurá-las de novo.",
+            "title": "Compartilhe skills com sua equipe"
           },
           "later": "Depois",
           "slack": {
@@ -2135,7 +2135,7 @@
             "title": "Trabalhe com o {{assistantName}} no Slack"
           },
           "workflow": {
-            "description": "Transforme um trabalho que você repete num fluxo que o time pode rodar.",
+            "description": "Transforme um trabalho que você repete numa skill que o time pode rodar.",
             "title": "Automatize uma tarefa recorrente da equipe"
           }
         },
@@ -2159,7 +2159,7 @@
         "workflow": {
           "action": "Criar",
           "description": "Transforme uma tarefa repetida em uma habilidade reutilizável",
-          "name": "Criar um workflow"
+          "name": "Criar uma skill"
         }
       },
       "taglines": {
@@ -2650,7 +2650,7 @@
         "presentation": "Slides",
         "visualization": "Gráfico",
         "website": "Site",
-        "workflow": "Fluxo de trabalho"
+        "workflow": "Skill"
       },
       "visualization": {
         "allCharts": "Todos os gráficos",
@@ -2775,7 +2775,7 @@
         "visualMethods": "Formas de visualização"
       },
       "workflows": {
-        "browse": "Explorar workflows",
+        "browse": "Explorar skills",
         "items": {
           "competitors": {
             "description": "Compare mudanças em preços, recursos e comunicação com links para as fontes.",
@@ -2871,13 +2871,13 @@
         "technical": "3D e técnica",
         "video": "Vídeo",
         "website": "Site",
-        "workflow": "Fluxo de trabalho"
+        "workflow": "Skill"
       },
       "noMatches": "Nenhum template encontrado",
       "previewTemplate": "Visualizar template {{title}}",
       "removeTemplate": "Remover template {{title}}",
       "removeWebsite": "Remover template de site {{title}}",
-      "removeWorkflow": "Remover template de fluxo de trabalho {{title}}",
+      "removeWorkflow": "Remover template de skill {{title}}",
       "search": "Buscar templates",
       "searchCharts": "Buscar gráficos",
       "socialFormats": {
@@ -3169,8 +3169,8 @@
       "use": "Usar este exemplo"
     },
     "workflows": {
-      "named": "Fluxo de trabalho {{title}}",
-      "open": "Abrir fluxo de trabalho {{title}}"
+      "named": "Skill {{title}}",
+      "open": "Abrir skill {{title}}"
     },
     "workspace": {
       "back": "Voltar",
@@ -3627,7 +3627,7 @@
         "edit": "Também editar as configurações",
         "failed": "Não foi possível salvar. Tente novamente.",
         "help": "Compartilhe as configurações. Cada membro conecta sua própria conta.",
-        "revoke": "Outros membros perderão o acesso e seus fluxos de trabalho poderão parar.",
+        "revoke": "Outros membros perderão o acesso e suas skills poderão parar.",
         "saved": "Acesso atualizado",
         "title": "Compartilhar {{connector}}",
         "view": "Ver configurações e conectar uma conta"
@@ -3733,7 +3733,7 @@
         "accountFallback": "esta conta do GitHub",
         "alreadyDescription": "Você está conectado como {{account}}. Mencione o Okou em uma issue ou pull request do GitHub para conversar.",
         "alreadyTitle": "Já conectado ao GitHub",
-        "back": "Voltar para fluxos de trabalho",
+        "back": "Voltar para skills",
         "checkingConnectionDescription": "Aguarde enquanto verificamos sua conexão com o GitHub.",
         "checkingConnectionTitle": "Verificando a conexão...",
         "checkingSession": "Aguarde enquanto verificamos sua sessão do {{brandName}}.",
@@ -4104,7 +4104,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "Não conseguimos concluir esta ação. Tente novamente.",
-      "backToWorkflows": "Voltar aos fluxos de trabalho",
+      "backToWorkflows": "Voltar às skills",
       "disabledAt": "Pausada em {{time}}",
       "enable": "Ativar",
       "loadFailed": "Não foi possível carregar esta automação",
@@ -4511,7 +4511,7 @@
     },
     "categoryFilter": "Filtrar por categoria",
     "chat": "Conversar",
-    "description": "Clique em qualquer cartão para iniciar uma conversa. Ela pode virar uma tarefa sob demanda, um workflow recorrente ou um subagente.",
+    "description": "Clique em qualquer cartão para iniciar uma conversa. Ela pode virar uma tarefa sob demanda, uma skill recorrente ou um subagente.",
     "search": {
       "accessibilityLabel": "Buscar casos de uso",
       "empty": "Nenhum caso de uso corresponde à sua busca.",
@@ -5003,7 +5003,7 @@
           }
         },
         "hideFullPrompt": "Ocultar prompt completo",
-        "importedCopy": "Salva como fluxo de trabalho no Okou.",
+        "importedCopy": "Importada como skill privada.",
         "importedCount_one": "{{count}} importada · aguardando mais",
         "importedCount_many": "{{count}} importadas · aguardando mais",
         "importedCount_other": "{{count}} importadas · aguardando mais",
@@ -5830,7 +5830,7 @@
         "starting": "Iniciando exportação"
       },
       "backToAssistant": "Voltar ao {{assistantName}}",
-      "description": "Baixe suas conversas, memória, instruções e instruções de workflows acessíveis no {{assistantName}}.",
+      "description": "Baixe suas conversas, memória, instruções e instruções de skills acessíveis no {{assistantName}}.",
       "documentTitle": "Exportar dados",
       "duration": {
         "soon": "breve"
@@ -5843,9 +5843,9 @@
       "scope": {
         "chatMessages": "Suas mensagens de chat",
         "chatThreads": "Suas conversas de chat",
-        "filesExcluded": "Artefatos, anexos e arquivos de apoio dos fluxos de trabalho não estão incluídos.",
+        "filesExcluded": "Artefatos, anexos e arquivos de apoio das skills não estão incluídos.",
         "memoryFiles": "Seus arquivos de memória atuais",
-        "workflowInstructions": "Instruções dos fluxos de trabalho aos quais você tem acesso"
+        "workflowInstructions": "Instruções das skills às quais você tem acesso"
       },
       "status": {
         "checkingDescription": "O estado da sua exportação mais recente aparecerá aqui.",
@@ -6508,7 +6508,7 @@
     },
     "notFound": {
       "action": "Voltar ao início",
-      "browse": "Explorar fluxos de trabalho",
+      "browse": "Explorar skills",
       "description": "Ela pode ter sido movida ou o link pode estar desatualizado. Todo o resto está onde você deixou.",
       "title": "Essa página não está aqui."
     }
@@ -6677,9 +6677,9 @@
         "actionRequiredPaused": "Ação necessária — entrega pausada",
         "addAction": "Adicionar automação do Calendar",
         "addAria": "Adicionar automação do Google Calendar",
-        "addDescriptionCancelled": "Execute este fluxo de trabalho quando um evento do Google Calendar for cancelado.",
-        "addDescriptionCreated": "Execute este fluxo de trabalho quando um novo evento do Google Calendar for criado.",
-        "addDescriptionUpdated": "Execute este fluxo de trabalho quando um evento do Google Calendar for atualizado.",
+        "addDescriptionCancelled": "Execute esta skill quando um evento do Google Calendar for cancelado.",
+        "addDescriptionCreated": "Execute esta skill quando um novo evento do Google Calendar for criado.",
+        "addDescriptionUpdated": "Execute esta skill quando um evento do Google Calendar for atualizado.",
         "addTitle": "Adicionar automação do Google Calendar",
         "calendarId": "ID do calendário",
         "calendarIdPlaceholder": "primary",
@@ -6705,7 +6705,7 @@
       "chat": {
         "addAction": "Adicionar automação de chat",
         "addAria": "Adicionar automação de execução de chat concluída",
-        "addDescription": "Execute este fluxo de trabalho quando uma execução na thread de chat monitorada terminar.",
+        "addDescription": "Execute esta skill quando uma execução na thread de chat monitorada terminar.",
         "addTitle": "Adicionar automação de chat",
         "anyOutput": "Qualquer saída",
         "anyStatus": "Qualquer status de término",
@@ -6729,7 +6729,7 @@
         "addAutomation": "Adicionar automação",
         "automation": "Automação",
         "cancel": "Cancelar",
-        "chooseAutomation": "Escolha uma automação para iniciar este fluxo de trabalho.",
+        "chooseAutomation": "Escolha uma automação para iniciar esta skill.",
         "deleteAutomation": "Excluir automação",
         "disable": "Desativar {{title}}",
         "disabledPaidPlan": "Desativada — requer plano pago",
@@ -6739,7 +6739,7 @@
         "eventAutomation": "Automação de evento",
         "moreActions": "Mais ações",
         "noAutomations": "Nenhuma automação",
-        "noAutomationsDescription": "Adicione uma automação para executar este fluxo de trabalho sempre que ela for acionada.",
+        "noAutomationsDescription": "Adicione uma automação para executar esta skill em horários definidos ou quando ocorrer um evento.",
         "runNow": "Executar agora",
         "schedule": "Agendamento",
         "scheduleAutomation": "Automação agendada",
@@ -6760,7 +6760,7 @@
       "forms": {
         "addAction": "Adicionar automação do Google Forms",
         "addAria": "Adicionar automação de respostas do Google Forms",
-        "addDescription": "Execute este fluxo de trabalho quando o formulário Google selecionado receber uma nova resposta.",
+        "addDescription": "Execute esta skill quando o formulário Google selecionado receber uma nova resposta.",
         "addTitle": "Adicionar automação do Google Forms",
         "formUrl": "Link do formulário",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6773,10 +6773,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "Adicionar automação",
         "addWebhookAria": "Adicionar automação de {{title}}",
-        "addWebhookDescription": "Execute este fluxo de trabalho quando chegar um evento de webhook correspondente do GitHub.",
+        "addWebhookDescription": "Execute esta skill quando chegar um evento de webhook correspondente do GitHub.",
         "addWorkflowAction": "Adicionar automação de fluxo de trabalho",
         "addWorkflowAria": "Adicionar automação de fluxo de trabalho do GitHub",
-        "addWorkflowDescription": "Execute este fluxo de trabalho quando uma execução correspondente do GitHub Actions for concluída.",
+        "addWorkflowDescription": "Execute esta skill quando uma execução correspondente do GitHub Actions for concluída.",
         "addWorkflowTitle": "Adicionar automação de fluxo de trabalho do GitHub",
         "aJob": "um job de fluxo de trabalho do GitHub",
         "any": "Qualquer",
@@ -6913,11 +6913,11 @@
         "addCondition": "Adicionar condição",
         "addLabelAction": "Adicionar automação de rótulo",
         "addLabelAria": "Adicionar automação de rótulo do Gmail",
-        "addLabelDescription": "Execute este fluxo de trabalho quando um rótulo específico do Gmail for aplicado.",
+        "addLabelDescription": "Execute esta skill quando um rótulo específico do Gmail for aplicado.",
         "addLabelTitle": "Adicionar automação de rótulo do Gmail",
         "addMessageAction": "Adicionar automação do Gmail",
         "addMessageAria": "Adicionar automação do Gmail",
-        "addMessageDescription": "Execute este fluxo de trabalho quando chegar uma mensagem correspondente.",
+        "addMessageDescription": "Execute esta skill quando chegar uma mensagem correspondente.",
         "addMessageTitle": "Adicionar automação do Gmail",
         "allInboundMessages": "todas as mensagens recebidas",
         "anyMessageRule": "Quando qualquer mensagem do Gmail chegar",
@@ -6945,7 +6945,7 @@
         "labelSummary": "Rótulo {{label}}",
         "mailbox": "Qual caixa de entrada devo acompanhar?",
         "messageMatchesRule": "Quando uma mensagem do Gmail corresponder a {{summary}}",
-        "newMessageDescription": "Execute este fluxo de trabalho a partir de um e-mail correspondente.",
+        "newMessageDescription": "Execute esta skill a partir de um e-mail correspondente.",
         "newMessageTitle": "Nova mensagem do Gmail",
         "operator": {
           "contains": "Contém",
@@ -6971,7 +6971,7 @@
       "meet": {
         "addAction": "Adicionar automação do Meet",
         "addAria": "Adicionar automação de transcrição do Google Meet",
-        "addDescription": "Execute este fluxo de trabalho quando o Google Meet terminar de gerar a transcrição de uma reunião organizada pela conta conectada do Google Meet.",
+        "addDescription": "Execute esta skill quando o Google Meet terminar de gerar a transcrição de uma reunião organizada pela conta conectada do Google Meet.",
         "addTitle": "Adicionar automação do Google Meet",
         "rule": "Quando o Google Meet terminar de gerar uma transcrição",
         "summary": "Reuniões que você organiza",
@@ -6983,7 +6983,7 @@
         "addAction": "Adicionar automação do Notion",
         "childPageAddAria": "Adicionar automação de página filha do Notion",
         "childPageDescription": "Execute quando uma página filha direta for criada.",
-        "childPageDialogDescription": "Execute este fluxo de trabalho quando uma página filha direta for criada em uma página do Notion.",
+        "childPageDialogDescription": "Execute esta skill quando uma página filha direta for criada em uma página do Notion.",
         "childPageRule": "Quando uma página filha do Notion for criada em {{title}}",
         "childPageRuleGeneric": "Quando uma página filha do Notion for criada",
         "childPageTitle": "Nova página filha do Notion",
@@ -6992,12 +6992,12 @@
         "configuredParentPage": "Página principal configurada",
         "contentUpdatedAddAria": "Adicionar automação de atualização de conteúdo do Notion",
         "contentUpdatedDescription": "Execute quando o conteúdo de uma página ou item de banco de dados mudar.",
-        "contentUpdatedDialogDescription": "Execute este fluxo de trabalho quando uma atualização de conteúdo de página do Notion for concluída.",
+        "contentUpdatedDialogDescription": "Execute esta skill quando uma atualização de conteúdo de página do Notion for concluída.",
         "contentUpdatedTitle": "Conteúdo da página do Notion atualizado",
         "database": "Banco de dados",
         "databaseItemAddAria": "Adicionar automação de item de banco de dados do Notion",
         "databaseItemDescription": "Execute quando uma página for adicionada a um banco de dados do Notion.",
-        "databaseItemDialogDescription": "Execute este fluxo de trabalho quando uma página for adicionada a um banco de dados do Notion.",
+        "databaseItemDialogDescription": "Execute esta skill quando uma página for adicionada a um banco de dados do Notion.",
         "databaseItemRule": "Quando o banco de dados do Notion {{title}} receber um novo item",
         "databaseItemRuleGeneric": "Quando um banco de dados do Notion receber um novo item",
         "databaseItemTitle": "Novo item de banco de dados do Notion",
@@ -7031,15 +7031,15 @@
       "schedule": {
         "addIntervalAction": "Adicionar intervalo",
         "addIntervalAria": "Adicionar automação por intervalo",
-        "addIntervalDescription": "Escolha com que frequência este fluxo de trabalho deve ser executado.",
+        "addIntervalDescription": "Escolha com que frequência esta skill deve ser executada.",
         "addIntervalTitle": "Adicionar automação por intervalo",
         "addOnceAction": "Adicionar execução única",
         "addOnceAria": "Adicionar automação de execução única",
-        "addOnceDescription": "Escolha a data e a hora para executar este fluxo de trabalho uma vez.",
+        "addOnceDescription": "Escolha a data e a hora para executar esta skill uma vez.",
         "addOnceTitle": "Adicionar automação de execução única",
         "addScheduleAction": "Adicionar agendamento",
         "addScheduleAria": "Adicionar automação agendada",
-        "addScheduleDescription": "Escolha quando este fluxo de trabalho deve ser executado.",
+        "addScheduleDescription": "Escolha quando esta skill deve ser executada.",
         "addScheduleTitle": "Adicionar automação agendada",
         "cronExpression": "Expressão cron",
         "customCron": "Cron personalizado",
@@ -7057,11 +7057,11 @@
         "everyWeekday": "A cada dia útil",
         "everyWeekdayAt": "A cada dia útil às {{time}}",
         "everyWeekOn": "Toda semana, em {{days}}, às {{time}}",
-        "frequencyIntervalDescription": "Execute este fluxo de trabalho em um intervalo fixo.",
+        "frequencyIntervalDescription": "Execute esta skill em um intervalo fixo.",
         "frequencyIntervalTitle": "Intervalo",
-        "frequencyOnceDescription": "Execute este fluxo de trabalho uma vez em uma data e hora.",
+        "frequencyOnceDescription": "Execute esta skill uma vez em uma data e hora.",
         "frequencyOnceTitle": "Execução única",
-        "frequencyScheduleDescription": "Execute este fluxo de trabalho a partir de uma regra de horário.",
+        "frequencyScheduleDescription": "Execute esta skill a partir de uma regra de horário.",
         "frequencyScheduleTitle": "Horário agendado",
         "hour": "Hora",
         "last": "Última",
@@ -7101,11 +7101,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "Crie um endpoint assinado para este fluxo de trabalho.",
+        "addDescription": "Crie um endpoint assinado para esta skill.",
         "addTitle": "Adicionar automação de webhook",
         "copy": "Copiar",
         "create": "Criar webhook",
-        "createDescription": "Execute este fluxo de trabalho a partir de uma solicitação POST assinada.",
+        "createDescription": "Execute esta skill a partir de uma solicitação POST assinada.",
         "createTitle": "Webhook",
         "hidden": "URL do webhook oculta",
         "paidBadge": "Team",
@@ -7118,8 +7118,8 @@
         "signedCurl": "curl assinado",
         "upgrade": {
           "adminHint": "Peça a um administrador do espaço de trabalho para fazer o upgrade.",
-          "benefitDescription": "Crie endpoints assinados que iniciam fluxos de trabalho a partir de sistemas externos.",
-          "benefitTitle": "Automação segura de entrada para fluxos de trabalho",
+          "benefitDescription": "Crie endpoints assinados que iniciam skills a partir de sistemas externos.",
+          "benefitTitle": "Automações seguras por webhook",
           "description": "As automações de webhook exigem um espaço de trabalho Team.",
           "title": "Faça upgrade para usar automações de webhook",
           "upgradeAction": "Fazer upgrade para Team"
@@ -7131,58 +7131,58 @@
       "cancel": "Cancelar",
       "close": "Fechar",
       "delete": "Excluir",
-      "deleteWorkflow": "Excluir fluxo de trabalho",
+      "deleteWorkflow": "Excluir skill",
       "instructions": "Instruções",
       "manual": "Manual",
       "private": "Privado",
       "settings": "Configurações",
-      "workflow": "Fluxo de trabalho",
-      "workflows": "Fluxos de trabalho"
+      "workflow": "Skill",
+      "workflows": "Skills"
     },
     "detail": {
       "access": {
         "editorHelp": "Membros podem editar conteúdo e arquivos",
-        "help": "Escolha quem pode usar e editar este fluxo de trabalho.",
+        "help": "Escolha quem pode usar e editar esta skill.",
         "label": "Acesso",
         "onlyMeHelp": "Somente você pode acessar",
-        "ownerHelp": "Somente você pode alterar o acesso ou excluir este fluxo de trabalho.",
-        "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir este fluxo de trabalho.",
+        "ownerHelp": "Somente você pode alterar o acesso ou excluir esta skill.",
+        "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir esta skill.",
         "viewerHelp": "Membros podem usar e copiar"
       },
       "delete": {
         "confirm": "{{title}} e todas as automações vinculadas serão excluídos.",
-        "dangerDescription": "Exclua este fluxo de trabalho e suas automações. Esta ação não pode ser desfeita.",
+        "dangerDescription": "Exclua esta skill e suas automações. Esta ação não pode ser desfeita.",
         "dangerTitle": "Zona de perigo",
-        "description": "Esta é uma operação perigosa. Excluir este fluxo de trabalho também exclui todas as automações vinculadas a ele, inclusive as criadas por outros usuários.",
-        "title": "Excluir fluxo de trabalho"
+        "description": "Esta é uma operação perigosa. Excluir esta skill também exclui todas as automações vinculadas a ela, inclusive as criadas por outros usuários.",
+        "title": "Excluir skill"
       },
       "files": {
-        "aria": "Arquivos do fluxo de trabalho",
+        "aria": "Arquivos da skill",
         "deleteAria": "Excluir {{path}}",
         "deleteSelected": "Excluir arquivo selecionado",
-        "fileContent": "Conteúdo do arquivo do fluxo de trabalho",
+        "fileContent": "Conteúdo do arquivo da skill",
         "filePlaceholder": "Edite este arquivo Markdown...",
-        "instruction": "Instrução do fluxo de trabalho",
-        "instructionPlaceholder": "Escreva as instruções do fluxo de trabalho...",
+        "instruction": "Instrução da skill",
+        "instructionPlaceholder": "Escreva as instruções da skill...",
         "instructions": "instruções",
         "noContent": "Nenhum conteúdo disponível para este arquivo.",
         "sizeBytes": "{{size}} B",
         "upload": "Enviar arquivos de texto",
-        "uploadAria": "Enviar arquivos do fluxo de trabalho"
+        "uploadAria": "Enviar arquivos da skill"
       },
       "metadata": {
-        "aria": "Metadados do fluxo de trabalho",
+        "aria": "Metadados da skill",
         "description": "Descrição",
         "name": "Nome",
-        "nameHelp": "Exibido nas listas e ao escolher um fluxo de trabalho.",
-        "namePlaceholder": "Nome do fluxo de trabalho",
-        "saved": "Fluxo de trabalho salvo",
+        "nameHelp": "Exibido nas listas e ao escolher uma skill.",
+        "namePlaceholder": "Nome da skill",
+        "saved": "Skill salva",
         "slug": "Slug",
-        "slugHelp": "Use apenas letras minúsculas, números e -. Use {{command}} no chat para usar este fluxo de trabalho.",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "Use apenas letras minúsculas, números e -. Use {{command}} no chat para usar esta skill.",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "Use apenas letras minúsculas, números e hifens"
       },
-      "notFound": "Fluxo de trabalho não encontrado.",
+      "notFound": "Skill não encontrada.",
       "overview": {
         "flow": "Fluxo",
         "showFewerSteps": "Ver menos",
@@ -7191,18 +7191,18 @@
         "triggers": "Gatilhos"
       },
       "refineWith": "Refinar com {{assistantName}}",
-      "sectionNavigation": "Seção de detalhes do fluxo de trabalho",
+      "sectionNavigation": "Seção de detalhes da skill",
       "visibility": {
-        "confirmDescription": "Esta é uma operação perigosa. Enquanto este fluxo de trabalho estiver privado, as automações criadas por outros membros deixarão de ser executadas.",
-        "confirmTitle": "Tornar este fluxo de trabalho privado?",
+        "confirmDescription": "Esta é uma operação perigosa. Enquanto esta skill estiver privada, as automações criadas por outros membros deixarão de ser executadas.",
+        "confirmTitle": "Tornar esta skill privada?",
         "makePrivate": "Tornar privado",
         "workflowHidden": "{{title}} ficará oculto para outros membros, e as automações deles deixarão de ser executadas."
       }
     },
     "editor": {
       "aria": "Editor de instruções",
-      "footer": "Edite as instruções deste fluxo de trabalho.",
-      "placeholder": "Escreva instruções para este fluxo de trabalho…",
+      "footer": "Edite as instruções desta skill.",
+      "placeholder": "Escreva instruções para esta skill…",
       "toolbar": {
         "blockquote": "Citação",
         "bold": "Negrito",
@@ -7224,28 +7224,28 @@
       "clearSearch": "Limpar busca",
       "createdBy": "Criado por",
       "createInChat": "Criar no chat",
-      "directoryDescription": "Um procedimento reutilizável para executar ou automatizar. Em outros produtos: skills.",
+      "directoryDescription": "Uma skill ensina o Okou a realizar uma tarefa. Execute-a quando quiser ou adicione uma automação para definir quando ela será executada.",
       "empty": {
-        "all": "Crie um fluxo de trabalho no chat ou salve um de uma execução útil.",
+        "all": "Descreva uma tarefa no chat ou peça ao Okou para salvar os passos como uma skill.",
         "search": "Tente outra busca ou altere o filtro."
       },
-      "filter": "Filtrar fluxos de trabalho",
+      "filter": "Filtrar skills",
       "filters": "Filtros",
-      "noResults": "Nenhum fluxo de trabalho correspondente",
-      "noWorkflows": "Nenhum fluxo de trabalho",
+      "noResults": "Nenhuma skill correspondente",
+      "noWorkflows": "Nenhuma skill",
       "open": "Abrir {{title}}",
       "openRecovery": "Abrir recuperação de {{title}}",
       "ownerLoading": "Carregando autor…",
       "ownerUnavailable": "Autor indisponível",
-      "search": "Buscar fluxos de trabalho…",
+      "search": "Buscar skills…",
       "sort": {
         "alphabetical": "Ordem alfabética",
         "created": "Criados recentemente",
         "heading": "Ordenar por",
-        "label": "Ordenar workflows",
+        "label": "Ordenar skills",
         "nextRun": "Próxima execução"
       },
-      "title": "Fluxos de trabalho",
+      "title": "Skills",
       "viewAutomations": "Ver automações",
       "visibility": "Visibilidade",
       "withAutomations": "Com automações",
@@ -7254,7 +7254,7 @@
     },
     "skillImport": {
       "action": "Importar skills",
-      "description": "Execute este prompt no aplicativo em que você salvou suas skills. Cada skill vira um fluxo de trabalho privado.",
+      "description": "Execute este prompt onde você guarda suas skills. As skills importadas são privadas por padrão.",
       "emptyAction": "Importar do Claude Code ou Codex",
       "providerLabel": "Importar de",
       "source": {
@@ -7262,12 +7262,12 @@
         "codex": "Importado do Codex"
       },
       "title": "Importe suas skills",
-      "viewWorkflows": "Ver fluxos de trabalho"
+      "viewWorkflows": "Ver skills"
     },
     "workspace": {
-      "copyDescription": "Crie seu próprio fluxo privado neste espaço de trabalho. Apenas suas automações são copiadas.",
-      "copyExists": "Você já tem um fluxo privado com este nome. Abra-o para continuar.",
-      "descriptionHelp": "Diga ao Okou quando usar este fluxo.",
+      "copyDescription": "Crie sua própria skill privada neste espaço de trabalho. Apenas suas automações são copiadas.",
+      "copyExists": "Você já tem uma skill privada com este nome. Abra-a para continuar.",
+      "descriptionHelp": "Diga ao Okou quando usar esta skill.",
       "makePrivateCopy": "Criar cópia privada",
       "openPrivateCopy": "Abrir cópia privada",
       "overridden": "Substituído para você",
@@ -7310,7 +7310,7 @@
     "channelExamples": {
       "email": "Encaminhe um e-mail ao Okou e peça um resumo ou um rascunho de resposta.",
       "feishu": "Envie um rascunho ao Okou no Feishu e peça uma versão curta para compartilhar com a equipe.",
-      "github": "Quando um pull request for aberto, inicie um fluxo de trabalho para preparar uma lista de revisão.",
+      "github": "Quando um pull request for aberto, inicie uma skill para preparar uma lista de revisão.",
       "lark": "Envie um rascunho ao Okou no Lark e peça uma versão curta para compartilhar com a equipe.",
       "phone": "Envie uma ideia para {{assistantName}} pelo iPhone e peça um primeiro rascunho.",
       "slack": "Mencione o Okou em um canal do Slack e peça uma opinião sobre um rascunho.",

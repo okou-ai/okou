@@ -97,7 +97,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
       "Private: okou connector search <keyword>. For a connector or provider skill, run okou connector skill <slug> and read the returned SKILL.md before use.",
       "Diagnose blocks, then request needed approval directly. Explicit requests only: okou connector custom share --help.",
     ].join(" "),
-    "Workflows, schedules, monitoring, reminders: okou workflow guide first (also for legacy workflow-setup). Triggers denote existing executions.",
+    "To create or manage saved skills (workflows), schedules, monitoring or reminders, read okou workflow guide first (also for legacy workflow-setup). Use Skill for reusable instructions and Automation for a schedule or event trigger. Triggers denote existing executions.",
     "Payments: okou wallet guide. Require separate approval per purchase.",
     args.bankingEnabled &&
       "Personal finances: okou banking --help. Require account grant. Never request pasted data.",

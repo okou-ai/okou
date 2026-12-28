@@ -91,7 +91,7 @@ export const commitWorkflowCopy$ = command(
     }
     if (!row.candidate_consumed) {
       return workflowCopyConflict(
-        "Workflow attachment preparation changed; retry the copy",
+        "Skill files changed. Try copying the skill again.",
       );
     }
     return {

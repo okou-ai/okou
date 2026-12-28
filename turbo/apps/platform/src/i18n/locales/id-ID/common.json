@@ -119,11 +119,11 @@
         "artifacts": "Artifact",
         "connectors": "Konektor",
         "settings": "Pengaturan",
-        "workflows": "Alur kerja",
+        "workflows": "Skill",
         "works": "Tempat {{assistantName}} bekerja"
       },
       "rail": {
-        "workflows": "Alur kerja",
+        "workflows": "Skill",
         "works": "Bekerja"
       },
       "resizeChatList": "Ubah ukuran daftar chat",
@@ -986,7 +986,7 @@
         "memberManagement": "Peran anggota & akses aplikasi terbatas",
         "projectContext": "Konteks proyek lintas chat",
         "research": "Pencarian orang dan riset",
-        "sharedWorkflows": "Workflow tim & pemicu webhook",
+        "sharedWorkflows": "Skill tim & pemicu webhook",
         "supportPriority": "Dukungan prioritas",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
         "templates": "Template siap pakai dan milik sendiri",
@@ -1390,7 +1390,7 @@
       "disabled": "Dinonaktifkan",
       "displaysIn": "Ditampilkan di {{timezone}}",
       "edit": "Edit otomatisasi",
-      "editDescription": "Perbarui otomatisasi alur kerja ini.",
+      "editDescription": "Edit otomatisasi ini.",
       "emptyDescription": "Otomatisasi yang berjalan di chat ini akan muncul di sini.",
       "emptyTitle": "Belum ada otomatisasi",
       "event": "Peristiwa",
@@ -1623,7 +1623,7 @@
         "advanced": {
           "description": "Hubungkan alat dan langkah kerja Anda.",
           "shortTitle": "Lanjutan",
-          "title": "Alur kerja lanjutan"
+          "title": "Skill lanjutan"
         },
         "description": "Cukup atur sekali untuk mengotomatiskan tugas rutin.",
         "scheduled": {
@@ -1638,10 +1638,10 @@
           "title": "Tugas terjadwal"
         },
         "suggestions": "Mulai dari saran, lalu sesuaikan dengan kebutuhan Anda.",
-        "summary": "Sesuai jadwal atau saat ada peristiwa",
+        "summary": "Gunakan kembali atau otomatisasi tugas",
         "triggers": {
           "description": "Mulai saat suatu peristiwa terjadi.",
-          "eventPrompt": "Bantu saya menyiapkan {{task}} menggunakan {{source}}. Alur: {{event}} → {{action}} → {{result}}. Tanyakan sumber, filter, dan tujuan hasil. Siapkan draf alur kerja dan konfirmasi pengaturan sebelum mengaktifkannya.",
+          "eventPrompt": "Bantu saya menyiapkan {{task}} menggunakan {{source}}. Alur: {{event}} → {{action}} → {{result}}. Tanyakan sumber, filter, dan tujuan hasil. Siapkan draf skill dan konfirmasi pengaturan sebelum mengaktifkannya.",
           "items": {
             "calendar": {
               "action": "Teliti peserta",
@@ -1742,7 +1742,7 @@
         "unpin": "Lepas sematan"
       },
       "slashPanel": {
-        "hint": "Cari tindakan dan alur kerja…",
+        "hint": "Cari tindakan dan skill…",
         "useTemplate": "Gunakan templat {{title}}"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
@@ -1751,11 +1751,11 @@
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
       "useSuggestion": "Gunakan saran ini",
       "workflows": {
-        "loading": "Memuat alur kerja...",
-        "manage": "Kelola alur kerja",
-        "newWorkflow": "Alur kerja baru",
+        "loading": "Memuat skill...",
+        "manage": "Kelola skill",
+        "newWorkflow": "Skill baru",
         "showMore": "Tampilkan {{total}} lagi",
-        "title": "Alur kerja"
+        "title": "Skill"
       }
     },
     "computerUse": {
@@ -2086,7 +2086,7 @@
           "checkin": {
             "amount": "+{{amount}} kredit",
             "confirm": "Kembali bekerja",
-            "description": "Kredit membayar pekerjaannya sendiri: setiap jalannya, setiap hasil, setiap alur kerja yang berjalan sesuai jadwal.",
+            "description": "Kredit membayar pekerjaannya sendiri: setiap jalannya, setiap hasil, setiap skill yang berjalan sesuai jadwal.",
             "pendingDescription": "Check-in kamu sudah tercatat. Kredit yang memenuhi syarat biasanya masuk dalam 10 menit.",
             "title": "Bagian hari ini selesai"
           },
@@ -2102,8 +2102,8 @@
           "invite": {
             "confirm": "Undang tim",
             "description": "Undang rekan-rekan Anda ke ruang kerja ini.",
-            "note": "Tim dapat langsung menjalankan alur kerja yang Anda bagikan tanpa harus mengaturnya lagi.",
-            "title": "Bagikan alur kerja dengan tim Anda"
+            "note": "Tim dapat langsung menjalankan skill yang Anda bagikan tanpa harus mengaturnya lagi.",
+            "title": "Bagikan skill dengan tim Anda"
           },
           "later": "Nanti saja",
           "slack": {
@@ -2113,7 +2113,7 @@
             "title": "Bekerja bersama {{assistantName}} di Slack"
           },
           "workflow": {
-            "description": "Ubah pekerjaan yang Anda ulang menjadi alur kerja yang bisa dijalankan tim.",
+            "description": "Ubah pekerjaan yang Anda ulang menjadi skill yang bisa dijalankan tim.",
             "title": "Otomatiskan tugas rutin tim Anda"
           }
         },
@@ -2137,7 +2137,7 @@
         "workflow": {
           "action": "Buat",
           "description": "Ubah tugas berulang jadi skill yang bisa dipakai ulang",
-          "name": "Buat workflow"
+          "name": "Buat skill"
         }
       },
       "taglines": {
@@ -2591,7 +2591,7 @@
         "presentation": "Slide",
         "visualization": "Grafik",
         "website": "Situs web",
-        "workflow": "Alur kerja"
+        "workflow": "Skill"
       },
       "visualization": {
         "allCharts": "Semua grafik",
@@ -2715,7 +2715,7 @@
         "visualMethods": "Jenis visualisasi"
       },
       "workflows": {
-        "browse": "Jelajahi workflow",
+        "browse": "Jelajahi skill",
         "items": {
           "competitors": {
             "description": "Lacak perubahan harga, fitur, dan pesan pemasaran beserta tautan sumbernya.",
@@ -2811,13 +2811,13 @@
         "technical": "3D dan Teknis",
         "video": "Video",
         "website": "Situs web",
-        "workflow": "Alur kerja"
+        "workflow": "Skill"
       },
       "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
       "removeWebsite": "Hapus template situs web {{title}}",
-      "removeWorkflow": "Hapus template alur kerja {{title}}",
+      "removeWorkflow": "Hapus template skill {{title}}",
       "search": "Cari template",
       "searchCharts": "Cari grafik",
       "socialFormats": {
@@ -3109,8 +3109,8 @@
       "use": "Gunakan contoh ini"
     },
     "workflows": {
-      "named": "Alur kerja {{title}}",
-      "open": "Buka alur kerja {{title}}"
+      "named": "Skill {{title}}",
+      "open": "Buka skill {{title}}"
     },
     "workspace": {
       "back": "Kembali",
@@ -3562,7 +3562,7 @@
         "edit": "Juga edit pengaturan konektor",
         "failed": "Gagal menyimpan akses. Coba lagi.",
         "help": "Hanya pengaturan yang dibagikan. Setiap anggota menghubungkan akunnya sendiri.",
-        "revoke": "Anggota lain akan kehilangan akses. Alur kerja mereka mungkin terhenti.",
+        "revoke": "Anggota lain akan kehilangan akses. Skill mereka mungkin terhenti.",
         "saved": "Akses diperbarui",
         "title": "Bagikan {{connector}}",
         "view": "Lihat pengaturan dan hubungkan akun"
@@ -3665,7 +3665,7 @@
         "accountFallback": "akun GitHub ini",
         "alreadyDescription": "Anda terhubung sebagai {{account}}. Sebut Okou dalam issue atau pull request GitHub untuk memulai percakapan.",
         "alreadyTitle": "Sudah tersambung ke GitHub",
-        "back": "Kembali ke alur kerja",
+        "back": "Kembali ke skill",
         "checkingConnectionDescription": "Harap tunggu saat kami memeriksa koneksi GitHub Anda.",
         "checkingConnectionTitle": "Memeriksa koneksi...",
         "checkingSession": "Harap tunggu saat kami memverifikasi sesi {{brandName}} Anda.",
@@ -4036,7 +4036,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "Tindakan ini belum berhasil. Coba lagi.",
-      "backToWorkflows": "Kembali ke alur kerja",
+      "backToWorkflows": "Kembali ke skill",
       "disabledAt": "Dijeda pada {{time}}",
       "enable": "Aktifkan",
       "loadFailed": "Tidak dapat memuat otomatisasi ini",
@@ -4442,7 +4442,7 @@
     },
     "categoryFilter": "Filter menurut kategori",
     "chat": "Chat",
-    "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, alur kerja berulang, atau subagen.",
+    "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen.",
     "search": {
       "accessibilityLabel": "Cari use case",
       "empty": "Tidak ada use case yang cocok dengan pencarian Anda.",
@@ -4930,7 +4930,7 @@
           }
         },
         "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
+        "importedCopy": "Diimpor sebagai skill pribadi.",
         "importedCount_other": "{{count}} diimpor · menunggu skill lain",
         "importedLabel": "Skill yang diimpor",
         "importedTitle": "Skill Anda sudah ada di Okou",
@@ -5748,7 +5748,7 @@
         "starting": "Memulai ekspor"
       },
       "backToAssistant": "Kembali ke {{assistantName}}",
-      "description": "Unduh chat, memori, instruksi, dan instruksi workflow yang dapat diakses di {{assistantName}}.",
+      "description": "Unduh chat, memori, instruksi, dan instruksi skill yang dapat diakses di {{assistantName}}.",
       "documentTitle": "Ekspor data",
       "duration": {
         "soon": "segera"
@@ -5761,9 +5761,9 @@
       "scope": {
         "chatMessages": "Pesan chat Anda",
         "chatThreads": "Percakapan chat Anda",
-        "filesExcluded": "Artefak, lampiran, dan file pendukung alur kerja tidak disertakan.",
+        "filesExcluded": "Artefak, lampiran, dan file pendukung skill tidak disertakan.",
         "memoryFiles": "File memori Anda saat ini",
-        "workflowInstructions": "Instruksi alur kerja yang dapat Anda akses"
+        "workflowInstructions": "Instruksi skill yang dapat Anda akses"
       },
       "status": {
         "checkingDescription": "Status ekspor terbaru Anda akan muncul di sini.",
@@ -6423,7 +6423,7 @@
     },
     "notFound": {
       "action": "Kembali ke beranda",
-      "browse": "Jelajahi alur kerja",
+      "browse": "Jelajahi skill",
       "description": "Mungkin sudah dipindahkan, atau tautannya sudah lama. Semua yang lain masih ada di tempatnya.",
       "title": "Halaman itu tidak ada di sini."
     }
@@ -6588,9 +6588,9 @@
         "actionRequiredPaused": "Tindakan diperlukan — pengiriman dijeda",
         "addAction": "Tambahkan otomatisasi Kalender",
         "addAria": "Tambahkan otomatisasi Google Calendar",
-        "addDescriptionCancelled": "Jalankan alur kerja ini saat acara Google Calendar dibatalkan.",
-        "addDescriptionCreated": "Jalankan alur kerja ini saat acara Google Calendar baru dibuat.",
-        "addDescriptionUpdated": "Jalankan alur kerja ini saat acara Google Calendar diperbarui.",
+        "addDescriptionCancelled": "Jalankan skill ini saat acara Google Calendar dibatalkan.",
+        "addDescriptionCreated": "Jalankan skill ini saat acara Google Calendar baru dibuat.",
+        "addDescriptionUpdated": "Jalankan skill ini saat acara Google Calendar diperbarui.",
         "addTitle": "Tambahkan otomatisasi Google Calendar",
         "calendarId": "ID Kalender",
         "calendarIdPlaceholder": "utama",
@@ -6616,7 +6616,7 @@
       "chat": {
         "addAction": "Tambahkan otomatisasi chat",
         "addAria": "Tambahkan otomatisasi selesai eksekusi chat",
-        "addDescription": "Jalankan alur kerja ini saat eksekusi di utas chat yang dipantau selesai.",
+        "addDescription": "Jalankan skill ini saat eksekusi di utas chat yang dipantau selesai.",
         "addTitle": "Tambahkan otomatisasi chat",
         "anyOutput": "Output apa pun",
         "anyStatus": "Status selesai apa pun",
@@ -6640,7 +6640,7 @@
         "addAutomation": "Tambahkan otomatisasi",
         "automation": "Otomatisasi",
         "cancel": "Batal",
-        "chooseAutomation": "Pilih otomatisasi untuk memulai alur kerja ini.",
+        "chooseAutomation": "Pilih otomatisasi untuk memulai skill ini.",
         "deleteAutomation": "Hapus otomatisasi",
         "disable": "Nonaktifkan {{title}}",
         "disabledPaidPlan": "Dinonaktifkan — paket berbayar diperlukan",
@@ -6650,7 +6650,7 @@
         "eventAutomation": "Otomatisasi acara",
         "moreActions": "Tindakan lainnya",
         "noAutomations": "Tidak ada otomatisasi",
-        "noAutomationsDescription": "Tambahkan otomatisasi untuk menjalankan alur kerja ini setiap kali otomatisasinya dipicu.",
+        "noAutomationsDescription": "Tambahkan otomatisasi untuk menjalankan skill ini sesuai jadwal atau ketika terjadi peristiwa tertentu.",
         "runNow": "Jalankan sekarang",
         "schedule": "Jadwal",
         "scheduleAutomation": "Otomatisasi jadwal",
@@ -6668,7 +6668,7 @@
       "forms": {
         "addAction": "Tambahkan otomatisasi Google Forms",
         "addAria": "Tambahkan otomatisasi respons Google Forms",
-        "addDescription": "Jalankan alur kerja ini saat Google Form yang dipilih menerima respons baru.",
+        "addDescription": "Jalankan skill ini saat Google Form yang dipilih menerima respons baru.",
         "addTitle": "Tambahkan otomatisasi Google Forms",
         "formUrl": "Tautan formulir",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6681,10 +6681,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "Tambahkan otomatisasi",
         "addWebhookAria": "Tambahkan otomatisasi {{title}}",
-        "addWebhookDescription": "Jalankan alur kerja ini saat event webhook GitHub yang cocok diterima.",
+        "addWebhookDescription": "Jalankan skill ini saat event webhook GitHub yang cocok diterima.",
         "addWorkflowAction": "Tambahkan otomatisasi alur kerja",
         "addWorkflowAria": "Tambahkan otomatisasi alur kerja GitHub",
-        "addWorkflowDescription": "Jalankan alur kerja ini saat eksekusi workflow GitHub Actions yang cocok selesai.",
+        "addWorkflowDescription": "Jalankan skill ini saat eksekusi workflow GitHub Actions yang cocok selesai.",
         "addWorkflowTitle": "Tambahkan otomatisasi alur kerja GitHub",
         "aJob": "sebuah job workflow GitHub",
         "any": "Apa pun",
@@ -6821,11 +6821,11 @@
         "addCondition": "Tambahkan kondisi",
         "addLabelAction": "Tambahkan otomatisasi label",
         "addLabelAria": "Tambahkan otomatisasi label Gmail",
-        "addLabelDescription": "Jalankan workflow ini saat label Gmail bernama diterapkan.",
+        "addLabelDescription": "Jalankan skill ini saat label Gmail bernama diterapkan.",
         "addLabelTitle": "Tambahkan otomatisasi label Gmail",
         "addMessageAction": "Tambahkan otomatisasi Gmail",
         "addMessageAria": "Tambahkan otomatisasi Gmail",
-        "addMessageDescription": "Jalankan workflow ini saat pesan yang cocok masuk.",
+        "addMessageDescription": "Jalankan skill ini saat pesan yang cocok masuk.",
         "addMessageTitle": "Tambahkan otomatisasi Gmail",
         "allInboundMessages": "semua pesan masuk",
         "anyMessageRule": "Saat ada pesan Gmail masuk",
@@ -6853,7 +6853,7 @@
         "labelSummary": "Label {{label}}",
         "mailbox": "Kotak masuk mana yang perlu saya pantau?",
         "messageMatchesRule": "Saat pesan Gmail cocok dengan {{summary}}",
-        "newMessageDescription": "Jalankan workflow ini untuk email yang cocok.",
+        "newMessageDescription": "Jalankan skill ini untuk email yang cocok.",
         "newMessageTitle": "Pesan baru Gmail",
         "operator": {
           "contains": "Mengandung",
@@ -6879,7 +6879,7 @@
       "meet": {
         "addAction": "Tambahkan otomatisasi Meet",
         "addAria": "Tambahkan otomatisasi transkrip Google Meet",
-        "addDescription": "Jalankan workflow ini saat Google Meet selesai membuat transkrip untuk rapat yang diselenggarakan oleh akun Google Meet yang terhubung.",
+        "addDescription": "Jalankan skill ini saat Google Meet selesai membuat transkrip untuk rapat yang diselenggarakan oleh akun Google Meet yang terhubung.",
         "addTitle": "Tambahkan otomatisasi Google Meet",
         "rule": "Saat Google Meet selesai membuat transkrip",
         "summary": "Rapat yang Anda selenggarakan",
@@ -6891,7 +6891,7 @@
         "addAction": "Tambahkan otomatisasi Notion",
         "childPageAddAria": "Tambahkan otomatisasi halaman turunan Notion",
         "childPageDescription": "Jalankan saat halaman turunan langsung dibuat.",
-        "childPageDialogDescription": "Jalankan alur kerja ini saat halaman anak langsung dibuat di bawah halaman Notion.",
+        "childPageDialogDescription": "Jalankan skill ini saat halaman anak langsung dibuat di bawah halaman Notion.",
         "childPageRule": "Saat halaman anak Notion dibuat di bawah {{title}}",
         "childPageRuleGeneric": "Saat halaman anak Notion dibuat",
         "childPageTitle": "Halaman anak Notion baru",
@@ -6900,12 +6900,12 @@
         "configuredParentPage": "Halaman induk yang dikonfigurasi",
         "contentUpdatedAddAria": "Tambahkan otomatisasi pembaruan konten halaman Notion",
         "contentUpdatedDescription": "Jalankan saat konten halaman atau item basis data berubah.",
-        "contentUpdatedDialogDescription": "Jalankan alur kerja ini saat pembaruan konten halaman Notion selesai.",
+        "contentUpdatedDialogDescription": "Jalankan skill ini saat pembaruan konten halaman Notion selesai.",
         "contentUpdatedTitle": "Konten halaman Notion diperbarui",
         "database": "Basis data",
         "databaseItemAddAria": "Tambahkan otomatisasi item basis data Notion",
         "databaseItemDescription": "Jalankan saat halaman ditambahkan ke basis data Notion.",
-        "databaseItemDialogDescription": "Jalankan alur kerja ini saat halaman ditambahkan ke basis data Notion.",
+        "databaseItemDialogDescription": "Jalankan skill ini saat halaman ditambahkan ke basis data Notion.",
         "databaseItemRule": "Saat basis data Notion {{title}} mendapat item baru",
         "databaseItemRuleGeneric": "Saat basis data Notion mendapat item baru",
         "databaseItemTitle": "Item basis data Notion baru",
@@ -6939,15 +6939,15 @@
       "schedule": {
         "addIntervalAction": "Tambahkan interval",
         "addIntervalAria": "Tambahkan otomatisasi interval",
-        "addIntervalDescription": "Pilih seberapa sering alur kerja ini harus dijalankan.",
+        "addIntervalDescription": "Pilih seberapa sering skill ini harus dijalankan.",
         "addIntervalTitle": "Tambahkan otomatisasi interval",
         "addOnceAction": "Tambahkan eksekusi sekali",
         "addOnceAria": "Tambahkan otomatisasi sekali",
-        "addOnceDescription": "Pilih tanggal dan waktu agar alur kerja ini dijalankan sekali.",
+        "addOnceDescription": "Pilih tanggal dan waktu agar skill ini dijalankan sekali.",
         "addOnceTitle": "Tambahkan otomatisasi sekali",
         "addScheduleAction": "Tambahkan jadwal",
         "addScheduleAria": "Tambahkan otomatisasi jadwal",
-        "addScheduleDescription": "Pilih kapan alur kerja ini harus dijalankan.",
+        "addScheduleDescription": "Pilih kapan skill ini harus dijalankan.",
         "addScheduleTitle": "Tambahkan otomatisasi jadwal",
         "cronExpression": "Ekspresi cron",
         "customCron": "Cron kustom",
@@ -6965,11 +6965,11 @@
         "everyWeekday": "Setiap hari kerja",
         "everyWeekdayAt": "Setiap hari kerja pukul {{time}}",
         "everyWeekOn": "Setiap minggu pada {{days}} pukul {{time}}",
-        "frequencyIntervalDescription": "Jalankan alur kerja ini pada interval tetap.",
+        "frequencyIntervalDescription": "Jalankan skill ini pada interval tetap.",
         "frequencyIntervalTitle": "Interval",
-        "frequencyOnceDescription": "Jalankan alur kerja ini sekali pada tanggal dan waktu tertentu.",
+        "frequencyOnceDescription": "Jalankan skill ini sekali pada tanggal dan waktu tertentu.",
         "frequencyOnceTitle": "Eksekusi sekali",
-        "frequencyScheduleDescription": "Jalankan alur kerja ini dari aturan waktu.",
+        "frequencyScheduleDescription": "Jalankan skill ini dari aturan waktu.",
         "frequencyScheduleTitle": "Waktu terjadwal",
         "hour": "Jam",
         "last": "Terakhir",
@@ -7009,11 +7009,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "Buat endpoint bertanda tangan untuk alur kerja ini.",
+        "addDescription": "Buat endpoint bertanda tangan untuk skill ini.",
         "addTitle": "Tambahkan otomatisasi webhook",
         "copy": "Salin",
         "create": "Buat webhook",
-        "createDescription": "Jalankan alur kerja ini dari POST bertanda tangan.",
+        "createDescription": "Jalankan skill ini dari POST bertanda tangan.",
         "createTitle": "Webhook",
         "hidden": "URL webhook disembunyikan",
         "paidBadge": "Tim",
@@ -7026,8 +7026,8 @@
         "signedCurl": "Curl bertanda tangan",
         "upgrade": {
           "adminHint": "Minta admin ruang kerja untuk upgrade.",
-          "benefitDescription": "Buat endpoint bertanda tangan yang memulai alur kerja dari sistem eksternal.",
-          "benefitTitle": "Otomatisasi alur kerja masuk yang aman",
+          "benefitDescription": "Buat endpoint bertanda tangan yang memulai skill dari sistem eksternal.",
+          "benefitTitle": "Otomatisasi skill masuk yang aman",
           "description": "Otomatisasi webhook memerlukan ruang kerja Team.",
           "title": "Upgrade untuk otomatisasi webhook",
           "upgradeAction": "Upgrade ke Team"
@@ -7039,58 +7039,58 @@
       "cancel": "Batal",
       "close": "Tutup",
       "delete": "Hapus",
-      "deleteWorkflow": "Hapus alur kerja",
+      "deleteWorkflow": "Hapus skill",
       "instructions": "Instruksi",
       "manual": "Manual",
       "private": "Pribadi",
       "settings": "Pengaturan",
-      "workflow": "Alur kerja",
-      "workflows": "Alur kerja"
+      "workflow": "Skill",
+      "workflows": "Skill"
     },
     "detail": {
       "access": {
         "editorHelp": "Anggota dapat mengedit konten dan file",
-        "help": "Pilih siapa yang dapat menggunakan dan mengedit alur kerja ini.",
+        "help": "Pilih siapa yang dapat menggunakan dan mengedit skill ini.",
         "label": "Akses",
         "onlyMeHelp": "Hanya Anda yang dapat mengakses",
-        "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus alur kerja ini.",
-        "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus alur kerja ini.",
+        "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus skill ini.",
+        "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus skill ini.",
         "viewerHelp": "Anggota dapat menggunakan dan menyalin"
       },
       "delete": {
         "confirm": "{{title}} dan semua otomatisasi yang terikat akan dihapus.",
-        "dangerDescription": "Hapus alur kerja ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",
+        "dangerDescription": "Hapus skill ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",
         "dangerTitle": "Zona berbahaya",
-        "description": "Ini adalah operasi berbahaya. Menghapus alur kerja ini juga menghapus setiap otomatisasi yang terikat padanya, termasuk otomatisasi yang dibuat pengguna lain.",
-        "title": "Hapus alur kerja"
+        "description": "Ini adalah operasi berbahaya. Menghapus skill ini juga menghapus setiap otomatisasi yang terikat padanya, termasuk otomatisasi yang dibuat pengguna lain.",
+        "title": "Hapus skill"
       },
       "files": {
-        "aria": "Berkas alur kerja",
+        "aria": "Berkas skill",
         "deleteAria": "Hapus {{path}}",
         "deleteSelected": "Hapus berkas yang dipilih",
-        "fileContent": "Konten berkas alur kerja",
+        "fileContent": "Konten berkas skill",
         "filePlaceholder": "Edit berkas markdown ini...",
-        "instruction": "Instruksi alur kerja",
-        "instructionPlaceholder": "Tulis instruksi alur kerja...",
+        "instruction": "Instruksi skill",
+        "instructionPlaceholder": "Tulis instruksi skill...",
         "instructions": "instruksi",
         "noContent": "Tidak ada konten untuk berkas ini.",
         "sizeBytes": "{{size}} B",
         "upload": "Unggah berkas teks",
-        "uploadAria": "Unggah berkas alur kerja"
+        "uploadAria": "Unggah berkas skill"
       },
       "metadata": {
-        "aria": "Metadata alur kerja",
+        "aria": "Metadata skill",
         "description": "Deskripsi",
         "name": "Nama",
-        "nameHelp": "Ditampilkan di daftar alur kerja dan saat memilih alur kerja.",
-        "namePlaceholder": "Nama alur kerja",
-        "saved": "Alur kerja disimpan",
+        "nameHelp": "Ditampilkan di daftar skill dan saat memilih skill.",
+        "namePlaceholder": "Nama skill",
+        "saved": "Skill disimpan",
         "slug": "Slug",
-        "slugHelp": "Hanya huruf kecil, angka, dan - . Gunakan {{command}} di chat untuk menggunakan alur kerja ini.",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "Hanya huruf kecil, angka, dan - . Gunakan {{command}} di chat untuk menggunakan skill ini.",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "Gunakan hanya huruf kecil, angka, dan tanda hubung"
       },
-      "notFound": "Alur kerja tidak ditemukan.",
+      "notFound": "Skill tidak ditemukan.",
       "overview": {
         "flow": "Alur",
         "showFewerSteps": "Tampilkan lebih sedikit",
@@ -7099,18 +7099,18 @@
         "triggers": "Pemicu"
       },
       "refineWith": "Perhalus dengan {{assistantName}}",
-      "sectionNavigation": "Bagian detail alur kerja",
+      "sectionNavigation": "Bagian detail skill",
       "visibility": {
-        "confirmDescription": "Ini adalah operasi berbahaya. Saat alur kerja ini bersifat pribadi, otomatisasi yang dibuat anggota lain di atasnya berhenti berjalan.",
-        "confirmTitle": "Jadikan alur kerja ini privat?",
+        "confirmDescription": "Ini adalah operasi berbahaya. Saat skill ini bersifat pribadi, otomatisasi yang dibuat anggota lain di atasnya berhenti berjalan.",
+        "confirmTitle": "Jadikan skill ini privat?",
         "makePrivate": "Jadikan privat",
         "workflowHidden": "{{title}} akan disembunyikan dari anggota lain dan otomatisasinya akan berhenti."
       }
     },
     "editor": {
       "aria": "Editor instruksi",
-      "footer": "Edit instruksi untuk alur kerja ini.",
-      "placeholder": "Tulis instruksi untuk alur kerja ini…",
+      "footer": "Edit instruksi untuk skill ini.",
+      "placeholder": "Tulis instruksi untuk skill ini…",
       "toolbar": {
         "blockquote": "Blok kutip",
         "bold": "Tebal",
@@ -7132,28 +7132,28 @@
       "clearSearch": "Hapus pencarian",
       "createdBy": "Dibuat oleh",
       "createInChat": "Buat di chat",
-      "directoryDescription": "SOP yang bisa dijalankan, diedit, atau diotomatiskan. Di produk lain disebut skill.",
+      "directoryDescription": "Skill memberi tahu Okou cara mengerjakan suatu tugas. Jalankan saat dibutuhkan atau tambahkan otomatisasi untuk menentukan kapan tugas dijalankan.",
       "empty": {
-        "all": "Buat alur kerja dari chat atau simpan dari eksekusi yang bermanfaat.",
+        "all": "Jelaskan tugas di chat atau minta Okou menyimpan langkah yang berhasil sebagai skill.",
         "search": "Coba pencarian lain atau ubah filter."
       },
-      "filter": "Filter alur kerja",
+      "filter": "Filter skill",
       "filters": "Filter",
-      "noResults": "Tidak ada alur kerja yang cocok",
-      "noWorkflows": "Tidak ada alur kerja",
+      "noResults": "Tidak ada skill yang cocok",
+      "noWorkflows": "Tidak ada skill",
       "open": "Buka {{title}}",
       "openRecovery": "Buka pemulihan {{title}}",
       "ownerLoading": "Memuat penulis…",
       "ownerUnavailable": "Penulis tidak tersedia",
-      "search": "Cari alur kerja…",
+      "search": "Cari skill…",
       "sort": {
         "alphabetical": "Alfabetis",
         "created": "Terbaru dibuat",
         "heading": "Urutkan menurut",
-        "label": "Urutkan workflow",
+        "label": "Urutkan skill",
         "nextRun": "Eksekusi berikutnya"
       },
-      "title": "Alur kerja",
+      "title": "Skill",
       "viewAutomations": "Lihat otomatisasi",
       "visibility": "Visibilitas",
       "withAutomations": "Dengan otomatisasi",
@@ -7162,7 +7162,7 @@
     },
     "skillImport": {
       "action": "Impor skill",
-      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
+      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Secara default, skill yang diimpor bersifat pribadi.",
       "emptyAction": "Impor dari Claude Code atau Codex",
       "providerLabel": "Impor dari",
       "source": {
@@ -7170,12 +7170,12 @@
         "codex": "Diimpor dari Codex"
       },
       "title": "Impor skill Anda",
-      "viewWorkflows": "Lihat alur kerja"
+      "viewWorkflows": "Lihat skill"
     },
     "workspace": {
-      "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
-      "copyExists": "Anda sudah memiliki alur kerja pribadi dengan nama ini. Buka untuk melanjutkan.",
-      "descriptionHelp": "Beri tahu Okou kapan menggunakan alur kerja ini.",
+      "copyDescription": "Buat skill pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
+      "copyExists": "Anda sudah memiliki skill pribadi dengan nama ini. Buka untuk melanjutkan.",
+      "descriptionHelp": "Beri tahu Okou kapan menggunakan skill ini.",
       "makePrivateCopy": "Buat salinan pribadi",
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
@@ -7218,7 +7218,7 @@
     "channelExamples": {
       "email": "Teruskan email ke Okou dan minta ringkasan atau draf balasan.",
       "feishu": "Kirim draf ke Okou di Feishu dan minta versi singkat untuk dibagikan kepada tim.",
-      "github": "Saat pull request dibuka, jalankan alur kerja untuk menyiapkan daftar periksa peninjauan.",
+      "github": "Saat pull request dibuka, jalankan skill untuk menyiapkan daftar periksa peninjauan.",
       "lark": "Kirim draf ke Okou di Lark dan minta versi singkat untuk dibagikan kepada tim.",
       "phone": "Kirim ide ke {{assistantName}} dari iPhone dan minta bantuan membuat draf awal.",
       "slack": "Sebut Okou di kanal Slack dan minta masukan tentang draf yang sedang Anda tulis.",

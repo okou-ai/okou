@@ -12,13 +12,13 @@ import {
   closed,
 } from "./workflow-menu-navigation-fixtures.ts";
 const context = testContext();
-test("chat-composer-slash-actions-004 Keyboard selection enters and leaves Workflows before inserting the chosen command", async () => {
+test("chat-composer-slash-actions-004 Keyboard selection enters and leaves Skills before inserting the chosen command", async () => {
   const { editor, panel } = await slashMenu(context, { actions: true });
-  moveTo(editor, panel, "Workflows");
+  moveTo(editor, panel, "Skills");
   move(editor, "ArrowRight");
   expect(active(panel)).toHaveTextContent("/axiom-red");
   move(editor, "ArrowLeft");
-  expect(active(panel)).toHaveTextContent("Workflows");
+  expect(active(panel)).toHaveTextContent("Skills");
   expect(editor).toHaveTextContent("Draft /");
   move(editor, "Enter");
   move(editor, "ArrowDown");
@@ -92,12 +92,12 @@ test("chat-composer-slash-actions-019 A right-half slash places its workflow fly
   await waitFor(() => {
     return expect(root).toHaveAttribute("data-side", "end");
   });
-  moveTo(editor, panel, "Workflows");
+  moveTo(editor, panel, "Skills");
   move(editor, "ArrowLeft");
   expect(active(panel)).toHaveTextContent("/axiom-red");
   expect(root?.querySelector('[data-slot="slash-flyout"]')).toBeVisible();
   move(editor, "ArrowRight");
-  expect(active(panel)).toHaveTextContent("Workflows");
+  expect(active(panel)).toHaveTextContent("Skills");
 });
 test("chat-composer-slash-actions-020 A slash at the left of the editor aligns the opened menu with its starting edge", async () => {
   const { panel } = await slashMenu(context, {

@@ -195,7 +195,7 @@ test.each([
   ["panel", true],
   ["chat-list", true],
 ] as const)(
-  "Returning from Workflows waits for both widths when %s finishes first (remote active notification: %s)",
+  "Returning from Skills waits for both widths when %s finishes first (remote active notification: %s)",
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
@@ -222,7 +222,7 @@ test.each([
       return owner("chat-list");
     });
     motion(leavingList, true);
-    click(await findFastControl("link", "Workflows"));
+    click(await findFastControl("link", "Skills"));
     await waitFor(() => {
       expect(location.pathname).toBe("/workflows");
       expect(owner("panel")).toBe(old);
@@ -278,7 +278,7 @@ test.each(["panel", "chat-list"] as const)(
     await selectLast();
     await admission(2, "Page 12");
 
-    const workflows = await findFastControl("link", "Workflows");
+    const workflows = await findFastControl("link", "Skills");
     const leaving = owner("panel");
     leaving.style.flexGrow = "0";
     click(await findFastControl("button", "Hide chat list"));
@@ -296,7 +296,7 @@ test.each(["panel", "chat-list"] as const)(
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
     click(workflows);
-    await screen.findByRole("heading", { name: "Workflows" });
+    await screen.findByRole("heading", { name: "Skills" });
     expect(readyBrowserInput()).toBe(originalInput);
     click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
@@ -351,7 +351,7 @@ test("Native tab activation and a provider active-target report have different s
   await waitFor(readyBrowserInput);
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
-  click(await findFastControl("link", "Workflows"));
+  click(await findFastControl("link", "Skills"));
   await waitFor(() => {
     return expect(location.pathname).toBe("/workflows");
   });

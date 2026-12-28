@@ -145,7 +145,7 @@ export function workflowCopySlugQuery(args: {
     .as("copy_slug");
 }
 export function copySlugConflict(name: string) {
-  return `You already have a private workflow named "/${name}". Rename the existing workflow or choose a different name.`;
+  return `You already have a private skill named "/${name}". Rename the existing skill or choose a different name.`;
 }
 export function workflowCopyThreadPlan(
   args: WorkflowCopyPublicationArgs,

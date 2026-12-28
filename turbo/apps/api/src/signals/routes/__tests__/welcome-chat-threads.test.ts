@@ -120,10 +120,10 @@ async function localizedWelcomeRows(locale: UserLocale) {
   return await eventRows(member, threadId);
 }
 
-function expectMyOkouWelcome(row: unknown) {
+function expectMyOkouWelcome(row: unknown, skillLabel: string) {
   const content = JSON.stringify(row);
   expect(content).toContain("Instructions");
-  expect(content).toContain("Workflow");
+  expect(content).toContain(skillLabel);
   expect(content).toContain(`${appUrl}/?settings=my-okou&focus=instructions)`);
   expect(content).toContain(`${appUrl}/?settings=people`);
   expect(content).toContain(
@@ -147,35 +147,35 @@ describe("POST /api/welcome-chat-threads", () => {
     const rows = await localizedWelcomeRows("en-US");
 
     expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
+    expectMyOkouWelcome(rows[0], "**Skill**");
   });
 
   it("welcome-chat-threads-007 delivers the My Okou welcome in pt-BR", async () => {
     const rows = await localizedWelcomeRows("pt-BR");
 
     expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
+    expectMyOkouWelcome(rows[0], "**Skill**");
   });
 
   it("welcome-chat-threads-008 delivers the My Okou welcome in ja-JP", async () => {
     const rows = await localizedWelcomeRows("ja-JP");
 
     expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
+    expectMyOkouWelcome(rows[0], "**スキル**");
   });
 
   it("welcome-chat-threads-015 delivers the My Okou welcome in hi-IN", async () => {
     const rows = await localizedWelcomeRows("hi-IN");
 
     expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
+    expectMyOkouWelcome(rows[0], "**स्किल**");
   });
 
   it("welcome-chat-threads-016 delivers the My Okou welcome in zh-Hans", async () => {
     const rows = await localizedWelcomeRows("zh-Hans");
 
     expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
+    expectMyOkouWelcome(rows[0], "技能（Skill）");
   });
 
   it("welcome-chat-threads-018 inherits the member's chat model at creation", async () => {

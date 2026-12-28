@@ -8,8 +8,8 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 export const deleteCommand = new Command()
   .name("delete")
   .alias("rm")
-  .description("Delete a workflow")
-  .argument("<workflow>", "Workflow ID or name")
+  .description("Delete a skill")
+  .argument("<workflow>", "Skill ID or name")
 
   .option("-y, --yes", "Skip confirmation prompt")
   .addHelpText(
@@ -22,7 +22,7 @@ Examples:
 
 Notes:
   - Check okou workflow automation list <workflow> before deletion. To pause one trigger without deleting the procedure use okou workflow automation disable <automation>.
-  - Verify the target workflow and affected automations after deletion.
+  - Verify the target skill and affected automations after deletion.
   - Use -y to skip confirmation in non-interactive mode`,
   )
   .action(
@@ -36,7 +36,7 @@ Notes:
             throw new Error("--yes flag is required in non-interactive mode");
           }
           const confirmed = await promptConfirm(
-            `Delete workflow '${workflow.name}'?`,
+            `Delete skill '${workflow.name}'?`,
             false,
           );
           if (!confirmed) {
@@ -46,7 +46,7 @@ Notes:
         }
 
         await deleteWorkflow(workflowId);
-        console.log(chalk.green(`✓ Workflow "${workflow.name}" deleted`));
+        console.log(chalk.green(`✓ Skill "${workflow.name}" deleted`));
       },
     ),
   );

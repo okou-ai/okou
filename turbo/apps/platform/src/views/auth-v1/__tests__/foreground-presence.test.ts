@@ -195,7 +195,7 @@ async function showUntilAttach(runtime: TestContext) {
     return "timeout";
   });
   await setupPage({ context: runtime, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   tab.changeTo("visible");
   await pending.promise;
   return tab;
@@ -205,7 +205,7 @@ test("A visible workspace enters presence when Ably recovers a timed-out attach"
   context.mocks.browser.visibilityState("visible");
   attach.mockReturnValueOnce("timeout");
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   await waitFor(() => {
     expect(presence.mock.calls).toStrictEqual([[presenceEnter, "visible"]]);
   });
@@ -241,7 +241,7 @@ test("A foreground capability denial keeps its original error and fails the chan
   context.mocks.browser.visibilityState("visible");
   attach.mockReturnValueOnce("deny");
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   await waitFor(() => {
     expect(warnings).toHaveBeenCalledWith(
       expect.any(String),
@@ -354,7 +354,7 @@ test("Switching workspaces closes the previous realtime connection during renewa
   );
   context.mocks.browser.visibilityState("visible");
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   await waitFor(() => {
     expect(presence).toHaveBeenCalledWith(presenceEnter, "visible");
   });

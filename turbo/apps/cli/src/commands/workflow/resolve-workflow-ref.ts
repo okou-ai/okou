@@ -15,7 +15,7 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
 
   if (!isWorkflowName(ref)) {
     throw new Error(
-      `Invalid workflow ref: "${ref}". Use a workflow ID or a slug name like "tell-a-joke"`,
+      `Invalid skill ref: "${ref}". Use a skill ID or a slug name like "tell-a-joke"`,
     );
   }
 
@@ -24,7 +24,7 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
     return workflow.name === ref;
   });
   if (matches.length === 0) {
-    throw new Error(`Workflow not found: "${ref}" in the current workspace`);
+    throw new Error(`Skill not found: "${ref}" in the current workspace`);
   }
 
   // Private records visible to this caller are their own.
@@ -35,7 +35,7 @@ export async function resolveWorkflowRef(ref: string): Promise<string> {
   const [winner] = winners;
   if (winners.length !== 1 || !winner) {
     throw new Error(
-      `Workflow name "${ref}" did not resolve to exactly one workflow in the workspace. Use the Workflow ID`,
+      `Skill name "${ref}" did not resolve to exactly one skill in the workspace. Use the skill ID`,
     );
   }
   return winner.id;

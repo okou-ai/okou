@@ -22,8 +22,8 @@ export interface WorkflowTemplateItem {
   readonly promptGuidance: string;
 }
 
-// Built-in workflow templates. Each entry compiles into promptGuidance that
-// instructs the agent to build a workflow instead of running a one-shot
+// Built-in skill templates. Each entry compiles into promptGuidance that
+// instructs the agent to build a skill instead of running a one-shot
 // prompt. This set merges the curated gallery (#20409) with
 // the persona-bucketed catalog derived from the onboarding cards.
 function defineWorkflowTemplate(args: {
@@ -44,12 +44,12 @@ function defineWorkflowTemplate(args: {
     category: args.category,
     connectorSlugs: args.connectorSlugs,
     promptGuidance: [
-      "# Workflow Template Context",
+      "# Skill Template Context",
       "",
-      `The user selected the built-in workflow template: ${args.title} (${args.id}).`,
-      "Run okou workflow guide, then help the user create or remix a workflow for this agent.",
-      "Do not execute an existing workflow. This template is only context for creating or updating a workflow.",
-      "Save the reusable workflow draft as soon as the template behavior is clear. Do not wait for connector setup or automation details.",
+      `The user selected the built-in skill template: ${args.title} (${args.id}).`,
+      "Run okou workflow guide, then help the user create or remix a skill for this agent.",
+      "Do not execute an existing skill. This template is only context for creating or updating a skill.",
+      "Save the reusable skill draft as soon as the template behavior is clear. Do not wait for connector setup or automation details.",
       "Keep the draft without an automation until the user confirms any missing trigger and safety choices.",
       "",
       "Template behavior:",
@@ -68,17 +68,17 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     category: "Everyone",
     title: "Auto-inbox label",
     description:
-      "Create a workflow that runs when a Gmail label is applied and handles the labeled inbox item.",
-    shortDescription: "Run a workflow when you apply a Gmail label.",
+      "Create a skill that runs when a Gmail label is applied and handles the labeled inbox item.",
+    shortDescription: "Run a skill when you apply a Gmail label.",
     connectorSlugs: ["gmail"],
     behavior: [
-      "Create a workflow that reacts when a named Gmail label is applied to a message.",
+      "Create a skill that reacts when a named Gmail label is applied to a message.",
       "Treat the labeled message as the inbox item to process.",
       "Inspect the message context, decide the requested handling path, and prepare the appropriate follow-up.",
-      "Add a Gmail label-applied automation for the workflow once the user confirms the label name.",
+      "Add a Gmail label-applied automation for the skill once the user confirms the label name.",
     ],
     missingInfo:
-      "Connectors: gmail required.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the Gmail label name, handling rules, and final action.",
+      "Connectors: gmail required.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the Gmail label name, handling rules, and final action.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:daily-standup-report",
@@ -89,13 +89,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Post a morning product and engineering brief.",
     connectorSlugs: ["github", "sentry", "slack"],
     behavior: [
-      "Create a scheduled workflow that runs every weekday or every morning.",
+      "Create a scheduled skill that runs every weekday or every morning.",
       "Pull recent GitHub activity and Sentry issues.",
       "Summarize changes, incidents, usage movement, blockers, and notable risks.",
       "Post the final standup report to a Slack channel selected by the user.",
     ],
     missingInfo:
-      "Connectors: github, slack required; sentry optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the schedule, timezone, Slack channel, metric scope, and any required report sections.",
+      "Connectors: github, slack required; sentry optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the schedule, timezone, Slack channel, metric scope, and any required report sections.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:github-pr-summarizer",
@@ -106,13 +106,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Collect merged pull requests into a report.",
     connectorSlugs: ["github", "notion", "slack"],
     behavior: [
-      "Create a daily or weekly scheduled workflow for one or more GitHub repositories.",
+      "Create a daily or weekly scheduled skill for one or more GitHub repositories.",
       "Find merged pull requests in the selected time window and group them by product or code area.",
       "Write a concise user-impact summary with links to the relevant pull requests.",
       "Save the report in Notion and optionally post a shorter version to Slack.",
     ],
     missingInfo:
-      "Connectors: github, notion required; slack optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the repositories, cadence, timezone, Notion destination, Slack destination, and grouping rules.",
+      "Connectors: github, notion required; slack optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the repositories, cadence, timezone, Notion destination, Slack destination, and grouping rules.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:sentry-issue-digest",
@@ -123,13 +123,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Send a daily digest of critical Sentry issues.",
     connectorSlugs: ["sentry", "slack"],
     behavior: [
-      "Create a daily scheduled workflow that checks selected Sentry projects.",
+      "Create a daily scheduled skill that checks selected Sentry projects.",
       "Group active issues by severity, recency, affected users, and ownership when available.",
       "Highlight regressions, repeated failures, and issues needing escalation.",
       "Post the digest to a Slack channel with links back to Sentry.",
     ],
     missingInfo:
-      "Connectors: sentry, slack required.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the Sentry projects, severity threshold, schedule, timezone, and Slack channel.",
+      "Connectors: sentry, slack required.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the Sentry projects, severity threshold, schedule, timezone, and Slack channel.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:vercel-deploy-digest",
@@ -140,13 +140,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Alert Slack when a Vercel deploy fails.",
     connectorSlugs: ["vercel", "github", "slack"],
     behavior: [
-      "Create a workflow that monitors selected Vercel projects on a schedule or via webhook when available.",
+      "Create a skill that monitors selected Vercel projects on a schedule or via webhook when available.",
       "Link deployments to GitHub commits, pull requests, and authors when possible.",
       "Summarize recent successful deployments and call out failed or stuck deployments.",
       "Send Slack alerts for failures and optionally send a periodic deployment digest.",
     ],
     missingInfo:
-      "Connectors: vercel, slack required; github optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the Vercel projects, GitHub repositories, alert rules, cadence, and Slack channel.",
+      "Connectors: vercel, slack required; github optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the Vercel projects, GitHub repositories, alert rules, cadence, and Slack channel.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:auto-merge-github-prs",
@@ -162,7 +162,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Merged and posted to Slack",
     ],
     missingInfo:
-      "Connectors: github required; vercel, slack optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the ready-to-merge label so it runs the moment a PR is labeled.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask for the repository, whether the workflow may merge or should only recommend a merge, and the merge method. Ask only one short question at a time. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github required; vercel, slack optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the ready-to-merge label so it runs the moment a PR is labeled.\n\nCreate the skill draft first. Before adding or enabling its automation, ask for the repository, whether the skill may merge or should only recommend a merge, and the merge method. Ask only one short question at a time. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:file-sentry-crashes-github",
@@ -178,7 +178,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Issues filed and owner pinged",
     ],
     missingInfo:
-      "Connectors: sentry, github required; linear, slack optional.\nSuggested trigger: Add a schedule trigger (e.g. hourly). Sentry has no native event trigger yet, so poll on a cadence.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: sentry, github required; linear, slack optional.\nSuggested trigger: Add a schedule trigger (e.g. hourly). Sentry has no native event trigger yet, so poll on a cadence.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:draft-github-release-notes-notion",
@@ -194,7 +194,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Release notes saved to Notion",
     ],
     missingInfo:
-      "Connectors: github, notion required; slack optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on a release label, or a schedule trigger you run per release.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github, notion required; slack optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on a release label, or a schedule trigger you run per release.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:feedback-router",
@@ -205,13 +205,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Route product feedback from Slack into Notion.",
     connectorSlugs: ["slack", "notion"],
     behavior: [
-      "Create a workflow that reviews messages from a selected Slack feedback channel.",
+      "Create a skill that reviews messages from a selected Slack feedback channel.",
       "Classify feedback into themes, priority, sentiment, and affected product area.",
       "Create structured Notion records with links back to the source Slack messages.",
       "Optionally tag an owner or add follow-up notes based on the user's routing rules.",
     ],
     missingInfo:
-      "Connectors: slack, notion required.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the Slack channel, Notion database, taxonomy, owner mapping, and run cadence.",
+      "Connectors: slack, notion required.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the Slack channel, Notion database, taxonomy, owner mapping, and run cadence.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:github-idea-to-notion-spec",
@@ -227,7 +227,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Saved to Notion",
     ],
     missingInfo:
-      "Connectors: github, notion required.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the needs-spec label.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github, notion required.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the needs-spec label.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:post-release-notes-slack",
@@ -243,7 +243,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Posted to Slack and Notion",
     ],
     missingInfo:
-      "Connectors: github, slack required; notion optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the release label.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github, slack required; notion optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the release label.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:sync-linear-roadmap-notion",
@@ -258,7 +258,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Board updated in Notion",
     ],
     missingInfo:
-      "Connectors: linear, notion required.\nSuggested trigger: Add a schedule trigger (e.g. daily). Linear has no native event trigger here, so poll on a cadence.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: linear, notion required.\nSuggested trigger: Add a schedule trigger (e.g. daily). Linear has no native event trigger here, so poll on a cadence.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:track-feature-usage-posthog",
@@ -274,7 +274,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Shifts posted to Slack",
     ],
     missingInfo:
-      "Connectors: posthog required; slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly). PostHog has no native event trigger, so poll on a cadence.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: posthog required; slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly). PostHog has no native event trigger, so poll on a cadence.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:check-posthog-signup-funnel",
@@ -290,7 +290,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Posted to Slack",
     ],
     missingInfo:
-      "Connectors: posthog required; slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: posthog required; slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:social-posts-to-sheets",
@@ -306,7 +306,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "One row per post in Google Sheets",
     ],
     missingInfo:
-      "Connectors: google-sheets required.\nRead the accounts with the built-in social capabilities, which cover public LinkedIn, X, Facebook, Instagram, TikTok, and YouTube content. Do not request a social connector.\nSuggested trigger: Add a schedule trigger (e.g. daily or weekly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the accounts or handles, the columns to keep, the spreadsheet destination, and the schedule.",
+      "Connectors: google-sheets required.\nRead the accounts with the built-in social capabilities, which cover public LinkedIn, X, Facebook, Instagram, TikTok, and YouTube content. Do not request a social connector.\nSuggested trigger: Add a schedule trigger (e.g. daily or weekly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the accounts or handles, the columns to keep, the spreadsheet destination, and the schedule.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:keyword-ranks-to-sheets",
@@ -322,7 +322,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Movers written to Google Sheets",
     ],
     missingInfo:
-      "Connectors: google-sheets required.\nRead search results with the built-in SEO capabilities, which cover live SERP positions, keyword ideas, ranked keywords, and backlinks. Do not request an SEO connector.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the domain, the keyword list, the search location and language, the spreadsheet destination, and the schedule.",
+      "Connectors: google-sheets required.\nRead search results with the built-in SEO capabilities, which cover live SERP positions, keyword ideas, ranked keywords, and backlinks. Do not request an SEO connector.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the domain, the keyword list, the search location and language, the spreadsheet destination, and the schedule.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:web-data-to-sheets",
@@ -338,7 +338,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Appended to Google Sheets with the run date",
     ],
     missingInfo:
-      "Connectors: google-sheets required.\nRead the pages with the built-in web capabilities. Do not request a scraping connector.\nSuggested trigger: Add a schedule trigger (e.g. daily or weekly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the page list, the fields to extract, the spreadsheet destination, whether to append or overwrite, and the schedule.",
+      "Connectors: google-sheets required.\nRead the pages with the built-in web capabilities. Do not request a scraping connector.\nSuggested trigger: Add a schedule trigger (e.g. daily or weekly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the page list, the fields to extract, the spreadsheet destination, whether to append or overwrite, and the schedule.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:x-brand-monitor",
@@ -349,13 +349,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Alert Slack on strong brand mentions on X.",
     connectorSlugs: ["x", "notion", "slack"],
     behavior: [
-      "Create a scheduled workflow that searches X for product, company, or keyword mentions.",
+      "Create a scheduled skill that searches X for product, company, or keyword mentions.",
       "Filter posts for relevance, engagement, sentiment, and response urgency.",
       "Save notable mentions to a Notion database with source links and suggested follow-up.",
       "Send Slack alerts for high-engagement, urgent, or reputationally sensitive posts.",
     ],
     missingInfo:
-      "Connectors: x, notion required; slack optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the keywords or accounts, cadence, Notion database, Slack channel, and alert thresholds.",
+      "Connectors: x, notion required; slack optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the keywords or accounts, cadence, Notion database, Slack channel, and alert thresholds.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:creator-shortlist-to-sheets",
@@ -371,7 +371,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Ranked shortlist in Google Sheets, with optional outreach drafts",
     ],
     missingInfo:
-      "Connectors: google-sheets required; gmail optional for outreach drafts.\nRead the creators with the built-in social capabilities. Do not request a creator-database connector. Never send an outreach email without the user's confirmation.\nSuggested trigger: Add a schedule trigger (e.g. weekly), or run it on demand for a new shortlist.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the creator list or search criteria, the platforms, how many recent posts to score, the spreadsheet destination, and whether to draft outreach.",
+      "Connectors: google-sheets required; gmail optional for outreach drafts.\nRead the creators with the built-in social capabilities. Do not request a creator-database connector. Never send an outreach email without the user's confirmation.\nSuggested trigger: Add a schedule trigger (e.g. weekly), or run it on demand for a new shortlist.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing detail among the creator list or search criteria, the platforms, how many recent posts to score, the spreadsheet destination, and whether to draft outreach.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:draft-newsletter-mailchimp",
@@ -387,7 +387,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Staged in Mailchimp",
     ],
     missingInfo:
-      "Connectors: github, mailchimp required.\nSuggested trigger: Add a schedule trigger (e.g. monthly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github, mailchimp required.\nSuggested trigger: Add a schedule trigger (e.g. monthly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:compare-google-ads-last-month",
@@ -403,7 +403,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Anomalies flagged in Slack",
     ],
     missingInfo:
-      "Connectors: google-ads, slack required; meta-ads optional.\nSuggested trigger: Add a schedule trigger (e.g. every morning).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: google-ads, slack required; meta-ads optional.\nSuggested trigger: Add a schedule trigger (e.g. every morning).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:catch-leads-gmail",
@@ -419,7 +419,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Next step suggested",
     ],
     missingInfo:
-      "Connectors: gmail required; google-sheets, slack optional.\nResearch the lead with the built-in web capabilities. Do not request an enrichment connector.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail required; google-sheets, slack optional.\nResearch the lead with the built-in web capabilities. Do not request an enrichment connector.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:new-gmail-contacts-hubspot",
@@ -434,7 +434,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Logged for follow-up",
     ],
     missingInfo:
-      "Connectors: gmail, hubspot required.\nResearch the sender with the built-in web capabilities. Do not request an enrichment connector.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail, hubspot required.\nResearch the sender with the built-in web capabilities. Do not request an enrichment connector.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:prep-google-calendar-meetings",
@@ -450,7 +450,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Prep brief sent to Slack",
     ],
     missingInfo:
-      "Connectors: google-calendar required; slack optional.\nResearch the attendees with the built-in web capabilities. Do not request a research connector.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day's meetings.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: google-calendar required; slack optional.\nResearch the attendees with the built-in web capabilities. Do not request a research connector.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day's meetings.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:support-ticket-router",
@@ -461,13 +461,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Classify support email and flag critical ones.",
     connectorSlugs: ["gmail", "notion", "slack"],
     behavior: [
-      "Create a workflow that runs from a Gmail trigger or scheduled inbox scan.",
+      "Create a skill that runs from a Gmail trigger or scheduled inbox scan.",
       "Classify support messages by category, priority, customer, and requested action.",
       "Create or update structured Notion records for each qualifying ticket.",
       "Alert Slack when a ticket is urgent, blocked, or needs human follow-up.",
     ],
     missingInfo:
-      "Connectors: gmail, notion required; slack optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the inbox or label, triage rules, Notion database, Slack channel, and escalation criteria.",
+      "Connectors: gmail, notion required; slack optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the inbox or label, triage rules, Notion database, Slack channel, and escalation criteria.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:send-bugs-github-slack",
@@ -483,7 +483,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Sent to engineering",
     ],
     missingInfo:
-      "Connectors: github, slack required; linear optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the bug label.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: github, slack required; linear optional.\nSuggested trigger: Add a github-pull-request event trigger with the labeled action on the bug label.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:highlight-key-emails-gmail",
@@ -494,7 +494,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     connectorSlugs: ["gmail", "slack"],
     behavior: ["Read the inbox", "Priorities identified", "Posted to Slack"],
     missingInfo:
-      "Connectors: gmail, slack required.\nSuggested trigger: Add a gmail-new-message event trigger, or a schedule trigger that runs a few times a day.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail, slack required.\nSuggested trigger: Add a gmail-new-message event trigger, or a schedule trigger that runs a few times a day.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:gmail-reconnect-reminders",
@@ -509,7 +509,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Openers suggested",
     ],
     missingInfo:
-      "Connectors: gmail required; google-calendar, slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail required; google-calendar, slack optional.\nSuggested trigger: Add a schedule trigger (e.g. weekly).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:sync-asana-projects-notion",
@@ -520,7 +520,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     connectorSlugs: ["asana", "notion"],
     behavior: ["Read Asana", "Rolled into one board", "Digest posted"],
     missingInfo:
-      "Connectors: asana, notion required.\nSuggested trigger: Add a schedule trigger (e.g. every morning). Asana has no native event trigger, so poll on a cadence.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: asana, notion required.\nSuggested trigger: Add a schedule trigger (e.g. every morning). Asana has no native event trigger, so poll on a cadence.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:file-gmail-invoices-drive",
@@ -535,7 +535,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Logged in a sheet",
     ],
     missingInfo:
-      "Connectors: gmail, google-drive required; google-sheets optional.\nSuggested trigger: Add a gmail-label-applied event trigger on the label you use for invoices.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail, google-drive required; google-sheets optional.\nSuggested trigger: Add a gmail-label-applied event trigger on the label you use for invoices.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:chase-overdue-asana-tasks",
@@ -546,7 +546,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     connectorSlugs: ["asana", "slack"],
     behavior: ["Scan Asana", "Owners identified", "Nudges sent in Slack"],
     missingInfo:
-      "Connectors: asana, slack required.\nSuggested trigger: Add a schedule trigger (e.g. every morning).\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: asana, slack required.\nSuggested trigger: Add a schedule trigger (e.g. every morning).\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:catch-calendar-conflicts",
@@ -561,7 +561,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Conflict flagged in Slack",
     ],
     missingInfo:
-      "Connectors: google-calendar required; cal-com, slack optional.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day for conflicts.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: google-calendar required; cal-com, slack optional.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day for conflicts.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:personal-weekly-digest",
@@ -572,13 +572,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Summarize your week across GitHub and Gmail.",
     connectorSlugs: ["github", "gmail", "google-calendar", "slack"],
     behavior: [
-      "Create a weekly scheduled workflow for the selected owner.",
+      "Create a weekly scheduled skill for the selected owner.",
       "Collect recent pull requests, important inbox threads, and upcoming or completed calendar events.",
       "Group the digest into accomplishments, pending decisions, follow-ups, and upcoming commitments.",
       "Send the digest to the user's chosen Slack destination.",
     ],
     missingInfo:
-      "Connectors: slack required; github, gmail, google-calendar optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the day/time, timezone, GitHub scope, Gmail filters, calendar scope, and Slack destination.",
+      "Connectors: slack required; github, gmail, google-calendar optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the day/time, timezone, GitHub scope, Gmail filters, calendar scope, and Slack destination.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:morning-brief",
@@ -589,13 +589,13 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     shortDescription: "Turn mail and meetings into a short daily plan.",
     connectorSlugs: ["gmail", "google-calendar", "notion", "slack"],
     behavior: [
-      "Create a daily scheduled workflow that prepares a morning planning brief.",
+      "Create a daily scheduled skill that prepares a morning planning brief.",
       "Review important email, calendar events, and relevant Notion updates.",
       "Prioritize the day into meetings, decisions, follow-ups, and focus blocks.",
       "Post the brief to Slack or another destination the user chooses.",
     ],
     missingInfo:
-      "Connectors: gmail, google-calendar, slack required; notion optional.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask only for the next missing detail among the schedule, timezone, Slack destination, Gmail scope, calendar scope, and Notion sources.",
+      "Connectors: gmail, google-calendar, slack required; notion optional.\n\nCreate the skill draft first. Before adding or enabling its automation, ask only for the next missing detail among the schedule, timezone, Slack destination, Gmail scope, calendar scope, and Notion sources.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:sort-gmail-draft-replies",
@@ -607,7 +607,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     connectorSlugs: ["gmail"],
     behavior: ["Read new mail", "Sorted by urgency", "Replies drafted"],
     missingInfo:
-      "Connectors: gmail required.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail required.\nSuggested trigger: Add a gmail-new-message event trigger so it runs on each new incoming email.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:research-calendar-meetings",
@@ -623,7 +623,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Dossier delivered",
     ],
     missingInfo:
-      "Connectors: google-calendar required; slack optional.\nResearch the attendees with the built-in web capabilities. Do not request a search connector.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day's meetings.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: google-calendar required; slack optional.\nResearch the attendees with the built-in web capabilities. Do not request a search connector.\nSuggested trigger: Add a google-calendar-event-created event trigger, or a morning schedule that scans the day's meetings.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:summarize-gmail-newsletters",
@@ -638,7 +638,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
       "Posted to Slack",
     ],
     missingInfo:
-      "Connectors: gmail, slack required.\nSuggested trigger: Add a schedule trigger (e.g. weekly) to digest the newsletters, or a gmail-label-applied trigger on your newsletter label.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail, slack required.\nSuggested trigger: Add a schedule trigger (e.g. weekly) to digest the newsletters, or a gmail-label-applied trigger on your newsletter label.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
   defineWorkflowTemplate({
     id: "workflow-template:flagged-gmail-todoist-tasks",
@@ -649,7 +649,7 @@ export const WORKFLOW_TEMPLATE_ITEMS: readonly WorkflowTemplateItem[] = [
     connectorSlugs: ["gmail", "todoist"],
     behavior: ["You flag an email", "Research it", "Task filed in Todoist"],
     missingInfo:
-      "Connectors: gmail, todoist required.\nSuggested trigger: Add a gmail-label-applied event trigger on the label you apply to flag an email.\n\nCreate the workflow draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the workflow or trigger command reports that it is required.",
+      "Connectors: gmail, todoist required.\nSuggested trigger: Add a gmail-label-applied event trigger on the label you apply to flag an email.\n\nCreate the skill draft first. Before adding or enabling its automation, ask one short question for the next missing trigger or safety detail. Do not inspect connector setup until the okou workflow command reports that it is required.",
   }),
 ];
 

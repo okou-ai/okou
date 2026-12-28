@@ -280,9 +280,9 @@ test("chat-composer-add-menu-002 follows the workflow link from skill import", a
   expect(
     within(dialog).getByText("Copy prompt").closest("button"),
   ).toBeEnabled();
-  click(within(dialog).getByText("View workflows"));
+  click(within(dialog).getByText("View skills"));
   await expect(
-    screen.findByRole("heading", { name: "Workflows", level: 1 }),
+    screen.findByRole("heading", { name: "Skills", level: 1 }),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/workflows");
   expect(dialog).not.toBeInTheDocument();
@@ -435,7 +435,7 @@ test("The add menu opens each home capability and restores its own trigger only 
     "Find people",
     "Research",
     "Create",
-    "Workflow",
+    "Skill",
     "Import skills",
   ]);
   await userEvent.keyboard("{Escape}");
@@ -455,9 +455,9 @@ test("The add menu opens each home capability and restores its own trigger only 
   });
   await expectComposerFocusedWithDraft();
 
-  await chooseAddItem("Workflow");
+  await chooseAddItem("Skill");
   await waitFor(() => {
-    expect(labelled(card, "Remove Workflow")).toBeInTheDocument();
+    expect(labelled(card, "Remove Skill")).toBeInTheDocument();
   });
   await expectComposerFocusedWithDraft();
 
@@ -512,7 +512,7 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
       }),
     ).toStrictEqual([
       "/daily-recap Summarize yesterday's work",
-      "Workflow",
+      "Skill",
       "Create",
       "Research",
       "Find people",
@@ -524,7 +524,7 @@ test("Slash capabilities preserve the draft with SlashActions=false and desktop=
     ["Find people", "Remove Find people"],
     ["Research", "Remove Research"],
     ["Create", "Remove Presentation"],
-    ["Workflow", "Remove Workflow"],
+    ["Skill", "Remove Skill"],
   ] as const) {
     if (!first) {
       await user.keyboard("/");

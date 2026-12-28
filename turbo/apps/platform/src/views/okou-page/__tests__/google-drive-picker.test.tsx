@@ -670,7 +670,7 @@ test("a temporary Drive account stays available on the tab across composers and 
     return [personalDrive, workDrive];
   });
   await setupPage({ context, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   click(await findFastControl("link", "Okou"));
   await findComposerEditor();
 
@@ -680,7 +680,7 @@ test("a temporary Drive account stays available on the tab across composers and 
   expect(sdk.initTokenClient).toHaveBeenCalledTimes(1);
 
   window.history.back();
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   click(await findFastControl("link", "Okou"));
   await findComposerEditor();
   const reopened = await openAddMenu();
@@ -804,7 +804,7 @@ test("leaving the composer closes Google Picker and ignores a late selection", a
   configurePicker();
   await setupPage({ context, path: "/workflows" });
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeInTheDocument();
   click(await findFastControl("link", "Okou"));
   await findComposerEditor();
@@ -812,7 +812,7 @@ test("leaving the composer closes Google Picker and ignores a late selection", a
 
   window.history.back();
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeInTheDocument();
   expect(picker).not.toBeInTheDocument();
   await act(() => {

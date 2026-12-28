@@ -256,25 +256,25 @@ test("workflow-recap-003 opens visualization links on the overview and adds the 
 
   click(await findAction("tab", "Instructions"));
   await fill(
-    await screen.findByLabelText("Workflow instruction"),
+    await screen.findByLabelText("Skill instruction"),
     "Prepare drafts",
   );
   click(await findAction("button", "Save"));
   click(await findAction("tab", "Overview"));
   await expect(screen.findByText("Draft replies")).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/workflows/" + work.id + "/automations");
-  expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
+  expect(screen.queryByLabelText("Skill instruction")).toBeNull();
 
   click(await findAction("tab", "Instructions"));
   await fill(
-    await screen.findByLabelText("Workflow instruction"),
+    await screen.findByLabelText("Skill instruction"),
     "Change the steps",
   );
   click(await findAction("tab", "Overview"));
   await screen.findByText("Draft replies");
   click(await findAction("tab", "Instructions"));
   await expect(
-    screen.findByLabelText("Workflow instruction"),
+    screen.findByLabelText("Skill instruction"),
   ).resolves.toHaveTextContent("Change the steps");
 });
 
@@ -304,7 +304,7 @@ test("workflow-recap-006 shows a viewer the flow without repeating the title or 
   for (const mark of gmail) {
     expect(mark.closest("button,a")).toBeNull();
   }
-  expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
+  expect(screen.queryByLabelText("Skill instruction")).toBeNull();
 });
 
 test("workflow-recap-011 folds a long flow after five steps until expanded", async () => {
@@ -349,7 +349,7 @@ test("workflow-recap-012 the merged settings card saves changes and opens the de
   const name = await screen.findByLabelText("Name");
   fireEvent.change(name, { target: { value: "Account Brief" } });
   click(await findAction("button", "Save"));
-  await screen.findByText("Workflow saved");
-  click(await findAction("button", "Delete workflow"));
+  await screen.findByText("Skill saved");
+  click(await findAction("button", "Delete skill"));
   await expect(screen.findByRole("dialog")).resolves.toBeInTheDocument();
 });

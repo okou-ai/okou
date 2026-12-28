@@ -49,6 +49,7 @@ export enum FeatureSwitchKey {
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "_geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
+  SkillsInMyOkou = "skillsInMyOkou",
   SlashActions = "slashActions",
   HideChatReplyAvatar = "hideChatReplyAvatar",
   ChatExternalLinkCopy = "chatExternalLinkCopy",

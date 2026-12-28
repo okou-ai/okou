@@ -248,6 +248,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.SkillsInMyOkou]: {
+    maintainer: "lancy@okou.ai",
+    description: "Move the Skills link from the sidebar to My Okou.",
+    enabled: false,
+  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:

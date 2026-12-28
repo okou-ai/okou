@@ -796,6 +796,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou connector search",
         "okou connector custom share",
         "okou workflow guide",
+        "Use Skill for reusable instructions and Automation for a schedule or event trigger.",
         "okou wallet guide",
         "okou generate <type> --help",
         "okou generate --help",

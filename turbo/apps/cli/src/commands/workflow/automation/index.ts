@@ -1985,12 +1985,12 @@ function createAutomationAddCommand(): Command {
     addGmailAutomationOptions(
       new Command()
         .name("add")
-        .description("Add an automation to a workflow")
+        .description("Add an automation to a skill")
         .option(
           "--gmail-mailbox <email>",
           "Exact inbox requested by the user for either Gmail trigger. Never substitute the default.",
         )
-        .argument("<workflow>", "Workflow ID or name")
+        .argument("<workflow>", "Skill ID or name")
         .argument("<kind>", `Automation type: ${automationKinds().join(" | ")}`)
         .option("--expr <expression>", 'Cron expression for kind "cron"')
         .option("--at <iso-time>", 'Fire time for kind "once"')
@@ -2063,17 +2063,17 @@ Examples:
   okou workflow automation add follow-up chat-run-finished --chat-thread-id <thread-uuid> --run-status completed,failed --output-pattern "*deploy failed*"
 
 Notes:
-  - Workflow names resolve in the current workspace
+  - Skill names resolve in the current workspace
   - Gmail automations match all inbound messages when no text match rules are provided
   - GitHub automations require the GitHub App installation in the workspace
   - GitHub workflow run filters accept comma-separated values; omit a filter to match any value
   - Google Meet automations run only when a meeting you organize generates a transcript
   - chat-run-finished watches the user-owned thread, not one run ID; status defaults to completed,failed,cancelled
   - chat-run-finished --output-pattern is a case-insensitive * wildcard match against final assistant text
-  - Each match starts a new run in the workflow's automation thread; it does not resume the watched or creating run
+  - Each match starts a new run in the skill's automation thread; it does not resume the watched or creating run
   - An automation stays enabled for future matches until explicitly disabled or removed
   - Webhook automations print the signing secret only once after creation
-  - Use the workflow ID when a name is ambiguous`,
+  - Use the skill ID when a name is ambiguous`,
     )
     .action(
       withErrorHandler(
@@ -2123,7 +2123,7 @@ Notes:
           const automation = result.automation;
 
           console.log(
-            chalk.green(`✓ Automation added to workflow "${workflowRef}"`),
+            chalk.green(`✓ Automation added to skill "${workflowRef}"`),
           );
           const threadModel =
             await tryLoadWorkflowAutomationThreadModel(automation);
@@ -2143,10 +2143,8 @@ const updateCommand = addGithubAutomationOptions(
   addGmailAutomationOptions(
     new Command()
       .name("update")
-      .description(
-        "Replace a workflow automation's schedule or event filter config",
-      )
-      .argument("<automation>", "Workflow automation ID")
+      .description("Replace an automation's schedule or event filter config")
+      .argument("<automation>", "Automation ID")
       .option("--expr <expression>", 'New cron schedule (e.g. "0 9 * * *")')
       .option("--at <iso-time>", 'New one-time fire (e.g. "2026-06-10T09:00")')
       .option("--every <duration>", "New loop interval (e.g. 15m, 1h, 90s)")
@@ -2183,8 +2181,8 @@ Examples:
 const listCommand = new Command()
   .name("list")
   .alias("ls")
-  .description("List a workflow's automations")
-  .argument("<workflow>", "Workflow ID or name")
+  .description("List a skill's automations")
+  .argument("<workflow>", "Skill ID or name")
 
   .addHelpText(
     "after",
@@ -2213,8 +2211,8 @@ Examples:
 
 const showCommand = new Command()
   .name("show")
-  .description("Show a workflow automation")
-  .argument("<automation>", "Workflow automation ID")
+  .description("Show an automation")
+  .argument("<automation>", "Automation ID")
   .action(
     withErrorHandler(async (id: string) => {
       const automation = await getWorkflowAutomation(id);
@@ -2240,8 +2238,8 @@ const showCommand = new Command()
 const rmCommand = new Command()
   .name("rm")
   .alias("remove")
-  .description("Remove a workflow automation")
-  .argument("<automation>", "Workflow automation ID")
+  .description("Remove an automation")
+  .argument("<automation>", "Automation ID")
   .action(
     withErrorHandler(async (id: string) => {
       await deleteWorkflowAutomation(id);
@@ -2251,8 +2249,8 @@ const rmCommand = new Command()
 
 const enableCommand = new Command()
   .name("enable")
-  .description("Enable a workflow automation")
-  .argument("<automation>", "Workflow automation ID")
+  .description("Enable an automation")
+  .argument("<automation>", "Automation ID")
   .action(
     withErrorHandler(async (id: string) => {
       const automation = await enableWorkflowAutomation(id);
@@ -2265,8 +2263,8 @@ const enableCommand = new Command()
 
 const disableCommand = new Command()
   .name("disable")
-  .description("Disable a workflow automation")
-  .argument("<automation>", "Workflow automation ID")
+  .description("Disable an automation")
+  .argument("<automation>", "Automation ID")
   .action(
     withErrorHandler(async (id: string) => {
       const automation = await disableWorkflowAutomation(id);
@@ -2280,7 +2278,7 @@ const disableCommand = new Command()
 export const automationCommand = new Command()
   .name("automation")
   .alias("trigger")
-  .description("Manage a workflow's automations")
+  .description("Manage a skill's automations")
   .addCommand(addCommand)
   .addCommand(updateCommand)
   .addCommand(listCommand)
@@ -2303,7 +2301,7 @@ Examples:
 chat-run-finished:
   Watches one user-owned chat thread, not one run ID. It can filter terminal
   status and a case-insensitive * wildcard over final assistant text. A match
-  starts a new run in the workflow's automation thread rather than resuming the
+  starts a new run in the skill's automation thread rather than resuming the
   watched run. It remains enabled for future matches until disabled or removed.
   chat messages is only a point-in-time read; use this event when completion
   should trigger work instead of polling.`,

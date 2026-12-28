@@ -70,7 +70,7 @@ function forbidden(message: string) {
 
 function automationErrorResponse(
   result: AutomationResult,
-  notFoundMessage = "Workflow automation not found",
+  notFoundMessage = "Automation not found",
 ) {
   switch (result.kind) {
     case "not-found": {
@@ -175,7 +175,7 @@ const listAutomationsInner$ = command(
       .limit(1);
     signal.throwIfAborted();
     if (!visible) {
-      return notFound(`Workflow not found: ${params.workflowId}`);
+      return notFound(`Skill not found: ${params.workflowId}`);
     }
     const automations = await set(
       loadWorkflowAutomations$,
@@ -287,7 +287,7 @@ function automationCreation(explicitMailbox: boolean) {
     }
     return automationErrorResponse(
       result,
-      `Workflow not found: ${params.workflowId}`,
+      `Skill not found: ${params.workflowId}`,
     );
   });
 }
@@ -388,7 +388,7 @@ const getAutomationInner$ = command(
     );
     signal.throwIfAborted();
     if (!automation) {
-      return notFound("Workflow automation not found");
+      return notFound("Automation not found");
     }
     return { status: 200 as const, body: automation };
   },
@@ -412,7 +412,7 @@ const revealWebhookSecretInner$ = command(
     );
     signal.throwIfAborted();
     if (!secret) {
-      return notFound("Workflow webhook automation not found");
+      return notFound("Webhook automation not found");
     }
     return { status: 200 as const, body: secret };
   },

@@ -57,7 +57,7 @@ function openNavigationPage(path: string) {
 
 async function workflowsLink() {
   const rail = await screen.findByRole("navigation", { name: "Sidebar" });
-  return within(rail).getByLabelText("Workflows");
+  return within(rail).getByLabelText("Skills");
 }
 
 function serveSnapshot(initial: Response) {
@@ -299,7 +299,7 @@ test("a Plausible opt-out skips the landing and leaves the artifact prompt usabl
 
 test("link-navigation-001 Both exits from the missing page reach their labeled destinations", async () => {
   await openNavigationPage(unknownPath);
-  const browse = await findAction("link", "Browse workflows");
+  const browse = await findAction("link", "Browse skills");
   expect(browse).toHaveAttribute("href", "/workflows");
   await expect(findAction("link", "Back to home")).resolves.toHaveAttribute(
     "href",
@@ -307,7 +307,7 @@ test("link-navigation-001 Both exits from the missing page reach their labeled d
   );
   click(browse);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/workflows");
   history.back();
@@ -340,7 +340,7 @@ test("Leaving Home during startup cancels its draft read and Back opens a fresh,
   const initialRead = await started.promise;
   expect(initialRead.aborted).toBeFalsy();
   click(await workflowsLink());
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   expect(initialRead.aborted).toBeTruthy();
   await app.ready;
   expect(location.pathname).toBe("/workflows");
@@ -369,10 +369,10 @@ test("link-navigation-002 The error page sends the support action to Okou's mail
   expect(mail).toStrictEqual(["mailto:contact@okou.ai"]);
 });
 
-test("link-navigation-004 Back traverses directly to the missing page after reselecting Workflows", async () => {
+test("link-navigation-004 Back traverses directly to the missing page after reselecting Skills", async () => {
   await openNavigationPage(unknownPath);
-  click(await screen.findByText("Browse workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await screen.findByText("Browse skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   const link = await workflowsLink();
   expect(link).toHaveAttribute("aria-current", "page");
   click(link);
@@ -388,11 +388,11 @@ test.each([
   {
     modifier: "Meta",
     title:
-      "link-navigation-005 Meta activation leaves the Workflows link to the browser",
+      "link-navigation-005 Meta activation leaves the Skills link to the browser",
   },
   {
     modifier: "plain",
-    title: "A plain Workflows link activation navigates in the current tab",
+    title: "A plain Skills link activation navigates in the current tab",
   },
 ] as const)("$title", async ({ modifier }) => {
   await openNavigationPage("/");
@@ -426,7 +426,7 @@ test.each([
   });
   expect(link).toHaveAttribute("href", "/workflows");
   if (modifier === "plain") {
-    await screen.findByRole("heading", { name: "Workflows" });
+    await screen.findByRole("heading", { name: "Skills" });
   }
 });
 

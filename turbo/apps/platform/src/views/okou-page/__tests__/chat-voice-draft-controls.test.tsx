@@ -1455,10 +1455,10 @@ async function transcribeInSplitChat(title: string) {
   return limit;
 }
 
-test("Back dismisses the side chat's voice upgrade after navigating to Workflows", async () => {
+test("Back dismisses the side chat's voice upgrade after navigating to Skills", async () => {
   const limit = await transcribeInSplitChat(sideChat);
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(location.pathname).toBe("/workflows");
   expect(
     within(await findVoiceChat(sideChat)).getByText("Transcribing"),

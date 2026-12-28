@@ -167,9 +167,9 @@ test("A completed export shows its contents, expiry, and cooldown", async () => 
     "Your chat threads",
     "Your chat messages",
     "Instructions",
-    "Instructions for workflows you can access",
+    "Instructions for skills you can access",
     "Your current memory files",
-    "Artifact, attachment, and workflow supporting files are not included.",
+    "Artifact, attachment, and skill supporting files are not included.",
   ]) {
     expect(within(page).getByText(item)).toBeInTheDocument();
   }

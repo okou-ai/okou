@@ -57,7 +57,7 @@ test("indexeddb-client-001 Opening a workspace emits a successful duration witho
   sink.mockClear();
   await setupPage({ ...settings, path: "/workflows" });
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   const events = reports("chat.open");
   expect(events).toContainEqual(
@@ -206,7 +206,7 @@ test("chat-idb-002 A returning workspace keeps the previous generation's records
   previous.close();
   sink.mockClear();
   await setupPage({ ...settings, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   const upgraded = await openDB(name);
   const version = upgraded.version;
   try {
@@ -298,7 +298,7 @@ test("upgrading from the 33_000 cache generation clears stale project stores whi
   previous.close();
 
   await setupPage({ ...settings, path: "/workflows" });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   const upgraded = await openDB(name);
   try {
     expect(upgraded.version).toBeGreaterThan(previousVersion);

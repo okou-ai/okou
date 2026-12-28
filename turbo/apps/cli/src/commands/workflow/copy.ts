@@ -14,7 +14,7 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 export const copyCommand = new Command()
   .name("copy")
   .description("Make your private copy in the current workspace")
-  .argument("<workflow>", "Workflow ID or name to copy")
+  .argument("<workflow>", "Skill ID or name to copy")
 
   .addHelpText(
     "after",
@@ -51,7 +51,7 @@ Examples:
         },
       );
 
-      console.log(chalk.green(`✓ Workflow "${workflow.name}" copied`));
+      console.log(chalk.green(`✓ Skill "${workflow.name}" copied`));
       console.log();
       console.log(`  ID:           ${workflow.id}`);
       console.log(`  Name:         ${workflow.name}`);

@@ -97,7 +97,7 @@ test("A member can replay early configuration after leaving the retired agent UR
     context,
     path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
   });
-  const browse = await findFastControl("link", "Browse workflows");
+  const browse = await findFastControl("link", "Browse skills");
   expect(browse).toHaveAttribute("href", "/workflows");
   expect(screen.queryByText(record.title!)).toBeNull();
   click(

@@ -62,7 +62,7 @@ test.each([
     );
     await workflowCommand.parseAsync(["node", "okou", "access", ID, requested]);
     expect(output.mock.calls.flat().join("\n")).toContain(
-      `Workflow access: ${label}`,
+      `Skill access: ${label}`,
     );
   },
 );

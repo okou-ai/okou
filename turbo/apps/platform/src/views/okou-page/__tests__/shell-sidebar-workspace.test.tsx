@@ -302,13 +302,13 @@ test("org-switcher-001 Join an invitation, then choose the existing Design membe
 
 async function workflows() {
   const rail = screen.getByTestId("labeled-nav-rail");
-  click(within(rail).getByLabelText("Workflows"));
+  click(within(rail).getByLabelText("Skills"));
   await waitFor(() => {
     return expect(window.location.pathname).toBe("/workflows");
   });
 }
 
-test("org-switcher-actions-003 Invitation completion on Workflows clears the badge without activating the invited workspace", async () => {
+test("org-switcher-actions-003 Invitation completion on Skills clears the badge without activating the invited workspace", async () => {
   const gate = createDeferredPromise<void>(context.signal);
   await directory(context, () => {
     return gate.promise;
@@ -377,7 +377,7 @@ test("org-switcher-actions-001 Committed creation consumes the quota after its o
   expect(window.location.pathname).toBe("/workflows");
 });
 
-test("Workflows leaves the chat list folded when returning home even after the list shortcut", async () => {
+test("Skills leaves the chat list folded when returning home even after the list shortcut", async () => {
   context.mocks.browser.userAgent(
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
   );
@@ -385,8 +385,8 @@ test("Workflows leaves the chat list folded when returning home even after the l
   click(await screen.findByLabelText("Hide chat list"));
   await screen.findByLabelText("Show chat list");
   const rail = within(screen.getByTestId("labeled-nav-rail"));
-  click(rail.getByLabelText("Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(rail.getByLabelText("Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(rail.queryByLabelText("Show chat list")).toBeNull();
   expect(
     screen.queryByRole("separator", { name: "Resize chat list" }),

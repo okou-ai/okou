@@ -78,8 +78,8 @@ async function openChatWorkspace(
 }
 
 async function goToWorkflows() {
-  click(railLink("Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(railLink("Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(window.location.pathname).toBe("/workflows");
 }
 
@@ -313,7 +313,7 @@ test("switching chats preserves the selected slide in a pinned presentation", as
   }
 });
 
-test("leaving chat and returning from Workflows clears the panel by default", async () => {
+test("leaving chat and returning from Skills clears the panel by default", async () => {
   const path = "/chats/" + release.id;
   await openChatWorkspace(
     [release, incident],
@@ -396,7 +396,7 @@ test("Okou rail returns to the last visited chat thread with its sidebar pane, a
   });
 });
 
-test("Cmd+Shift+O restores the split chat and filter from Workflows, then returns to the inbox", async () => {
+test("Cmd+Shift+O restores the split chat and filter from Skills, then returns to the inbox", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const splitChat = `/chats/${release.id}?pnl_type=chat&pnl_threadId=${incident.id}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);

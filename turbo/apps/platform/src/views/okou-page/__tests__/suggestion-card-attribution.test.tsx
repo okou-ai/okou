@@ -533,7 +533,7 @@ test("A saved suggestion keeps its attribution when the reloaded composer joins 
   });
   expect(cardEvents("suggestion_card_message_sent")).toHaveLength(0);
   click(link("/workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   context.store.set(resetPage$);
   cleanup();
   vi.mocked(window.history.pushState).mockRestore();
@@ -683,7 +683,7 @@ test("A hidden For you page leaves its card unread until the member sees it", as
   const [firstVisit] = cardEvents("suggestion_card_shown");
   expect(firstVisit?.impression_id).toStrictEqual(expect.any(String));
   click(link("/workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   click(link(suggestionPath));
   await screen.findByLabelText("Hide chat list");
   await activeForYouCard("Review the pending decision");

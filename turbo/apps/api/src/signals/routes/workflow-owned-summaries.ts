@@ -53,7 +53,7 @@ export const ownedSummaries$ = command(async ({ get, set }) => {
     .orderBy(desc(workflows.updatedAt), desc(workflows.id))
     .limit(size + 1);
   if (id && !rows.length) {
-    return notFound("Workflow not found");
+    return notFound("Skill not found");
   }
   const items = rows.slice(0, size).map((row) => {
     return {

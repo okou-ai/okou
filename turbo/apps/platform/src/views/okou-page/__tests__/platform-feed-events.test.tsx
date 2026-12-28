@@ -133,7 +133,7 @@ test("platform-feed-events-008 an inaccessible automation offers the workflows r
   await setupPage({ context, path: pathTo(item) });
   await screen.findByText("Automation not found or you do not have access");
   await expect(
-    findFastControl("link", "Back to workflows"),
+    findFastControl("link", "Back to skills"),
   ).resolves.toHaveAttribute("href", "/workflows");
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   expect(queryAllByRoleFast("tab")).toHaveLength(0);
@@ -282,7 +282,7 @@ test("a retired automation feed link opens the authorized read-only workflow sna
   });
   await setupPage({ context, path: pathTo(item) });
   await screen.findByRole("heading", { name: "Warehouse report" });
-  const instruction = await screen.findByLabelText("Workflow instruction");
+  const instruction = await screen.findByLabelText("Skill instruction");
   expect(instruction).toHaveTextContent("Review shipments every hour");
   expect(instruction).toHaveAttribute("contenteditable", "false");
   expect(screen.queryByRole("switch")).toBeNull();
@@ -341,7 +341,7 @@ test("platform-feed-events-003 a pending retry resolves to the original disabled
   await setupPage({ context, path: pathTo(item) });
   await screen.findByText("Couldn’t load this automation");
   await expect(
-    findFastControl("link", "Back to workflows"),
+    findFastControl("link", "Back to skills"),
   ).resolves.toHaveAttribute("href", "/workflows");
   recovering = true;
   click(await findFastControl("button", "Try again"));

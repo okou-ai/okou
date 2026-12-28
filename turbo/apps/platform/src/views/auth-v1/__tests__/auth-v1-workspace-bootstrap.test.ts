@@ -33,7 +33,7 @@ const workflows = {
   context,
   path: "/workflows",
 } as const;
-test("authentication-startup-011 Workflows reuses the identity load already in progress", async () => {
+test("authentication-startup-011 Skills reuses the identity load already in progress", async () => {
   const sdk = context.mocks.clerk();
   const pending = sdk.runtimePending();
   installMockedClerkBootstrap(context.signal);
@@ -45,7 +45,7 @@ test("authentication-startup-011 Workflows reuses the identity load already in p
   pending.resolve();
   await opening.ready;
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   expect(sdk.loads).toHaveLength(1);
   expect(sdk.resourceRequests).toStrictEqual([]);
@@ -89,13 +89,13 @@ test.each([
   );
 });
 
-test("authentication-startup-003 Workflows leaves foreground presence while the tab is hidden and keeps realtime", async () => {
+test("authentication-startup-003 Skills leaves foreground presence while the tab is hidden and keeps realtime", async () => {
   const tab = context.mocks.browser.visibilityState("visible");
   const realtime = context.mocks.ably;
   const presence = "user-org-foreground:test-user-123:org_default";
   await setupPage(workflows);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   for (const state of ["visible", "hidden", "visible"] as const) {
     tab.changeTo(state);
@@ -141,7 +141,7 @@ function loggedPresenceWarnings(
   });
 }
 
-test("Workflows warns once on each failed foreground presence change and enters on the next visible tab", async () => {
+test("Skills warns once on each failed foreground presence change and enters on the next visible tab", async () => {
   const consoleWarns = vi.spyOn(console, "warn");
   const consoleErrors = vi.spyOn(console, "error");
   const tab = context.mocks.browser.visibilityState("hidden");
@@ -149,7 +149,7 @@ test("Workflows warns once on each failed foreground presence change and enters 
   const presence = "user-org-foreground:test-user-123:org_default";
   await setupPage(workflows);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
 
   const restorePresence = realtime.rejectPresence("Presence is unavailable");
@@ -179,11 +179,11 @@ test("Workflows warns once on each failed foreground presence change and enters 
   );
 });
 
-test("authentication-startup-018 Changing the workspace leaves Workflows for home", async () => {
+test("authentication-startup-018 Changing the workspace leaves Skills for home", async () => {
   const sdk = context.mocks.clerk();
   await setupPage(workflows);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   expect(location.pathname).toBe("/workflows");
   sdk.organization({
@@ -201,7 +201,7 @@ test("Changing the signed-in account in the same workspace reloads without chang
   const sdk = context.mocks.clerk();
   await setupPage(workflows);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   sdk.user(
     { id: "next-member", fullName: "Next member" },
@@ -233,7 +233,7 @@ test("A chat database catch-up aborts before fetching when Clerk changes account
 
   await setupPage(workflows);
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeInTheDocument();
   await waitFor(() => {
     return expect(context.mocks.ably.hasChannelSubscription()).toBeTruthy();
@@ -345,12 +345,12 @@ test("A known member without an active Clerk session does not unblock chat datab
   expect(sentry.reports).toStrictEqual([]);
 });
 
-test("A repeated signed-in member notification keeps Workflows and its account menu available", async () => {
+test("A repeated signed-in member notification keeps Skills and its account menu available", async () => {
   const clerk = context.mocks.clerk();
   const member = { id: "user-a", fullName: "Avery Coast" };
   const session = { id: "field-session", token: "fixture-session" };
   await setupPage({ ...workflows, auth: { user: member, session } });
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   const account = await screen.findByLabelText("Avery Coast");
   act(() => {
     clerk.user(member, session);
@@ -358,11 +358,11 @@ test("A repeated signed-in member notification keeps Workflows and its account m
   });
   click(account);
   await screen.findByRole("menu");
-  expect(screen.getByRole("heading", { name: "Workflows" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Skills" })).toBeVisible();
   expect(location.pathname).toBe("/workflows");
 });
 
-test("A refreshed profile for the same member remains usable from the Workflows account menu", async () => {
+test("A refreshed profile for the same member remains usable from the Skills account menu", async () => {
   const sdk = context.mocks.clerk();
   const session = { id: "summit-session", token: "summit-token" };
   await setupPage({
@@ -377,7 +377,7 @@ test("A refreshed profile for the same member remains usable from the Workflows 
   const updated = await screen.findByLabelText("Sam Calder");
   click(updated);
   await expect(screen.findByRole("menu")).resolves.toBeVisible();
-  expect(screen.getByRole("heading", { name: "Workflows" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Skills" })).toBeVisible();
 });
 
 const prefillTask = "Prepare the bathymetry index";
@@ -599,12 +599,12 @@ function startupView() {
     loading:
       !skeleton.hidden && skeleton.getAttribute("aria-hidden") !== "true",
     root: document.getElementById("root")?.hasChildNodes() ?? false,
-    heading: screen.queryByRole("heading", { name: "Workflows" }) !== null,
+    heading: screen.queryByRole("heading", { name: "Skills" }) !== null,
     links: queryAllByRoleFast("link").length,
   };
 }
 
-test("authentication-startup-001 Workflows stays hidden until the current member's identity is ready", async () => {
+test("authentication-startup-001 Skills stays hidden until the current member's identity is ready", async () => {
   const sdk = context.mocks.clerk();
   const identity = sdk.runtimePending();
   const page = await startPage(workspace);
@@ -615,7 +615,7 @@ test("authentication-startup-001 Workflows stays hidden until the current member
   identity.resolve();
   await page.ready;
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   expect(held).toMatchObject({ loading: true, heading: false, links: 0 });
   expect(bootstrapSkeleton()).toHaveAttribute("aria-hidden", "true");
@@ -647,7 +647,7 @@ test("bootstrap-feature-switch-002 Workspace features release the page and the f
   reply.resolve();
   await page.ready;
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   await guide.promise;
   expect(held).toMatchObject({ loading: true, root: false, editions: [] });
@@ -684,7 +684,7 @@ test("authentication-startup-013 An old onboarding response cannot redirect the 
   release.resolve();
   await page.ready;
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   expect(identities).toStrictEqual([onboardingStatusContract.getStatus.path]);
   await waitFor(() => {

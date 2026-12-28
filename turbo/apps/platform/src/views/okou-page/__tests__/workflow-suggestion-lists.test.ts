@@ -43,7 +43,7 @@ test.each(keyboardCases)(
 test("chat-composer-slash-panel-023 Manage workflows opens the workflow directory from expanded suggestions", async () => {
   const { panel, editor } = await slashMenu(context, { many: true });
   click(await findFastControl("button", "Show 8 more", panel));
-  const manage = await findFastControl("link", "Manage workflows", panel);
+  const manage = await findFastControl("link", "Manage skills", panel);
   const originalPath = location.pathname;
   await expectNativeMetaClick(context, manage);
   expect(location.pathname).toBe(originalPath);
@@ -56,7 +56,7 @@ test("chat-composer-slash-panel-023 Manage workflows opens the workflow director
   });
   await closed(panel);
   await expect(
-    screen.findByText("Workflows", { selector: "h1,h2" }),
+    screen.findByText("Skills", { selector: "h1,h2" }),
   ).resolves.toBeVisible();
 });
 
@@ -76,11 +76,11 @@ test("The workflow picker exposes the complete ordered daily catalog without rep
   click(await findFastControl("button", "Show 8 more", panel));
   expect(choices()).toStrictEqual(expected);
   const ninth = await findFastControl("button", /\/daily-9\b/, panel);
-  const create = within(panel).getByText("New workflow");
+  const create = within(panel).getByText("New skill");
   expect(
     ninth.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(within(panel).getByText("Manage workflows")).toBeInTheDocument();
+  expect(within(panel).getByText("Manage skills")).toBeInTheDocument();
   expect(editor.textContent).toBe(text);
   click(await findFastControl("button", /\/daily-12\b/, panel));
   await closed(panel);

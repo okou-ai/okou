@@ -119,11 +119,11 @@
         "artifacts": "アーティファクト",
         "connectors": "コネクター",
         "settings": "設定",
-        "workflows": "ワークフロー",
+        "workflows": "スキル",
         "works": "{{assistantName}}の連携先"
       },
       "rail": {
-        "workflows": "ワークフロー",
+        "workflows": "スキル",
         "works": "連携先"
       },
       "resizeChatList": "チャットリストのサイズを変更する",
@@ -986,7 +986,7 @@
         "memberManagement": "メンバー権限と期限付きアプリ権限",
         "projectContext": "チャット間でプロジェクトの文脈を共有",
         "research": "人物検索とリサーチ",
-        "sharedWorkflows": "チーム共有ワークフローと Webhook 起動",
+        "sharedWorkflows": "チーム共有スキルと Webhook 起動",
         "supportPriority": "優先サポート",
         "teamCompliance": "SOC 2 Type II 対応中 · GDPR・CCPA/CPRA 準拠",
         "templates": "既存・カスタムテンプレート",
@@ -1390,7 +1390,7 @@
       "disabled": "障害者",
       "displaysIn": "{{timezone}} に表示されます",
       "edit": "オートメーションの編集",
-      "editDescription": "このワークフローオートメーションを更新します。",
+      "editDescription": "このオートメーションを編集します。",
       "emptyDescription": "このチャットで実行されるオートメーションがここに表示されます。",
       "emptyTitle": "まだオートメーションはありません",
       "event": "イベント",
@@ -1623,7 +1623,7 @@
         "advanced": {
           "description": "ツールと手順をつなげます。",
           "shortTitle": "高度な設定",
-          "title": "高度なワークフロー"
+          "title": "高度なスキル"
         },
         "description": "一度設定すれば、繰り返しの作業を自動化できます。",
         "scheduled": {
@@ -1638,10 +1638,10 @@
           "title": "定期タスク"
         },
         "suggestions": "提案を選んで、自分に合うように調整しましょう。",
-        "summary": "スケジュールやイベントに応じて実行",
+        "summary": "タスクを再利用または自動化",
         "triggers": {
           "description": "イベントの発生をきっかけに開始。",
-          "eventPrompt": "{{source}} を使って「{{task}}」を設定してください。流れ：{{event}} → {{action}} → {{result}}。対象のソース、絞り込み条件、出力先を確認し、ワークフローの下書きを作成してください。設定を確認してから有効にしてください。",
+          "eventPrompt": "{{source}} を使って「{{task}}」を設定してください。流れ：{{event}} → {{action}} → {{result}}。対象のソース、絞り込み条件、出力先を確認し、スキルの下書きを作成してください。設定を確認してから有効にしてください。",
           "items": {
             "calendar": {
               "action": "参加者を調査",
@@ -1742,7 +1742,7 @@
         "unpin": "ピン留めを解除"
       },
       "slashPanel": {
-        "hint": "操作やワークフローを検索…",
+        "hint": "操作やスキルを検索…",
         "useTemplate": "テンプレート {{title}} を使う"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
@@ -1751,11 +1751,11 @@
       "useForFutureChats": "今後のチャットでも使用",
       "useSuggestion": "この提案を使う",
       "workflows": {
-        "loading": "ワークフローを読み込んでいます...",
-        "manage": "ワークフローを管理",
-        "newWorkflow": "新しいワークフロー",
+        "loading": "スキルを読み込んでいます...",
+        "manage": "スキルを管理",
+        "newWorkflow": "新しいスキル",
         "showMore": "さらに {{total}} 件を表示",
-        "title": "ワークフロー"
+        "title": "スキル"
       }
     },
     "computerUse": {
@@ -2086,7 +2086,7 @@
           "checkin": {
             "amount": "+{{amount}} クレジット",
             "confirm": "仕事に戻る",
-            "description": "クレジットは仕事そのものに使われます。1 回の実行、1 つの成果物、スケジュールで動くワークフローのすべてに。",
+            "description": "クレジットは仕事そのものに使われます。1 回の実行、1 つの成果物、スケジュールで動くスキルのすべてに。",
             "pendingDescription": "チェックインを記録しました。対象のクレジットは通常10分以内に付与されます。",
             "title": "今日のぶんは完了です"
           },
@@ -2102,8 +2102,8 @@
           "invite": {
             "confirm": "メンバーを招待",
             "description": "このワークスペースにチームメンバーを招待します。",
-            "note": "共有したワークフローは、チームのメンバーが設定し直さずにそのまま実行できます。",
-            "title": "チームでワークフローを共有"
+            "note": "共有したスキルは、チームのメンバーが設定し直さずにそのまま実行できます。",
+            "title": "チームでスキルを共有"
           },
           "later": "後で",
           "slack": {
@@ -2113,7 +2113,7 @@
             "title": "Slack で {{assistantName}} と連携"
           },
           "workflow": {
-            "description": "繰り返している仕事を、チームが実行できるワークフローにします。",
+            "description": "繰り返している仕事を、チームが実行できるスキルにします。",
             "title": "チームの定型作業を自動化"
           }
         },
@@ -2137,7 +2137,7 @@
         "workflow": {
           "action": "作成",
           "description": "繰り返しの作業を再利用できるスキルに変える",
-          "name": "ワークフローを作る"
+          "name": "スキルを作る"
         }
       },
       "taglines": {
@@ -2591,7 +2591,7 @@
         "presentation": "スライド",
         "visualization": "グラフ",
         "website": "サイト",
-        "workflow": "ワークフロー"
+        "workflow": "スキル"
       },
       "visualization": {
         "allCharts": "すべてのグラフ",
@@ -2715,7 +2715,7 @@
         "visualMethods": "表現方法"
       },
       "workflows": {
-        "browse": "ワークフローを見る",
+        "browse": "スキルを見る",
         "items": {
           "competitors": {
             "description": "価格や機能、訴求内容の変化を出典リンク付きで確認できます。",
@@ -2811,13 +2811,13 @@
         "technical": "3D・技術図解",
         "video": "ビデオ",
         "website": "ウェブサイト",
-        "workflow": "ワークフロー"
+        "workflow": "スキル"
       },
       "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
-      "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "removeWorkflow": "スキル テンプレート {{title}} を削除します",
       "search": "テンプレートを検索",
       "searchCharts": "グラフを検索",
       "socialFormats": {
@@ -3109,8 +3109,8 @@
       "use": "この作例を使う"
     },
     "workflows": {
-      "named": "ワークフロー {{title}}",
-      "open": "ワークフロー {{title}} を開く"
+      "named": "スキル {{title}}",
+      "open": "スキル {{title}} を開く"
     },
     "workspace": {
       "back": "戻る",
@@ -3562,7 +3562,7 @@
         "edit": "コネクタの設定も編集可能",
         "failed": "保存できませんでした。もう一度お試しください。",
         "help": "設定のみ共有します。各メンバーが自分のアカウントを接続します。",
-        "revoke": "他のメンバーはアクセスできなくなり、ワークフローが停止する場合があります。",
+        "revoke": "他のメンバーはアクセスできなくなり、スキルが停止する場合があります。",
         "saved": "アクセス権を更新しました",
         "title": "{{connector}} を共有",
         "view": "設定を確認し、アカウントを接続"
@@ -3665,7 +3665,7 @@
         "accountFallback": "この GitHub アカウント",
         "alreadyDescription": "{{account}} として接続しました。GitHub の Issue やプルリクエストで Okou にメンションするとチャットを開始できます。",
         "alreadyTitle": "すでに GitHub に接続されています",
-        "back": "ワークフローに戻る",
+        "back": "スキルに戻る",
         "checkingConnectionDescription": "GitHub 接続を確認するまでお待ちください。",
         "checkingConnectionTitle": "接続を確認しています...",
         "checkingSession": "{{brandName}} セッションを確認するまでお待ちください。",
@@ -4036,7 +4036,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "操作を完了できませんでした。もう一度お試しください。",
-      "backToWorkflows": "ワークフローに戻る",
+      "backToWorkflows": "スキルに戻る",
       "disabledAt": "{{time}} に一時停止",
       "enable": "有効にする",
       "loadFailed": "この自動化を読み込めませんでした",
@@ -4442,7 +4442,7 @@
     },
     "categoryFilter": "カテゴリで絞り込む",
     "chat": "チャット",
-    "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なワークフロー、またはサブエージェントになる可能性があります。",
+    "description": "任意のカードをクリックして会話を開始します。これは、オンデマンド タスク、定期的なスキル、またはサブエージェントになる可能性があります。",
     "search": {
       "accessibilityLabel": "ユースケースの検索",
       "empty": "検索に一致するユースケースはありません。",
@@ -4930,7 +4930,7 @@
           }
         },
         "hideFullPrompt": "プロンプト全文を隠す",
-        "importedCopy": "Okou のワークフローとしてインポートしました。",
+        "importedCopy": "非公開のスキルとしてインポートしました。",
         "importedCount_other": "{{count}} 件インポート済み · 次のスキル待ち",
         "importedLabel": "インポートしたスキル",
         "importedTitle": "スキルを Okou にインポートしました",
@@ -5748,7 +5748,7 @@
         "starting": "エクスポートの開始"
       },
       "backToAssistant": "{{assistantName}} に戻る",
-      "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なワークフローの指示をダウンロードします。",
+      "description": "{{assistantName}} のチャット、メモリー、指示、アクセス可能なスキルの指示をダウンロードします。",
       "documentTitle": "データのエクスポート",
       "duration": {
         "soon": "すぐに"
@@ -5761,9 +5761,9 @@
       "scope": {
         "chatMessages": "自分のチャットメッセージ",
         "chatThreads": "自分のチャットスレッド",
-        "filesExcluded": "アーティファクト、添付ファイル、ワークフローの補助ファイルは含まれません。",
+        "filesExcluded": "アーティファクト、添付ファイル、スキルの補助ファイルは含まれません。",
         "memoryFiles": "現在のメモリファイル",
-        "workflowInstructions": "アクセス可能なワークフローの指示"
+        "workflowInstructions": "アクセス可能なスキルの指示"
       },
       "status": {
         "checkingDescription": "最新のエクスポート状態がここに表示されます。",
@@ -6423,7 +6423,7 @@
     },
     "notFound": {
       "action": "ホームに戻る",
-      "browse": "ワークフローを見る",
+      "browse": "スキルを見る",
       "description": "移動されたか、リンクが古い可能性があります。それ以外はすべて元の場所にあります。",
       "title": "そのページはここにありません。"
     }
@@ -6588,9 +6588,9 @@
         "actionRequiredPaused": "対応が必要 — 配信を一時停止中",
         "addAction": "カレンダーのオートメーションを追加する",
         "addAria": "Google Calendar オートメーションを追加",
-        "addDescriptionCancelled": "Google Calendar イベントがキャンセルされたときに、このワークフローを実行します。",
-        "addDescriptionCreated": "新しい Google Calendar イベントが作成されたときに、このワークフローを実行します。",
-        "addDescriptionUpdated": "Google Calendar イベントが更新されたときにこのワークフローを実行します。",
+        "addDescriptionCancelled": "Google Calendar イベントがキャンセルされたときに、このスキルを実行します。",
+        "addDescriptionCreated": "新しい Google Calendar イベントが作成されたときに、このスキルを実行します。",
+        "addDescriptionUpdated": "Google Calendar イベントが更新されたときにこのスキルを実行します。",
         "addTitle": "Google Calendar オートメーションを追加",
         "calendarId": "カレンダーID",
         "calendarIdPlaceholder": "プライマリー",
@@ -6616,7 +6616,7 @@
       "chat": {
         "addAction": "チャットオートメーションを追加する",
         "addAria": "チャット実行完了オートメーションを追加",
-        "addDescription": "監視されているチャット スレッドの実行が終了したら、このワークフローを実行します。",
+        "addDescription": "監視されているチャット スレッドの実行が終了したら、このスキルを実行します。",
         "addTitle": "チャットオートメーションを追加する",
         "anyOutput": "任意の出力",
         "anyStatus": "任意の終了ステータス",
@@ -6640,7 +6640,7 @@
         "addAutomation": "オートメーションを追加する",
         "automation": "オートメーション",
         "cancel": "キャンセル",
-        "chooseAutomation": "このワークフローを開始するにはオートメーションを選択してください。",
+        "chooseAutomation": "このスキルを開始するにはオートメーションを選択してください。",
         "deleteAutomation": "オートメーションの削除",
         "disable": "{{title}} を無効にする",
         "disabledPaidPlan": "無効 — 有料プランが必要です",
@@ -6650,7 +6650,7 @@
         "eventAutomation": "イベントのオートメーション",
         "moreActions": "さらなるアクション",
         "noAutomations": "オートメーションなし",
-        "noAutomationsDescription": "オートメーションを追加して、オートメーションが起動するたびにこのワークフローを実行します。",
+        "noAutomationsDescription": "オートメーションを追加して、指定した日時やイベントの発生時にこのスキルを実行します。",
         "runNow": "今すぐ実行",
         "schedule": "スケジュール",
         "scheduleAutomation": "スケジュールのオートメーション",
@@ -6668,7 +6668,7 @@
       "forms": {
         "addAction": "Google Forms オートメーションを追加",
         "addAria": "Google Forms 回答オートメーションを追加",
-        "addDescription": "選択した Google フォームに新しい回答が届いたときに、このワークフローを実行します。",
+        "addDescription": "選択した Google フォームに新しい回答が届いたときに、このスキルを実行します。",
         "addTitle": "Google Forms オートメーションを追加",
         "formUrl": "フォームのリンク",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6681,10 +6681,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "オートメーションを追加する",
         "addWebhookAria": "{{title}} オートメーションを追加",
-        "addWebhookDescription": "一致する GitHub Webhook イベントが到着したときに、このワークフローを実行します。",
+        "addWebhookDescription": "一致する GitHub Webhook イベントが到着したときに、このスキルを実行します。",
         "addWorkflowAction": "ワークフローのオートメーションを追加する",
         "addWorkflowAria": "GitHub ワークフローオートメーションを追加",
-        "addWorkflowDescription": "一致する GitHub アクション ワークフローの実行が完了したら、このワークフローを実行します。",
+        "addWorkflowDescription": "一致する GitHub Actions ワークフローの実行が完了したら、このスキルを実行します。",
         "addWorkflowTitle": "GitHub ワークフローオートメーションを追加",
         "aJob": "GitHub ワークフロー ジョブ",
         "any": "どれでも",
@@ -6821,11 +6821,11 @@
         "addCondition": "条件の追加",
         "addLabelAction": "ラベルのオートメーションを追加する",
         "addLabelAria": "Gmail ラベルのオートメーションを追加",
-        "addLabelDescription": "名前付き Gmail ラベルが適用されるときに、このワークフローを実行します。",
+        "addLabelDescription": "名前付き Gmail ラベルが適用されるときに、このスキルを実行します。",
         "addLabelTitle": "Gmail ラベルのオートメーションを追加",
         "addMessageAction": "Gmail オートメーションを追加",
         "addMessageAria": "Gmail オートメーションを追加",
-        "addMessageDescription": "一致するメッセージが到着したら、このワークフローを実行します。",
+        "addMessageDescription": "一致するメッセージが到着したら、このスキルを実行します。",
         "addMessageTitle": "Gmail オートメーションを追加",
         "allInboundMessages": "すべての受信メッセージ",
         "anyMessageRule": "Gmail メッセージが到着したとき",
@@ -6853,7 +6853,7 @@
         "labelSummary": "ラベル {{label}}",
         "mailbox": "どの受信トレイを確認しますか？",
         "messageMatchesRule": "Gmail メッセージが {{summary}} と一致する場合",
-        "newMessageDescription": "一致するメールからこのワークフローを実行します。",
+        "newMessageDescription": "一致するメールからこのスキルを実行します。",
         "newMessageTitle": "Gmail 新しいメッセージ",
         "operator": {
           "contains": "含まれています",
@@ -6879,7 +6879,7 @@
       "meet": {
         "addAction": "Meet のオートメーションを追加する",
         "addAria": "Google トランスクリプトのオートメーションを追加",
-        "addDescription": "Google Meet が、接続されている Google Meet アカウントによって開催された会議のトランスクリプトの生成を完了したときに、このワークフローを実行します。",
+        "addDescription": "Google Meet が、接続されている Google Meet アカウントによって開催された会議のトランスクリプトの生成を完了したときに、このスキルを実行します。",
         "addTitle": "Google Meet オートメーションを追加",
         "rule": "Google Meet がトランスクリプトの生成を完了したとき",
         "summary": "あなたが主催する会議",
@@ -6891,7 +6891,7 @@
         "addAction": "Notion オートメーションを追加",
         "childPageAddAria": "Notion 子ページオートメーションを追加",
         "childPageDescription": "直接の子ページが作成されるときに実行します。",
-        "childPageDialogDescription": "直接の子ページが Notion ページの下に作成されるときに、このワークフローを実行します。",
+        "childPageDialogDescription": "直接の子ページが Notion ページの下に作成されるときに、このスキルを実行します。",
         "childPageRule": "{{title}} の下に Notion 子ページが作成された場合",
         "childPageRuleGeneric": "Notion 子ページが作成されるとき",
         "childPageTitle": "新しい Notion 子ページ",
@@ -6900,12 +6900,12 @@
         "configuredParentPage": "設定された親ページ",
         "contentUpdatedAddAria": "Notion ページのコンテンツ更新のオートメーションを追加",
         "contentUpdatedDescription": "ページまたはデータベース項目のコンテンツが変更されたときに実行します。",
-        "contentUpdatedDialogDescription": "Notion ページ コンテンツの更新が完了したら、このワークフローを実行します。",
+        "contentUpdatedDialogDescription": "Notion ページ コンテンツの更新が完了したら、このスキルを実行します。",
         "contentUpdatedTitle": "Notion ページのコンテンツが更新されました",
         "database": "データベース",
         "databaseItemAddAria": "Notion データベース項目のオートメーションを追加",
         "databaseItemDescription": "ページが Notion データベースに追加されるときに実行されます。",
-        "databaseItemDialogDescription": "ページが Notion データベースに追加されるときに、このワークフローを実行します。",
+        "databaseItemDialogDescription": "ページが Notion データベースに追加されるときに、このスキルを実行します。",
         "databaseItemRule": "Notion データベース {{title}} が新しいアイテムを取得したとき",
         "databaseItemRuleGeneric": "Notion データベースが新しいアイテムを取得したとき",
         "databaseItemTitle": "新しい Notion データベース項目",
@@ -6939,15 +6939,15 @@
       "schedule": {
         "addIntervalAction": "間隔を追加",
         "addIntervalAria": "間隔のオートメーションを追加する",
-        "addIntervalDescription": "このワークフローを実行する頻度を選択します。",
+        "addIntervalDescription": "このスキルを実行する頻度を選択します。",
         "addIntervalTitle": "間隔のオートメーションを追加する",
         "addOnceAction": "1 回限りの実行を追加する",
         "addOnceAria": "ワンタイムオートメーションを追加する",
-        "addOnceDescription": "このワークフローを 1 回実行する日時を選択します。",
+        "addOnceDescription": "このスキルを 1 回実行する日時を選択します。",
         "addOnceTitle": "ワンタイムオートメーションを追加する",
         "addScheduleAction": "スケジュールを追加",
         "addScheduleAria": "スケジュールのオートメーションを追加する",
-        "addScheduleDescription": "このワークフローをいつ実行するかを選択します。",
+        "addScheduleDescription": "このスキルをいつ実行するかを選択します。",
         "addScheduleTitle": "スケジュールのオートメーションを追加する",
         "cronExpression": "クロン式",
         "customCron": "カスタム cron",
@@ -6965,11 +6965,11 @@
         "everyWeekday": "平日毎日",
         "everyWeekdayAt": "毎週平日 {{time}}",
         "everyWeekOn": "毎週 {{days}} の {{time}}",
-        "frequencyIntervalDescription": "このワークフローは一定の間隔で実行します。",
+        "frequencyIntervalDescription": "このスキルは一定の間隔で実行します。",
         "frequencyIntervalTitle": "間隔",
-        "frequencyOnceDescription": "このワークフローは、指定した日時に 1 回実行します。",
+        "frequencyOnceDescription": "このスキルは、指定した日時に 1 回実行します。",
         "frequencyOnceTitle": "1 回限りの実行",
-        "frequencyScheduleDescription": "このワークフローを時間ルールから実行します。",
+        "frequencyScheduleDescription": "このスキルを時間ルールから実行します。",
         "frequencyScheduleTitle": "予定時刻",
         "hour": "時間",
         "last": "最後",
@@ -7009,11 +7009,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "このワークフローの署名付きエンドポイントを作成します。",
+        "addDescription": "このスキルの署名付きエンドポイントを作成します。",
         "addTitle": "Webhook オートメーションを追加する",
         "copy": "コピー",
         "create": "Webhook の作成",
-        "createDescription": "このワークフローは署名付き POST から実行します。",
+        "createDescription": "このスキルは署名付き POST から実行します。",
         "createTitle": "Webhook",
         "hidden": "Webhook URL 非表示",
         "paidBadge": "チーム",
@@ -7026,8 +7026,8 @@
         "signedCurl": "サイン付きカール",
         "upgrade": {
           "adminHint": "ワークスペース管理者にアップグレードを依頼してください。",
-          "benefitDescription": "外部システムからワークフローを開始する署名付きエンドポイントを作成します。",
-          "benefitTitle": "安全な受信ワークフローのオートメーション",
+          "benefitDescription": "外部システムからスキルを開始する署名付きエンドポイントを作成します。",
+          "benefitTitle": "安全な受信スキルのオートメーション",
           "description": "Webhook のオートメーションには、チーム ワークスペースが必要です。",
           "title": "Webhook オートメーションのためのアップグレード",
           "upgradeAction": "チームにアップグレード"
@@ -7039,18 +7039,18 @@
       "cancel": "キャンセル",
       "close": "閉じる",
       "delete": "削除",
-      "deleteWorkflow": "ワークフローの削除",
+      "deleteWorkflow": "スキルの削除",
       "instructions": "指示",
       "manual": "マニュアル",
       "private": "非公開",
       "settings": "設定",
-      "workflow": "ワークフロー",
-      "workflows": "ワークフロー"
+      "workflow": "スキル",
+      "workflows": "スキル"
     },
     "detail": {
       "access": {
         "editorHelp": "メンバーは内容とファイルを編集できます",
-        "help": "このワークフローを使用・編集できるユーザーを選択します。",
+        "help": "このスキルを使用・編集できるユーザーを選択します。",
         "label": "アクセス権",
         "onlyMeHelp": "自分だけがアクセスできます",
         "ownerHelp": "アクセス権の変更と削除ができるのは自分だけです。",
@@ -7059,38 +7059,38 @@
       },
       "delete": {
         "confirm": "{{title}} とバインドされたすべてのオートメーションが削除されます。",
-        "dangerDescription": "このワークフローとそのオートメーションを削除します。この操作は元に戻すことができません。",
+        "dangerDescription": "このスキルとそのオートメーションを削除します。この操作は元に戻すことができません。",
         "dangerTitle": "危険な操作",
-        "description": "これは危険な操作です。このワークフローを削除すると、他のユーザーが作成したオートメーションを含む、ワークフローにバインドされているすべてのオートメーションも削除されます。",
-        "title": "ワークフローの削除"
+        "description": "これは危険な操作です。このスキルを削除すると、他のユーザーが作成したオートメーションを含む、スキルにバインドされているすべてのオートメーションも削除されます。",
+        "title": "スキルの削除"
       },
       "files": {
-        "aria": "ワークフローファイル",
+        "aria": "スキルファイル",
         "deleteAria": "{{path}} を削除します",
         "deleteSelected": "選択したファイルを削除します",
-        "fileContent": "ワークフローファイルの内容",
+        "fileContent": "スキルファイルの内容",
         "filePlaceholder": "このマークダウン ファイルを編集...",
-        "instruction": "ワークフローの指示",
-        "instructionPlaceholder": "ワークフローの指示を書きます...",
+        "instruction": "スキルの指示",
+        "instructionPlaceholder": "スキルの指示を書きます...",
         "instructions": "指示",
         "noContent": "このファイルには利用可能なコンテンツがありません。",
         "sizeBytes": "{{size}} B",
         "upload": "テキストファイルをアップロードする",
-        "uploadAria": "ワークフローファイルをアップロードする"
+        "uploadAria": "スキルファイルをアップロードする"
       },
       "metadata": {
-        "aria": "ワークフローメタデータ",
+        "aria": "スキルメタデータ",
         "description": "説明",
         "name": "名前",
-        "nameHelp": "ワークフロー リストおよびワークフローの選択時に表示されます。",
-        "namePlaceholder": "ワークフロー名",
-        "saved": "ワークフローが保存されました",
+        "nameHelp": "スキル リストおよびスキルの選択時に表示されます。",
+        "namePlaceholder": "スキル名",
+        "saved": "スキルが保存されました",
         "slug": "ナメクジ",
-        "slugHelp": "小文字、数字、および - のみ。このワークフローを使用するには、チャットで {{command}} を使用します。",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "小文字、数字、および - のみ。このスキルを使用するには、チャットで {{command}} を使用します。",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
-      "notFound": "ワークフローが見つかりません。",
+      "notFound": "スキルが見つかりません。",
       "overview": {
         "flow": "フロー",
         "showFewerSteps": "折りたたむ",
@@ -7099,18 +7099,18 @@
         "triggers": "トリガー"
       },
       "refineWith": "{{assistantName}} で絞り込む",
-      "sectionNavigation": "ワークフロー詳細セクション",
+      "sectionNavigation": "スキル詳細セクション",
       "visibility": {
-        "confirmDescription": "これは危険な操作です。このワークフローは非公開ですが、その上に構築された他のメンバーのオートメーションは実行を停止します。",
-        "confirmTitle": "このワークフローを非公開にしますか？",
+        "confirmDescription": "これは危険な操作です。このスキルは非公開ですが、その上に構築された他のメンバーのオートメーションは実行を停止します。",
+        "confirmTitle": "このスキルを非公開にしますか？",
         "makePrivate": "非公開にする",
         "workflowHidden": "{{title}} は他のメンバーから非表示になり、オートメーションは停止します。"
       }
     },
     "editor": {
       "aria": "指示エディター",
-      "footer": "このワークフローの指示を編集します。",
-      "placeholder": "このワークフローの指示を入力…",
+      "footer": "このスキルの指示を編集します。",
+      "placeholder": "このスキルの指示を入力…",
       "toolbar": {
         "blockquote": "ブロッククォート",
         "bold": "太字",
@@ -7132,28 +7132,28 @@
       "clearSearch": "検索をクリア",
       "createdBy": "作成者",
       "createInChat": "チャットで作成",
-      "directoryDescription": "実行・編集・自動化できる再利用可能なSOP。他の製品ではスキルとも呼ばれます。",
+      "directoryDescription": "スキルは、タスクの進め方を Okou に伝えます。必要なときに実行することも、オートメーションで実行のタイミングを指定することもできます。",
       "empty": {
-        "all": "チャットからワークフローを作成するか、有用な実行からワークフローを保存します。",
+        "all": "チャットでタスクを説明するか、うまくいった手順をスキルとして保存するよう Okou に頼んでください。",
         "search": "別のキーワードで検索するか、フィルターを変更してください。"
       },
-      "filter": "ワークフローを絞り込む",
+      "filter": "スキルを絞り込む",
       "filters": "フィルター",
-      "noResults": "一致するワークフローがありません",
-      "noWorkflows": "ワークフローなし",
+      "noResults": "一致するスキルがありません",
+      "noWorkflows": "スキルなし",
       "open": "{{title}} を開く",
       "openRecovery": "{{title}} の復旧を開く",
       "ownerLoading": "作成者を読み込み中…",
       "ownerUnavailable": "作成者情報を取得できません",
-      "search": "ワークフローを検索…",
+      "search": "スキルを検索…",
       "sort": {
         "alphabetical": "アルファベット順",
         "created": "作成日時が新しい順",
         "heading": "並べ替え",
-        "label": "ワークフローの並べ替え",
+        "label": "スキルの並べ替え",
         "nextRun": "次の実行"
       },
-      "title": "ワークフロー",
+      "title": "スキル",
       "viewAutomations": "オートメーションを表示する",
       "visibility": "公開範囲",
       "withAutomations": "自動化あり",
@@ -7162,7 +7162,7 @@
     },
     "skillImport": {
       "action": "スキルをインポート",
-      "description": "スキルを保存したアプリでこのプロンプトを実行してください。スキルごとに非公開のワークフローが作成されます。",
+      "description": "スキルを保存しているアプリでこのプロンプトを実行してください。インポートしたスキルは初期設定では非公開です。",
       "emptyAction": "Claude Code または Codex からインポート",
       "providerLabel": "インポート元",
       "source": {
@@ -7170,12 +7170,12 @@
         "codex": "Codex からインポート"
       },
       "title": "スキルをインポート",
-      "viewWorkflows": "ワークフローを表示"
+      "viewWorkflows": "スキルを表示"
     },
     "workspace": {
-      "copyDescription": "このワークスペースに自分専用の非公開ワークフローを作成します。コピーされるのは自分のオートメーションのみです。",
-      "copyExists": "同じ名前の非公開ワークフローが既にあります。開いて作業を続けてください。",
-      "descriptionHelp": "このワークフローを使うタイミングを Okou に伝えてください。",
+      "copyDescription": "このワークスペースに自分専用の非公開スキルを作成します。コピーされるのは自分のオートメーションのみです。",
+      "copyExists": "同じ名前の非公開スキルが既にあります。開いて作業を続けてください。",
+      "descriptionHelp": "このスキルを使うタイミングを Okou に伝えてください。",
       "makePrivateCopy": "非公開コピーを作成",
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
@@ -7218,7 +7218,7 @@
     "channelExamples": {
       "email": "メールを Okou に転送して、要点の整理や返信の下書きを頼めます。",
       "feishu": "Feishu で Okou に下書きを送り、チームに共有する短い文章に整えてもらえます。",
-      "github": "プルリクエストが開かれたときに、レビュー用のチェックリストを作るワークフローを実行できます。",
+      "github": "プルリクエストが開かれたときに、レビュー用のチェックリストを作るスキルを実行できます。",
       "lark": "Lark で Okou に下書きを送り、チームに共有する短い文章に整えてもらえます。",
       "phone": "iPhone から {{assistantName}} にアイデアを送って、下書きを作ってもらえます。",
       "slack": "Slack のチャンネルで Okou にメンションして、下書きへの意見をもらえます。",

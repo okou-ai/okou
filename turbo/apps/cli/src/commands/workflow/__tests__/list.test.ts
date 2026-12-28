@@ -108,7 +108,7 @@ describe("okou workflow list command", () => {
       await listCommand.parseAsync(["node", "cli"]);
 
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain("No workflows found");
+      expect(logCalls).toContain("No skills found");
     });
   });
 

@@ -646,7 +646,7 @@ test("The member Home draft displays Weekly sync as a separate chip between its 
   expect(editor.textContent).toBe("Review Weekly sync before planning.");
 });
 
-test("chat-mentions-003 revised Home draft retains the selected conversation after returning from Workflows", async () => {
+test("chat-mentions-003 revised Home draft retains the selected conversation after returning from Skills", async () => {
   const title = String.raw`Release [QA] \ notes`;
   const { editor, reference, saved } = await openDraft(title);
   const user = userEvent.setup();
@@ -663,9 +663,9 @@ test("chat-mentions-003 revised Home draft retains the selected conversation aft
     });
   });
   await user.click(
-    within(screen.getByTestId("labeled-nav-rail")).getByLabelText("Workflows"),
+    within(screen.getByTestId("labeled-nav-rail")).getByLabelText("Skills"),
   );
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   history.back();
   const restored = await findComposerEditor();
   const chip = await within(restored).findByText(title);

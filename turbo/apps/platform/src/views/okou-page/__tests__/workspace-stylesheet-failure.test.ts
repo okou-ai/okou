@@ -56,7 +56,7 @@ test("startup-diagnostics-001 A failed workspace stylesheet leaves the mounted p
       VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "local-stylesheet",
     },
   });
-  const page = await screen.findByText("Workflows", { selector: "h1" });
+  const page = await screen.findByText("Skills", { selector: "h1" });
   expect(
     received.mock.calls
       .flatMap(([, events]) => {

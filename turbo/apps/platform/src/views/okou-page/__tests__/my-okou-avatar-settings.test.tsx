@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -62,4 +63,31 @@ test("The home avatar opens My Okou settings", async () => {
   });
   expect(window.location.pathname).toBe("/");
   expect(myOkouAvatar()).toBeDefined();
+});
+
+test("Skills in My Okou opens the full directory from settings and frees up the sidebar", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return [SIDEBAR_DESKTOP_MEDIA_QUERY, "(min-width: 1280px)"].includes(query);
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.SkillsInMyOkou]: true },
+  });
+  const rail = await screen.findByTestId("labeled-nav-rail");
+  expect(within(rail).getByLabelText("Connectors")).toBeInTheDocument();
+  expect(within(rail).queryByLabelText("Skills")).toBeNull();
+
+  click(await findFastControl("button", "My Okou"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const skills = await findFastControl("link", "Skills", settings);
+  expect(skills).toHaveAttribute("href", "/workflows");
+  click(skills);
+
+  await screen.findByRole("heading", { name: "Skills", level: 1 });
+  expect(window.location.pathname).toBe("/workflows");
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
+  expect(screen.getByPlaceholderText("Search skills…")).toBeInTheDocument();
 });

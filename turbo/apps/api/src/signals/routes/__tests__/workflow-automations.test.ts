@@ -457,7 +457,7 @@ describe("okou workflow automations", () => {
 
     expect(response.body.error).toStrictEqual({
       code: "NOT_FOUND",
-      message: `Workflow not found: ${workflowId}`,
+      message: `Skill not found: ${workflowId}`,
     });
   });
 

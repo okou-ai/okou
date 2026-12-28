@@ -107,7 +107,7 @@ describe("Chat template validation and personal subscription admission", () => {
             },
           },
         ],
-        expectedMessage: "Unknown workflow template",
+        expectedMessage: "Unknown skill template",
       },
       {
         parts: [

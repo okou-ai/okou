@@ -41,7 +41,7 @@ test("pwa-navigation-001 A desktop standalone chat list keeps its navigation rai
     screen.findByText("Coastal survey"),
   ).resolves.toBeInTheDocument();
   const rail = await screen.findByRole("navigation", { name: "Sidebar" });
-  expect(within(rail).getByLabelText("Workflows")).toBeVisible();
+  expect(within(rail).getByLabelText("Skills")).toBeVisible();
   await expect(screen.findByLabelText("Message")).resolves.toBeVisible();
   expect(location.pathname).toBe("/");
 });

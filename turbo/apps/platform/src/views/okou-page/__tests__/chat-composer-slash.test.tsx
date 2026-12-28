@@ -196,7 +196,7 @@ test("chat-composer-slash-hint-002 the workflow hint follows a bare slash in the
   };
   expect(hint()).toHaveAttribute(
     "data-composer-query-hint",
-    " Search actions and workflows…",
+    " Search actions and skills…",
   );
   expect(editor).toHaveTextContent(/^\/$/);
   await userEvent.keyboard("week");
@@ -209,7 +209,7 @@ test("chat-composer-slash-hint-002 the workflow hint follows a bare slash in the
   const before = editor.textContent;
   expect(hint()).toHaveAttribute(
     "data-composer-query-hint",
-    " Search actions and workflows…",
+    " Search actions and skills…",
   );
   await userEvent.keyboard("{Escape}");
   expect(hint()).toBeNull();
@@ -224,7 +224,7 @@ test("The home composer dismisses a second bare slash hint while preserving the 
   expect(editor.textContent).toBe("/");
   expect(editor.querySelector("[data-composer-query-hint]")).toHaveAttribute(
     "data-composer-query-hint",
-    " Search actions and workflows…",
+    " Search actions and skills…",
   );
   await userEvent.keyboard("pr");
   const choice = await findFastControl("button", /pr-123-review/, firstMenu);
@@ -238,7 +238,7 @@ test("The home composer dismisses a second bare slash hint while preserving the 
   const accepted = editor.textContent;
   expect(editor.querySelector("[data-composer-query-hint]")).toHaveAttribute(
     "data-composer-query-hint",
-    " Search actions and workflows…",
+    " Search actions and skills…",
   );
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
@@ -258,7 +258,7 @@ test("A home workflow inserted at the beginning keeps the numbered suffix after 
   const hint = editor.querySelector("[data-composer-query-hint]");
   expect(hint).toHaveAttribute(
     "data-composer-query-hint",
-    " Search actions and workflows…",
+    " Search actions and skills…",
   );
   expect(hint?.textContent).toBe("/");
   expect(hint?.nextSibling?.textContent).toBe(" 131");

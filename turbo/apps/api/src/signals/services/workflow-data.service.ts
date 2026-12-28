@@ -98,7 +98,7 @@ export function requireWorkflowPermission(
     status: 403 as const,
     body: {
       error: {
-        message: `Only the workflow owner can ${action}`,
+        message: `Only the skill owner can ${action}`,
         code: "FORBIDDEN" as const,
       },
     },

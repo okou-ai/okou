@@ -119,11 +119,11 @@
         "artifacts": "Artifacts",
         "connectors": "Connectors",
         "settings": "Settings",
-        "workflows": "Workflows",
+        "workflows": "Skills",
         "works": "Where {{assistantName}} works"
       },
       "rail": {
-        "workflows": "Workflows",
+        "workflows": "Skills",
         "works": "Channels"
       },
       "resizeChatList": "Resize chat list",
@@ -989,7 +989,7 @@
         "memberManagement": "Member roles & scoped app access",
         "projectContext": "Project context across chats",
         "research": "People search & research",
-        "sharedWorkflows": "Reusable team workflows & webhooks",
+        "sharedWorkflows": "Reusable team skills & webhooks",
         "supportPriority": "Priority support",
         "teamCompliance": "SOC 2 Type II in progress · GDPR & CCPA/CPRA compliant",
         "templates": "Ready-made & custom templates",
@@ -1394,7 +1394,7 @@
       "disabled": "Disabled",
       "displaysIn": "Displays in {{timezone}}",
       "edit": "Edit automation",
-      "editDescription": "Update this workflow automation.",
+      "editDescription": "Edit this automation.",
       "emptyDescription": "Automations that run in this chat will show up here.",
       "emptyTitle": "No automations yet",
       "event": "Event",
@@ -1628,7 +1628,7 @@
         "advanced": {
           "description": "Connect your tools and steps.",
           "shortTitle": "Advanced",
-          "title": "Advanced workflows"
+          "title": "Advanced skills"
         },
         "description": "A little setup. A lot off your plate.",
         "scheduled": {
@@ -1643,10 +1643,10 @@
           "title": "Scheduled tasks"
         },
         "suggestions": "Start with a suggestion, then make it yours.",
-        "summary": "Runs on a schedule or a trigger",
+        "summary": "Reuse a task or automate it",
         "triggers": {
           "description": "Start when something happens.",
-          "eventPrompt": "Help me set up {{task}} using {{source}}. Flow: {{event}} → {{action}} → {{result}}. Ask which source, filters and output destination to use. Prepare a draft workflow and confirm the setup before enabling it.",
+          "eventPrompt": "Help me set up {{task}} using {{source}}. Flow: {{event}} → {{action}} → {{result}}. Ask which source, filters and output destination to use. Prepare a draft skill and confirm the setup before enabling it.",
           "items": {
             "calendar": {
               "action": "Research guests",
@@ -1747,7 +1747,7 @@
         "unpin": "Unpin chat"
       },
       "slashPanel": {
-        "hint": "Search actions and workflows…",
+        "hint": "Search actions and skills…",
         "useTemplate": "Use template {{title}}"
       },
       "temporarilySwitchTo": "Temporarily switch to",
@@ -1756,11 +1756,11 @@
       "useForFutureChats": "Use this for future chats",
       "useSuggestion": "Use this suggestion",
       "workflows": {
-        "loading": "Loading workflows...",
-        "manage": "Manage workflows",
-        "newWorkflow": "New workflow",
+        "loading": "Loading skills...",
+        "manage": "Manage skills",
+        "newWorkflow": "New skill",
         "showMore": "Show {{total}} more",
-        "title": "Workflows"
+        "title": "Skills"
       }
     },
     "computerUse": {
@@ -2091,7 +2091,7 @@
           "checkin": {
             "amount": "+{{amount}} credits",
             "confirm": "Back to work",
-            "description": "Credits pay for the work itself: every run, every artifact, every workflow that runs on a schedule.",
+            "description": "Credits pay for the work itself: every run, every artifact, every skill that runs on a schedule.",
             "pendingDescription": "Your check-in is saved. Eligible credits usually arrive within 10 minutes.",
             "title": "Checked in for today"
           },
@@ -2107,8 +2107,8 @@
           "invite": {
             "confirm": "Invite teammates",
             "description": "Invite your teammates to this workspace.",
-            "note": "Teammates can run workflows you share without setting them up again.",
-            "title": "Share workflows with your team"
+            "note": "Teammates can run skills you share without setting them up again.",
+            "title": "Share skills with your team"
           },
           "later": "Later",
           "slack": {
@@ -2118,8 +2118,8 @@
             "title": "Work with {{assistantName}} in Slack"
           },
           "workflow": {
-            "description": "Turn a job you repeat into a workflow the team can run.",
-            "title": "Automate a task your team repeats"
+            "description": "Turn a job you repeat into a skill the team can run.",
+            "title": "Save a task your team repeats"
           }
         },
         "invite": {
@@ -2142,7 +2142,7 @@
         "workflow": {
           "action": "Build",
           "description": "Turn a repeat task into a reusable skill",
-          "name": "Build a workflow"
+          "name": "Create a skill"
         }
       },
       "taglines": {
@@ -2611,7 +2611,7 @@
         "presentation": "Presentation",
         "visualization": "Chart",
         "website": "Website",
-        "workflow": "Workflow"
+        "workflow": "Skill"
       },
       "visualization": {
         "allCharts": "All charts",
@@ -2735,7 +2735,7 @@
         "visualMethods": "Visual methods"
       },
       "workflows": {
-        "browse": "Browse workflows",
+        "browse": "Browse skills",
         "items": {
           "competitors": {
             "description": "Track pricing, product, and messaging changes with source links.",
@@ -2831,13 +2831,13 @@
         "technical": "3D & Technical",
         "video": "Video",
         "website": "Website",
-        "workflow": "Workflow"
+        "workflow": "Skill"
       },
       "noMatches": "No matching templates",
       "previewTemplate": "Preview template {{title}}",
       "removeTemplate": "Remove template {{title}}",
       "removeWebsite": "Remove website template {{title}}",
-      "removeWorkflow": "Remove workflow template {{title}}",
+      "removeWorkflow": "Remove skill template {{title}}",
       "search": "Search templates",
       "searchCharts": "Search charts",
       "socialFormats": {
@@ -3129,8 +3129,8 @@
       "use": "Use this example"
     },
     "workflows": {
-      "named": "Workflow {{title}}",
-      "open": "Open workflow {{title}}"
+      "named": "Skill {{title}}",
+      "open": "Open skill {{title}}"
     },
     "workspace": {
       "back": "Back",
@@ -3584,7 +3584,7 @@
         "edit": "Also edit the connector settings",
         "failed": "Could not save access. Try again.",
         "help": "Share the connector settings. Everyone connects their own account.",
-        "revoke": "Other members will lose access. Their workflows may stop working.",
+        "revoke": "Other members will lose access. Their skills may stop working.",
         "saved": "Access updated",
         "title": "Share {{connector}}",
         "view": "View settings and connect an account"
@@ -3687,7 +3687,7 @@
         "accountFallback": "this GitHub account",
         "alreadyDescription": "You’re connected as {{account}}. Mention Okou in a GitHub issue or pull request to chat.",
         "alreadyTitle": "Already connected to GitHub",
-        "back": "Back to workflows",
+        "back": "Back to skills",
         "checkingConnectionDescription": "Please wait while we check your GitHub connection.",
         "checkingConnectionTitle": "Checking connection...",
         "checkingSession": "Please wait while we verify your {{brandName}} session.",
@@ -4058,7 +4058,7 @@
   "feedEvents": {
     "automationDisabled": {
       "actionFailed": "We couldn’t complete that action. Try again.",
-      "backToWorkflows": "Back to workflows",
+      "backToWorkflows": "Back to skills",
       "disabledAt": "Paused on {{time}}",
       "enable": "Enable",
       "loadFailed": "Couldn’t load this automation",
@@ -4464,7 +4464,7 @@
     },
     "categoryFilter": "Filter by category",
     "chat": "Chat",
-    "description": "Click any card to start a conversation. It could become an on-demand task, a recurring workflow, or a subagent.",
+    "description": "Click any card to start a conversation. It could become an on-demand task, a skill that runs automatically, or a subagent.",
     "search": {
       "accessibilityLabel": "Search use cases",
       "empty": "No use cases match your search.",
@@ -4954,7 +4954,7 @@
           }
         },
         "hideFullPrompt": "Hide full prompt",
-        "importedCopy": "Imported as an Okou workflow.",
+        "importedCopy": "Imported as a private skill.",
         "importedCount_one": "{{count}} imported · listening for more",
         "importedCount_other": "{{count}} imported · listening for more",
         "importedLabel": "Imported skills",
@@ -5776,7 +5776,7 @@
         "starting": "Starting export"
       },
       "backToAssistant": "Back to {{assistantName}}",
-      "description": "Download your chats, memory, instructions, and accessible workflow instructions in {{assistantName}}.",
+      "description": "Download your chats, memory, instructions, and accessible skill instructions in {{assistantName}}.",
       "documentTitle": "Export data",
       "duration": {
         "soon": "soon"
@@ -5789,9 +5789,9 @@
       "scope": {
         "chatMessages": "Your chat messages",
         "chatThreads": "Your chat threads",
-        "filesExcluded": "Artifact, attachment, and workflow supporting files are not included.",
+        "filesExcluded": "Artifact, attachment, and skill supporting files are not included.",
         "memoryFiles": "Your current memory files",
-        "workflowInstructions": "Instructions for workflows you can access"
+        "workflowInstructions": "Instructions for skills you can access"
       },
       "status": {
         "checkingDescription": "Your latest export state will appear here.",
@@ -6452,7 +6452,7 @@
     },
     "notFound": {
       "action": "Back to home",
-      "browse": "Browse workflows",
+      "browse": "Browse skills",
       "description": "It may have moved, or the link may be old. Everything else is where you left it.",
       "title": "That page isn't here."
     }
@@ -6618,9 +6618,9 @@
         "actionRequiredPaused": "Action required — delivery paused",
         "addAction": "Add Calendar automation",
         "addAria": "Add Google Calendar automation",
-        "addDescriptionCancelled": "Run this workflow when a Google Calendar event is cancelled.",
-        "addDescriptionCreated": "Run this workflow when a new Google Calendar event is created.",
-        "addDescriptionUpdated": "Run this workflow when a Google Calendar event is updated.",
+        "addDescriptionCancelled": "Run this skill when a Google Calendar event is cancelled.",
+        "addDescriptionCreated": "Run this skill when a new Google Calendar event is created.",
+        "addDescriptionUpdated": "Run this skill when a Google Calendar event is updated.",
         "addTitle": "Add Google Calendar automation",
         "calendarId": "Calendar ID",
         "calendarIdPlaceholder": "primary",
@@ -6646,7 +6646,7 @@
       "chat": {
         "addAction": "Add chat automation",
         "addAria": "Add chat run finished automation",
-        "addDescription": "Run this workflow when a run in the watched chat thread finishes.",
+        "addDescription": "Run this skill when a run in the watched chat thread finishes.",
         "addTitle": "Add chat automation",
         "anyOutput": "Any output",
         "anyStatus": "Any finish status",
@@ -6670,7 +6670,7 @@
         "addAutomation": "Add automation",
         "automation": "Automation",
         "cancel": "Cancel",
-        "chooseAutomation": "Choose an automation to start this workflow.",
+        "chooseAutomation": "Choose an automation to start this skill.",
         "deleteAutomation": "Delete automation",
         "disable": "Disable {{title}}",
         "disabledPaidPlan": "Disabled — paid plan required",
@@ -6680,7 +6680,7 @@
         "eventAutomation": "Event automation",
         "moreActions": "More actions",
         "noAutomations": "No automations",
-        "noAutomationsDescription": "Add an automation to run this workflow whenever its automation fires.",
+        "noAutomationsDescription": "Add an automation to run this skill on a schedule or when an event occurs.",
         "runNow": "Run now",
         "schedule": "Schedule",
         "scheduleAutomation": "Schedule automation",
@@ -6698,7 +6698,7 @@
       "forms": {
         "addAction": "Add Google Forms automation",
         "addAria": "Add Google Forms response automation",
-        "addDescription": "Run this workflow when the selected Google Form receives a new response.",
+        "addDescription": "Run this skill when the selected Google Form receives a new response.",
         "addTitle": "Add Google Forms automation",
         "formUrl": "Form link",
         "formUrlPlaceholder": "https://docs.google.com/forms/d/<form-id>/edit",
@@ -6711,10 +6711,10 @@
         "actorsPlaceholder": "octocat, dependabot[bot]",
         "addWebhookAction": "Add automation",
         "addWebhookAria": "Add {{title}} automation",
-        "addWebhookDescription": "Run this workflow when a matching GitHub webhook event arrives.",
+        "addWebhookDescription": "Run this skill when a matching GitHub webhook event arrives.",
         "addWorkflowAction": "Add workflow automation",
         "addWorkflowAria": "Add GitHub workflow automation",
-        "addWorkflowDescription": "Run this workflow when a matching GitHub Actions workflow run completes.",
+        "addWorkflowDescription": "Run this skill when a matching GitHub Actions workflow run completes.",
         "addWorkflowTitle": "Add GitHub workflow automation",
         "aJob": "a GitHub workflow job",
         "any": "Any",
@@ -6851,11 +6851,11 @@
         "addCondition": "Add condition",
         "addLabelAction": "Add label automation",
         "addLabelAria": "Add Gmail label automation",
-        "addLabelDescription": "Run this workflow when a named Gmail label is applied.",
+        "addLabelDescription": "Run this skill when a named Gmail label is applied.",
         "addLabelTitle": "Add Gmail label automation",
         "addMessageAction": "Add Gmail automation",
         "addMessageAria": "Add Gmail automation",
-        "addMessageDescription": "Run this workflow when a matching message arrives.",
+        "addMessageDescription": "Run this skill when a matching message arrives.",
         "addMessageTitle": "Add Gmail automation",
         "allInboundMessages": "all inbound messages",
         "anyMessageRule": "When any Gmail message arrives",
@@ -6883,7 +6883,7 @@
         "labelSummary": "Label {{label}}",
         "mailbox": "Which inbox should I watch?",
         "messageMatchesRule": "When Gmail message matches {{summary}}",
-        "newMessageDescription": "Run this workflow from matching email.",
+        "newMessageDescription": "Run this skill from matching email.",
         "newMessageTitle": "Gmail new message",
         "operator": {
           "contains": "Contains",
@@ -6909,7 +6909,7 @@
       "meet": {
         "addAction": "Add Meet automation",
         "addAria": "Add Google Meet transcript automation",
-        "addDescription": "Run this workflow when Google Meet finishes generating a transcript for a meeting organized by the connected Google Meet account.",
+        "addDescription": "Run this skill when Google Meet finishes generating a transcript for a meeting organized by the connected Google Meet account.",
         "addTitle": "Add Google Meet automation",
         "rule": "When Google Meet finishes generating a transcript",
         "summary": "Meetings you organize",
@@ -6921,7 +6921,7 @@
         "addAction": "Add Notion automation",
         "childPageAddAria": "Add Notion child page automation",
         "childPageDescription": "Run when a direct child page is created.",
-        "childPageDialogDescription": "Run this workflow when a direct child page is created under a Notion page.",
+        "childPageDialogDescription": "Run this skill when a direct child page is created under a Notion page.",
         "childPageRule": "When Notion child page is created under {{title}}",
         "childPageRuleGeneric": "When a Notion child page is created",
         "childPageTitle": "New Notion child page",
@@ -6930,12 +6930,12 @@
         "configuredParentPage": "Configured parent page",
         "contentUpdatedAddAria": "Add Notion page content updated automation",
         "contentUpdatedDescription": "Run when a page or database item content changes.",
-        "contentUpdatedDialogDescription": "Run this workflow when a Notion page content update settles.",
+        "contentUpdatedDialogDescription": "Run this skill when a Notion page content update settles.",
         "contentUpdatedTitle": "Notion page content updated",
         "database": "Database",
         "databaseItemAddAria": "Add Notion database item automation",
         "databaseItemDescription": "Run when a page is added to a Notion database.",
-        "databaseItemDialogDescription": "Run this workflow when a page is added to a Notion database.",
+        "databaseItemDialogDescription": "Run this skill when a page is added to a Notion database.",
         "databaseItemRule": "When Notion database {{title}} gets a new item",
         "databaseItemRuleGeneric": "When a Notion database gets a new item",
         "databaseItemTitle": "New Notion database item",
@@ -6969,15 +6969,15 @@
       "schedule": {
         "addIntervalAction": "Add interval",
         "addIntervalAria": "Add interval automation",
-        "addIntervalDescription": "Choose how often this workflow should run.",
+        "addIntervalDescription": "Choose how often this skill should run.",
         "addIntervalTitle": "Add interval automation",
         "addOnceAction": "Add one-time run",
         "addOnceAria": "Add one-time automation",
-        "addOnceDescription": "Choose the date and time for this workflow to run once.",
+        "addOnceDescription": "Choose the date and time for this skill to run once.",
         "addOnceTitle": "Add one-time automation",
         "addScheduleAction": "Add schedule",
         "addScheduleAria": "Add schedule automation",
-        "addScheduleDescription": "Choose when this workflow should run.",
+        "addScheduleDescription": "Choose when this skill should run.",
         "addScheduleTitle": "Add schedule automation",
         "cronExpression": "Cron expression",
         "customCron": "Custom cron",
@@ -6995,11 +6995,11 @@
         "everyWeekday": "Every weekday",
         "everyWeekdayAt": "Every weekday at {{time}}",
         "everyWeekOn": "Every week on {{days}} at {{time}}",
-        "frequencyIntervalDescription": "Run this workflow on a fixed interval.",
+        "frequencyIntervalDescription": "Run this skill on a fixed interval.",
         "frequencyIntervalTitle": "Interval",
-        "frequencyOnceDescription": "Run this workflow once at a date and time.",
+        "frequencyOnceDescription": "Run this skill once at a date and time.",
         "frequencyOnceTitle": "One-time run",
-        "frequencyScheduleDescription": "Run this workflow from a time rule.",
+        "frequencyScheduleDescription": "Run this skill from a time rule.",
         "frequencyScheduleTitle": "Scheduled time",
         "hour": "Hour",
         "last": "Last",
@@ -7039,11 +7039,11 @@
         "webhook": "Webhook"
       },
       "webhook": {
-        "addDescription": "Create a signed endpoint for this workflow.",
+        "addDescription": "Create a signed endpoint for this skill.",
         "addTitle": "Add webhook automation",
         "copy": "Copy",
         "create": "Create webhook",
-        "createDescription": "Run this workflow from a signed POST.",
+        "createDescription": "Run this skill from a signed POST.",
         "createTitle": "Webhook",
         "hidden": "Webhook URL hidden",
         "paidBadge": "Team",
@@ -7056,8 +7056,8 @@
         "signedCurl": "Signed curl",
         "upgrade": {
           "adminHint": "Ask a workspace admin to upgrade.",
-          "benefitDescription": "Create signed endpoints that start workflows from external systems.",
-          "benefitTitle": "Secure inbound workflow automation",
+          "benefitDescription": "Create signed endpoints that start skills from external systems.",
+          "benefitTitle": "Secure webhook automations",
           "description": "Webhook automations require a Team workspace.",
           "title": "Upgrade for webhook automations",
           "upgradeAction": "Upgrade to Team"
@@ -7069,58 +7069,58 @@
       "cancel": "Cancel",
       "close": "Close",
       "delete": "Delete",
-      "deleteWorkflow": "Delete workflow",
+      "deleteWorkflow": "Delete skill",
       "instructions": "Instructions",
       "manual": "Manual",
       "private": "Private",
       "settings": "Settings",
-      "workflow": "Workflow",
-      "workflows": "Workflows"
+      "workflow": "Skill",
+      "workflows": "Skills"
     },
     "detail": {
       "access": {
         "editorHelp": "Members can update content and files",
-        "help": "Choose who can use and edit this workflow.",
+        "help": "Choose who can use and edit this skill.",
         "label": "Access",
         "onlyMeHelp": "Only you can access",
-        "ownerHelp": "Only you can change access or delete this workflow.",
-        "sharedHelp": "Only the owner can change access or delete this workflow.",
+        "ownerHelp": "Only you can change access or delete this skill.",
+        "sharedHelp": "Only the owner can change access or delete this skill.",
         "viewerHelp": "Members can use and copy"
       },
       "delete": {
         "confirm": "{{title}} and all bound automations will be deleted.",
-        "dangerDescription": "Delete this workflow and its automations. This action cannot be undone.",
+        "dangerDescription": "Delete this skill and its automations. This action cannot be undone.",
         "dangerTitle": "Danger zone",
-        "description": "This is a dangerous operation. Deleting this workflow also deletes every automation bound to it, including automations other users created.",
-        "title": "Delete workflow"
+        "description": "This is a dangerous operation. Deleting this skill also deletes every automation bound to it, including automations other users created.",
+        "title": "Delete skill"
       },
       "files": {
-        "aria": "Workflow files",
+        "aria": "Skill files",
         "deleteAria": "Delete {{path}}",
         "deleteSelected": "Delete selected file",
-        "fileContent": "Workflow file content",
+        "fileContent": "Skill file content",
         "filePlaceholder": "Edit this markdown file...",
-        "instruction": "Workflow instruction",
-        "instructionPlaceholder": "Write workflow instructions...",
+        "instruction": "Skill instruction",
+        "instructionPlaceholder": "Write skill instructions...",
         "instructions": "instructions",
         "noContent": "No content available for this file.",
         "sizeBytes": "{{size}} B",
         "upload": "Upload text files",
-        "uploadAria": "Upload workflow files"
+        "uploadAria": "Upload skill files"
       },
       "metadata": {
-        "aria": "Workflow metadata",
+        "aria": "Skill metadata",
         "description": "Description",
         "name": "Name",
-        "nameHelp": "Shown in workflow lists and when choosing a workflow.",
-        "namePlaceholder": "Workflow name",
-        "saved": "Workflow saved",
+        "nameHelp": "Shown in skill lists and when choosing a skill.",
+        "namePlaceholder": "Skill name",
+        "saved": "Skill saved",
         "slug": "Slug",
-        "slugHelp": "Lowercase letters, numbers, and - only. Use {{command}} in chat to use this workflow.",
-        "slugPlaceholder": "workflow-slug",
+        "slugHelp": "Lowercase letters, numbers, and - only. Use {{command}} in chat to use this skill.",
+        "slugPlaceholder": "skill-slug",
         "slugTitle": "Use lowercase letters, numbers, and hyphens only"
       },
-      "notFound": "Workflow not found.",
+      "notFound": "Skill not found.",
       "overview": {
         "flow": "Flow",
         "showFewerSteps": "Show less",
@@ -7129,18 +7129,18 @@
         "triggers": "Triggers"
       },
       "refineWith": "Refine with {{assistantName}}",
-      "sectionNavigation": "Workflow details section",
+      "sectionNavigation": "Skill details section",
       "visibility": {
-        "confirmDescription": "This is a dangerous operation. While this workflow is private, automations other members built on it stop running.",
-        "confirmTitle": "Make this workflow private?",
+        "confirmDescription": "This is a dangerous operation. While this skill is private, automations other members built on it stop running.",
+        "confirmTitle": "Make this skill private?",
         "makePrivate": "Make private",
         "workflowHidden": "{{title}} will be hidden from other members and their automations will stop."
       }
     },
     "editor": {
       "aria": "Instructions editor",
-      "footer": "Edit the instructions for this workflow.",
-      "placeholder": "Write instructions for this workflow…",
+      "footer": "Edit the instructions for this skill.",
+      "placeholder": "Write instructions for this skill…",
       "toolbar": {
         "blockquote": "Blockquote",
         "bold": "Bold",
@@ -7162,28 +7162,28 @@
       "clearSearch": "Clear search",
       "createdBy": "Created by",
       "createInChat": "Create in chat",
-      "directoryDescription": "A reusable SOP you can run, edit, or automate. Other products may call these skills.",
+      "directoryDescription": "A skill tells Okou how to do a task. Run it on demand or add an automation to decide when it runs.",
       "empty": {
-        "all": "Create a workflow from chat or save one from a useful run.",
+        "all": "Describe a task in chat or ask Okou to save what worked as a skill.",
         "search": "Try another search or change the filter."
       },
-      "filter": "Filter workflows",
+      "filter": "Filter skills",
       "filters": "Filters",
-      "noResults": "No matching workflows",
-      "noWorkflows": "No workflows",
+      "noResults": "No matching skills",
+      "noWorkflows": "No skills",
       "open": "Open {{title}}",
       "openRecovery": "Open {{title}} recovery",
       "ownerLoading": "Loading author…",
       "ownerUnavailable": "Author unavailable",
-      "search": "Search workflows…",
+      "search": "Search skills…",
       "sort": {
         "alphabetical": "Alphabetical",
         "created": "Newest created",
         "heading": "Sort by",
-        "label": "Sort workflows",
+        "label": "Sort skills",
         "nextRun": "Next run"
       },
-      "title": "Workflows",
+      "title": "Skills",
       "viewAutomations": "View automations",
       "visibility": "Visibility",
       "withAutomations": "With automations",
@@ -7192,7 +7192,7 @@
     },
     "skillImport": {
       "action": "Import skills",
-      "description": "Run this prompt where your skills live. Each one becomes a private workflow.",
+      "description": "Run this prompt where you keep your skills. Imported skills are private by default.",
       "emptyAction": "Import from Claude Code or Codex",
       "providerLabel": "Import from",
       "source": {
@@ -7200,12 +7200,12 @@
         "codex": "Imported from Codex"
       },
       "title": "Import your skills",
-      "viewWorkflows": "View workflows"
+      "viewWorkflows": "View skills"
     },
     "workspace": {
-      "copyDescription": "Create your own private workflow in this workspace. Only your automations are copied.",
-      "copyExists": "You already have a private workflow with this name. Open it to keep working.",
-      "descriptionHelp": "Tell Okou when to use this workflow.",
+      "copyDescription": "Create your own private skill in this workspace. Only your automations are copied.",
+      "copyExists": "You already have a private skill with this name. Open it to keep working.",
+      "descriptionHelp": "Tell Okou when to use this skill.",
       "makePrivateCopy": "Make private copy",
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
@@ -7248,7 +7248,7 @@
     "channelExamples": {
       "email": "Forward an email to Okou and ask for a summary or a draft reply.",
       "feishu": "Send Okou a draft in Feishu and ask for a shorter version to share with your team.",
-      "github": "When a pull request opens, run a workflow to prepare a review checklist.",
+      "github": "When a pull request opens, run a skill to prepare a review checklist.",
       "lark": "Send Okou a draft in Lark and ask for a shorter version to share with your team.",
       "phone": "Text {{assistantName}} a rough idea from your iPhone and ask for a first draft.",
       "slack": "Mention Okou in a Slack channel and ask for a second opinion on a draft.",

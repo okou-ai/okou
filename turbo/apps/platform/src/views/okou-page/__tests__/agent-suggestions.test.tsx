@@ -1639,8 +1639,8 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
     screen.queryByRole("article", { name: second.content.title }),
   ).toBeNull();
 
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   const menu = await switchMenu();
   click(within(menu).getByText(design.name));
   await expect(

@@ -6,7 +6,7 @@ import { withErrorHandler } from "../../lib/command/with-error-handler";
 export const listCommand = new Command()
   .name("list")
   .alias("ls")
-  .description("List workspace workflows and private overrides")
+  .description("List workspace skills and private overrides")
 
   .addHelpText(
     "after",
@@ -19,7 +19,7 @@ Examples:
       const workflows = await listWorkflows();
 
       if (workflows.length === 0) {
-        console.log(chalk.dim("No workflows found"));
+        console.log(chalk.dim("No skills found"));
         console.log(
           chalk.dim(
             "  Create one with: okou workflow create <name> --instruction <text>",

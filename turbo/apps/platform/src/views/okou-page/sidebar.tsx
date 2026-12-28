@@ -22,6 +22,7 @@ import {
   toggleSidebarOff$,
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
+import { skillsInMyOkou$ } from "../../signals/external/feature-switch.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import {
   ROUTES,
@@ -123,6 +124,7 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 // signals via these instead of receiving anything from a parent through props.
 
 function useManageNavItems() {
+  const skillsInMyOkou = useGet(skillsInMyOkou$);
   const { t } = useTranslation();
 
   const manageLabel = (id: ManageNavId): string => {
@@ -149,7 +151,9 @@ function useManageNavItems() {
       }
     }
   };
-  return MANAGE_NAV.map((item) => {
+  return MANAGE_NAV.filter((item) => {
+    return item.id !== "workflows" || !skillsInMyOkou;
+  }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
 }

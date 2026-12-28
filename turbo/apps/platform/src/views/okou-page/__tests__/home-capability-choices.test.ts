@@ -69,7 +69,7 @@ test("capability-home-page-018 Each card cover opens its own capability content"
     ["Research", "Compare website traffic"],
     ["Find people", "Potential customers"],
     ["Create", "Presentation"],
-    ["Workflow", "Schedule a task"],
+    ["Skill", "Schedule a task"],
   ] as const) {
     await cover(name);
     const visibleContent =
@@ -90,7 +90,7 @@ test("capability-home-page-020 Closing an unchanged recommendation clears it and
   await closeTray();
   expect(editor.textContent).toBe("");
   expect(editor).toHaveFocus();
-  expect(screen.getByRole("region", { name: "Workflow" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Skill" })).toBeVisible();
 });
 test.each([
   ["capability-home-page-025", "Find people", /Potential customers/i],
@@ -140,10 +140,10 @@ test("capability-home-page-009 Moving focus from Presentation to Image selects t
   expect(image).toHaveAttribute("aria-selected", "true");
 });
 
-test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
+test("capability-home-page-031 Skill's cover offers its kinds as tabs and a kind's own choice opens only that kind", async () => {
   await home();
-  await cover("Workflow");
-  const kinds = await screen.findByRole("tablist", { name: "Workflow" });
+  await cover("Skill");
+  const kinds = await screen.findByRole("tablist", { name: "Skill" });
   await screen.findByRole("region", { name: "Schedule a task" });
   const triggers = await findFastControl("tab", "Triggers", kinds);
   click(triggers);
@@ -155,15 +155,15 @@ test("capability-home-page-031 Workflow's cover offers its kinds as tabs and a k
   });
   await closeTray();
 
-  const workflow = await screen.findByRole("region", { name: "Workflow" });
-  click(await findFastControl("button", "Advanced workflows", workflow));
-  await screen.findByRole("region", { name: "Advanced workflows" });
-  // The card has given way to the tray, which keeps Workflow's name and
+  const workflow = await screen.findByRole("region", { name: "Skill" });
+  click(await findFastControl("button", "Advanced skills", workflow));
+  await screen.findByRole("region", { name: "Advanced skills" });
+  // The card has given way to the tray, which keeps the Skill label and
   // titles its panel with the kind it opened on.
-  const tray = screen.getByRole("region", { name: "Workflow" });
-  expect(screen.queryByRole("tablist", { name: "Workflow" })).toBeNull();
+  const tray = screen.getByRole("region", { name: "Skill" });
+  expect(screen.queryByRole("tablist", { name: "Skill" })).toBeNull();
   expect(
-    within(tray).getByRole("heading", { name: "Advanced workflows" }),
+    within(tray).getByRole("heading", { name: "Advanced skills" }),
   ).toBeInTheDocument();
   await expect(
     findFastControl("button", "All capabilities", tray),
@@ -241,7 +241,7 @@ test("capability-home-page-016 A News digest prompt remains editable with the us
   });
   const editor = await home();
   await fill(editor, "Focus on product launches.");
-  await cover("Workflow");
+  await cover("Skill");
   click(await findFastControl("tab", "Triggers"));
   const tray = await screen.findByRole("tabpanel", { name: "Triggers" });
   click(await findFastControl("button", /News digest/, tray));
@@ -286,10 +286,10 @@ test("capability-home-page-005 Moving between capabilities from Add retains the 
     "aria-selected",
     "true",
   );
-  await clickComposerAddMenuItem("Workflow");
+  await clickComposerAddMenuItem("Skill");
   await screen.findByRole("region", { name: "Schedule a task" });
   await expect(
-    findFastControl("button", "Remove Workflow"),
+    findFastControl("button", "Remove Skill"),
   ).resolves.toBeVisible();
   expect(queryFastControl("button", "Tools")).toBeNull();
   expect(editor).toHaveTextContent("Keep my launch brief.");
@@ -297,7 +297,7 @@ test("capability-home-page-005 Moving between capabilities from Add retains the 
 test("capability-home-page-012 An advanced workflow recommendation adds Morning brief to the existing draft and leaves the workflow tray available", async () => {
   const editor = await home();
   await fill(editor, "Focus on customer meetings.");
-  await cover("Workflow");
+  await cover("Skill");
   click(await findFastControl("tab", "Advanced"));
   click(await findFastControl("button", "Start your day with a clear plan"));
   await waitFor(() => {
@@ -309,7 +309,7 @@ test("capability-home-page-012 An advanced workflow recommendation adds Morning 
   ).toHaveTextContent("Morning brief");
   expect(editor).toHaveTextContent(/meetings.*priorities/i);
   await closeTray();
-  await cover("Workflow");
+  await cover("Skill");
   click(await findFastControl("tab", "Triggers"));
   await expect(
     screen.findByText("Email replies", { exact: true }),

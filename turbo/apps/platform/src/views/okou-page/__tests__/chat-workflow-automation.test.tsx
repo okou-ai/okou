@@ -504,7 +504,7 @@ test("chat-capability-workflows-003 completed, legacy and pending triggers rende
   const turn = within(message);
   expect(
     queryAllByRoleFast("link", message).find((link) => {
-      return link.getAttribute("aria-label") === "Open workflow receipt-audit";
+      return link.getAttribute("aria-label") === "Open skill receipt-audit";
     }),
   ).toHaveAttribute("href", "/workflows/" + workflowId + "/automations");
   expect(turn.queryByText(ignored)).toBeNull();
@@ -741,7 +741,7 @@ test.each([
     });
     await setupPage({ context, path: "/" });
     await screen.findByLabelText("Message");
-    click(await findAction("button", "Advanced workflows"));
+    click(await findAction("button", "Advanced skills"));
     click(await screen.findByText(recommendation));
     const editor = await screen.findByLabelText("Message");
     await waitFor(() => {
@@ -766,7 +766,7 @@ test.each([
     expect(title).toBeVisible();
     expect(
       title.closest("[data-structured-template-reference]"),
-    ).toHaveAccessibleDescription(`Workflow · ${template.title}`);
+    ).toHaveAccessibleDescription(`Skill · ${template.title}`);
   },
 );
 

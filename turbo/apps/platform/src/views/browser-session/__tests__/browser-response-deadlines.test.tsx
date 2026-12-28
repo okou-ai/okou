@@ -943,7 +943,7 @@ test("Leaving the viewer retires two outstanding requests without closing its re
   await Promise.all([version.received, attachment.received]);
   window.history.pushState({}, "", "/workflows");
   window.dispatchEvent(new PopStateEvent("popstate"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   await waitFor(() => {
     return expect(cdp.activeConnections()).toBe(0);
   });

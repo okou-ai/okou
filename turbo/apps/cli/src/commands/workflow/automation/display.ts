@@ -631,7 +631,7 @@ function printManagementCommands(
 
   console.log("");
   console.log(chalk.bold("Manage with Okou CLI:"));
-  console.log("  Edit workflow:");
+  console.log("  Edit skill:");
   printCommand([
     `okou workflow edit ${options.workflowId} \\`,
     "  --instruction-file <path>",
@@ -659,7 +659,7 @@ function printManagementCommands(
     "  The selected model affects run behavior, output quality, and cost.",
   );
   console.log(
-    "  Automations do not store a separate model. All automations on this workflow",
+    "  Automations do not store a separate model. All automations on this skill",
   );
   console.log(
     "  share one chat thread and use that thread's model. Changing the thread model",
@@ -770,7 +770,7 @@ export function printWorkflowAutomationDetails(
   console.log(`${"Kind:".padEnd(14)}${automation.kind}`);
   console.log(`${"ID:".padEnd(14)}${automation.id}`);
   if (options?.workflowRef) {
-    console.log(`${"Workflow:".padEnd(14)}${options.workflowRef}`);
+    console.log(`${"Skill:".padEnd(14)}${options.workflowRef}`);
   }
   console.log(`${"Status:".padEnd(14)}${status}`);
   console.log(

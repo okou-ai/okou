@@ -281,7 +281,7 @@ test.each([
   // Start the metadata race from an already loaded app.
   const live = await details(late, undefined, "/workflows");
   await expect(
-    screen.findByRole("heading", { name: "Workflows" }),
+    screen.findByRole("heading", { name: "Skills" }),
   ).resolves.toBeVisible();
   live.openFirst();
   await received.promise;
@@ -305,19 +305,19 @@ test.each([
 });
 
 test.each(["deliver", "withhold"] as const)(
-  "Returning from Workflows keeps the abandoned conversation out of the pending and confirmed missing states (%s)",
+  "Returning from Skills keeps the abandoned conversation out of the pending and confirmed missing states (%s)",
   async (delivery) => {
     const stale = "Superseded field notes";
     const held = holdTitle(stale);
     const live = await details(stale, undefined, "/workflows");
     await expect(
-      screen.findByRole("heading", { name: "Workflows" }),
+      screen.findByRole("heading", { name: "Skills" }),
     ).resolves.toBeVisible();
     live.openFirst();
     await held.received.promise;
-    click(await findFastControl("link", "Workflows"));
+    click(await findFastControl("link", "Skills"));
     await waitFor(() => {
-      expect(document.title).toBe("Workflows | Okou");
+      expect(document.title).toBe("Skills | Okou");
     });
     if (delivery === "deliver") {
       await act(async () => {
@@ -325,7 +325,7 @@ test.each(["deliver", "withhold"] as const)(
         await held.consumed.promise;
       });
     }
-    expect(document.title).toBe("Workflows | Okou");
+    expect(document.title).toBe("Skills | Okou");
     const notFound = context.mocks.deferred<void>();
     const list = context.mocks.deferred<void>();
     live.markMissing(notFound.promise, list.promise);
@@ -335,7 +335,7 @@ test.each(["deliver", "withhold"] as const)(
     await live.missingRead.promise;
     await waitFor(() => {
       expect(location.pathname).toBe("/chats/" + live.first.id);
-      expect(screen.queryByRole("heading", { name: "Workflows" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Skills" })).toBeNull();
     });
     expect(screen.queryByRole("region", { name: "Chat thread" })).toBeNull();
     expect(screen.queryByText(stale)).toBeNull();
@@ -352,11 +352,11 @@ test.each(["deliver", "withhold"] as const)(
     ).toHaveTextContent("Chat thread not found");
     notFound.resolve();
     expect(document.title).not.toContain(stale);
-    click(await findFastControl("link", "Workflows"));
+    click(await findFastControl("link", "Skills"));
     await expect(
-      screen.findByRole("heading", { name: "Workflows" }),
+      screen.findByRole("heading", { name: "Skills" }),
     ).resolves.toBeVisible();
-    expect(document.title).toBe("Workflows | Okou");
+    expect(document.title).toBe("Skills | Okou");
   },
 );
 

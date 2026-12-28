@@ -420,9 +420,7 @@ describe("okou workflow automation commands", () => {
       });
 
       const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(logCalls).toContain(
-        `Automation added to workflow "${WORKFLOW_ID}"`,
-      );
+      expect(logCalls).toContain(`Automation added to skill "${WORKFLOW_ID}"`);
       expect(logCalls).toContain(AUTOMATION_ID);
       expect(logCalls).toContain("0 9 * * *");
       expect(logCalls).toContain("Next run:     2026-06-12T17:00:00+08:00");
@@ -451,7 +449,7 @@ describe("okou workflow automation commands", () => {
         "The selected model affects run behavior, output quality, and cost.",
       );
       expect(logCalls).toContain(
-        "All automations on this workflow\n  share one chat thread",
+        "All automations on this skill\n  share one chat thread",
       );
       expect(logCalls).toContain("Model commands:");
       expect(logCalls).toContain(`--thread ${THREAD_ID}`);
@@ -474,7 +472,7 @@ describe("okou workflow automation commands", () => {
 
       expect(captured.workflowId).toBe(WORKFLOW_ID);
       expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-        `Automation added to workflow "${WORKFLOW_ID}"`,
+        `Automation added to skill "${WORKFLOW_ID}"`,
       );
       expect(mockConsoleWarn.mock.calls.flat().join("\n")).toContain(
         "Automation changed, but thread model details could not be loaded",
@@ -2155,7 +2153,7 @@ describe("okou workflow automation commands", () => {
       expect(logCalls).toContain("Gmail new message");
       expect(logCalls).toContain('subject contains "invoice"');
       expect(logCalls).toContain(THREAD_ID);
-      expect(logCalls).toContain(`Workflow:     ${workflowSummary.name}`);
+      expect(logCalls).toContain(`Skill:        ${workflowSummary.name}`);
       expect(logCalls).toContain(`Thread model: GPT 5.6 Sol (${MODEL_ID})`);
       expect(logCalls).toContain("Resume automation:");
       expect(logCalls).toContain("okou workflow automation enable");

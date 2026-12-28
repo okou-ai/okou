@@ -9,9 +9,9 @@ import { getOkouChatThreadId } from "../../lib/okou-env";
 
 export const createCommand = new Command()
   .name("create")
-  .description("Create a private or shared workspace workflow")
-  .argument("<name>", "Workflow name (lowercase alphanumeric with hyphens)")
-  .option("--instruction <text>", "Workflow instruction text")
+  .description("Create a private or shared workspace skill")
+  .argument("<name>", "Skill name (lowercase alphanumeric with hyphens)")
+  .option("--instruction <text>", "Skill instruction text")
   .option(
     "--instruction-file <path>",
     "Path to a file containing the instruction",
@@ -24,9 +24,9 @@ export const createCommand = new Command()
     "--recap-file <path>",
     "JSON recap with icon, steps, outputs and mermaid (bare flowchart source)",
   )
-  .option("--display-name <name>", "Workflow display name")
-  .option("--description <text>", "Workflow description")
-  .option("--public", "Create as an org-public workflow")
+  .option("--display-name <name>", "Skill display name")
+  .option("--description <text>", "Skill description")
+  .option("--public", "Create as an org-public skill")
   .addHelpText(
     "after",
     `
@@ -37,11 +37,11 @@ Examples:
   okou workflow create shared-workflow --instruction "Shared logic" --public
 
 Notes:
-  - Workflow names resolve in the current workspace
+  - Skill names resolve in the current workspace
   - SKILL.md is synthesized from (name, description, instruction); do not include it
   - --dir uploads supplementary files only; any SKILL.md is rejected
-  - This command persists the workflow through the API. Local /home/user/.agents/skills folders are runtime-only and will not sync back
-  - New workflows are private by default
+  - This command persists the skill through the API. Local /home/user/.agents/skills folders are runtime-only and will not sync back
+  - New skills are private by default
   - Make a private copy: okou workflow copy <workflow-id>`,
   )
   .action(
@@ -85,7 +85,7 @@ Notes:
           visibility: options.public ? "public" : undefined,
         });
 
-        console.log(chalk.green(`✓ Workflow "${workflow.name}" created`));
+        console.log(chalk.green(`✓ Skill "${workflow.name}" created`));
         console.log(`  ID:           ${workflow.id}`);
         console.log(`  Name:         ${workflow.name}`);
         console.log(`  Visibility:   ${workflow.visibility}`);

@@ -145,7 +145,7 @@ function forbidden(message: string) {
 }
 
 function workflowNotFound(workflowId: string) {
-  return notFound(`Workflow not found: ${workflowId}`);
+  return notFound(`Skill not found: ${workflowId}`);
 }
 
 interface WorkflowSlugScope {
@@ -174,8 +174,8 @@ function workflowSlugCondition(args: WorkflowSlugScope) {
 function workflowSlugConflict(visibility: "public" | "private", name: string) {
   return conflict(
     visibility === "public"
-      ? `A public workflow named "/${name}" already exists in this workspace. Rename this workflow or keep it private.`
-      : `You already have a private workflow named "/${name}" in this workspace. Rename the existing workflow or choose a different name.`,
+      ? `A public skill named "/${name}" already exists in this workspace. Rename this skill or keep it private.`
+      : `You already have a private skill named "/${name}" in this workspace. Rename the existing skill or choose a different name.`,
   );
 }
 
@@ -346,9 +346,7 @@ function workflowCreationOutcome(
   if (result.workflowId === null) {
     return {
       kind: "error" as const,
-      response: conflict(
-        "Workflow attachment preparation changed; retry creation",
-      ),
+      response: conflict("Skill files changed. Try creating the skill again."),
     };
   }
   return {
@@ -653,7 +651,7 @@ export const createWorkflowRecord$ = command(
     if (RESERVED_WORKFLOW_NAMES.includes(args.body.name)) {
       return {
         kind: "error",
-        response: conflict(`Workflow name "${args.body.name}" is reserved`),
+        response: conflict(`Skill name "${args.body.name}" is reserved`),
       };
     }
     const error = await set(
@@ -763,14 +761,14 @@ const getWorkflowOwnerProfileInner$ = command(
           body: {
             error: {
               code: "TOO_MANY_REQUESTS",
-              message: "Workflow owner profile is temporarily rate limited",
+              message: "Skill owner profile is temporarily rate limited",
             },
           },
         };
       }
       if (clerkReadUnavailable(result.error)) {
         return providerUnavailable(
-          "Workflow owner profile is temporarily unavailable",
+          "Skill owner profile is temporarily unavailable",
         );
       }
       throw result.error;
@@ -834,7 +832,7 @@ const updateWorkflowInner$ = command(
 
     if (!canEditWorkflow(visible.workflow, member)) {
       return forbidden(
-        "Only the workflow owner or a shared editor can update workflow",
+        "Only the skill owner or a shared editor can update this skill",
       );
     }
 
@@ -843,7 +841,7 @@ const updateWorkflowInner$ = command(
       bodyResult.data.name !== visible.workflow.name
     ) {
       if (RESERVED_WORKFLOW_NAMES.includes(bodyResult.data.name)) {
-        return conflict(`Workflow name "${bodyResult.data.name}" is reserved`);
+        return conflict(`Skill name "${bodyResult.data.name}" is reserved`);
       }
 
       const slugConflict = await set(
@@ -893,7 +891,7 @@ const updateWorkflowInner$ = command(
     }
     signal.throwIfAborted();
     if (!update.value) {
-      return conflict("Workflow changed during update; retry the request");
+      return conflict("The skill changed during the update. Try again.");
     }
 
     const detail = await set(
@@ -940,7 +938,7 @@ const deleteWorkflowInner$ = command(
     const permissionError = requireWorkflowPermission(
       visible.workflow,
       member,
-      "delete workflow",
+      "delete this skill",
     );
     if (permissionError) {
       return permissionError;
@@ -1272,7 +1270,7 @@ const prepareWorkflowChatThreadInner$ = command(
       status: 200 as const,
       body: {
         chatThreadId,
-        prompt: `Help me refine workflow ID ${workflow.id}. Use this exact ID when viewing or editing its definition.`,
+        prompt: `Help me refine skill ID ${workflow.id}. Use this exact ID when viewing or editing its definition.`,
       },
     };
   },
@@ -1435,9 +1433,9 @@ const changeWorkflowSharing$ = command(
       workflow,
       member,
       {
-        publish: "publish this workflow",
-        demotion: "demote public workflows",
-        "sharing update": "change workflow sharing",
+        publish: "publish this skill",
+        demotion: "make shared skills private",
+        "sharing update": "change skill sharing",
       }[change.action],
     );
     if (denied) {

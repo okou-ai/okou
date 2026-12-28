@@ -502,14 +502,11 @@ test("A chosen list or grid view survives actual sidebar navigation away from an
       }),
     ).toBeInTheDocument();
     click(
-      linkByName(
-        "Workflows",
-        screen.getByRole("navigation", { name: "Sidebar" }),
-      ),
+      linkByName("Skills", screen.getByRole("navigation", { name: "Sidebar" })),
     );
 
     await expect(
-      screen.findByRole("heading", { name: "Workflows", level: 1 }),
+      screen.findByRole("heading", { name: "Skills", level: 1 }),
     ).resolves.toBeInTheDocument();
     expect(window.location.pathname).toBe("/workflows");
     click(

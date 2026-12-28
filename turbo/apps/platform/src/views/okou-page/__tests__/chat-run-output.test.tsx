@@ -530,13 +530,13 @@ test.each([
   },
 );
 
-test("A returning conversation reacquires live output after its reader left for Workflows", async () => {
+test("A returning conversation reacquires live output after its reader left for Skills", async () => {
   const session = await conversation();
   session.chunk("Ready at platform nine.");
   await screen.findByText("Ready at platform nine.");
   session.chunk(" Stand by.");
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   await waitFor(() => {
     return expect(session.subscribed()).toBeFalsy();
   });

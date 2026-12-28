@@ -203,7 +203,7 @@ describe("workflows", () => {
     );
 
     expect(renamed.body.error.message).toContain(
-      `private workflow named "/${existing}"`,
+      `private skill named "/${existing}"`,
     );
   });
 
@@ -479,7 +479,7 @@ describe("workflows", () => {
     );
 
     expect(duplicate.body.error.message).toContain(
-      `private workflow named "/${name}"`,
+      `private skill named "/${name}"`,
     );
     expect(otherCreated.body).toMatchObject({
       name,
@@ -612,7 +612,7 @@ describe("workflows", () => {
     );
 
     expect(copied.body.error.message).toContain(
-      `private workflow named "/${name}"`,
+      `private skill named "/${name}"`,
     );
   });
 
@@ -635,7 +635,7 @@ describe("workflows", () => {
     );
 
     expect(demoted.body.error.message).toContain(
-      `private workflow named "/${name}"`,
+      `private skill named "/${name}"`,
     );
   });
 

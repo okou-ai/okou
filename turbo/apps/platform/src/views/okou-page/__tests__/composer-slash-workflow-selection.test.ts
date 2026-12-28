@@ -106,12 +106,12 @@ test.each([
     expect(screen.queryByTestId("slash-workflow-menu")).toBeNull();
   },
 );
-test("chat-composer-slash-actions-003 Hovering Workflows exposes creation and management beside the actions before insertion", async () => {
+test("chat-composer-slash-actions-003 Hovering Skills exposes creation and management beside the actions before insertion", async () => {
   const editor = await openMenu("Draft /", true);
-  await pointer("Workflows");
-  const pane = await screen.findByRole("region", { name: "Workflows" });
-  expect(within(pane).getByText("New workflow")).toBeVisible();
-  const manage = await findFastControl("link", "Manage workflows", pane);
+  await pointer("Skills");
+  const pane = await screen.findByRole("region", { name: "Skills" });
+  expect(within(pane).getByText("New skill")).toBeVisible();
+  const manage = await findFastControl("link", "Manage skills", pane);
   await expectNativeMetaClick(context, manage);
   expect(pane).toBeVisible();
   expect(editor).toHaveTextContent("Draft /");

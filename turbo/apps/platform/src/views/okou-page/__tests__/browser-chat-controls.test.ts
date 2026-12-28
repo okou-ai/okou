@@ -410,8 +410,8 @@ test("leaving a chat while its browser card refreshes keeps the new page active"
   });
   await started.promise;
 
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   release.resolve();
   expect(open).not.toBeInTheDocument();
 });
@@ -423,10 +423,10 @@ test("a direct Browser stays connected when the main page changes and history on
   });
   const input = await remoteBrowserInput();
   const query = location.search;
-  const link = await findFastControl("link", "Workflows");
+  const link = await findFastControl("link", "Skills");
   expect(link).toHaveAttribute("href", "/workflows" + query);
   click(link);
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   expect(location.pathname + location.search).toBe("/workflows" + query);
   expect(input).toBeEnabled();
   await userEvent.setup({ delay: null }).type(input, "z");
@@ -442,7 +442,7 @@ test("a direct Browser stays connected when the main page changes and history on
   await findComposerEditor();
   expect(input).toBeInTheDocument();
   window.history.forward();
-  await screen.findByRole("heading", { name: "Workflows" });
+  await screen.findByRole("heading", { name: "Skills" });
   expect(input).toBeInTheDocument();
   expect(requests).toStrictEqual({ viewer: 1, open: 0 });
 });

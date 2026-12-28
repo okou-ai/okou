@@ -197,7 +197,7 @@ describe("okou workflow view command", () => {
       }).rejects.toThrow("process.exit called");
 
       expect(mockConsoleError).toHaveBeenCalledWith(
-        expect.stringContaining("Invalid workflow ref"),
+        expect.stringContaining("Invalid skill ref"),
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     });

@@ -435,7 +435,7 @@ test("telegram-oauth-connect-014 A membership update during subscription attachm
   ).resolves.toHaveTextContent(/actual_name/);
   expect(location.pathname).toBe("/works");
 });
-test("telegram-oauth-connect-013 Leaving for Workflows interrupts the tab before its late return to Works", async () => {
+test("telegram-oauth-connect-013 Leaving for Skills interrupts the tab before its late return to Works", async () => {
   botState(context);
   await openTelegram(context, "/works");
   const bridge = await authorize(context, await connectControl());
@@ -443,7 +443,7 @@ test("telegram-oauth-connect-013 Leaving for Workflows interrupts the tab before
   const rail = () => {
     return within(screen.getByTestId("labeled-nav-rail"));
   };
-  click(rail().getByLabelText("Workflows"));
+  click(rail().getByLabelText("Skills"));
   await waitFor(() => {
     return bridge.result("interrupted");
   });

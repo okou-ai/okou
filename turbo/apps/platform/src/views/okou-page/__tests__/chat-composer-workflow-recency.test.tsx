@@ -472,7 +472,7 @@ test("Enter keeps the draft until the slash search can select a recent workflow"
   const editor = await openPage();
   try {
     await fill(editor, "Draft /qz");
-    await screen.findByText("Loading workflows...");
+    await screen.findByText("Loading skills...");
     await waitFor(() => {
       expect(button("Send")).toBeEnabled();
     });
@@ -821,8 +821,8 @@ test("A late read from a disposed session cannot overwrite the current session's
 });
 
 async function leaveChat(editor: HTMLElement) {
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  click(await findFastControl("link", "Skills"));
+  await screen.findByRole("heading", { name: "Skills" });
   expect(editor).not.toBeInTheDocument();
 }
 
