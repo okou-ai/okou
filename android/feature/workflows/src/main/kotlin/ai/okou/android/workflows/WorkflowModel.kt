@@ -391,17 +391,13 @@ class WorkflowModel(
     private val chatRead =
         CoalescedRead(
             scope = viewModelScope,
-            canRead = {
-                foreground && authorized() && !mutable.value.writing && chat.value.threadId != null
-            },
+            canRead = ::canReadChat,
             onStart = {
                 chat.value =
                     chat.value.copy(
                         startedAt = chat.value.startedAt ?: markContentReadStart(readClock),
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
-                // Visible rules still need current connection status if the rule read stalls.
-                if (chat.value.needsConnections) loadConnections()
             },
             read = {
                 val threadId = chat.value.threadId ?: return@CoalescedRead null
@@ -530,7 +526,7 @@ class WorkflowModel(
         // Foreground changes retain the current visit, including the active editor.
         if (resumed) {
             refresh()
-            chatRead.join()
+            joinChatReads()
         } else {
             chatRead.cancel()
             stopReads()
@@ -553,13 +549,14 @@ class WorkflowModel(
         if (threadId != null && !connectionsRead.isFresh) {
             mutable.value = mutable.value.copy(connections = null, connectionsFailure = null)
         }
-        chatRead.join()
+        joinChatReads()
     }
 
     fun forgetChatAutomations(threadId: String) {
         ruleStore.forgetChat(threadId)
         if (chat.value.threadId == threadId) {
             chatRead.cancel()
+            if (!visible) connectionsRead.cancel()
             chat.value =
                 ChatAutomationState(
                     threadId = threadId,
@@ -593,7 +590,11 @@ class WorkflowModel(
                 automationThreads + ruleStore.chatsUsing(connectors)
             } else automationThreads
         ruleStore.invalidateChats(affectedChats, resync)
-        if (connectionsChanged) connectionsRead.invalidate()
+        if (connectionsChanged) {
+            // Supersede a dispatched response, but let a scheduled retry serve this change.
+            connectionsRead.receipt = null
+            connectionsRead.pending?.invalidated = true
+        }
         if (catalogChanged) repository.invalidateCommands()
         if (memberCatalogChanged) imports.invalidateResults()
         if (!foreground) return
@@ -614,14 +615,29 @@ class WorkflowModel(
 
         val threadId = chat.value.threadId ?: return
         if (resync || threadId in affectedChats || connectionsChanged && chatRead.running) {
-            invalidateChatAutomations(threadId)
-        } else if (connectionsChanged && !visible && chat.value.needsConnections) {
-            loadConnections()
+            invalidateChatAutomations(threadId, connectionsChanged)
+        } else if (connectionsChanged) {
+            refreshChatConnections()
         }
     }
 
-    internal fun invalidateChatAutomations(threadId: String) {
-        if (chat.value.threadId == threadId) chatRead.refresh()
+    private fun canReadChat() =
+        foreground && authorized() && !mutable.value.writing && chat.value.threadId != null
+
+    private fun refreshChatConnections() {
+        if (!visible && canReadChat() && chat.value.needsConnections) loadConnections()
+    }
+
+    private fun joinChatReads() {
+        refreshChatConnections()
+        chatRead.join()
+    }
+
+    internal fun invalidateChatAutomations(threadId: String, connectionsChanged: Boolean = false) {
+        if (chat.value.threadId != threadId) return
+        // A pending rules retry covers rule-only signals, but cannot refresh connections.
+        if (connectionsChanged || !chatRead.running) refreshChatConnections()
+        chatRead.refresh()
     }
 
     private fun receiveChatAutomations(result: Pair<ChatWorkflowAutomations, WorkflowRuleOwners>) {
@@ -697,6 +713,7 @@ class WorkflowModel(
         publishRules()
         // The user can leave the source chat while Run now is in flight. Reads started
         // on the next page can still contain the deleted rule or its old delivery.
+        refreshChatConnections()
         chatRead.replace()
         if (rulesRead.pending != null) {
             rulesRead.cancel()
@@ -884,15 +901,18 @@ class WorkflowModel(
         val activeScopes =
             if (visible) scopes
             else if (WorkflowReadScope.Catalog in scopes) catalogScope else return
-        if (mutable.value.writing) {
-            readsAfterWrite.addAll(activeScopes)
-            return
-        }
-        for (scope in activeScopes) when (scope) {
-            WorkflowReadScope.Detail -> selected?.let(::loadDetail)
-            WorkflowReadScope.Catalog -> loadCatalog()
-            WorkflowReadScope.Rules -> loadDirectoryRules()
-            WorkflowReadScope.Connections -> loadConnections()
+        for (scope in activeScopes) {
+            // Connection retries continue during workflow writes and can consume this refresh.
+            if (mutable.value.writing && scope != WorkflowReadScope.Connections) {
+                readsAfterWrite.add(scope)
+                continue
+            }
+            when (scope) {
+                WorkflowReadScope.Detail -> selected?.let(::loadDetail)
+                WorkflowReadScope.Catalog -> loadCatalog()
+                WorkflowReadScope.Rules -> loadDirectoryRules()
+                WorkflowReadScope.Connections -> loadConnections()
+            }
         }
     }
 
@@ -1002,7 +1022,11 @@ class WorkflowModel(
                 try {
                     do {
                         range.pendingRefresh = false
-                        retryReads({ if (!range.pendingRefresh) failure(it) }) {
+                        retryReads({
+                            // Queued connection changes cannot grant a new retry budget.
+                            if (range === connectionsRead) range.pendingRefresh = false
+                            if (!range.pendingRefresh) failure(it)
+                        }) {
                             range.pendingRefresh = false
                             val attempt = WorkflowRangeAttempt(repository.nextSequence())
                             range.pending = attempt
@@ -1029,7 +1053,7 @@ class WorkflowModel(
                                     error
                                 }
                                 error != null -> error
-                                // A superseded catalog cannot satisfy a waiting command lookup.
+                                // A newer change superseded this response after dispatch.
                                 attempt.invalidated -> null
                                 else -> {
                                     range.receipt =
@@ -1757,7 +1781,7 @@ class WorkflowModel(
                         val pending = readsAfterWrite.toSet()
                         readsAfterWrite.clear()
                         if (authorized() && pending.isNotEmpty()) refresh(pending)
-                        chatRead.join()
+                        joinChatReads()
                     }
                 }
             }
