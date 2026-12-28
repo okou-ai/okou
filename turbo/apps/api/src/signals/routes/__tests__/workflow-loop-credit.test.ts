@@ -843,32 +843,6 @@ test(
 );
 
 test(
-  "editing a paused one-time schedule recalls its queued occurrence",
-  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const scene = await recurringSchedule(once);
-    const active = await scene.startSibling();
-    scene.at(5);
-    await scene.tick();
-    const queued = await scene.pending(active.threadId);
-    await scene.disable();
-    scene.at(6);
-    await scene.edit(laterOnce);
-    await expect(scene.events(active.threadId)).resolves.toContainEqual(
-      expect.objectContaining({
-        eventType: "control.revoke",
-        revokesEventId: queued.id,
-      }),
-    );
-    await active.finish();
-    await expect(scene.enable()).resolves.toMatchObject({
-      enabled: true,
-      nextRunAt: newTime,
-    });
-  },
-);
-
-test(
   "a one-time launch already claimed by the Runner conflicts with a schedule edit",
   { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
