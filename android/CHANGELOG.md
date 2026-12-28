@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.226.1](https://github.com/okou-ai/okou/compare/android-v0.226.0...android-v0.226.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** recover release smoke logcat after an adb disconnect ([#60563](https://github.com/okou-ai/okou/issues/60563)) ([5741a81](https://github.com/okou-ai/okou/commit/5741a81bb8da5aa708d1827f2944405bf9999f22))
+* **android:** require a current impact check before disconnecting a connector account ([#60620](https://github.com/okou-ai/okou/issues/60620)) ([73c8566](https://github.com/okou-ai/okou/commit/73c856614dcca2f3d583612a84b532fa389cd5ff))
+
+
+### Refactoring
+
+* **android:** derive workspace search results outside compose ([#60603](https://github.com/okou-ai/okou/issues/60603)) ([12289d6](https://github.com/okou-ai/okou/commit/12289d60d643d9d57a2b2a21f6ed1f91bd690ce6))
+* **android:** move workspace message search into conversation ([#60595](https://github.com/okou-ai/okou/issues/60595)) ([519e128](https://github.com/okou-ai/okou/commit/519e128bf65120bf5b03a188fbf1369a10b9b807))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.226.0](https://github.com/okou-ai/okou/compare/android-v0.225.1...android-v0.226.0) (2026-12-28)
 
 

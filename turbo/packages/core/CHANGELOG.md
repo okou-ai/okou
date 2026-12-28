@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1049.1](https://github.com/okou-ai/okou/compare/core-v8.1049.0...core-v8.1049.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** show a fixed 16–35 seconds per slide for auto presentations ([#60624](https://github.com/okou-ai/okou/issues/60624)) ([714317c](https://github.com/okou-ai/okou/commit/714317c96de766dff1cbf2879d7e1de45e099701))
+
+
+### Performance Improvements
+
+* **node:** start sandbox relays on the first remote dial ([#60637](https://github.com/okou-ai/okou/issues/60637)) ([a54ef21](https://github.com/okou-ai/okou/commit/a54ef21fa5a073c0bad801bcf7203acf54b6c368))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.118.0
+
 ## [8.1049.0](https://github.com/okou-ai/okou/compare/core-v8.1048.0...core-v8.1049.0) (2026-12-28)
 
 
