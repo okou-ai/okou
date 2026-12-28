@@ -36,7 +36,7 @@ final class AttachmentDraftStore {
     }
   }
 
-  var didRemove: (@MainActor (String?) -> Void)?
+  var replaceReference: (@MainActor (String, ChatAttachment?) -> Void)?
   var didChange: (@MainActor () -> Void)?
   private(set) var inputID: UUID {
     get { snapshot.inputID }
@@ -125,8 +125,18 @@ final class AttachmentDraftStore {
         update(item.id, .ready(file))
       } catch {
         guard !closed, !Task.isCancelled else { return }
+        if (error as? APIClientError)?.statusCode == 404 {
+          let local = await AttachmentFileImporter.shared.canUpload(item.file)
+          guard !closed, !Task.isCancelled else { return }
+          update(
+            item.id,
+            local
+              ? .failed(String(localized: "File unavailable. Retry to upload it again."))
+              : .unavailable)
+          return
+        }
         let message = "Cannot restore \(item.file.filename). " + error.localizedDescription
-        update(item.id, .failed(message))
+        update(item.id, .failed(message, recovery: .validate))
         didFail(error)
       }
     }
@@ -266,6 +276,12 @@ final class AttachmentDraftStore {
         guard let self else { return }
         defer { finishAttachmentTask(item.id) }
         do {
+          let readable = await AttachmentFileImporter.shared.canUpload(item.file)
+          guard !closed, !Task.isCancelled else { return }
+          guard readable else {
+            update(item.id, .unavailable)
+            return
+          }
           let uploaded = try await commands.uploadAttachment(
             file: item.file.url, filename: item.file.filename, contentType: item.file.contentType
           ) { [weak self] fraction in
@@ -277,23 +293,26 @@ final class AttachmentDraftStore {
             }
           }
           try Task.checkCancellation()
+          if let old = remoteFiles.removeValue(forKey: item.id) {
+            replaceReference?(old.id, uploaded)
+          }
           update(item.id, .ready(uploaded))
         } catch {
           guard !Task.isCancelled, !closed else { return }
-          update(item.id, .failed(error.localizedDescription))
+          let readable = await AttachmentFileImporter.shared.canUpload(item.file)
+          guard !Task.isCancelled, !closed else { return }
+          update(item.id, readable ? .failed(error.localizedDescription) : .unavailable)
           didFail(error)
         }
       }
     }
   }
 
-  private func savedRemoteAttachment(_ id: UUID) -> ChatAttachment? { remoteFiles[id] }
-
   func retry(_ id: UUID) {
     guard uploads[id] == nil, let item = items.first(where: { $0.id == id }),
-      case .failed = item.state
+      case .failed(_, let recovery) = item.state, recovery != .chooseAgain
     else { return }
-    if let file = savedRemoteAttachment(id) {
+    if recovery == .validate, let file = remoteFiles[id] {
       update(id, .checking(file))
       validateRemote(Item(id: item.id, file: item.file, state: .checking(file)))
       return
@@ -314,7 +333,7 @@ final class AttachmentDraftStore {
     uploads.removeValue(forKey: id)?.cancel()
     items.first(where: { $0.id == id })?.file.remove()
     items.removeAll { $0.id == id }
-    didRemove?(fileID)
+    if let fileID { replaceReference?(fileID, nil) }
     didChange?()
     startUploads()
   }

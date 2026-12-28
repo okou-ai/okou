@@ -3727,6 +3727,8 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
+  const retryAttachment = useSet(signals.draft.retryAttachment$);
+  const rootSignal = useGet(rootSignal$);
   const viewSignal = useViewSignal();
 
   if (attachments.length === 0) {
@@ -3735,6 +3737,12 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   return (
     <AttachmentChips
       attachments={attachments}
+      onRetry={(attachment) => {
+        detach(
+          retryAttachment(attachment, rootSignal, viewSignal),
+          Reason.DomCallback,
+        );
+      }}
       onRemove={(attachment) => {
         detach(removeAttachment(attachment, viewSignal), Reason.DomCallback);
       }}

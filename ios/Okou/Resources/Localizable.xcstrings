@@ -11239,6 +11239,80 @@
         }
       }
     },
+    "File unavailable. Remove it and choose it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Datei nicht verfügbar. Entferne sie und wähle sie erneut aus." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Archivo no disponible. Quítalo y vuelve a seleccionarlo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fichier indisponible. Retirez-le et sélectionnez-le à nouveau." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइल उपलब्ध नहीं है। इसे हटाकर फिर से चुनें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File tidak tersedia. Hapus lalu pilih kembali." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "File non disponibile. Rimuovilo e selezionalo di nuovo." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイルを利用できません。添付を解除して、もう一度選択してください。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일을 사용할 수 없습니다. 첨부를 해제한 후 다시 선택하세요." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Arquivo indisponível. Remova-o e selecione-o novamente." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "文件不可用，请移除后重新选择。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檔案無法使用，請移除後重新選取。" }
+        }
+      }
+    },
+    "File unavailable. Retry to upload it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Datei nicht verfügbar. Tippe auf „Wiederholen“, um sie erneut hochzuladen." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Archivo no disponible. Vuelve a intentarlo para subirlo de nuevo." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fichier indisponible. Réessayez pour le téléverser à nouveau." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइल उपलब्ध नहीं है। फिर से अपलोड करने के लिए दोबारा कोशिश करें।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File tidak tersedia. Coba lagi untuk mengunggah ulang." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "File non disponibile. Riprova per caricarlo di nuovo." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイルを利用できません。再試行するともう一度アップロードされます。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일을 사용할 수 없습니다. 다시 시도하면 파일이 다시 업로드됩니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Arquivo indisponível. Tente de novo para reenviar o arquivo." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "文件不可用，点按“重试”重新上传。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檔案無法使用，點一下「重試」重新上傳。" }
+        }
+      }
+    },
     "Fills the message box with a starter prompt": {
       "localizations": {
         "zh-Hans": {

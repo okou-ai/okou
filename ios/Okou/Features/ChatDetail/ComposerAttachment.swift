@@ -3,13 +3,23 @@ import Foundation
 
 /// A file's native composer presentation, shared by workspace and extension drafts.
 struct ComposerAttachment: Identifiable, Equatable {
+  enum Recovery: Equatable {
+    case upload, validate, chooseAgain
+  }
+
   enum UploadState: Equatable {
     case selected
     case waiting
     case uploading(Double)
     case ready(ChatAttachment)
     case checking(ChatAttachment)
-    case failed(String)
+    case failed(String, recovery: Recovery = .upload)
+
+    static var unavailable: Self {
+      .failed(
+        String(localized: "File unavailable. Remove it and choose it again."),
+        recovery: .chooseAgain)
+    }
   }
 
   let id: UUID

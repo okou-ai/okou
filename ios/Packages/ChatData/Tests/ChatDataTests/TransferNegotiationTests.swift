@@ -81,6 +81,45 @@ final class TransferNegotiationTests: XCTestCase {
     XCTAssertTrue(trace.all.isEmpty)
   }
 
+  func testLastTransferUsesANewSignedURLAndOnlyCompletesTheReplacement() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      switch request.url?.path {
+      case "/api/uploads/prepare":
+        try request.require("POST", "/api/uploads/prepare")
+        let id = trace.all.count == 1 ? fixtureRun : fixtureThread
+        let url = try XCTUnwrap(URL(string: "/put/\(id)", relativeTo: request.url))
+        return .init(
+          body: """
+            {"id":"\(id)","filename":"notes.txt","contentType":"text/plain","uploadUrl":"\(url.absoluteString)","uploadHeaders":{}}
+            """)
+      case "/put/\(fixtureRun)":
+        try request.require("PUT", "/put/\(fixtureRun)")
+        return .init(status: 503, body: "")
+      case "/put/\(fixtureThread)":
+        try request.require("PUT", "/put/\(fixtureThread)")
+        return .init(status: 200, body: "")
+      default:
+        try request.require("POST", "/api/uploads/complete")
+        XCTAssertEqual(try request.fields()["id"]?.string, fixtureThread)
+        return .init(
+          body: """
+            {"id":"\(fixtureThread)","filename":"notes.txt","contentType":"text/plain","size":5,"url":"artifact://\(fixtureThread)"}
+            """)
+      }
+    }
+    let file = try selectedFile(size: 5)
+    let uploaded = try await api.commands.uploadAttachment(
+      file: file, filename: "notes.txt", contentType: "text/plain")
+    XCTAssertEqual(uploaded.id, fixtureThread)
+    XCTAssertEqual(
+      trace.all.compactMap { $0.url?.lastPathComponent },
+      [
+        "prepare", fixtureRun, fixtureRun, fixtureRun, fixtureRun, "prepare", fixtureThread,
+        "complete"
+      ])
+  }
+
   func testMalformedPartPlanReleasesTheAllocatedUploadWithoutSendingAnyBytes() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

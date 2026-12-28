@@ -53,7 +53,7 @@ export function collectSuccessfulAttachmentInfos(
 
 /**
  * Resolves a draft's pending attachments (waits for uploads to finish,
- * omits failed entries) and shapes the result into
+ * blocks on failed local uploads) and shapes the result into
  * canonical file parts for the outbound user-message document.
  *
  * Returns `null` when the user has typed nothing and no attachments are
@@ -79,6 +79,13 @@ export const prepareUserMessageFromDraft$ = command(
     signal.throwIfAborted();
 
     const ready = collectSuccessfulAttachmentInfos(allAttachments, allInfos);
+    if (
+      allAttachments.some((attachment, index) => {
+        return attachment.recovery && allInfos[index]?.status === "rejected";
+      })
+    ) {
+      return null;
+    }
     const quotedMedia = get(draft.quotedMedia$);
     const hasVoice = get(draft.voiceClipIds$).length > 0;
 

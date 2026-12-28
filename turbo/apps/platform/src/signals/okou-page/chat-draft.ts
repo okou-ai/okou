@@ -1,8 +1,11 @@
 import type { SuggestionDirection } from "../../lib/posthog.ts";
+import { delay } from "signal-timers";
+import { IN_VITEST } from "../../env.ts";
 import { uploadResource } from "../../lib/resource-fetch.ts";
 import {
   StorageUploadError,
   type StorageUploadContext,
+  type StorageUploadObservation,
 } from "../../lib/storage-upload-error.ts";
 import {
   command,
@@ -12,7 +15,7 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { isAbortError, resetSignal, waitLoopUntil } from "../utils.ts";
+import { resetSignal, waitLoopUntil } from "../utils.ts";
 import {
   createImageLoadSignals,
   type ImageLoadSignals,
@@ -24,6 +27,7 @@ import type {
   UserMessageDocument,
   ChatThreadDraftRequest,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import type { UploadPrepareResponse } from "@okouai/api-contracts/contracts/uploads";
 import { uploadsContract } from "@okouai/api-contracts/client/uploads";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
@@ -167,23 +171,76 @@ function inferUploadContentType(file: Pick<File, "name" | "type">): string {
     : "application/octet-stream";
 }
 
-// Fibonacci backoff in 500 ms units, with one delay per retry.
-const UPLOAD_RETRY_DELAYS_MS = [500, 1000, 1500, 2500] as const;
+// The last retry needs a fresh signed upload and all of its parts.
+const UPLOAD_RETRY_DELAYS_MS = [500, 1000, 1500] as const;
+const RESTART_DELAY_MS = 2500;
+
+function canRetryTransfer(observation: StorageUploadObservation): boolean {
+  const status = observation.response_status;
+  return (
+    observation.request_event !== "load" ||
+    status === 0 ||
+    status === 408 ||
+    status === 425 ||
+    status === 429 ||
+    (status >= 500 && status < 600)
+  );
+}
+
+// The browser may keep the File object after it loses access to the bytes.
+async function probeUploadSource(file: File): Promise<void> {
+  await file.slice(0, 1).arrayBuffer();
+}
+
+async function finishFailedTransfer(
+  file: File,
+  failure: StorageUploadObservation,
+  signal: AbortSignal,
+  cleanup?: Promise<{ status: number }>,
+): Promise<StorageUploadObservation> {
+  const retry = !failure.restarted && canRetryTransfer(failure);
+  if (!retry && !cleanup) {
+    return failure;
+  }
+  // Check local access during backoff and cleanup. Storage can expire an
+  // orphaned multipart session even when we cannot confirm its abort.
+  const [source, abort, backoff] = await Promise.allSettled([
+    probeUploadSource(file),
+    cleanup,
+    retry ? delay(IN_VITEST ? 0 : RESTART_DELAY_MS, { signal }) : undefined,
+  ]);
+  signal.throwIfAborted();
+  if (backoff.status === "rejected") {
+    throw backoff.reason;
+  }
+  const observed: StorageUploadObservation = {
+    ...failure,
+    source_probe: source.status === "fulfilled" ? "readable" : "unavailable",
+  };
+  if (abort.status === "rejected") {
+    return { ...observed, multipart_cleanup: "unconfirmed" };
+  }
+  if (abort.value) {
+    return {
+      ...observed,
+      multipart_cleanup:
+        abort.value.status === 404 ? "already_absent" : "aborted",
+    };
+  }
+  return observed;
+}
 
 async function uploadPart(
   uploadUrl: string,
   body: Blob,
   headers: Readonly<Record<string, string>>,
-  {
-    singleFileName,
-    ...context
-  }: StorageUploadContext & {
-    readonly singleFileName?: string;
+  context: StorageUploadContext & {
     readonly onProgress?: (bytes: number) => void;
   },
   signal: AbortSignal,
-): Promise<void> {
-  let attempts = 0;
+): Promise<StorageUploadObservation | undefined> {
+  let attempts = context.restarted ? UPLOAD_RETRY_DELAYS_MS.length + 1 : 0;
+  let failure: StorageUploadObservation | undefined;
   await waitLoopUntil(
     async (attemptSignal) => {
       attempts += 1;
@@ -196,47 +253,26 @@ async function uploadPart(
       );
       attemptSignal.throwIfAborted();
       const status = observation.response_status;
-      const received = observation.request_event === "load";
-      if (received && status >= 200 && status < 300) {
+      if (
+        observation.request_event === "load" &&
+        status >= 200 &&
+        status < 300
+      ) {
         context.onProgress?.(body.size);
         return true;
       }
       const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
-      if (
-        nextIntervalMs !== undefined &&
-        (!received || status === 408 || status === 429 || status >= 500)
-      ) {
+      if (nextIntervalMs !== undefined && canRetryTransfer(observation)) {
         return { nextIntervalMs };
       }
-      const failure = new StorageUploadError(observation);
-      if (singleFileName !== undefined) {
-        throwStorageUploadFailure(singleFileName, failure, signal);
-      }
-      // Report a multipart failure only after draining the other workers.
-      throw failure;
+      failure = observation;
+      return true;
     },
     0,
     signal,
   );
-}
-
-function throwStorageUploadFailure(
-  filename: string,
-  error: unknown,
-  signal: AbortSignal,
-): never {
   signal.throwIfAborted();
-  if (!isAbortError(error)) {
-    toast.error(
-      i18n.t(
-        ($) => {
-          return $.chat.attachments.uploadFailed;
-        },
-        { filename },
-      ),
-    );
-  }
-  throw error;
+  return failure;
 }
 
 const prepareUpload$ = command(
@@ -267,97 +303,156 @@ const prepareUpload$ = command(
   },
 );
 
-/**
- * Presigns, transfers and finalizes one file, returning its canonical info.
- */
-export const uploadFileToStorage$ = command(
+interface UploadSource {
+  file: File;
+  uploadedBytes$: State<number> | undefined;
+  privateArtifact: boolean;
+}
+
+const uploadMultipart$ = command(
   async (
     { get, set },
-    file: File,
-    uploadedBytes$: State<number> | undefined,
-    privateArtifact: boolean,
+    { file, uploadedBytes$ }: UploadSource,
+    prepared: Extract<UploadPrepareResponse, { multipart: unknown }>,
+    restarted: boolean,
     signal: AbortSignal,
-  ): Promise<AttachmentFileInfo> => {
+  ): Promise<AttachmentFileInfo | StorageUploadObservation> => {
+    const { size } = file;
+    const client = get(apiClient$)(uploadsContract);
+    const multipart = prepared.multipart;
+    let nextPart = 0;
+    const workers = Array.from(
+      { length: Math.min(4, multipart.parts.length) },
+      async () => {
+        // Once any worker exits (exhaustion, cancellation or failure), stop
+        // assigning new parts. Already-started transfers still drain below.
+        using _queue = {
+          [Symbol.dispose]() {
+            nextPart = multipart.parts.length;
+          },
+        };
+        while (nextPart < multipart.parts.length) {
+          signal.throwIfAborted();
+          const part = multipart.parts[nextPart++];
+          if (!part) {
+            return;
+          }
+          const start = (part.partNumber - 1) * multipart.partSize;
+          const end = Math.min(start + multipart.partSize, size);
+          let transferredBytes = 0;
+          const failure = await uploadPart(
+            part.uploadUrl,
+            file.slice(start, end, prepared.contentType),
+            { "content-type": prepared.contentType },
+            {
+              file_id: prepared.id,
+              file_size: size,
+              restarted,
+              part_number: part.partNumber,
+              part_count: multipart.parts.length,
+              onProgress: (bytes) => {
+                if (uploadedBytes$ && bytes > transferredBytes) {
+                  const delta = bytes - transferredBytes;
+                  transferredBytes = bytes;
+                  set(uploadedBytes$, (total) => {
+                    return total + delta;
+                  });
+                }
+              },
+            },
+            signal,
+          );
+          if (failure) {
+            return failure;
+          }
+        }
+        return undefined;
+      },
+    );
+    // Drain active transfers before reporting failure or finalizing the file.
+    const outcomes = await Promise.allSettled(workers);
+    signal.throwIfAborted();
+    const failures: StorageUploadObservation[] = [];
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected") {
+        throw outcome.reason;
+      }
+      if (outcome.value) {
+        failures.push(outcome.value);
+      }
+    }
+    const failure =
+      failures.find((item) => {
+        return !canRetryTransfer(item);
+      }) ?? failures[0];
+    if (failure) {
+      const cleanupSignal = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(5000),
+      ]);
+      const cleanup = accept(
+        client.abortMultipart({
+          body: {
+            id: prepared.id,
+            filename: prepared.filename,
+            uploadId: multipart.uploadId,
+          },
+          fetchOptions: { signal: cleanupSignal },
+        }),
+        [200, 404],
+        cleanupSignal,
+        { showErrorToast: false },
+      );
+      return await finishFailedTransfer(file, failure, signal, cleanup);
+    }
+
+    const completed = await accept(
+      client.completeMultipart({
+        body: {
+          id: prepared.id,
+          filename: prepared.filename,
+          uploadId: multipart.uploadId,
+          partCount: multipart.parts.length,
+        },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return uploadFileInfo(completed.body, prepared.contentType, size);
+  },
+);
+
+const uploadOnce$ = command(
+  async (
+    { get, set },
+    source: UploadSource,
+    restarted: boolean,
+    signal: AbortSignal,
+  ): Promise<AttachmentFileInfo | StorageUploadObservation> => {
+    const { file, uploadedBytes$, privateArtifact } = source;
+    signal.throwIfAborted();
+    if (uploadedBytes$) {
+      set(uploadedBytes$, 0);
+    }
     const { size } = file;
     const client = get(apiClient$)(uploadsContract);
     const prepared = await set(prepareUpload$, file, privateArtifact, signal);
     signal.throwIfAborted();
 
     if ("multipart" in prepared.body) {
-      const multipart = prepared.body.multipart;
-      let nextPart = 0;
-      const workers = Array.from(
-        { length: Math.min(4, multipart.parts.length) },
-        async () => {
-          // Once any worker exits (exhaustion, cancellation or failure), stop
-          // assigning new parts. Already-started transfers still drain below.
-          using _queue = {
-            [Symbol.dispose]() {
-              nextPart = multipart.parts.length;
-            },
-          };
-          while (nextPart < multipart.parts.length) {
-            signal.throwIfAborted();
-            const part = multipart.parts[nextPart++];
-            if (!part) {
-              return;
-            }
-            const start = (part.partNumber - 1) * multipart.partSize;
-            const end = Math.min(start + multipart.partSize, size);
-            let transferredBytes = 0;
-            await uploadPart(
-              part.uploadUrl,
-              file.slice(start, end, prepared.body.contentType),
-              { "content-type": prepared.body.contentType },
-              {
-                file_id: prepared.body.id,
-                file_size: size,
-                part_number: part.partNumber,
-                part_count: multipart.parts.length,
-                onProgress: (bytes) => {
-                  if (uploadedBytes$ && bytes > transferredBytes) {
-                    const delta = bytes - transferredBytes;
-                    transferredBytes = bytes;
-                    set(uploadedBytes$, (total) => {
-                      return total + delta;
-                    });
-                  }
-                },
-              },
-              signal,
-            );
-          }
-        },
-      );
-      // Drain active transfers before reporting failure or finalizing the file.
-      const outcomes = await Promise.allSettled(workers);
-      signal.throwIfAborted();
-      const failure = outcomes.find((outcome) => {
-        return outcome.status === "rejected";
-      });
-      if (failure?.status === "rejected") {
-        throwStorageUploadFailure(file.name, failure.reason, signal);
-      }
-
-      const completed = await accept(
-        client.completeMultipart({
-          body: {
-            id: prepared.body.id,
-            filename: prepared.body.filename,
-            uploadId: multipart.uploadId,
-            partCount: multipart.parts.length,
-          },
-          fetchOptions: { signal },
-        }),
-        [200],
+      return await set(
+        uploadMultipart$,
+        source,
+        prepared.body,
+        restarted,
         signal,
       );
-      signal.throwIfAborted();
-      return uploadFileInfo(completed.body, prepared.body.contentType, size);
     }
 
     signal.throwIfAborted();
-    await uploadPart(
+    const failure = await uploadPart(
       prepared.body.uploadUrl,
       file,
       {
@@ -367,7 +462,7 @@ export const uploadFileToStorage$ = command(
       {
         file_id: prepared.body.id,
         file_size: size,
-        singleFileName: file.name,
+        restarted,
         part_number: 1,
         part_count: 1,
         onProgress: (bytes) => {
@@ -381,6 +476,10 @@ export const uploadFileToStorage$ = command(
       signal,
     );
     signal.throwIfAborted();
+
+    if (failure) {
+      return await finishFailedTransfer(file, failure, signal);
+    }
 
     if (
       privateArtifact ||
@@ -398,6 +497,42 @@ export const uploadFileToStorage$ = command(
       return uploadFileInfo(completed.body, completed.body.contentType, size);
     }
     return uploadFileInfo(prepared.body, prepared.body.contentType, size);
+  },
+);
+
+/** Only failed PUTs may trigger a restart. Preparation and completion errors propagate. */
+export const uploadFileToStorage$ = command(
+  async (
+    { set },
+    file: File,
+    uploadedBytes$: State<number> | undefined,
+    privateArtifact: boolean,
+    signal: AbortSignal,
+  ): Promise<AttachmentFileInfo> => {
+    const source = { file, uploadedBytes$, privateArtifact };
+    const first = await set(uploadOnce$, source, false, signal);
+    signal.throwIfAborted();
+    if (!("request_event" in first)) {
+      return first;
+    }
+    let failure = first;
+    if (canRetryTransfer(first) && first.source_probe === "readable") {
+      const fresh = await set(uploadOnce$, source, true, signal);
+      signal.throwIfAborted();
+      if (!("request_event" in fresh)) {
+        return fresh;
+      }
+      failure = fresh;
+    }
+    toast.error(
+      i18n.t(
+        ($) => {
+          return $.chat.attachments.uploadFailed;
+        },
+        { filename: file.name },
+      ),
+    );
+    throw new StorageUploadError(failure);
   },
 );
 
@@ -422,6 +557,10 @@ export interface ChatAttachment {
   preview$: Computed<Promise<ComposerAttachmentPreview | null>>;
   /** Only local uploads can be cancelled. */
   cancel$?: Command<void, []>;
+  readonly recovery?: {
+    readonly readable$: Computed<Promise<boolean>>;
+    readonly retry$: Command<Promise<void>, [AbortSignal]>;
+  };
 }
 
 // 3x target for the h-9 w-9 (36x36) composer media chip thumbnail.
@@ -447,6 +586,9 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   const localPreview$ = state<ComposerAttachmentPreview | null>(null);
   const uploadedBytes$ = state(0);
   const uploadSize$ = state<number | null>(null);
+  // Retain the selected bytes only while a failed chip owns them. Never keep
+  // a provider's download callback or its credentials for a storage retry.
+  const failedFile$ = state<File | null>(null);
   const internalUpload$ = state<Promise<AttachmentFileInfo | null>>(
     Promise.resolve(null),
   );
@@ -455,6 +597,7 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
   });
   const cancel$ = command(({ set }) => {
     set(resetSignal$);
+    set(failedFile$, null);
   });
 
   const transfer$ = command(
@@ -482,6 +625,9 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
           if (!uploaded) {
             localResource?.release();
             set(localPreview$, null);
+            if (!signal.aborted) {
+              set(failedFile$, file);
+            }
           }
         },
       };
@@ -513,6 +659,25 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
     contentType,
     imageLoad,
     fileInfo$,
+    recovery: {
+      readable$: computed(async (get) => {
+        const file = get(failedFile$);
+        if (!file) {
+          return false;
+        }
+        await probeUploadSource(file);
+        return true;
+      }),
+      retry$: command(async ({ get, set }, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        const file = get(failedFile$);
+        if (!file) {
+          return;
+        }
+        set(failedFile$, null);
+        await set(upload$, file, signal);
+      }),
+    },
     uploadPercent$: computed((get) => {
       const size = get(uploadSize$);
       return size === null
@@ -539,7 +704,10 @@ function createChatAttachment({ name, type }: Pick<File, "name" | "type">) {
     }),
     cancel$,
   };
-  return { attachment, upload$ };
+  const hasFailedFile$ = computed((get) => {
+    return get(failedFile$) !== null;
+  });
+  return { attachment, upload$, hasFailedFile$ };
 }
 
 // ---------------------------------------------------------------------------
@@ -579,7 +747,8 @@ export interface DraftSignals {
   readEditorDocument$: Command<EditorDocumentSnapshot | null, []>;
   setEditorDocument$: Command<void, [EditorDocumentSnapshot | null]>;
   attachments$: Computed<ChatAttachment[]>;
-  usableAttachments$: Computed<Promise<ChatAttachment[]>>;
+  /** Null blocks submission until the user retries or removes a failed upload. */
+  usableAttachments$: Computed<Promise<ChatAttachment[] | null>>;
   uploadAttachment$: Command<
     Promise<void>,
     [AttachmentUploadSource, AbortSignal]
@@ -1223,6 +1392,13 @@ function createDraftAttachmentSignals(
         return get(attachment.fileInfo$);
       }),
     );
+    if (
+      attachments.some((attachment, index) => {
+        return attachment.recovery && infos[index]?.status === "rejected";
+      })
+    ) {
+      return null;
+    }
     return attachments.filter((_attachment, index) => {
       const info = infos[index];
       return info?.status === "fulfilled" && info.value !== null;
@@ -1239,8 +1415,13 @@ function createDraftAttachmentSignals(
     });
   });
   const uploadAttachment$ = command(
-    async ({ set }, source: AttachmentUploadSource, signal: AbortSignal) => {
-      const { attachment, upload$ } = createChatAttachment(source);
+    async (
+      { get, set },
+      source: AttachmentUploadSource,
+      signal: AbortSignal,
+    ) => {
+      const { attachment, upload$, hasFailedFile$ } =
+        createChatAttachment(source);
       const upload = set(upload$, source, signal);
       set(internalAttachments$, (prev) => {
         return [...prev, attachment];
@@ -1248,7 +1429,7 @@ function createDraftAttachmentSignals(
       let info: AttachmentFileInfo | null = null;
       using _placeholder = {
         [Symbol.dispose]() {
-          if ("loadFile" in source && !info) {
+          if ("loadFile" in source && !info && !get(hasFailedFile$)) {
             set(removeAttachment$, attachment);
           }
         },
