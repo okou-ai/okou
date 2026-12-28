@@ -403,7 +403,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description:
-      "Require Google's official MCP tools for Gmail agent actions only.",
+      "Require Google's official MCP tools for Gmail, Drive and Slides agent actions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

@@ -35,7 +35,7 @@ import {
   customUnknownEndpointPolicyGuidance,
 } from "./custom-connector-guidance";
 import { printConnectorCheckJson } from "./check-json";
-import { GMAIL_MCP_REQUIRED, requiresGmailMcp } from "./gmail-guidance";
+import { diagnosticRequirement } from "./workspace-guidance";
 import { diagnoseWithConnectorSelector } from "./diagnostic-connector-selector";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
@@ -753,10 +753,11 @@ Permission recovery:
         );
         return;
       }
-      if (requiresGmailMcp(diagnostic)) {
+      const required = diagnosticRequirement(diagnostic);
+      if (required) {
         if (diagnostic.outcome !== "resolved")
-          throw new Error(GMAIL_MCP_REQUIRED);
-        console.log(GMAIL_MCP_REQUIRED);
+          throw new Error(required.message);
+        console.log(required.message);
         return;
       }
       await printUnavailableCustomConnectorStatus(diagnostic);

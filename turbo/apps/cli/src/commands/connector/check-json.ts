@@ -8,11 +8,7 @@ import {
   isIntegrationManagedCustomConnector,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { readMemberAccountFacts } from "./member-status";
-import {
-  GMAIL_MCP_REQUIRED,
-  GMAIL_MCP_SEARCH,
-  requiresGmailMcp,
-} from "./gmail-guidance";
+import { diagnosticRequirement } from "./workspace-guidance";
 
 import {
   getCustomConnector,
@@ -323,10 +319,15 @@ async function unavailableCustomConnectorEvidence(
   };
 }
 
-const gmailActions: CheckAction[] = [
-  { kind: "guidance", message: GMAIL_MCP_REQUIRED },
-  { kind: "command", command: GMAIL_MCP_SEARCH },
-];
+function workspaceActions(required: {
+  message: string;
+  command: string;
+}): CheckAction[] {
+  return [
+    { kind: "guidance", message: required.message },
+    { kind: "command", command: required.command },
+  ];
+}
 
 async function unresolvedGuidance(
   request: ConnectorDiagnosticRequest,
@@ -334,9 +335,13 @@ async function unresolvedGuidance(
   runBound: boolean,
   retry: CheckAction,
 ) {
-  if (requiresGmailMcp(diagnostic)) {
-    return { message: GMAIL_MCP_REQUIRED, guidance: [], actions: gmailActions };
-  }
+  const required = diagnosticRequirement(diagnostic);
+  if (required)
+    return {
+      message: required.message,
+      guidance: [],
+      actions: workspaceActions(required),
+    };
   const evidence = await unavailableCustomConnectorEvidence(
     diagnostic,
     runBound,
@@ -381,7 +386,7 @@ export async function printConnectorCheckJson(
     requireUrlRequest(request);
   }
   const target = diagnostic.connector.target;
-  const gmailMcpOnly = requiresGmailMcp(diagnostic);
+  const required = diagnosticRequirement(diagnostic);
   const incompleteUnknown =
     awsContextIncomplete &&
     diagnostic.mode === "url" &&
@@ -455,13 +460,13 @@ export async function printConnectorCheckJson(
           ...customUnknownEndpointGuidance(diagnostic),
           ...diagnosticContextGuidance(request),
           ...(incompleteUnknown ? [AWS_INCOMPLETE_CONTEXT_GUIDANCE] : []),
-          ...(runBound && !gmailMcpOnly
+          ...(runBound && !required
             ? [
                 "Inspect connector account list for Chat allowance. Use connector account switch for an enabled account, or switch-request for owner approval.",
               ]
             : []),
         ],
-        actions: gmailMcpOnly ? gmailActions : actions,
+        actions: required ? workspaceActions(required) : actions,
       },
       null,
       2,

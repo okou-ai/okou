@@ -66,50 +66,70 @@ beforeEach(() => {
   });
 });
 
-it("directs Gmail HTTP diagnostics and grant requests to MCP approval in an MCP-only Run", async () => {
-  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
-  await admitted(cli, { slug: "gmail" });
-  const base = "https://gmail.googleapis.com/gmail/v1";
-  const path = "/users/me/messages";
-  const url = base + path;
-  diagnose(cli, {
-    ...route,
-    connector: {
-      ...connector,
-      target: { kind: "builtin", connectorSlug: "gmail" },
-      label: "Gmail",
-    },
-    base,
-    relativePath: path,
-    run: { status: "configured", bases: [base] },
-    environmentNames: ["GMAIL_TOKEN"],
-    permission: {
-      kind: "matched",
-      permissions: [
-        {
-          name: "messages.read",
-          policy: { outcome: "ask", basis: "ask-list" },
-        },
-      ],
-    },
-  });
-  const search = "okou connector search google-gmail-mcp --json";
-  expect(await text("--url", url)).toContain(search);
-  expect(await json("--url", url)).toMatchObject({
-    actions: [{ kind: "guidance" }, { kind: "command", command: search }],
-  });
-  const grant = await cli.runCli([
-    "connector",
-    "permission-request",
+it.each([
+  [
     "gmail",
-    "--permission",
+    "Gmail",
+    "https://gmail.googleapis.com/gmail/v1",
+    "/users/me/messages",
+    "GMAIL_TOKEN",
     "messages.read",
-    "--url",
-    url,
-  ]);
-  expect(grant.code).toBe(1);
-  expect(grant.stderr).toContain(search);
-});
+    "google-gmail-mcp",
+  ],
+  [
+    "google-drive",
+    "Drive",
+    "https://www.googleapis.com/drive/v3",
+    "/files",
+    "GOOGLE_DRIVE_TOKEN",
+    "files.list",
+    "google-drive-slides-mcp",
+  ],
+] as const)(
+  "directs %s HTTP diagnostics and grant requests to MCP approval in an MCP-only Run",
+  async (slug, label, base, path, token, permission, official) => {
+    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    await admitted(cli, { slug });
+    const url = base + path;
+    diagnose(cli, {
+      ...route,
+      connector: {
+        ...connector,
+        target: { kind: "builtin", connectorSlug: slug },
+        label,
+      },
+      base,
+      relativePath: path,
+      run: { status: "configured", bases: [base] },
+      environmentNames: [token],
+      permission: {
+        kind: "matched",
+        permissions: [
+          {
+            name: permission,
+            policy: { outcome: "ask", basis: "ask-list" },
+          },
+        ],
+      },
+    });
+    const search = `okou connector search ${official} --json`;
+    expect(await text("--url", url)).toContain(search);
+    expect(await json("--url", url)).toMatchObject({
+      actions: [{ kind: "guidance" }, { kind: "command", command: search }],
+    });
+    const grant = await cli.runCli([
+      "connector",
+      "permission-request",
+      slug,
+      "--permission",
+      permission,
+      "--url",
+      url,
+    ]);
+    expect(grant.code).toBe(1);
+    expect(grant.stderr).toContain(search);
+  },
+);
 
 it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", async () => {
   vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");

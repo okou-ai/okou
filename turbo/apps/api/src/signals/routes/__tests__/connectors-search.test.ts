@@ -83,6 +83,23 @@ describe("GET /api/connectors/search", () => {
     expect(authMethodsOf(await search(member, "Slides"), slug)).toStrictEqual([
       "oauth",
     ]);
+    const matches = await search(member, "google-drive");
+    const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorsSearchContract,
+    );
+    const first = await accept(
+      client.search({
+        headers: { authorization: "Bearer clerk-session" },
+        query: { keyword: "google-drive", limit: 1, includeCustom: "true" },
+      }),
+      [200],
+    );
+    expect(first.body).toMatchObject({
+      driveMcpOnly: true,
+      total: matches.length,
+      connectors: [{ slug }],
+    });
+    expect(first.body).not.toHaveProperty("gmailMcpOnly");
     const ordinary = await search(other, "drive");
     expect(authMethodsOf(ordinary, slug)).toBeUndefined();
     expect(authMethodsOf(ordinary, "google-drive")).toStrictEqual(["oauth"]);

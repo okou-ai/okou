@@ -1808,12 +1808,16 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it("keeps Sheets available when the same Run requires Gmail MCP", async () => {
+  it("keeps Sheets available when the same Run requires Gmail and Drive MCP", async () => {
     const harness = await readyRunHarness();
     const { actor } = harness;
     const connections = createPublicFirewallConnections(context);
     await connections.googleOAuth(actor, "google-sheets", {
       accessToken: "sheets-access",
+      expiresIn: 3600,
+    });
+    await connections.googleOAuth(actor, "google-drive", {
+      accessToken: "drive-access",
       expiresIn: 3600,
     });
     await connections.googleOAuth(actor, "gmail", {
@@ -1827,8 +1831,16 @@ describe("FW-6: Test OAuth token resolution", () => {
     const { execution } = await harness.launchRun(
       "Read a spreadsheet and mail",
     );
-    const directAuth = (slug: "google-sheets" | "gmail") => {
-      const name = slug === "gmail" ? "GMAIL_TOKEN" : "GOOGLE_SHEETS_TOKEN";
+    const definitions = {
+      "google-sheets": ["GOOGLE_SHEETS_TOKEN", "https://sheets.googleapis.com"],
+      "google-drive": [
+        "GOOGLE_DRIVE_TOKEN",
+        "https://www.googleapis.com/drive",
+      ],
+      gmail: ["GMAIL_TOKEN", "https://gmail.googleapis.com/gmail"],
+    } as const;
+    const directAuth = (slug: keyof typeof definitions) => {
+      const [name, base] = definitions[slug];
       return firewallAuthApi.firewallAuth({
         headers: bearerHeaders(execution.firewallToken),
         body: {
@@ -1838,10 +1850,7 @@ describe("FW-6: Test OAuth token resolution", () => {
             connectorSlug: slug,
             sourceId: execution.secretConnectorMetadataMap?.[name]?.sourceId,
             apiId: slug + ":0",
-            base:
-              slug === "gmail"
-                ? "https://gmail.googleapis.com/gmail"
-                : "https://sheets.googleapis.com",
+            base,
             routingVariables: {},
           },
           secretConnectorMap: execution.secretConnectorMap ?? undefined,
@@ -1852,6 +1861,8 @@ describe("FW-6: Test OAuth token resolution", () => {
     };
     const sheets = await accept(directAuth("google-sheets"), [200]);
     expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
+    await accept(directAuth("google-drive"), [424]);
+    expect(execution.appendSystemPrompt).toContain("google-drive-slides-mcp");
     await accept(directAuth("gmail"), [424]);
     expect(execution.appendSystemPrompt).toContain(
       "Never use direct REST, scripts or bearer tokens for Gmail data.",
@@ -1860,6 +1871,8 @@ describe("FW-6: Test OAuth token resolution", () => {
     await connectors.updateFeatureSwitches(actor, {
       [FeatureSwitchKey.GoogleOAuthRemediation]: false,
     });
+    const drive = await accept(directAuth("google-drive"), [200]);
+    expect(drive.body.headers.Authorization).toBe("Bearer drive-access");
     const gmail = await accept(directAuth("gmail"), [200]);
     expect(gmail.body.headers.Authorization).toBe("Bearer gmail-access");
   });

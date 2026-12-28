@@ -189,6 +189,10 @@ test("pf-345 (1/3) reuses the exact Google Drive connector account per default a
     "picker-chat-selected",
   );
   expect(chatAccountId).not.toBe(defaultId);
+  await apis.connectors.updateFeatureSwitches(
+    { ...owner, orgRole: "org:member", email: "picker-default@example.test" },
+    { _googleOAuthRemediation: true },
+  );
 
   const thread = await accept(
     apis.threads.create({

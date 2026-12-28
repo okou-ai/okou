@@ -3966,6 +3966,11 @@ async function rejectsFirewallSources(
     );
   }
   const blocked = sources.some((slug) => {
+    // The legacy account also grants Slides access. It stays available to
+    // first-party user actions and triggers outside the Run firewall.
+    if (slug === "google-drive") {
+      return true;
+    }
     return (
       isGmailConnector(slug) &&
       (slug !== args.body.matchedFirewall?.connectorSlug ||

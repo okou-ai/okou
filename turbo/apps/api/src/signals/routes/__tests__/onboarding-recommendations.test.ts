@@ -108,7 +108,8 @@ test("onboarding-recommendations-001 starts an owned job and shows its bounded s
 
 async function connect(
   actor: ApiTestUser,
-  connectorSlug: "gmail" | "github" | "google-drive",
+  connectorSlug:
+    "gmail" | "github" | "google-drive" | "google-docs" | "google-sheets",
 ) {
   createRouteMocks(context).clerk.session(
     actor.userId,
@@ -452,35 +453,62 @@ test("keeps Gmail capability hints without mailbox reads under remediation", asy
   expect(captured.latest?.raw).not.toContain("Recent email subject");
 });
 
-test("preserves Drive context and the resulting suggestion under Gmail remediation", async () => {
-  const actor = createBddApi(context).user();
-  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-    _googleOAuthRemediation: true,
-  });
-  mockGoogleDriveConnectorOAuth();
-  await connect(actor, "google-drive");
-  mockGoogleDriveFilesList(() => {
-    return { status: 200, files: [{ id: "plan", name: "Launch plan" }] };
-  });
-  const suggestion = {
-    title: "Outline the launch timeline",
-    rationale: "Launch plan is a recent Drive file.",
-    label: "Draft timeline",
-    prompt: "List milestones and deadlines in the launch plan.",
-  };
-  const captured = mockRecommendationModel(suggestion);
-  const started = await accept(
-    recommendations.start({
-      headers: authHeaders(),
-      body: { industry: "operations", locale: "en-US" },
-    }),
-    [202],
-  );
-  expect(captured.latest?.raw).toContain("Recent Drive item: Launch plan");
-  await expect(finish(actor, started.body.jobId)).resolves.toMatchObject([
-    { content: { title: suggestion.title } },
-  ]);
-});
+test.each([
+  ["google-drive", true, true],
+  ["google-drive", false, false],
+  ["google-drive", false, true],
+  ["google-docs", true, true],
+  ["google-sheets", true, true],
+] as const)(
+  "%s only samples recent files when permitted (remediation at collection %s and completion %s)",
+  async (slug, enabled, enabledAtCompletion) => {
+    const actor = createBddApi(context).user();
+    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: enabled,
+    });
+    mockGoogleDriveConnectorOAuth();
+    await connect(actor, slug);
+    let reads = 0;
+    mockGoogleDriveFilesList(() => {
+      reads++;
+      return { status: 200, files: [{ id: "plan", name: "Launch plan" }] };
+    });
+    const suggestion = {
+      title: "Outline the launch timeline",
+      rationale: "Launch plan is a recent Drive file.",
+      label: "Draft timeline",
+      prompt: "List milestones and deadlines in the launch plan.",
+    };
+    const captured = mockRecommendationModel(suggestion);
+    const started = await accept(
+      recommendations.start({
+        headers: authHeaders(),
+        body: { industry: "operations", locale: "en-US" },
+      }),
+      [202],
+    );
+    expect(reads).toBe(enabled ? 0 : 1);
+    if (enabled) {
+      expect(captured.latest?.raw).not.toContain("Launch plan");
+      expect(captured.latest?.raw).toContain(slug);
+    } else {
+      expect(captured.latest?.raw).toContain("Recent Drive item: Launch plan");
+    }
+    if (enabled !== enabledAtCompletion) {
+      await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+        _googleOAuthRemediation: enabledAtCompletion,
+      });
+    }
+    if (enabledAtCompletion) {
+      const cards = await finish(actor, started.body.jobId);
+      expect(JSON.stringify(cards)).not.toContain(suggestion.title);
+      return;
+    }
+    await expect(finish(actor, started.body.jobId)).resolves.toMatchObject([
+      { content: { title: suggestion.title } },
+    ]);
+  },
+);
 
 test.each(["connector", "model"])(
   "fails the job and notifies the owner when the deadline expires during the %s request",

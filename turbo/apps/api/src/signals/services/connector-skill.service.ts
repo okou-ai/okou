@@ -15,7 +15,10 @@ import { db$ } from "../external/db";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
-import { workspaceMcpOnly } from "./google-workspace-access";
+import {
+  hasLegacyWorkspaceSkill,
+  workspaceMcpOnly,
+} from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import type { ConnectorMember } from "./member-connector-selection";
 
@@ -155,16 +158,16 @@ export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
       .with(accounts)
       .select()
       .from(candidates.as("candidates"));
-    const hideGmailSkill =
+    const hideLegacySkills =
       rows.some((row) => {
-        return row.slug === "gmail" && row.hasSkill;
+        return hasLegacyWorkspaceSkill(row.slug) && row.hasSkill;
       }) && workspaceMcpOnly(await get(features$));
     return {
       hasMcp: rows.some((row) => {
         return row.isMcp;
       }),
       skills: rows.flatMap(({ slug, label, description, hasSkill }) => {
-        return hasSkill && !(hideGmailSkill && slug === "gmail")
+        return hasSkill && !(hideLegacySkills && hasLegacyWorkspaceSkill(slug))
           ? [{ slug, label, description }]
           : [];
       }),
@@ -176,9 +179,13 @@ export function connectedSkillBundle(
   owner$: Computed<ConnectorMember>,
   query$: Computed<{ slug: string }>,
 ) {
+  const features$ = createUserFeatureSwitchContext(owner$);
   return computed(async (get) => {
     const db = get(db$);
     const { slug } = get(query$);
+    if (slug === "google-drive" && workspaceMcpOnly(await get(features$))) {
+      return undefined;
+    }
     const owner = get(owner$);
     const scope = connectedSkills(owner);
     const [skill] = slug.startsWith("_")

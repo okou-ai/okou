@@ -12,6 +12,21 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 export const DRIVE_SLIDES_MCP = "google-drive-slides-mcp";
 
+export function hasLegacyWorkspaceSkill(slug: string) {
+  return slug === "gmail" || slug === "google-drive";
+}
+
+// Docs and Sheets onboarding starts by listing recent files via Drive, then
+// samples their contents. This does not govern user-initiated editor calls.
+export function usesWorkspaceOnboardingData(slug: string) {
+  return (
+    isGmailConnector(slug) ||
+    slug === "google-drive" ||
+    slug === "google-docs" ||
+    slug === "google-sheets"
+  );
+}
+
 export function permitsDriveEndpoint(endpoint: string | undefined) {
   return (
     endpoint === "https://drivemcp.googleapis.com/mcp/v1" ||

@@ -1,4 +1,8 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
+import { httpError } from "../../lib/error";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { createUserFeatureSwitchContext } from "./feature-switches.service";
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { artifacts } from "@okouai/db/schema/artifact";
@@ -20,6 +24,24 @@ import {
   resolveCatalogFileId$,
   resolveCatalogSiteId$,
 } from "./artifact-file-share-access.service";
+
+const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
+
+// Artifact actions can be performed by a human or an agent. The Google API
+// calls run in the host, so the Run firewall alone cannot enforce this split.
+export const driveArtifactRestriction$ = computed(async (get) => {
+  if (
+    get(organizationAuthContext$).tokenType !== "agent" ||
+    !workspaceMcpOnly(await get(driveFeatures$))
+  ) {
+    return null;
+  }
+  return httpError(
+    403,
+    "FORBIDDEN",
+    "Use google-drive-slides-mcp for Drive agent tasks.",
+  );
+});
 
 export type DriveConnectorAccountResolution =
   | { readonly type: "resolved"; readonly connectorId: string }

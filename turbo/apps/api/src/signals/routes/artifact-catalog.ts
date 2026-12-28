@@ -12,7 +12,10 @@ import {
   getArtifactCatalogEntry$,
   listArtifactCatalog$,
 } from "../services/artifact-catalog.service";
-import { ownedGoogleDriveThreadContext$ } from "../services/artifact-google-drive-authorization.service";
+import {
+  driveArtifactRestriction$,
+  ownedGoogleDriveThreadContext$,
+} from "../services/artifact-google-drive-authorization.service";
 import { googleDriveArtifactDetailStatus$ } from "../services/google-drive-artifact-sync.service";
 import { deleteArtifact$ } from "../services/artifact-deletion.service";
 import { readArtifactChatReferences$ } from "../services/artifact-mention.service";
@@ -143,7 +146,8 @@ const getArtifactCatalogEntryInner$ = command(
       return notFound("Chat thread not found");
     }
     const drive =
-      artifact.kind === "shared-thread"
+      artifact.kind === "shared-thread" ||
+      (await get(driveArtifactRestriction$))
         ? {}
         : await set(
             googleDriveArtifactDetailStatus$,
