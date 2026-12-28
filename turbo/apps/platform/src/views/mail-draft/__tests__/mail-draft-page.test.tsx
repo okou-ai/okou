@@ -620,6 +620,46 @@ test("Gmail draft attachments load only on request and the chosen part opens loc
   ]);
 });
 
+test("Gmail drops the old preview when a connector refresh replaces the message with a matching MIME part", async () => {
+  const file = { filename: "plan.pdf", partId: "1" };
+  const draft = gmailDraft({
+    gmailReview: "ready",
+    gmailAttachmentMetadata: [file],
+  });
+  const server = mockDraft(draft);
+  const requests: unknown[] = [];
+  context.mocks.http.post(
+    /\/gmail-attachments\/content$/u,
+    async ({ request }) => {
+      requests.push(await request.json());
+      return new HttpResponse(new Blob(["PDF"]), {
+        headers: { "Content-Type": "application/pdf" },
+      });
+    },
+  );
+
+  await openReviewedPage();
+  click(await findEnabledButton(file.filename));
+  await pdfButton(file.filename);
+  server.draft = gmailDraft({
+    gmailReview: "ready",
+    gmailMessageId: "revised-message",
+    body: "This version has a different attachment.",
+    gmailAttachmentMetadata: [file],
+  });
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  await screen.findByText("This version has a different attachment.");
+  expect(screen.queryByLabelText("Open pdf preview for plan.pdf")).toBeNull();
+  expect(requests).toStrictEqual([{ messageId: "message-budget", file }]);
+
+  click(await findEnabledButton(file.filename));
+  await pdfButton(file.filename);
+  expect(requests).toStrictEqual([
+    { messageId: "message-budget", file },
+    { messageId: "revised-message", file },
+  ]);
+});
+
 test("a temporary attachment list failure allows retry without asking for OAuth", async () => {
   mockDraft(
     gmailDraft({

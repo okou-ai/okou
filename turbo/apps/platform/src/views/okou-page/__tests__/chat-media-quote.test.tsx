@@ -182,6 +182,40 @@ test("chat-media-quote-002 quoting an image and website card renders composer ch
   expect(quotedMediaTray()).toBeNull();
 });
 
+test.each([
+  {
+    title: "Sunset Lighthouse",
+    url: imagePrefix + "lighthouse.png",
+    image: true,
+  },
+  { title: "Seaside Inn", url: siteUrl, image: false },
+])(
+  "sends a media-only quote of $title once without requiring a note",
+  async ({ title, url, image }) => {
+    const submitted: (UserMessageDocument | undefined)[] = [];
+    await installMediaConversation({
+      markdown: `![${title}](${url})`,
+      onSendRequest({ userMessage }) {
+        submitted.push(userMessage);
+      },
+    });
+    await findComposerEditor();
+    await expect(findButton("Send")).resolves.toBeDisabled();
+    click(await findAction("button", "Quote " + title));
+    click(await findEnabledButton("Send"));
+
+    await waitFor(() => {
+      expect(quotedMediaTray()).toBeNull();
+      expect(submitted).toHaveLength(1);
+    });
+    expect(submitted[0]?.parts).toContainEqual({
+      type: "feedback",
+      quote: `${image ? "!" : ""}[${title}](<${url}>)`,
+      note: [],
+    });
+  },
+);
+
 test("chat-media-quote-003 standalone markdown image exposes quote when gallery is off and coexists with text quote", async () => {
   const passage = "Compare the warm light on the horizon.";
   await installMediaConversation({
