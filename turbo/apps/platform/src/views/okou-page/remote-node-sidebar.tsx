@@ -1,4 +1,8 @@
-import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import {
+  thisMac$,
+  openMacAgent$,
+  openMacViewer$,
+} from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -262,12 +266,22 @@ function usePopout(tab: NodeTab, connectionId: string) {
   const agent = useGet(nodePanel.agent.view$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
+  const openAgent = useSet(openMacAgent$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
     return () => {
       open(tab, connectionId);
     };
   }
   if (tab === "agent") {
+    if (mac?.supportsAgentViewer) {
+      const name = agent.name;
+      if (!mac.computersAvailable || !name) {
+        return undefined;
+      }
+      return () => {
+        openAgent(connectionId, name);
+      };
+    }
     const params = new URLSearchParams({
       scope: "remote-control",
       localAgent: connectionId,

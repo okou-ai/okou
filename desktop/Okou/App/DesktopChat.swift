@@ -32,6 +32,7 @@ final class DesktopChat {
     let chromeProfiles: Int
     let computersAvailable: Bool
     let supportsLocalTerminal = true
+    let supportsAgentViewer = true
     let canCheckForUpdates: Bool
     let busy: Bool
     let access: String?

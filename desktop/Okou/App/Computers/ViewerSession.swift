@@ -5,7 +5,26 @@ import SwiftUI
 
 @MainActor @Observable
 final class ViewerSession {
-  enum Mode { case desktop, terminal }
+  enum Mode: Equatable {
+    case desktop, terminal, agent(String)
+
+    var title: String {
+      switch self {
+      case .desktop: "Remote Desktop"
+      case .terminal: "Terminal"
+      case .agent(let name): "Agent — \(name)"
+      }
+    }
+
+    func supported(by computer: RemoteComputer) -> Bool {
+      switch self {
+      case .desktop: computer.supportsDesktop
+      case .terminal: computer.supportsTerminal
+      case .agent: computer.supportsAgent
+      }
+    }
+  }
+
   let mode: Mode
   private(set) var recent: [String]
   var quality: DesktopQuality {
@@ -75,8 +94,9 @@ final class ViewerSession {
     }
     task = Task { [weak self, client, computer, mode, recent, quality] in
       do {
-        if mode == .terminal {
-          try await client.terminal(computer, recent: recent, network: network) {
+        if mode != .desktop {
+          let name: String? = if case .agent(let name) = mode { name } else { nil }
+          try await client.terminal(computer, recent: recent, agentName: name, network: network) {
             [weak self] terminal in
             try Task.checkCancellation()
             self?.console = TerminalConsole(terminal: terminal)

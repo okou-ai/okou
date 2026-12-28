@@ -20,6 +20,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
     !isLocal && compatible && connection.supportsRemoteDesktop == true
   }
   public var supportsTerminal: Bool { compatible && connection.supportsTerminal == true }
+  public var supportsAgent: Bool { supportsTerminal && connection.supportsAgent == true }
   public var supportsResources: Bool { compatible && device.supportsResources == true }
   private var compatible: Bool {
     device.supportsTunnelV3 == true && device.serviceSessions == true
@@ -51,7 +52,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
 }
 
 public enum ComputerFailure: LocalizedError, Equatable {
-  case denied, unsupported, disconnected, invalidVideo, unavailable
+  case denied, unsupported, disconnected, invalidVideo, unavailable, agentUnavailable
   case replaced(String)
 
   public var errorDescription: String? {
@@ -62,6 +63,7 @@ public enum ComputerFailure: LocalizedError, Equatable {
     case .invalidVideo:
       "Couldn’t display the remote screen. Check Screen Recording on that computer."
     case .replaced(let device): "\(device) took control of this desktop."
+    case .agentUnavailable: "This session is unavailable. Choose a running session in the Agent panel."
     case .unavailable: "This computer is unavailable. Check that it’s online and try again."
     }
   }

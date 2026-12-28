@@ -145,7 +145,7 @@ struct ComputerChannel: Sendable {
     try await write(Data())  // Local FIN closes only the request direction.
   }
 
-  enum Operation: String, Sendable { case desktop, terminal }
+  enum Operation: String, Sendable { case desktop, terminal, agent }
 
   private struct Request: Encodable {
     let target = "svc:control"
@@ -166,7 +166,10 @@ struct ComputerChannel: Sendable {
     guard UUID(uuidString: grant.id) != nil, !grant.ticket.isEmpty else {
       throw ComputerFailure.denied
     }
-    let request = Request(operation: operation.rawValue, authorization: ["ticket": grant.ticket])
+    // The signed grant selects the Agent protocol on the terminal stream.
+    let request = Request(
+      operation: operation == .agent ? "terminal" : operation.rawValue,
+      authorization: ["ticket": grant.ticket])
     _ = try await exchange(request, expecting: "opened")
     guard operation == .desktop else { return }
     guard try await read(4) == Data("OKS2".utf8) else {

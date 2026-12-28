@@ -38,13 +38,16 @@ extension ComputerClient {
   }
 
   public func terminal(
-    _ computer: RemoteComputer, recent: [String] = [],
+    _ computer: RemoteComputer, recent: [String] = [], agentName: String? = nil,
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void,
     connected: @escaping @MainActor @Sendable (RemoteTerminal) throws -> Void
   ) async throws {
-    try await interactive(computer, operation: .terminal, network: network) {
+    if agentName != nil && !computer.supportsAgent { throw ComputerFailure.unsupported }
+    let operation: ComputerChannel.Operation = agentName == nil ? .terminal : .agent
+    try await interactive(computer, operation: operation, network: network) {
       channel, _, _, _, stop in
-      let terminal = await RemoteTerminal(channel: channel, recent: recent, disconnected: stop)
+      let terminal = await RemoteTerminal(
+        channel: channel, recent: recent, agentName: agentName, disconnected: stop)
       try await connected(terminal)
       try await terminal.run()
     }

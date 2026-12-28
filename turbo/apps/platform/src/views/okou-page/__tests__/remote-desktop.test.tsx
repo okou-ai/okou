@@ -1774,6 +1774,42 @@ test.each([true, false])(
   },
 );
 
+test("Mac opens the selected Agent in a native window and detaches the panel", async () => {
+  const connectionId = crypto.randomUUID();
+  const { open, update } = macComputer({
+    connectionId,
+    supportsLocalTerminal: true,
+  });
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentSession=two`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  await findFastControl("tab", /Agent.*two/);
+  const panel = screen.getByRole("region", { name: "Build Mac" });
+  await expect(
+    findFastControl("link", "Open in a new tab", panel),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
+  );
+  update({ supportsAgentViewer: true });
+  click(await findFastControl("button", "Open in a new window", panel));
+  expect(open).toHaveBeenCalledExactlyOnceWith("agent", connectionId, "two");
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(requests).toStrictEqual([
+    { type: "list" },
+    { type: "attach", name: "two" },
+  ]);
+});
+
 test("the Agent tab takes input on attach and switches sessions from the active tab", async () => {
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, false, true);
