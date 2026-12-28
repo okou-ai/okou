@@ -204,6 +204,25 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
         }
 
     @Test
+    fun aSuccessfulOlderReceiptCannotClearALaterTerminalAtTheSameTimestamp() =
+        gatedDisplayedTest { receipt, service, model, visit ->
+            service.followingTerminal = CHAT_DATE
+            val latest = workspaceHistory.synchronizeNextTerminal()
+            model.assertProjectUnreadViews(true)
+
+            // The server prepared the receipt before the later terminal became visible.
+            val refresh = CompletableDeferred<Indicators>()
+            service.statusRead = { refresh.await() }
+            completeRead(receipt)
+            model.assertProjectUnreadViews(true)
+            refresh.complete(unreadIndicators(CHAT_IN_PROJECT))
+            service.succeedRead()
+            settleAfter { visit.confirmDisplayed(latest) }
+            assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
+            model.assertProjectUnreadViews(false)
+        }
+
+    @Test
     fun staleIndicatorsStayHiddenAndAReceiptDoesNotConsumeANewerUnreadTerminal() = runTest {
         val (receipt, service) = gated()
         val nextIndicators = CompletableDeferred<Indicators>()

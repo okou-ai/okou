@@ -313,29 +313,30 @@ internal class ConversationHistoryReadStateTest {
     @Test
     fun explicitUnreadWaitsForAcknowledgementAndStopsTheVisibleVisitOnly() = runTest {
         val requestGate = SuspendGate()
-        val explicitWrite = CompletableDeferred<Unit>()
+        val reads = ChatReadCoordinator()
         var acknowledgements = 0
         val service = readService { requestGate.hold() }
         withHistoryModel(
             service,
             onRead = { acknowledgements++ },
-            precedingReadWrite = { if (requestGate.started.isCompleted) explicitWrite else null },
-            gates = listOf(requestGate.release, explicitWrite),
+            readCoordinator = reads,
+            gates = listOf(requestGate.release),
         ) { model ->
             val visit = model.openReadyVisit()
             visit.confirmCurrent(model)
             requestGate.started.await()
-            val stopped = checkNotNull(visit.pendingAutomaticRead)
-            visit.stopAutomaticRead()
+            val write = reads.beginManualWrite(CHAT_PERSONAL)
+            reads.markUnread(CHAT_PERSONAL)
+            val waiting = launch { reads.awaitSubmission(CHAT_PERSONAL) }
 
             val reply = service.serveNewReply()
             val refreshed = model.refreshReady()
             assertEquals(reply.id, refreshed.confirmation?.readBoundary?.eventId)
             runStep { visit.confirmCurrent(model) }
-            assertFalse(stopped.isCompleted)
+            assertFalse(waiting.isCompleted)
             assertEquals(0, acknowledgements)
             requestGate.release.complete(Unit)
-            runStep { stopped.join() }
+            runStep { waiting.join() }
             // The newer terminal must not supersede this visit's in-flight acknowledgement.
             assertEquals(HistoryReadState.Confirmed, visit.readState.value)
             assertEachCount(1, service.markCount, acknowledgements)
@@ -345,7 +346,7 @@ internal class ConversationHistoryReadStateTest {
             model.awaitPhase(HistoryPhase.Ready)
             runStep { next.confirmCurrent(model) }
             assertEachCount(1, service.markCount, acknowledgements)
-            runStep { explicitWrite.complete(Unit) }
+            runStep { write.close() }
             assertEachCount(2, service.markCount, acknowledgements)
         }
     }
@@ -382,25 +383,19 @@ internal class ConversationHistoryReadStateTest {
 
     @Test
     fun automaticReadRetriesSafeConnectionFailuresButYieldsToANewerExplicitWrite() = runTest {
-        val explicit = CompletableDeferred<Unit>()
-        var preceding: Job? = null
+        val reads = ChatReadCoordinator()
         val service = readService {
             throw ApiFailure.Network(ConnectException("Read acknowledgement did not connect"))
         }
-        withHistoryModel(
-            service,
-            precedingReadWrite = { preceding },
-            gates = listOf(explicit),
-        ) { model ->
+        withHistoryModel(service, readCoordinator = reads) { model ->
             val visit = model.openReadyVisit()
             runStep { visit.confirmCurrent(model) }
             assertEquals(1, service.markCount)
-            assertNull(visit.pendingAutomaticRead)
             expectAfter(2_999) { assertEquals(1, service.markCount) }
             expectAfter(1) { assertEquals(2, service.markCount) }
-            preceding = explicit
-            expectAfter(3_000) { assertEquals(2, service.markCount) }
-            assertNull(visit.pendingAutomaticRead)
+            reads.beginManualWrite(CHAT_PERSONAL).use {
+                expectAfter(3_000) { assertEquals(2, service.markCount) }
+            }
             assertEquals(HistoryReadState.Idle, visit.readState.value)
         }
     }

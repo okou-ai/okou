@@ -11,7 +11,6 @@ import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -32,7 +31,7 @@ internal suspend fun TestScope.withHistoryModel(
     parentScope: CoroutineScope = backgroundScope,
     onFailure: (Exception) -> Unit = { throw AssertionError(it) },
     onRead: () -> Unit = {},
-    precedingReadWrite: (String) -> Job? = { null },
+    readCoordinator: ChatReadCoordinator = ChatReadCoordinator(),
     canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     wallMillis: () -> Long = { testScheduler.currentTime },
     runUsageService: ConversationRunUsageService? = null,
@@ -48,7 +47,7 @@ internal suspend fun TestScope.withHistoryModel(
             onFailure = onFailure,
             onRead = onRead,
             dispatcher = StandardTestDispatcher(testScheduler),
-            precedingReadWrite = precedingReadWrite,
+            readCoordinator = readCoordinator,
             canConfirmCachedRead = canConfirmCachedRead,
             wallMillis = wallMillis,
             runUsageService = runUsageService,

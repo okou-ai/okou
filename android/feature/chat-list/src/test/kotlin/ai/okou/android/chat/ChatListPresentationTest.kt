@@ -438,7 +438,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
     }
 
     @Test
-    fun narrowReadCoordinationTracksPrecedingWriteAndAutomaticReadProjection() {
+    fun aDisplayedReadProjectsImmediatelyAndAcknowledgesOnlyCoveredUnreadActivity() {
         val writeGate = gate()
         val newerUnread = "2026-11-14T00:00:00.000Z"
         var unreadAt = CHAT_DATE
@@ -462,12 +462,9 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             assertTrue(model.isUnread(CHAT_PERSONAL))
 
             runRowAction(model, ChatRowAction.MarkRead)
-            assertTrue(model.precedingReadWrite(CHAT_PERSONAL) != null)
-            release(writeGate, settle = true)
-            assertNull(model.precedingReadWrite(CHAT_PERSONAL))
-
+            assertFalse(model.isUnread(CHAT_PERSONAL))
             unreadAt = newerUnread
-            refreshIndicators(model, settle = true)
+            release(writeGate, settle = true)
             assertTrue(model.isUnread(CHAT_PERSONAL))
             val acknowledged =
                 model.acknowledgeDisplayedRead(
