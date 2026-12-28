@@ -1691,6 +1691,14 @@ API origins and builds without a key skip reporting.
 The Play and website builds strip the Sentry installation ID from both the
 user and device fields of crash and ANR reports before sending them. Reports
 retain the device model, OS, release, build and stack frames for diagnosis.
+They can include the main or worker thread role, fixed API failure messages
+and HTTP status codes for API requests and signed transfers. Other exception
+messages, raw thread names and request details are stripped.
+
+Reports keep up to 12 recent app and Activity lifecycle transitions, low-memory
+warnings and ANR warnings. Only fixed states and warning types accompany their
+timestamps. Screen names, warning descriptions, IDs and arbitrary breadcrumb
+data are excluded. Automatic sessions and performance tracing stay disabled.
 
 Provision the Android project `android` in the `okou` Sentry organization and
 set the repository variable `SENTRY_DSN_ANDROID` to its public DSN. The production
