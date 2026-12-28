@@ -255,10 +255,15 @@ test("restored private composer images show a presigned thumbnail and open the s
       "Compare this photo",
     ),
   });
-  context.mocks.api(webFilesContract.fileUrl, ({ respond }) => {
+  const files = new Set<string>();
+  context.mocks.api(webFilesContract.fileUrl, ({ query, respond }) => {
+    files.add(query.file_id);
     return respond(200, {
       url: signed,
       downloadUrl: `${signed}&download=1`,
+      previewImageUrl: privateAttachmentUrl(
+        "e0000000-0000-4000-a000-000000000db2",
+      ),
       expiresAt: "2099-01-01T00:00:00.000Z",
       publicUrl: null,
     });
@@ -285,6 +290,7 @@ test("restored private composer images show a presigned thumbnail and open the s
     "src",
     thumbnailSource,
   );
+  expect([...files]).toStrictEqual([fileId]);
 });
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);

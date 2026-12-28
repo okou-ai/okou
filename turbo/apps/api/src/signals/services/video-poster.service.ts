@@ -7,7 +7,10 @@ import { v5 as uuidv5 } from "uuid";
 
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
+import {
+  artifactPreviewUrlKey,
+  resolveArtifactPreviewUrls$,
+} from "./artifact-preview-url.service";
 import { writeDb$ } from "../external/db";
 import {
   openS3ObjectStream$,
@@ -20,7 +23,6 @@ import {
   completePrivateArtifact$,
   fileStorageBucket,
   privateArtifactRecords$,
-  privateArtifactRecord$,
   type PrivateArtifactRecord,
   reservePrivateArtifact$,
 } from "./private-artifact-storage.service";
@@ -51,32 +53,71 @@ function readyPoster(
   );
 }
 
-// Called only after granting access to the source video. Never sign a URL
-// supplied by a caller or a different artifact's private thumbnail.
+// Only pass files the viewer can already read. A catalog URL alone cannot
+// authorize a private object, even when it points to another owner's poster.
+export const sharedFileCovers$ = command(
+  async (
+    { set },
+    entries: readonly {
+      readonly file: PrivateArtifactRecord;
+      readonly cover?: string | null;
+    }[],
+    signal: AbortSignal,
+  ) => {
+    const urls = new Map<string, string>();
+    const videos = new Map<string, PrivateArtifactRecord>();
+    for (const { file, cover } of entries) {
+      if (!cover) {
+        continue;
+      }
+      if (file.contentType.startsWith("video/")) {
+        const id = posterId(file.revisionId);
+        if (cover === posterUrl(id)) {
+          videos.set(id, file);
+          continue;
+        }
+      }
+      urls.set(file.id, cover);
+    }
+    if (!videos.size) {
+      return urls;
+    }
+    const covers = await set(
+      privateArtifactRecords$,
+      [...videos.keys()],
+      signal,
+    );
+    const verified = new Map<string, PrivateArtifactRecord>();
+    for (const [id, file] of videos) {
+      const cover = covers.get(id);
+      if (cover && readyPoster(cover, file)) {
+        verified.set(file.id, cover);
+      }
+    }
+    const signed = await set(
+      resolveArtifactPreviewUrls$,
+      { targets: [...verified.values()], signingDate: nowDate() },
+      signal,
+    );
+    for (const [id, cover] of verified) {
+      const preview = signed.get(artifactPreviewUrlKey(cover));
+      if (preview) {
+        urls.set(id, preview.url);
+      }
+    }
+    return urls;
+  },
+);
+
 export const sharedFileCover$ = command(
   async (
     { set },
     file: PrivateArtifactRecord,
-    url: string | null | undefined,
+    cover: string | null | undefined,
     signal: AbortSignal,
   ) => {
-    if (
-      !url ||
-      !file.contentType.startsWith("video/") ||
-      url !== posterUrl(posterId(file.id))
-    ) {
-      return url;
-    }
-    const cover = await set(privateArtifactRecord$, posterId(file.id), signal);
-    if (!cover || !readyPoster(cover, file)) {
-      return null;
-    }
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      { bucket: cover.bucket, key: cover.key, signingDate: nowDate() },
-      signal,
-    );
-    return preview.url;
+    const urls = await set(sharedFileCovers$, [{ file, cover }], signal);
+    return urls.get(file.id);
   },
 );
 

@@ -131,13 +131,22 @@ interface UploadedArtifactIdentity {
   readonly resolvePrivateUrl?: boolean;
 }
 
-/** Batch-resolve persisted thumbnail metadata from `artifacts` for one owner's files. */
+interface PreviewFile {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly contentType: string | undefined;
+}
+
+function videoRevision(file: PreviewFile | undefined) {
+  return file?.contentType?.startsWith("video/") ? file.revisionId : undefined;
+}
+
+/** Match the thumbnail to the bytes, keeping the caller's stable file ID as the key. */
 export const uploadedArtifactPreviewImageUrls$ = command(
   async (
     { get, set },
     args: {
-      readonly ids: readonly string[];
-      readonly videoIds: readonly string[];
+      readonly files: readonly PreviewFile[];
       readonly userId: string;
       readonly orgId: string | undefined;
     },
@@ -147,13 +156,13 @@ export const uploadedArtifactPreviewImageUrls$ = command(
     if (!args.orgId) {
       return result;
     }
-    const validIds = [
-      ...new Set(
-        args.ids.filter((id) => {
-          return uuid().safeParse(id).success;
-        }),
-      ),
-    ];
+    const files = new Map<string, PreviewFile>();
+    for (const file of args.files) {
+      if (uuid().safeParse(file.id).success) {
+        files.set(file.id, file);
+      }
+    }
+    const validIds = [...files.keys()];
     if (validIds.length === 0) {
       return result;
     }
@@ -162,6 +171,7 @@ export const uploadedArtifactPreviewImageUrls$ = command(
       .select({
         kind: artifacts.kind,
         entityId: artifacts.entityId,
+        currentFileId: artifacts.currentFileId,
         imageFileId: imageArtifacts.fileId,
         thumbnail: artifacts.thumbnail,
         sourceUrl: artifacts.sourceUrl,
@@ -199,6 +209,10 @@ export const uploadedArtifactPreviewImageUrls$ = command(
       if (!fileId || result.has(fileId)) {
         continue;
       }
+      const revision = videoRevision(files.get(fileId));
+      if (revision && (row.currentFileId ?? fileId) !== revision) {
+        continue;
+      }
       const thumbnailUrl = row.thumbnail?.url ?? null;
       result.set(
         fileId,
@@ -207,18 +221,20 @@ export const uploadedArtifactPreviewImageUrls$ = command(
     }
     // Ordinary uploads have no catalog publication. Batch-load only missing
     // video derivatives, keeping non-video resolution on the original query.
-    const missing = new Set(args.videoIds);
-    const ids = validIds.filter((id) => {
-      return missing.has(id) && !result.has(id);
+    const missing = [...files.values()].filter((file) => {
+      return videoRevision(file) && !result.has(file.id);
     });
-    if (ids.length > 0) {
+    if (missing.length > 0) {
+      const ids = missing.map((file) => {
+        return file.revisionId;
+      });
       const posters = await set(
         videoPosterUrls$,
         { ids, userId: args.userId, orgId: args.orgId },
         signal,
       );
-      for (const [id, url] of posters) {
-        result.set(id, url);
+      for (const file of missing) {
+        result.set(file.id, posters.get(file.revisionId) ?? null);
       }
     }
     return result;
@@ -228,16 +244,13 @@ export const uploadedArtifactPreviewImageUrls$ = command(
 export const uploadedArtifactPreviewImageUrl$ = command(
   async (
     { set },
-    args: Pick<UploadedArtifactIdentity, "id" | "userId" | "orgId"> & {
-      readonly contentType: string | undefined;
-    },
+    args: Pick<UploadedArtifactIdentity, "userId" | "orgId"> & PreviewFile,
     signal: AbortSignal,
   ): Promise<string | null> => {
     const covers = await set(
       uploadedArtifactPreviewImageUrls$,
       {
-        ids: [args.id],
-        videoIds: args.contentType?.startsWith("video/") ? [args.id] : [],
+        files: [args],
         userId: args.userId,
         orgId: args.orgId,
       },

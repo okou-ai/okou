@@ -161,16 +161,7 @@ const resolveFileReference$ = command(
       const signed = await set(signArtifactFileUrls$, file, signal);
       const previewImageUrl =
         activeArtifact?.thumbnail?.url ??
-        (await set(
-          uploadedArtifactPreviewImageUrl$,
-          {
-            id: file.id,
-            userId: file.userId,
-            orgId: file.orgId,
-            contentType: file.contentType,
-          },
-          signal,
-        ));
+        (await set(uploadedArtifactPreviewImageUrl$, file, signal));
       signal.throwIfAborted();
       const sizeBytes =
         completedPrivateAttachmentSize(file) ??

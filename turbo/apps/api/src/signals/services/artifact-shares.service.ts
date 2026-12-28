@@ -343,16 +343,7 @@ export const resolveArtifactShare$ = command(
     );
     const previewImageUrl =
       artifact?.thumbnail?.url ??
-      (await set(
-        uploadedArtifactPreviewImageUrl$,
-        {
-          id: file.id,
-          userId: policy.ownerId,
-          orgId: policy.orgId,
-          contentType: file.contentType,
-        },
-        signal,
-      ));
+      (await set(uploadedArtifactPreviewImageUrl$, file, signal));
     signal.throwIfAborted();
     return fileShareResponse(
       signed,

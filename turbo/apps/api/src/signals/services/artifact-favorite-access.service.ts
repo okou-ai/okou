@@ -53,6 +53,7 @@ import {
   resolveArtifactPreviewUrls$,
 } from "./artifact-preview-url.service";
 import { uploadedArtifactPreviewImageUrls$ } from "./uploaded-artifact.service";
+import { sharedFileCovers$ } from "./video-poster.service";
 import { sharedThreadArtifactsReadable$ } from "./shared-thread-artifacts.service";
 import {
   readHostedSitePolicies$,
@@ -803,25 +804,27 @@ const readFavoriteFileRows$ = command(
     const covers = await set(
       uploadedArtifactPreviewImageUrls$,
       {
-        videoIds: existing.flatMap((item) => {
-          return item.isOwner && item.file.contentType.startsWith("video/")
-            ? [item.file.id]
-            : [];
-        }),
-        ids: existing.flatMap((item) => {
-          return item.isOwner ? [item.file.id] : [];
+        files: existing.flatMap((item) => {
+          return item.isOwner ? [item.file] : [];
         }),
         userId: args.userId,
         orgId: args.orgId,
       },
       signal,
     );
-    for (const { target, index, file, facts, isOwner, cover } of existing) {
+    const sharedCovers = await set(
+      sharedFileCovers$,
+      existing.filter((item) => {
+        return !item.isOwner;
+      }),
+      signal,
+    );
+    for (const { target, index, file, facts, isOwner } of existing) {
       const preview = signed.get(artifactPreviewUrlKey(file));
       if (!preview) {
         throw new Error("Private artifact preview URL was not resolved");
       }
-      const thumbnail = isOwner ? covers.get(file.id) : cover;
+      const thumbnail = (isOwner ? covers : sharedCovers).get(file.id);
       results.set(
         index,
         buildReadableFileFavorite({

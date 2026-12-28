@@ -5,6 +5,7 @@ import { workerHost } from "../../../__tests__/worker-host";
 import { Readable } from "node:stream";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -15,6 +16,7 @@ import { env } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsMultipartRoutes } from "../uploads-multipart";
@@ -68,6 +70,7 @@ function as(actor: Actor | null) {
     files: app(webFileUrlRoutes)(webFilesContract),
     access: app(artifactAccessRoutes)(artifactAccessContract),
     catalog: app(artifactCatalogRoutes)(artifactCatalogContract),
+    favorites: app(artifactFavoritesRoutes)(artifactFavoritesContract),
     references: app(artifactReferenceRoutes)(artifactReferencesContract),
   };
 }
@@ -779,11 +782,12 @@ function posterWorker() {
   return {
     events,
     frames,
-    deliver(id: string, scriptName = "api-test") {
-      const event = { timestamp: now(), message: id, channel: eventName };
-      return host.tail([
-        { scriptName, diagnosticsChannelEvents: [event, event] },
-      ]);
+    deliver(scriptName = "api-test") {
+      // Replay only messages emitted by the upload and edit endpoints.
+      const diagnosticsChannelEvents = events.map((message) => {
+        return { timestamp: now(), message, channel: eventName };
+      });
+      return host.tail([{ scriptName, diagnosticsChannelEvents }]);
     },
   };
 }
@@ -823,14 +827,14 @@ test("private-artifact-uploads-017 makes a private poster available for an ordin
   const tail = posterWorker();
   const { id, url } = await uploadVideo(api, storage, "train");
   expect(tail.events).toStrictEqual([id]);
-  await tail.deliver(id, "other-api");
+  await tail.deliver("other-api");
   expect(tail.frames).toStrictEqual([]);
   const before = await accept(
     api.files.fileUrl({ headers, query: { file_id: id } }),
     [200],
   );
   expect(before.body.previewImageUrl).toBeNull();
-  await tail.deliver(id);
+  await tail.deliver();
   const after = await accept(
     api.files.fileUrl({ headers, query: { file_id: id } }),
     [200],
@@ -868,7 +872,7 @@ test("private-artifact-uploads-018 keeps a single Agent video poster after compl
   const api = as(member());
   const tail = posterWorker();
   const { id } = await uploadVideo(api, storage, "orbit", "artifact");
-  await tail.deliver(id);
+  await tail.deliver();
   await accept(api.uploads.complete({ headers, body: { id } }), [200]);
   const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
   const file = await accept(
@@ -879,7 +883,7 @@ test("private-artifact-uploads-018 keeps a single Agent video poster after compl
   expect(catalog.body.artifacts).toStrictEqual([
     expect.objectContaining({ thumbnail: { url: file.body.previewImageUrl } }),
   ]);
-  await tail.deliver(id);
+  await tail.deliver();
   expect(tail.frames).toStrictEqual(["orbit"]);
 });
 
@@ -894,7 +898,7 @@ test("private-artifact-uploads-019 preserves the original video on extraction fa
     [200],
   );
   expect(tail.events).toStrictEqual([id]);
-  await tail.deliver(id);
+  await tail.deliver();
   const file = await accept(
     api.files.fileUrl({ headers, query: { file_id: id } }),
     [200],
@@ -909,8 +913,8 @@ test("private-artifact-uploads-020 grants only the derivative of a shared video 
   const owner = member();
   const api = as(owner);
   const tail = posterWorker();
-  const { id, url } = await uploadVideo(api, storage, "shared", "artifact");
-  await tail.deliver(id);
+  const { url } = await uploadVideo(api, storage, "shared", "artifact");
+  await tail.deliver();
   const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
   const params = { artifactId: catalog.body.artifacts[0]!.id };
   const reference = new URL(url).pathname.split("/").at(-1) ?? "";
@@ -934,6 +938,14 @@ test("private-artifact-uploads-020 grants only the derivative of a shared video 
   expect(shared.body.previewImageUrl).toMatch(
     /^https:\/\/r2\.example\.com\/.*\/poster\.jpg\?/,
   );
+  await accept(as(viewer).favorites.create({ headers, body: params }), [200]);
+  const favorite = await accept(
+    as(viewer).favorites.list({ headers, query: {} }),
+    [200],
+  );
+  expect(favorite.body.favorites[0]?.artifact?.thumbnail?.url).toBe(
+    shared.body.previewImageUrl,
+  );
   await accept(
     as(owner).access.updateVisibility({
       headers,
@@ -942,6 +954,11 @@ test("private-artifact-uploads-020 grants only the derivative of a shared video 
     }),
     [200],
   );
+  const revoked = await accept(
+    as(viewer).favorites.list({ headers, query: {} }),
+    [200],
+  );
+  expect(revoked.body.favorites[0]?.artifact).toBeNull();
   await accept(
     as(viewer).references.resolve({
       headers,
@@ -950,4 +967,99 @@ test("private-artifact-uploads-020 grants only the derivative of a shared video 
     }),
     [404],
   );
+});
+
+test("private-artifact-uploads-021 follows a replacement on a shared link while the original download keeps its own poster", async () => {
+  const storage = installStorage();
+  const owner = member();
+  const api = as(owner);
+  const tail = posterWorker();
+  const { id, url } = await uploadVideo(api, storage, "train", "artifact");
+  await tail.deliver();
+  const catalog = await accept(api.catalog.list({ headers, query: {} }), [200]);
+  const params = { artifactId: catalog.body.artifacts[0]!.id };
+  const original = catalog.body.artifacts[0]!.thumbnail?.url;
+  expect(original).toMatch(/\.jpg$/);
+  await accept(
+    api.access.updateVisibility({
+      headers,
+      params,
+      body: { visibility: "public" },
+    }),
+    [200],
+  );
+  const opened = await accept(
+    api.access.getEditableContent({ headers, params, query: {} }),
+    [200],
+  );
+  const bytes = Buffer.from("rocket");
+  const edit = await accept(
+    api.access.prepareContentEdit({
+      headers,
+      params,
+      body: {
+        baseRevision: opened.body.revision,
+        content: {
+          kind: "file",
+          size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+      },
+    }),
+    [200],
+  );
+  const upload = edit.body.uploads[0]!;
+  storage.upload(upload.url, bytes, "video/mp4", upload.headers);
+  const committed = await accept(
+    api.access.commitContentEdit({
+      headers,
+      params: { ...params, editId: edit.body.editId },
+      body: undefined,
+    }),
+    [200],
+  );
+
+  const reference = new URL(url).pathname.split("/").at(-1) ?? "";
+  const resolve = (actor: Actor) => {
+    return accept(
+      as(actor).references.resolve({
+        headers,
+        params: { reference },
+        query: {},
+      }),
+      [200],
+    );
+  };
+  const pending = await resolve(owner);
+  expect(pending.body.sizeBytes).toBe(bytes.length);
+  expect(pending.body.previewImageUrl).toBeUndefined();
+  await tail.deliver();
+  expect(tail.frames).toStrictEqual(["train", "rocket"]);
+  const live = await resolve(owner);
+  const current = live.body.previewImageUrl;
+  if (!current) {
+    throw new Error("Missing replacement poster");
+  }
+  expect(current).not.toBe(original);
+  const download = await accept(
+    api.files.fileUrl({ headers, query: { file_id: id } }),
+    [200],
+  );
+  expect(download.body.previewImageUrl).toBe(original);
+  const replacement = await accept(
+    api.files.fileUrl({ headers, query: { file_id: committed.body.revision } }),
+    [200],
+  );
+  expect(replacement.body.previewImageUrl).toBe(current);
+  const cover = await accept(
+    api.references.resolve({
+      headers,
+      params: { reference: new URL(current).pathname.split("/").at(-1) ?? "" },
+      query: {},
+    }),
+    [200],
+  );
+  const shared = await resolve(member());
+  expect(shared.body.previewImageUrl).toBe(cover.body.url);
+  expect(shared.body.target).toStrictEqual({ kind: "file", id });
 });

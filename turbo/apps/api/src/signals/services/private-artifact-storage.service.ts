@@ -378,6 +378,8 @@ export function privateArtifactFromRow<
   const bucket = privateArtifactsBucket();
   return {
     id: row.id,
+    // Live links keep the original access ID. Derivatives belong to the bytes.
+    revisionId: row.id,
     orgId: row.orgId,
     userId,
     key: row.storageKey,

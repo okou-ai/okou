@@ -683,7 +683,9 @@ function ComposerMediaPreviewContent({
       kind === "video" ? preview.resourceUrl$ : preview.thumbnailUrl$,
     ) ?? null;
 
-  const cover = useLoadable(preview.coverSource$);
+  const cover = useLoadable(
+    kind === "video" ? preview.coverSource$ : emptyPreviewItem$,
+  );
   const poster =
     kind === "video" && cover.state === "hasData" ? cover.data?.url : undefined;
   if (resolvedUrl === null || (kind === "video" && cover.state === "loading")) {
