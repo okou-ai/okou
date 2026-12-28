@@ -926,19 +926,19 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     @Test
     fun usageAnchorsFollowTheVisibleRowsAsAStreamingReplySettles() {
-        val previous = "33333333-3333-4333-8333-000000000001"
+        val prior = "33333333-3333-4333-8333-000000000001"
+        val partial = testReply("Partial", "partial", prior, streaming = true)
         val events =
             listOf(
-                promptEvent(1, previous, "First prompt"),
-                replyEvent(2, previous, "First answer"),
-                completedEvent(3, previous),
-                promptEvent(4, HISTORY_RUN, "Live prompt"),
+                promptEvent(1, prior, "First prompt"),
+                testHistoryEvent(eventId(2), 2, type = "run.failed", payload = "{}", run = prior),
+                promptEvent(3, HISTORY_RUN, "Live prompt"),
             )
         val history = mutableStateOf(projectEvents(events))
         fun output(text: String) =
             RunOutputState(
                 CHAT_PERSONAL,
-                listOf(testReply(text, id = "live", runId = HISTORY_RUN, streaming = true)),
+                listOf(partial, testReply(text, "live", HISTORY_RUN, streaming = true)),
             )
         val live = mutableStateOf(output("First"))
         val held = mutableStateOf<List<ConversationTimelineRow>?>(null)
@@ -967,7 +967,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         }
 
         val before = compose.runOnIdle {
-            assertEquals(mapOf(eventId(2) to previous), anchors)
+            assertEquals(mapOf(eventId(2) to prior), anchors)
             live.value = output("First words")
             anchors
         }
@@ -978,17 +978,20 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             held.value = shown
             history.value =
                 projectEvents(
-                    events + replyEvent(5, HISTORY_RUN, "Saved") + completedEvent(6, HISTORY_RUN),
+                    events + replyEvent(4, HISTORY_RUN, "Saved") + completedEvent(5, HISTORY_RUN),
                 )
-            live.value = RunOutputState(CHAT_PERSONAL)
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(partial))
         }
         compose.runOnIdle {
             assertEquals(HISTORY_RUN, anchors["live"])
-            assertFalse(eventId(5) in anchors)
+            assertFalse(eventId(4) in anchors)
             held.value = null
         }
-        val settled = mapOf(eventId(2) to previous, eventId(5) to HISTORY_RUN)
+        val settled = mapOf(eventId(2) to prior, eventId(4) to HISTORY_RUN)
         compose.runOnIdle {
+            // The new completion must not shift the retained reply over the next prompt.
+            val messages = listOf(eventId(4), eventId(3), eventId(2), partial.id, eventId(1))
+            assertEquals(listOf(ConversationCompletionKey) + messages, shown.map { it.key })
             assertEquals(settled, anchors)
             sharing.value = true
         }
