@@ -1,33 +1,49 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
+import ai.okou.android.state.SettingsDestination
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.viewModelScope
 import java.net.ConnectException
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private val google =
+    ModelAccountSubscription(
+        id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        type = ModelAccountType.ANTIGRAVITY,
+        framework = ModelAccountFramework.CODEX,
+        createdAt = "2026-01-01T00:00:00Z",
+        updatedAt = "2026-01-01T00:00:00Z",
+        needsReconnect = true,
+        lastRefreshErrorCode = null,
+    )
+
+private fun googleSession(token: String = "g", expiresIn: Int = 60) =
+    """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
+        .toJsonResponse()
+
+private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
+    prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
+
 class ModelAccountAccessTest {
-    private val google =
-        ModelAccountSubscription(
-            id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-            type = ModelAccountType.ANTIGRAVITY,
-            framework = ModelAccountFramework.CODEX,
-            createdAt = "2026-01-01T00:00:00Z",
-            updatedAt = "2026-01-01T00:00:00Z",
-            needsReconnect = true,
-            lastRefreshErrorCode = null,
-        )
-
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
     private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
@@ -70,9 +86,6 @@ class ModelAccountAccessTest {
         assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
     }
 
-    private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
-        prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
-
     private fun chatGptSession(token: String = "first", expiresIn: Int = 60) =
         """{"sessionToken":"$token","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":$expiresIn,"browserUrl":"https://auth.example/device"}"""
             .toJsonResponse()
@@ -114,10 +127,6 @@ class ModelAccountAccessTest {
         server.expectPost("codex/device-auth/sessions/complete", token)
         server.expectPost("codex/device-auth/sessions/cancel", token)
     }
-
-    private fun googleSession(token: String = "g", expiresIn: Int = 60) =
-        """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
-            .toJsonResponse()
 
     private fun retryCrossesExpiry(provider: ModelAccountProvider, retryAfter: Int? = null) =
         withAccess { server, access ->
@@ -425,4 +434,151 @@ class ModelAccountAccessTest {
             server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
         }
     }
+}
+
+internal class ModelAccountRefreshTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun disconnectDuringBackoffRemovesImmediatelyAndKeepsTheRemainingAttempts() =
+        withThrottledAccounts { model, attempts ->
+            disconnect(model.accountAccess)
+            assertTrue(checkNotNull(model.uiState.value.accounts.value).isEmpty())
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+            val settled = model.uiState.value.accounts
+            assertTrue(checkNotNull(settled.value).isEmpty())
+            assertNotNull(settled.refreshFailure)
+        }
+
+    @Test
+    fun reconnectDuringBackoffKeepsTheRetryOnlyWhileAccountsAreVisible() =
+        withThrottledAccounts { model, attempts ->
+            reconnect(model.accountAccess)
+            advanceTimeBy(9_000)
+            assertEquals(listOf(0L, 9_000L), attempts)
+            model.leaveSettings()
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L), attempts)
+        }
+
+    private fun withThrottledAccounts(
+        block: suspend TestCoroutineScheduler.(WorkspaceSettingsModel, List<Long>) -> Unit,
+    ) {
+        val attempts = mutableListOf<Long>()
+        withRefreshingAccounts(
+            read = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            },
+        ) { model ->
+            advanceTimeBy(1_000)
+            block(model, attempts)
+        }
+    }
+
+    @Test
+    fun disconnectReplacesAnEarlierReadAndItsLateResultCannotRestoreTheAccount() =
+        assertReplacedRead(google.copy(id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")) {
+            disconnect(it)
+        }
+
+    @Test
+    fun reconnectReplacesAnEarlierReadAndItsLateResultCannotUndoAuthorization() =
+        assertReplacedRead(google.copy(needsReconnect = false)) { reconnect(it) }
+
+    private fun assertReplacedRead(
+        fresh: ModelAccountSubscription,
+        change: suspend TestCoroutineScheduler.(ModelAccountAccess) -> Unit,
+    ) {
+        val old = SuspendGate()
+        withRefreshingAccounts(
+            read = {
+                if (!old.started.isCompleted) {
+                    withContext(NonCancellable) { old.hold() }
+                    ModelAccountSubscriptions(listOf(google))
+                } else ModelAccountSubscriptions(listOf(fresh))
+            },
+        ) { model ->
+            completeOnExit(old.release) {
+                old.started.await()
+                change(model.accountAccess)
+                model.uiState.first { it.accounts.value == listOf(fresh) }
+            }
+            assertEquals(listOf(fresh), model.uiState.value.accounts.value)
+        }
+    }
+
+    private suspend fun TestCoroutineScheduler.disconnect(access: ModelAccountAccess) {
+        withContext(Dispatchers.Main + this) {
+            access.requestDisconnect(google.id)
+            access.disconnect()
+            access.prompt.first { it == null }
+        }
+    }
+
+    private suspend fun TestCoroutineScheduler.reconnect(access: ModelAccountAccess) {
+        withContext(Dispatchers.Main + this) {
+            access.connect(ModelAccountProvider.GoogleAi, google.id)
+            access.awaitLink(LinkPhase.Waiting)
+            access.submit("code")
+            access.prompt.first { it == null }
+        }
+    }
+
+    private fun accountReply(request: RecordedRequest) =
+        when (request.path) {
+            "/api/me/model-provider-accounts/${google.id}" -> MockResponse().setResponseCode(204)
+            "/api/model-providers/antigravity/device-auth/sessions" -> googleSession()
+            "/api/model-providers/antigravity/device-auth/sessions/complete" ->
+                """{"status":"complete","created":false}""".toJsonResponse()
+            else -> null
+        }
+
+    private fun withRefreshingAccounts(
+        read: suspend TestCoroutineScheduler.() -> ModelAccountSubscriptions,
+        block: suspend TestCoroutineScheduler.(WorkspaceSettingsModel) -> Unit,
+    ) =
+        runSettingsApiTest(::accountReply) { api ->
+            // Drive retries manually so waiting for the HTTP receipt cannot advance the list clock.
+            val clock = TestCoroutineScheduler()
+            val service =
+                object : WorkspaceSettingsService by api.service {
+                    private var initial = true
+
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
+                        if (!initial) return clock.read()
+                        initial = false
+                        return ModelAccountSubscriptions(listOf(google))
+                    }
+                }
+            val prefs =
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    temporary.root.resolve("defaults.preferences_pb")
+                }
+            Dispatchers.setMain(UnconfinedTestDispatcher(clock))
+            try {
+                val model =
+                    WorkspaceSettingsModel(
+                        service,
+                        api.identity,
+                        DefaultModelStore(prefs, backgroundScope),
+                        initialWorkspaceAdmin = false,
+                        readWorkspaceAdmin = { false },
+                        authorized = { true },
+                        onSessionFailure = { throw it },
+                        monotonicMillis = { clock.currentTime },
+                    )
+                try {
+                    model.visible(SettingsDestination.ModelAccounts)
+                    model.visible(null)
+                    model.visible(SettingsDestination.ModelAccounts)
+                    clock.block(model)
+                } finally {
+                    cancelAndJoinFixtureJobs(listOf(model.viewModelScope.coroutineContext.job))
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
 }

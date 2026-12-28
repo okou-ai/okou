@@ -6,7 +6,7 @@ import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
-import { agentPanel } from "./remote-agent.ts";
+import { createAgentPanel } from "./remote-agent.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 import { createViewerFullscreenSignals } from "./viewer-fullscreen.ts";
 
@@ -55,6 +55,7 @@ function createNodePanel() {
   });
   const dashboard = createResourceMonitor("sidebar");
   const desktop = createDesktopSignals();
+  const agent = createAgentPanel("sidebar", cwd$);
   const terminal = createTerminalSignals({
     cwd$,
     active$: computed((get) => {
@@ -82,12 +83,12 @@ function createNodePanel() {
   return {
     fullscreen: createViewerFullscreenSignals(
       computed((get) => {
-        return get(agentPanel.dialog$) !== null;
+        return get(agent.dialog$) !== null;
       }),
       // In-page expansion changes the terminal grid without a native fullscreenchange.
       command(({ get, set }) => {
         if (get(tab$) === "agent") {
-          set(agentPanel.resize$);
+          set(agent.resize$);
         } else if (get(tab$) === "terminal") {
           set(terminal.resize$);
         }
@@ -112,7 +113,7 @@ function createNodePanel() {
     terminal,
     desktop,
     select$,
-    cwd$,
+    agent,
     tab$,
     agentOpen$: computed((get) => {
       return get(tab$) === "agent" && !get(panelCollapsed$);
@@ -143,9 +144,9 @@ export const syncNodePanel$ = command(
       return;
     }
     if (get(nodePanel.agentOpen$)) {
-      set(agentPanel.sync$, target.connectionId, selectionChanged, signal);
+      set(nodePanel.agent.sync$, target.connectionId, selectionChanged, signal);
     } else {
-      set(agentPanel.close$);
+      set(nodePanel.agent.close$);
     }
     if (
       target.type === "terminal" &&

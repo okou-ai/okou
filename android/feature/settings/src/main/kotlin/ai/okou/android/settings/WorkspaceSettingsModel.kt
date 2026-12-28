@@ -742,7 +742,7 @@ class WorkspaceSettingsModel(
         when (mode) {
             AccountsRefreshMode.Join -> accountsRead.join()
             AccountsRefreshMode.Refresh -> accountsRead.refresh()
-            AccountsRefreshMode.Replace -> accountsRead.replace()
+            AccountsRefreshMode.Replace -> accountsRead.replace(keepScheduledRetry = true)
         }
     }
 

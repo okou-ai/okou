@@ -1016,7 +1016,12 @@ class ConnectorService(
         return response.explicitSelectionCount
     }
 
-    internal suspend fun rename(target: ConnectorTarget, id: String, label: String): String? {
+    internal suspend fun rename(
+        target: ConnectorTarget,
+        id: String,
+        label: String,
+        beforeWrite: () -> Unit,
+    ): String? {
         val wireTarget =
             when (target) {
                 is ConnectorTarget.Builtin ->
@@ -1032,6 +1037,7 @@ class ConnectorService(
             }
         val result =
             transport.write(service) {
+                beforeWrite()
                 connectorAccountRename(it, id, ConnectorAccountRenameRequest(wireTarget, label))
             }
         val responseTarget =

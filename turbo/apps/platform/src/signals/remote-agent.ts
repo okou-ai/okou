@@ -12,6 +12,8 @@ import {
   type Computed,
 } from "ccstate";
 import { uuid } from "zod";
+import { createDesktopFolderBrowserSignals } from "./okou-page/thread-workspace.ts";
+import { folderBasename } from "./projects/project-path.ts";
 import {
   createTerminalStream,
   createScreen,
@@ -61,16 +63,81 @@ function createSelection(standalone: boolean) {
 }
 type Catalog = AgentCatalog & { latency?: number };
 
-function createAgentPanel(location: "sidebar" | "standalone") {
+function sessionNameFromFolder(cwd: string) {
+  if (!cwd) {
+    return "";
+  }
+  const folder = folderBasename(cwd);
+  if (!folder || folder === "~") {
+    return folder ? "home" : "root";
+  }
+  // The agent accepts at most 32 characters and reserves terminal addresses.
+  const name = folder
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gu, "-")
+    .slice(0, 32);
+  if (!/[a-z0-9]/u.test(name)) {
+    return "session";
+  }
+  return /^[a-z]/u.test(name) && !/^t[0-9]+$/u.test(name)
+    ? name
+    : `session-${name}`.slice(0, 32);
+}
+
+function createSessionDialog(projectCwd$?: Computed<string | undefined>) {
+  const dialog$ = state<Dialog | null>(null);
+  const folderBrowser = createDesktopFolderBrowserSignals();
+  const cwd$ = state("~");
+  const showDialog$ = command(({ get, set }, kind: Dialog["kind"] | null) => {
+    set(folderBrowser.reset$);
+    if (!kind) {
+      set(dialog$, null);
+      return;
+    }
+    if (kind === "new") {
+      set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
+    }
+    const panel = document.fullscreenElement;
+    set(dialog$, {
+      kind,
+      container: panel instanceof HTMLElement ? panel : undefined,
+    });
+  });
+
+  return {
+    dialog$: computed((get) => {
+      return get(dialog$);
+    }),
+    showDialog$,
+    folderBrowser,
+    cwd$: computed((get) => {
+      return get(cwd$);
+    }),
+    defaultName$: computed((get) => {
+      return sessionNameFromFolder(get(cwd$));
+    }),
+    setCwd$: command(({ get, set }, path: string) => {
+      set(cwd$, path);
+      if (get(folderBrowser.step$) === "folders") {
+        set(folderBrowser.reset$);
+      }
+    }),
+  };
+}
+
+export function createAgentPanel(
+  location: "sidebar" | "standalone",
+  projectCwd$?: Computed<string | undefined>,
+) {
   const { session$, select$ } = createSelection(location === "standalone");
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
   const phase$ = state<Phase>("connecting");
-  const dialog$ = state<Dialog | null>(null);
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
+  const dialog = createSessionDialog(projectCwd$);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     set(catalog$, { sessions: [], agents: [] });
     set(phase$, phase);
   });
@@ -82,7 +149,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
     });
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     if (!session) {
       set(phase$, requested ? "unavailable" : "empty");
       return;
@@ -97,7 +164,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
       return;
     }
-    set(dialog$, null);
+    set(dialog.showDialog$, null);
     // A newly live session can already be named in an unavailable deep link.
     // Issue the user's request even when there is no URL change to deliver.
     set(phase$, "pending");
@@ -111,8 +178,8 @@ function createAgentPanel(location: "sidebar" | "standalone") {
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
       set(select$, undefined);
-      if (get(dialog$)?.kind === "end") {
-        set(dialog$, null);
+      if (get(dialog.dialog$)?.kind === "end") {
+        set(dialog.showDialog$, null);
       }
     },
   );
@@ -142,9 +209,7 @@ function createAgentPanel(location: "sidebar" | "standalone") {
         name: phase === "ready" ? get(session$) : undefined,
       };
     }),
-    dialog$: computed((get) => {
-      return get(dialog$);
-    }),
+    ...dialog,
     sync$: command(
       (
         { get, set },
@@ -168,23 +233,10 @@ function createAgentPanel(location: "sidebar" | "standalone") {
         }
       },
     ),
-    showDialog$: command(({ set }, kind: Dialog["kind"] | null) => {
-      const panel = document.fullscreenElement;
-      set(
-        dialog$,
-        kind
-          ? {
-              kind,
-              container: panel instanceof HTMLElement ? panel : undefined,
-            }
-          : null,
-      );
-    }),
     action$,
   });
 }
 
-export const agentPanel = createAgentPanel("sidebar");
 export const standaloneAgent = createAgentPanel("standalone");
 
 // Detach and the final catalog can arrive in either order. A viewer can
