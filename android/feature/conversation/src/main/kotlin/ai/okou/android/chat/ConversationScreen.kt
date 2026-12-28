@@ -1457,10 +1457,7 @@ fun ConversationRoute(
                                             if (underComposer) ({ position.scrolledFromEnd() })
                                             else null,
                                     )
-                                    .then(
-                                        if (htmlViewport == null) Modifier
-                                        else Modifier.layoutBounds(htmlViewport.bounds),
-                                    ),
+                                    .layoutBounds(htmlViewport.bounds),
                                 state = position,
                                 reverseLayout = true,
                                 contentPadding =
