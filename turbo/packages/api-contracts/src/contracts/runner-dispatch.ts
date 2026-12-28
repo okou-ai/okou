@@ -18,6 +18,8 @@ export const runnerDispatchEnvelopeSchema = object({
   profile: string(),
   notAfter: number().int().nonnegative(),
   executionContext: executionContextSchema,
+  // The API has seen this Run terminate. Only extends the wait for that local producer.
+  completedPredecessorRunId: uuid().optional(),
   preferredHomeCheckout: object({
     predecessorRunId: uuid(),
     waitUntil: number().int().nonnegative(),

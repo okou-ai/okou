@@ -54,9 +54,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Verifies conversation-owned route, toolbar, local preview, selection-quote, and run-control
- * behaviors using only conversation boundary types (zero chat-list or composer models, UI state,
- * resources, or sibling test fixtures).
+ * Verifies conversation-owned route, toolbar, local preview, and run-control behaviors using only
+ * conversation boundary types (zero chat-list or composer models, UI state, resources, or sibling
+ * test fixtures).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
@@ -371,43 +371,6 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Test
-    fun selectionQuoteNormalizationPairsUniqueRangeAndOmitsAmbiguousRange() {
-        val unique =
-            normalizeConversationSelectionQuote(
-                selectedTexts = listOf(AnnotatedString("\u00A0Alpha\u2060 beta ")),
-                selectableTexts = listOf(AnnotatedString("Intro Alpha beta outro")),
-                eventId = CHAT_EVENT,
-            )
-        assertEquals(
-            ConversationSelectionQuote(
-                quote = "Alpha beta",
-                eventId = CHAT_EVENT,
-                range = ConversationSelectionRange(6, 16),
-            ),
-            unique,
-        )
-
-        val ambiguous =
-            normalizeConversationSelectionQuote(
-                selectedTexts = listOf(AnnotatedString("repeat")),
-                selectableTexts = listOf(AnnotatedString("repeat and repeat")),
-                eventId = CHAT_EVENT,
-            )
-        assertEquals(
-            ConversationSelectionQuote(quote = "repeat", eventId = null, range = null),
-            ambiguous,
-        )
-
-        assertNull(
-            normalizeConversationSelectionQuote(
-                selectedTexts = listOf(AnnotatedString(" \u00A0\u2060 ")),
-                selectableTexts = listOf(AnnotatedString("Some text")),
-                eventId = CHAT_EVENT,
-            ),
-        )
-    }
-
-    @Test
     fun runControlBridgePublishesStopFollowupAndPreservesStreamingRecompositionGranularity() {
         val prompt = promptEvent(1, "Stream an answer")
         val service =
@@ -673,5 +636,44 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             threadId: String,
             userEventId: String,
         ): ConversationFollowup? = suggestedFollowup
+    }
+}
+
+internal class ConversationSelectionQuoteTest {
+    @Test
+    fun selectionQuoteNormalizationPairsUniqueRangeAndOmitsAmbiguousRange() {
+        val unique =
+            normalizeConversationSelectionQuote(
+                selectedTexts = listOf(AnnotatedString("\u00A0Alpha\u2060 beta ")),
+                selectableTexts = listOf(AnnotatedString("Intro Alpha beta outro")),
+                eventId = CHAT_EVENT,
+            )
+        assertEquals(
+            ConversationSelectionQuote(
+                quote = "Alpha beta",
+                eventId = CHAT_EVENT,
+                range = ConversationSelectionRange(6, 16),
+            ),
+            unique,
+        )
+
+        val ambiguous =
+            normalizeConversationSelectionQuote(
+                selectedTexts = listOf(AnnotatedString("repeat")),
+                selectableTexts = listOf(AnnotatedString("repeat and repeat")),
+                eventId = CHAT_EVENT,
+            )
+        assertEquals(
+            ConversationSelectionQuote(quote = "repeat", eventId = null, range = null),
+            ambiguous,
+        )
+
+        assertNull(
+            normalizeConversationSelectionQuote(
+                selectedTexts = listOf(AnnotatedString(" \u00A0\u2060 ")),
+                selectableTexts = listOf(AnnotatedString("Some text")),
+                eventId = CHAT_EVENT,
+            ),
+        )
     }
 }

@@ -8,6 +8,7 @@ import {
   type IllustrationTemplateItem,
 } from "./illustration-template-items";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "./presentation-template-items";
+import { presentationTemplateSupportedFormats } from "./resource-registry";
 import { WEBSITE_TEMPLATE_ITEMS } from "./website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "./workflow-template-items";
 
@@ -30,6 +31,9 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
         cardPreviewImagesByTheme: { ...item.cardPreviewImagesByTheme },
         colorSystemId: item.colorSystemId,
         templateId: item.templateId,
+        supportedFormats: [
+          ...presentationTemplateSupportedFormats(item.templateId),
+        ],
       };
     }),
     documents: DOCUMENT_TEMPLATE_ITEMS.map((item) => {

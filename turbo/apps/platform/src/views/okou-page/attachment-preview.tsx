@@ -613,7 +613,7 @@ function VideoThumbnailPreview({
 }: {
   contentType?: string;
   filename: string;
-  preview: AttachmentPreviewSignals;
+  preview: ArtifactSignals;
   threadId: string;
   url: string;
 }) {
@@ -621,6 +621,7 @@ function VideoThumbnailPreview({
   const openVideoLightbox = useOpenAttachmentPreview();
   const lightboxOpen = useGet(lightboxUrl$) !== null;
   const videoUrl = useLastResolved(preview.resourceUrl$);
+  const poster = useLastLoadable(preview.previewImageUrl$);
 
   return (
     <button
@@ -656,7 +657,13 @@ function VideoThumbnailPreview({
         </div>
         <video
           src={videoUrl}
-          preload="metadata"
+          poster={poster.state === "hasData" ? poster.data : undefined}
+          preload={
+            poster.state === "loading" ||
+            (poster.state === "hasData" && poster.data)
+              ? "none"
+              : "metadata"
+          }
           muted
           playsInline
           aria-hidden="true"

@@ -15,6 +15,7 @@ import {
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { publishVideoUpload } from "../external/video-poster";
 import { generatePresignedPutUrl, s3ObjectHead } from "../external/s3";
 import {
   artifactEditorAccess,
@@ -498,6 +499,7 @@ export const commitArtifactContentEdit$ = command(
       .where(and(editKey, exists(db.select().from(completed))));
     signal.throwIfAborted();
     if (saved.rowCount) {
+      publishVideoUpload(staged.id, staged.contentType, edit.sizeBytes);
       return success;
     }
     const [receipt] = await db

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.39.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.0...runner-supervisor-v0.39.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **runner:** preserve home handoffs and distinguish session backup failures ([#60486](https://github.com/okou-ai/okou/issues/60486)) ([0be1d78](https://github.com/okou-ai/okou/commit/0be1d7871fed80b2acc6614ad6fb8f8c8acb45f9))
+
+## [0.39.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.38.4...runner-supervisor-v0.39.0) (2026-12-28)
+
+
+### Features
+
+* **runner:** accept batched run control requests over http ([#60513](https://github.com/okou-ai/okou/issues/60513)) ([a5aff6e](https://github.com/okou-ai/okou/commit/a5aff6e21ebb277e29b2c11a9d67e3df3620db20))
+
 ## [0.38.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.38.3...runner-supervisor-v0.38.4) (2026-12-28)
 
 ## [0.38.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.38.2...runner-supervisor-v0.38.3) (2026-12-28)

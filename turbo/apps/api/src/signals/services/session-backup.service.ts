@@ -1,7 +1,6 @@
 import type { SessionBackupRequest } from "@okouai/api-contracts/contracts/runner-session-backups";
 import { command } from "ccstate";
 import { env } from "../../lib/env";
-import { notFound } from "../../lib/error";
 import {
   generatePresignedPutUrl,
   s3MetadataHeaders,
@@ -10,12 +9,12 @@ import {
 } from "../external/s3";
 import {
   resolveSessionBackupTarget$,
+  unavailableSessionBackup,
   type SessionBackupTarget,
 } from "./session-backup-access.service";
 
 const GRANT_SECONDS = 60;
 const CONTENT_TYPE = "application/zstd";
-const unavailable = notFound("Session backup unavailable");
 const exists = { status: 200, body: { action: "exists" } } as const;
 
 // DB cascade revokes new grants on Thread deletion; R2 lifecycle expires
@@ -27,8 +26,8 @@ function sessionBackupKey(target: SessionBackupTarget) {
 export const accessSessionBackup$ = command(
   async ({ get, set }, input: SessionBackupRequest, signal: AbortSignal) => {
     const target = await set(resolveSessionBackupTarget$, input, signal);
-    if (!target) {
-      return unavailable;
+    if ("status" in target) {
+      return target;
     }
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = sessionBackupKey(target);
@@ -39,7 +38,7 @@ export const accessSessionBackup$ = command(
       const expectedEtag =
         head.kind === "missing" ? null : head.etag || undefined;
       if (expectedEtag === undefined) {
-        return unavailable;
+        return unavailableSessionBackup;
       }
       if (head.kind === "found") {
         if (head.metadata["source-run-id"] === target.sourceRunId) {
@@ -47,8 +46,9 @@ export const accessSessionBackup$ = command(
         }
         // A successor may have published while HEAD was in flight. Recheck
         // the producer before granting permission to replace that ETag.
-        if (!(await set(resolveSessionBackupTarget$, input, signal))) {
-          return unavailable;
+        const current = await set(resolveSessionBackupTarget$, input, signal);
+        if ("status" in current) {
+          return current;
         }
       }
       const checksumSha256 = Buffer.from(input.sha256, "hex").toString(
@@ -96,7 +96,7 @@ export const accessSessionBackup$ = command(
       !head.etag ||
       head.metadata["source-run-id"] !== target.sourceRunId
     ) {
-      return unavailable;
+      return unavailableSessionBackup;
     }
     const etag = head.etag;
     // Bind If-Match into the signature. A grant cannot follow the fixed

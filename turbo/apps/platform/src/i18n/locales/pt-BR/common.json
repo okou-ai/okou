@@ -43,6 +43,7 @@
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
     "liveStatsUnavailable": "As estatísticas em tempo real estão indisponíveis.",
+    "liveUpdatesPaused": "Atualizações em tempo real pausadas",
     "now": "Agora",
     "peak": "Pico {{rate}}",
     "plan": {
@@ -141,6 +142,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Já tem acesso?",
       "backToBrand": "Voltar para {{brandName}}",
       "continue": "Continuar",
       "description": "Ele pode ser privado ou não estar mais disponível.",
@@ -150,10 +152,15 @@
       "signedInAs": "Conectado como {{email}}",
       "signedInDescription": "Ele pode não existir ou ter sido compartilhado com outra conta ou organização.",
       "signIn": "Entrar",
+      "signInAnotherAccount": "Entrar com outra conta",
       "signInFailed": "Não foi possível abrir o login.",
       "switchAccount": "Trocar de conta",
-      "switchAccountFailed": "Não foi possível abrir o seletor de contas.",
+      "switchAccountFailed": "Não foi possível trocar de conta. Tente novamente.",
+      "switchAction": "Trocar",
+      "switchingAccount": "Trocando de conta…",
       "title": "Você não pode visualizar este artefato",
+      "tryAnotherAccount": "Tente outra conta",
+      "websiteAccessDenied": "não tem acesso a este site.",
       "websiteAuthenticationDescription": "Entre com uma conta que tenha acesso a este site.",
       "websiteAuthenticationSignedInDescription": "Continue para verificar o acesso com sua conta atual.",
       "websiteAuthenticationTitle": "Verificar acesso a este site",
@@ -1714,6 +1721,7 @@
       "presentationFormat": {
         "html": "Slides web",
         "htmlDescription": "Crie slides com rapidez e flexibilidade.",
+        "htmlOnlyHint": "Este modelo oferece suporte apenas a Slides web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar."
       },
@@ -2979,6 +2987,7 @@
       "categories": {
         "all": "Todos",
         "booking": "Reservas",
+        "holiday": "Festas",
         "product": "Sites de produto",
         "services": "Consultoria",
         "shop": "Compras"
@@ -3700,6 +3709,8 @@
       "common": {
         "backToSettings": "Voltar para as configurações",
         "checkingTitle": "Verificando o status da conta...",
+        "confirmAccount": "Esta é a sua conta?",
+        "confirmPhone": "Este é o seu número de telefone?",
         "connectionFailed": "Falha na conexão",
         "invalidBotConnectLink": "Este link de conexão é inválido ou expirou. Volte ao {{provider}} e envie uma mensagem ao bot para obter um novo link.",
         "invalidLink": "Link inválido",
@@ -4133,6 +4144,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Falha na solicitação"
+    },
+    "sessionChanged": {
+      "description": "Atualize a página para continuar com sua conta atual.",
+      "refresh": "Atualizar",
+      "title": "A sessão mudou"
     }
   },
   "ideation": {

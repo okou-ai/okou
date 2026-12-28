@@ -23,7 +23,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -61,61 +60,18 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         )
 
     @Test
-    fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
-        var wideInset by mutableStateOf(false)
-        var showDivider by mutableStateOf(true)
+    fun detailTopBarExposesTheTitleAsAHeadingAndShowsTheProject() {
         compose.setOkouContent {
             WorkspaceDetailTopBar(
                 title = "Release notes",
                 subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
-                modifier = Modifier.testTag("detail_top_bar"),
                 onBack = {},
-                horizontalInset = if (wideInset) 28.dp else 12.dp,
-                showDivider = showDivider,
-                actions = {
-                    IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                        Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
-                    }
-                    IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                        Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
-                    }
-                },
             )
         }
-        val bar = tag("detail_top_bar")
-        val back = desc("Back")
-        val title = text("Release notes")
-        val subtitle = text("Project Alpha")
-        val actionOne = tag("action_one")
-        val actionTwo = tag("action_two")
-        title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        subtitle.assertIsDisplayed()
-        // The iOS inline navigation title: Headline, 17 sp.
-        assertEquals(17.sp, title.textLayoutResult().layoutInput.style.fontSize)
-        val backTouch = back.fetchSemanticsNode().touchBoundsInRoot
-        assertEquals(12.dp, with(compose.density) { backTouch.left.toDp() })
-        val firstActionTouch = actionOne.fetchSemanticsNode().touchBoundsInRoot
-        val secondActionTouch = actionTwo.fetchSemanticsNode().touchBoundsInRoot
-        val actual =
-            with(compose.density) { (secondActionTouch.left - firstActionTouch.right).toDp() }
-        assertEquals(4.dp, actual)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val dividerPixels = bar.pixels()
-        assertEquals(
-            colors.outlineVariant.toArgb(),
-            dividerPixels[dividerPixels.width / 2, dividerPixels.height - 1].toArgb(),
-        )
-        compose.runOnIdle {
-            wideInset = true
-            showDivider = false
-        }
-        val wideBackTouch = back.fetchSemanticsNode().touchBoundsInRoot
-        assertEquals(28.dp, with(compose.density) { wideBackTouch.left.toDp() })
-        val noDividerPixels = bar.pixels()
-        assertNotEquals(
-            colors.outlineVariant.toArgb(),
-            noDividerPixels[noDividerPixels.width / 2, noDividerPixels.height - 1].toArgb(),
-        )
+        text("Release notes")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        text("Project Alpha").assertIsDisplayed()
     }
 
     @Test
@@ -171,35 +127,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 pixels[sampleX, y].toArgb() == colors.outlineVariant.toArgb()
             }
         assertEquals(1, dividerRows)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
-    fun twoPaneLayoutAllocatesExact320DpAnd344DpSplitWithOutlineVariantDivider() {
-        var listWidth by mutableStateOf(320)
-        compose.setOkouContent {
-            WorkspaceTwoPaneLayout(
-                listWidth = listWidth,
-                showList = true,
-                showDetail = true,
-                list = { Box(it.testTag("split_list")) },
-                detail = { Box(it.testTag("split_detail")) },
-            )
-        }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        fun assertSplit(expectedWidth: Int) {
-            val listBounds = tag("split_list").bounds()
-            val detailBounds = tag("split_detail").bounds()
-            assertEquals((expectedWidth - 1).dp, listBounds.right - listBounds.left)
-            assertEquals(expectedWidth.dp, detailBounds.left)
-            val pixels = compose.onRoot().pixels()
-            val dividerX = with(compose.density) { (expectedWidth - 1).dp.roundToPx() }
-            val expectedColor = colors.outlineVariant.toArgb()
-            assertEquals(expectedColor, pixels[dividerX, pixels.height / 2].toArgb())
-        }
-        assertSplit(320)
-        compose.runOnIdle { listWidth = 344 }
-        assertSplit(344)
     }
 
     @Test

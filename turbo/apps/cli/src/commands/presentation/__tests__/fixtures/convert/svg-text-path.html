@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="UTF-8" />
+  <title>Stroked text on a path</title>
+  <style>
+    body {
+      margin: 0;
+    }
+    .slide {
+      width: 1600px;
+      height: 900px;
+      background: #163e36;
+    }
+    text {
+      font:
+        96px Arial,
+        sans-serif;
+      fill: white;
+    }
+    .outline {
+      stroke: white;
+      stroke-width: 2px;
+      letter-spacing: 3px;
+    }
+    .outline tspan {
+      stroke: gold;
+    }
+    tspan {
+      fill: gold;
+    }
+  </style>
+  <section class="slide">
+    <svg width="1600" height="900" viewBox="0 0 1600 900">
+      <defs>
+        <path id="arc" d="M200 350 Q800 80 1400 350" />
+        <path id="control" d="M200 720 Q800 450 1400 720" />
+      </defs>
+      <text class="outline" dy="-6">
+        <textPath href="#arc" startOffset="12%">
+          Water
+          <tspan>cycle</tspan>
+        </textPath>
+      </text>
+      <text>
+        <textPath href="#control" startOffset="12%">
+          Water
+          <tspan>cycle</tspan>
+        </textPath>
+      </text>
+    </svg>
+  </section>
+</html>

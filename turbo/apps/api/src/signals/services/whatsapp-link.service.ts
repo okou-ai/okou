@@ -9,7 +9,7 @@ import { writeDb$ } from "../external/db";
 import {
   consumeActiveConnectionCodeSql,
   existingPhoneLinkResult,
-  findUniqueActiveConnectionCode$,
+  type ActiveConnectionCode,
 } from "./agentphone-link.service";
 import type { AgentPhoneUserLink } from "./agentphone-shared.service";
 
@@ -54,7 +54,10 @@ const resolveWhatsappLinkConflict$ = command(
 export const linkWhatsappIdentity$ = command(
   async (
     { set },
-    args: { readonly codeHash: string; readonly phoneHandle: string },
+    args: {
+      readonly candidate: ActiveConnectionCode;
+      readonly phoneHandle: string;
+    },
     signal: AbortSignal,
   ): Promise<
     | { readonly kind: "invalid" }
@@ -66,14 +69,7 @@ export const linkWhatsappIdentity$ = command(
   > => {
     const db = set(writeDb$);
     const at = nowDate();
-    const candidate = await set(
-      findUniqueActiveConnectionCode$,
-      { table: whatsappConnectionCodes, codeHash: args.codeHash, at },
-      signal,
-    );
-    if (!candidate) {
-      return { kind: "invalid" };
-    }
+    const { candidate } = args;
 
     const consumed = db
       .$with("consumed_whatsapp_code", {
@@ -84,7 +80,6 @@ export const linkWhatsappIdentity$ = command(
         consumeActiveConnectionCodeSql({
           table: whatsappConnectionCodes,
           candidate,
-          codeHash: args.codeHash,
           phoneHandle: args.phoneHandle,
           at,
         }),
@@ -121,7 +116,11 @@ export const linkWhatsappIdentity$ = command(
     }
     return await set(
       resolveWhatsappLinkConflict$,
-      { ...candidate, phoneHandle: args.phoneHandle },
+      {
+        orgId: candidate.orgId,
+        userId: candidate.userId,
+        phoneHandle: args.phoneHandle,
+      },
       signal,
     );
   },

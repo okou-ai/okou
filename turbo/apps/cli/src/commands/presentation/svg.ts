@@ -226,6 +226,44 @@ export const SVG_PICTURE = String.raw`
     'text-decoration','text-transform','white-space','writing-mode','direction','unicode-bidi',
     'transform','transform-origin','transform-box','x','y','cx','cy','r','rx','ry','width','height','d',
   ];
+  // LibreOffice drops a stroked tspan on a textPath. Give the suffix its
+  // own text element so it keeps the same curve, baseline and paint.
+  const splitStrokedSuffix=(span,target)=>{
+    if(!span.matches('text > textPath:only-child > tspan:only-child')||span.childElementCount||span.id)return;
+    const path=span.parentElement, text=path.parentElement, prefix=path.firstChild;
+    if(prefix.nodeType!==Node.TEXT_NODE||text.textContent.trim()!==(prefix.data+span.textContent).trim())return;
+
+    // Only split a color change. Leave positioned or independently styled runs intact.
+    const first=target.parentElement, label=first.parentElement;
+    if(properties.some(name=>!['fill','stroke','color'].includes(name)&&
+      first.style.getPropertyValue(name)!==target.style.getPropertyValue(name)))return;
+    if([text,path,span].some(n=>n.matches('[x],[y],[dx],[rotate],[textLength]'))||
+      text.dy.baseVal.numberOfItems>1||span.hasAttribute('dy')||path.matches('[side],[method],[spacing]'))return;
+    if(first.style.textAnchor!=='start'||first.style.direction!=='ltr'||first.style.writingMode!=='horizontal-tb')return;
+
+    const href=path.href.baseVal;
+    if(!href.startsWith('#'))return;
+    const arc=document.getElementById(href.slice(1));
+    if(!(arc instanceof SVGPathElement)||!root.contains(arc)||arc.hasAttribute('pathLength')||getComputedStyle(arc).transform!=='none')return;
+    // SVG character counts reflect whitespace collapsing. Measure on the live
+    // path, then change only the serialized copy.
+    const suffix=span.getNumberOfChars(), count=path.getNumberOfChars()-suffix;
+    if(!suffix||count<=0)return;
+    const length=arc.getTotalLength(), offset=path.startOffset.baseVal;
+    const start=offset.unitType===SVGLength.SVG_LENGTHTYPE_PERCENTAGE?length*offset.valueInSpecifiedUnits/100:offset.value;
+    const next=start+path.getSubStringLength(0,count);
+    if(!(next>0&&next<length))return;
+
+    const second=first.cloneNode(false), copy=label.cloneNode(false);
+    copy.removeAttribute('id');
+    second.removeAttribute('id');
+    second.setAttribute('startOffset',String(next/length*100)+'%');
+    second.style.cssText=target.style.cssText;
+    second.textContent=target.textContent;
+    copy.append(second);
+    label.after(copy);
+    target.remove();
+  };
   sources.forEach((source,index)=>{
     const target=targets[index], style=getComputedStyle(source);
     if(!target.style)return;
@@ -235,6 +273,7 @@ export const SVG_PICTURE = String.raw`
     for(const property of names){const value=style.getPropertyValue(property);if(value)target.style.setProperty(property,localUrls(value));}
     for(const attribute of Array.from(source.attributes))if(attribute.localName==='href'&&!attribute.value.startsWith('#'))
       target.setAttributeNS(attribute.namespaceURI,attribute.name,new URL(attribute.value,source.baseURI).href);
+    if(source instanceof SVGTSpanElement&&style.stroke!=='none')splitStrokedSuffix(source,target);
   });
   // The native picture frame owns the outer CSS transform, box paint and opacity.
   clone.removeAttribute('transform');

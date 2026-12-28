@@ -5,6 +5,7 @@ import ai.okou.android.ChatReplayFixture.chatRow
 import ai.okou.android.ChatReplayFixture.decodeEvents
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.auth.prepareStartupChatList
 import ai.okou.android.auth.workspaceStorageKey
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -129,7 +130,8 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
         assertNotEquals(rowsA.map { it.id }.sorted(), rowsA.map { it.id })
         val cursorA = ChatCursor(CHAT_EVENT, 17)
         val cursorB = ChatCursor(SNAPSHOT_SECOND_EVENT, 23)
-        val checkpointA = ChatCheckpoint(ChatArchive(rowsA), cursorA, emptyList(), cursorA)
+        val tail = decodeEvents(renamedChatWire(uuid(901), 18, "Renamed", rowsA.first().id))
+        val checkpointA = ChatCheckpoint(ChatArchive(rowsA), cursorA, tail, tail.last().cursor())
         val checkpointB = ChatCheckpoint(ChatArchive(rowsB), cursorB, emptyList(), cursorB)
 
         cache(root).withLeaseAndCloseStore { storeLease ->
@@ -144,11 +146,13 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
 
         val reopened = cache(root)
         reopened.withLease { lease ->
-            val restored = checkNotNull(lease.load()).checkpoint
-            assertEquals(checkpointA, restored)
-            assertEquals(rowsA.map { it.id }, restored.archive.chatThreads.map { it.id })
-            val prepared = checkNotNull(reopened.prepareChatList(identity, Dispatchers.Default))
-            assertEquals(checkpointA, prepared.saved.checkpoint)
+            val restored = checkNotNull(lease.load())
+            assertEquals(checkpointA, restored.checkpoint)
+            assertEquals(rowsA.map { it.id }, restored.checkpoint.archive.chatThreads.map { it.id })
+            val prepared =
+                checkNotNull(prepareStartupChatList(reopened, identity, Dispatchers.Default))
+            assertEquals(identity, prepared.identity)
+            assertEquals(restored, prepared.saved)
             assertEquals(replayChatList(checkpointA), prepared.rows)
         }
         reopened.withLease(otherWorkspace) { lease ->

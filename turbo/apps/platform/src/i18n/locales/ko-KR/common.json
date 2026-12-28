@@ -42,6 +42,7 @@
     "averageTtft": "평균 TTFT",
     "calls": "도구 호출",
     "liveStatsUnavailable": "실시간 통계를 사용할 수 없습니다.",
+    "liveUpdatesPaused": "실시간 업데이트 일시 중지됨",
     "now": "현재",
     "peak": "최고 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "이미 액세스 권한을 받으셨나요?",
       "backToBrand": "{{brandName}}(으)로 돌아가기",
       "continue": "계속",
       "description": "비공개이거나 더 이상 사용할 수 없을 수 있습니다.",
@@ -149,10 +151,15 @@
       "signedInAs": "{{email}} 계정으로 로그인됨",
       "signedInDescription": "존재하지 않거나 다른 계정 또는 조직에 공유되었을 수 있습니다.",
       "signIn": "로그인",
+      "signInAnotherAccount": "다른 계정으로 로그인",
       "signInFailed": "로그인 화면을 열 수 없습니다.",
       "switchAccount": "계정 전환",
-      "switchAccountFailed": "계정 전환 화면을 열 수 없습니다.",
+      "switchAccountFailed": "계정을 전환할 수 없습니다. 다시 시도해 주세요.",
+      "switchAction": "전환",
+      "switchingAccount": "계정 전환 중…",
       "title": "이 아티팩트를 볼 수 없습니다",
+      "tryAnotherAccount": "다른 계정으로 시도해 보세요",
+      "websiteAccessDenied": "계정으로는 이 사이트에 액세스할 수 없습니다.",
       "websiteAuthenticationDescription": "이 웹사이트에 접근할 수 있는 계정으로 로그인하세요.",
       "websiteAuthenticationSignedInDescription": "계속하여 현재 계정의 접근 권한을 확인하세요.",
       "websiteAuthenticationTitle": "이 웹사이트 접근 권한 확인",
@@ -1695,6 +1702,7 @@
       "presentationFormat": {
         "html": "웹 슬라이드",
         "htmlDescription": "빠르고 유연한 웹 슬라이드 제작.",
+        "htmlOnlyHint": "이 템플릿은 웹 슬라이드만 지원합니다.",
         "pptx": "PowerPoint",
         "pptxDescription": "팀에서 편집하고 재사용하기 쉬운 PowerPoint 슬라이드입니다."
       },
@@ -2919,6 +2927,7 @@
       "categories": {
         "all": "전체",
         "booking": "예약",
+        "holiday": "홀리데이",
         "product": "제품 사이트",
         "services": "상담",
         "shop": "쇼핑"
@@ -3632,6 +3641,8 @@
       "common": {
         "backToSettings": "설정으로 돌아가기",
         "checkingTitle": "계정 상태 확인 중...",
+        "confirmAccount": "본인 계정인가요?",
+        "confirmPhone": "본인 전화번호인가요?",
         "connectionFailed": "연결 실패",
         "invalidBotConnectLink": "이 연결 링크는 유효하지 않거나 만료되었습니다. {{provider}}로 돌아가 봇에게 메시지를 보내 새 링크를 받으세요.",
         "invalidLink": "유효하지 않은 링크",
@@ -4064,6 +4075,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "요청 실패"
+    },
+    "sessionChanged": {
+      "description": "현재 계정으로 계속하려면 이 페이지를 새로고침하세요.",
+      "refresh": "새로고침",
+      "title": "로그인 상태가 변경되었습니다"
     }
   },
   "ideation": {

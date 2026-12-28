@@ -225,7 +225,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         assertNull(cache.get(base.copy(earlier = listOf(testReply("Work", id = "w1")))))
         assertNull(
             cache.get(
-                base.copy(actionContext = ActionContext(CHAT_PERSONAL, htmlPreviewEnabled = true)),
+                base.copy(actionContext = ActionContext(CHAT_PERSONAL, chatFormsEnabled = true)),
             ),
         )
         assertNull(cache.get(base.copy(readOnlyImageLabel = "Image")))

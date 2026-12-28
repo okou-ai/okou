@@ -72,9 +72,10 @@ export function arrangeNativePage(
   return {
     cdp,
     viewer,
-    async openPage(pageContext = context) {
+    async openPage(pageContext = context, env: Record<string, string> = {}) {
       await setupPage({
         context: pageContext,
+        env,
         path,
         host: "app.okou.ai",
         featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },

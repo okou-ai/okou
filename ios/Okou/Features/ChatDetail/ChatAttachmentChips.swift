@@ -92,9 +92,9 @@ struct ChatAttachmentChips: View {
         .disabled(isDisabled)
         .accessibilityLabel("Remove \(item.file.filename)")
       }
-      if case .failed(let message) = item.state {
+      if case .failed(let message, let recovery) = item.state {
         Text(message).foregroundStyle(OkouColor.destructive).lineLimit(2)
-        if let retry {
+        if let retry, recovery != .chooseAgain {
           Button {
             retry(item.id)
           } label: {

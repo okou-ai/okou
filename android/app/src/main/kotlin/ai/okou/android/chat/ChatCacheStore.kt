@@ -238,17 +238,11 @@ internal constructor(
             CachedChats(checkpoint, scope.confirmedAt, databaseEpoch)
         }
 
-    internal suspend fun prepareChatList(
-        identity: WorkspaceIdentity,
-        projectionDispatcher: CoroutineDispatcher,
-    ): PreparedChatList? {
-        val saved =
-            withContext(dispatcher) {
-                readChats(identity.workspaceStorageKey(), identity.authorizationScope)
-            } ?: return null
-        val rows = withContext(projectionDispatcher) { replayChatList(saved.checkpoint) }
-        return PreparedChatList(identity, saved, rows)
-    }
+    /** Read the scoped checkpoint without opening or replacing a workspace lease. */
+    internal suspend fun readStartupChats(identity: WorkspaceIdentity): CachedChats? =
+        withContext(dispatcher) {
+            readChats(identity.workspaceStorageKey(), identity.authorizationScope)
+        }
 
     /** Close the application resource after its consumers stop (also used by test teardown). */
     suspend fun close(): Unit =

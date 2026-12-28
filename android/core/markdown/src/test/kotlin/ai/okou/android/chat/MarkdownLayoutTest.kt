@@ -23,15 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w800dp-h1000dp")
-class MarkdownLayoutTest {
-    @get:Rule val compose = createComposeRule()
-
-    private fun tagBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-
-    private fun textBounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
-
+class MarkdownTableMeasurementTest {
     @Test
     fun tableColumnsKeepTheirNaturalWidthUntilThePageIsTooNarrow() {
         val natural = listOf(80.dp, 120.dp)
@@ -83,6 +75,46 @@ class MarkdownLayoutTest {
         val emojiRange = checkNotNull(longestUnbreakableToken(emoji))
         assertEquals("😀", emoji.substring(emojiRange.start, emojiRange.end))
     }
+
+    @Test
+    fun shortCircuitsSkipAtCapWithoutClampingMultilineOrNarrowText() {
+        val density1x = Density(density = 2f, fontScale = 1f)
+        val density2x = Density(density = 2f, fontScale = 2f)
+        val style = TextStyle(fontSize = 17.sp)
+        val wordMaxPx = with(density1x) { 160.dp.roundToPx() }
+        val pageMaxPx = with(density1x) { 360.dp.roundToPx() }
+
+        fun Density.exceeds(text: String, limit: Int, font: TextStyle = style) =
+            exceedsWidthLowerBound(AnnotatedString(text), font, limit)
+
+        with(density1x) {
+            assertTrue(exceeds("https://example.com/" + "a".repeat(60), wordMaxPx))
+            assertFalse(exceeds("a".repeat(30), wordMaxPx))
+            assertFalse(exceeds("i".repeat(20), wordMaxPx))
+            assertTrue(exceeds("中".repeat(30), pageMaxPx))
+            assertFalse(exceeds("短句\n".repeat(30), pageMaxPx))
+            assertFalse(exceeds("a".repeat(80), wordMaxPx, style.copy(letterSpacing = (-1).sp)))
+            val subscript = buildAnnotatedString {
+                pushStyle(SpanStyle(fontSize = 0.75.em))
+                append("a".repeat(50))
+                pop()
+            }
+            assertTrue(exceeds("a".repeat(50), wordMaxPx))
+            assertFalse(exceedsWidthLowerBound(subscript, style, wordMaxPx))
+        }
+
+        with(density2x) { assertTrue(exceeds("a".repeat(30), wordMaxPx)) }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w800dp-h1000dp")
+class MarkdownLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun tagBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    private fun textBounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -238,36 +270,6 @@ class MarkdownLayoutTest {
         val compact2x = metrics.widths(compactRows, 400.dp, largeDensity)
         val message = "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)"
         assertTrue(message, compact2x.totalDp() > compact1x.totalDp())
-    }
-
-    @Test
-    fun shortCircuitsSkipAtCapWithoutClampingMultilineOrNarrowText() {
-        val density1x = Density(density = 2f, fontScale = 1f)
-        val density2x = Density(density = 2f, fontScale = 2f)
-        val style = TextStyle(fontSize = 17.sp)
-        val wordMaxPx = with(density1x) { 160.dp.roundToPx() }
-        val pageMaxPx = with(density1x) { 360.dp.roundToPx() }
-
-        fun Density.exceeds(text: String, limit: Int, font: TextStyle = style) =
-            exceedsWidthLowerBound(AnnotatedString(text), font, limit)
-
-        with(density1x) {
-            assertTrue(exceeds("https://example.com/" + "a".repeat(60), wordMaxPx))
-            assertFalse(exceeds("a".repeat(30), wordMaxPx))
-            assertFalse(exceeds("i".repeat(20), wordMaxPx))
-            assertTrue(exceeds("中".repeat(30), pageMaxPx))
-            assertFalse(exceeds("短句\n".repeat(30), pageMaxPx))
-            assertFalse(exceeds("a".repeat(80), wordMaxPx, style.copy(letterSpacing = (-1).sp)))
-            val subscript = buildAnnotatedString {
-                pushStyle(SpanStyle(fontSize = 0.75.em))
-                append("a".repeat(50))
-                pop()
-            }
-            assertTrue(exceeds("a".repeat(50), wordMaxPx))
-            assertFalse(exceedsWidthLowerBound(subscript, style, wordMaxPx))
-        }
-
-        with(density2x) { assertTrue(exceeds("a".repeat(30), wordMaxPx)) }
     }
 
     @Test

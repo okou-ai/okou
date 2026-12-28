@@ -439,10 +439,7 @@ private constructor(
         )
     }
 
-    override suspend fun searchMessages(
-        keyword: String,
-        htmlPreviewEnabled: Boolean,
-    ): List<SearchMessageHit> {
+    override suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
         val results = api.searchChatMessages(keyword).results
         if (results.isEmpty()) return emptyList()
         return withContext(Dispatchers.Default) {
@@ -465,7 +462,7 @@ private constructor(
                         match.role ==
                             ChatMessageSearchResponseResultsItemMatchedMessageRole.ASSISTANT
                     )
-                        workspaceSearchMessageExcerpt(match.content, ranges, htmlPreviewEnabled)
+                        workspaceSearchMessageExcerpt(match.content, ranges)
                     else null
                 SearchMessageHit(
                     match.chatThreadId,

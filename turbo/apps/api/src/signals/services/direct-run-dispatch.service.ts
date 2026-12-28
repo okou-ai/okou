@@ -250,6 +250,7 @@ function startPreCommitOffer(
         heartbeatGeneration: target.heartbeatGeneration,
         profile: args.input.profile,
         notAfter: window.notAfter,
+        completedPredecessorRunId: first.completedPredecessorRunId,
         executionContext: completion.executionContext,
       });
       if (
@@ -512,7 +513,10 @@ function remainingDelivery(window: DeliveryWindow): number {
   );
 }
 
-function serializeDispatch(envelope: DispatchEnvelope): SerializedDispatch {
+function serializeDispatch({
+  completedPredecessorRunId,
+  ...envelope
+}: DispatchEnvelope): SerializedDispatch {
   const { executionContext } = envelope;
   const { platformEnvironment } = executionContext;
   const token = platformEnvironment.OKOU_TOKEN;
@@ -534,7 +538,25 @@ function serializeDispatch(envelope: DispatchEnvelope): SerializedDispatch {
         }
       : envelope,
   );
-  return { body, bodyBytes: Buffer.byteLength(body, "utf8") };
+  const ordinary = { body, bodyBytes: Buffer.byteLength(body, "utf8") };
+  return completedPredecessorRunId
+    ? (appendDispatchHint(ordinary, { completedPredecessorRunId }) ?? ordinary)
+    : ordinary;
+}
+
+// Optional scheduling hints must never push a valid dispatch over the wire limit.
+function appendDispatchHint(
+  dispatch: SerializedDispatch,
+  hint: Pick<
+    DispatchEnvelope,
+    "completedPredecessorRunId" | "preferredHomeCheckout"
+  >,
+): SerializedDispatch | undefined {
+  const suffix = "," + JSON.stringify(hint).slice(1);
+  const bodyBytes = dispatch.bodyBytes - 1 + Buffer.byteLength(suffix, "utf8");
+  return bodyBytes <= RUNNER_DISPATCH_MAX_BODY_BYTES
+    ? { body: dispatch.body.slice(0, -1) + suffix, bodyBytes }
+    : undefined;
 }
 
 function hasPreferredHomeWait(
@@ -577,22 +599,17 @@ function createDispatchOffer(
   if (retryDeadline <= sentAt) {
     return ordinaryOffer;
   }
-  const hint = JSON.stringify({
+  const hinted = appendDispatchHint(ordinaryBody, {
     preferredHomeCheckout: {
       predecessorRunId: preference.predecessorRunId,
       waitUntil: retryDeadline,
     },
-  } satisfies Pick<DispatchEnvelope, "preferredHomeCheckout">);
-  // Replace the ordinary JSON object's closing brace with the hint field.
-  const suffix = "," + hint.slice(1);
-  const bodyBytes =
-    ordinaryBody.bodyBytes - 1 + Buffer.byteLength(suffix, "utf8");
-  if (bodyBytes > RUNNER_DISPATCH_MAX_BODY_BYTES) {
+  });
+  if (!hinted) {
     return ordinaryOffer;
   }
   return {
-    body: ordinaryBody.body.slice(0, -1) + suffix,
-    bodyBytes,
+    ...hinted,
     busyRetry: { until: retryDeadline, retryAtExpiry: true },
   };
 }
@@ -1066,6 +1083,7 @@ function resolveTargetDispatchBody(args: {
         heartbeatGeneration: target.heartbeatGeneration,
         profile: delivery.input.profile,
         notAfter: window.notAfter,
+        completedPredecessorRunId: target.completedPredecessorRunId,
         executionContext: delivery.executionContext,
       });
   const offerEncodeSource = usePreEncoded

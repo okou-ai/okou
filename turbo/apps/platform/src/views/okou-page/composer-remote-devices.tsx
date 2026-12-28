@@ -1,27 +1,22 @@
 import { NodeActions } from "./remote-node-actions.tsx";
-import {
-  ServicePermissionButton,
-  serviceSummary,
-} from "./remote-service-permissions.tsx";
+import { ServicePermissionButton } from "./remote-service-permissions.tsx";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { Button } from "@okouai/ui";
-
 import { useLastResolved, useLoadable, useSet } from "ccstate-react";
-
+import type { ReactNode } from "react";
 import { now } from "../../lib/time.ts";
 
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import {
   canOpenBrowserPanel,
   computerCatalog$,
 } from "../../signals/remote-device-directory.ts";
 
-import { ComputerIdentity } from "./computer-identity.tsx";
-import { computers$ } from "../../signals/computer-signals.ts";
 import {
+  DeviceListIdentity,
   OfflineNode,
+  useDeviceRow,
   useDeviceHost,
   RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
@@ -38,53 +33,62 @@ export function NodeShortcut({
   const open = useSet(openThreadRemote$);
   const paired = device.connections[0];
   const host = useDeviceHost(paired);
-  const computers = useLastResolved(computers$);
-  const computer = paired && computers?.get(paired.id);
-  if (!paired || !computer) {
-    return null;
-  }
-  const identity = (
-    <ComputerIdentity computer={computer} className="min-w-0 flex-1 py-2" />
-  );
+  const row = useDeviceRow(device, time);
   const offline = host?.status === "offline";
-  const header = canOpenBrowserPanel(device, paired) ? (
-    <button
-      type="button"
-      className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
-      onClick={() => {
-        open(threadId, {
-          connectionId: paired.id,
-
-          type: "dashboard",
-        });
-      }}
-    >
-      {identity}
-    </button>
-  ) : (
-    identity
-  );
-  return (
-    <div className="flex min-w-0 items-center gap-1 px-2">
-      {offline ? (
-        <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
-          {identity}
+  function renderName(name: ReactNode, title: string) {
+    if (offline) {
+      return (
+        <OfflineNode
+          name={device.displayName}
+          title={title}
+          lastSeen={host.lastSeenAt}
+        >
+          {name}
         </OfflineNode>
-      ) : (
-        <>
-          {header}
+      );
+    }
+    return (
+      <button
+        type="button"
+        aria-label={title}
+        className="flex min-w-0 items-center rounded-md text-left"
+        onClick={() => {
+          open(threadId, { connectionId: paired.id, type: "dashboard" });
+        }}
+      >
+        {name}
+      </button>
+    );
+  }
+  return (
+    <div className="-mx-2 flex min-w-0 items-center gap-1 rounded-lg px-2 hover:bg-state-hover">
+      <DeviceListIdentity
+        device={device}
+        row={row}
+        host={host}
+        renderName={
+          offline || canOpenBrowserPanel(device, paired)
+            ? renderName
+            : undefined
+        }
+      />
+      <div className="flex gap-1 empty:hidden @lg:grid @lg:w-15 @lg:shrink-0 @lg:grid-cols-2 @lg:empty:grid">
+        {!offline && (
           <NodeActions device={device} connection={paired} time={time}>
             {(tab, Icon, label) => {
               return (
                 <Button
+                  key={tab}
                   variant="quiet"
                   size="icon-xs"
+                  className={
+                    tab === "desktop" ? "@lg:col-start-2" : "@lg:col-start-1"
+                  }
                   aria-label={label}
                   showTooltip
                   onClick={() => {
                     open(threadId, {
                       connectionId: paired.id,
-
                       type: tab,
                     });
                   }}
@@ -94,22 +98,17 @@ export function NodeShortcut({
               );
             }}
           </NodeActions>
-        </>
-      )}
+        )}
+      </div>
       {device.services ? (
-        <ServicePermissionButton
-          device={device}
-          summary={serviceSummary(device.services, time)}
-        />
+        <ServicePermissionButton device={device} summary={row.summary} />
       ) : (
-        <RemoteDevicePolicyControl
-          device={device}
-          enabled={deviceAccessAllowed(device, time)}
-        />
+        <RemoteDevicePolicyControl device={device} enabled={row.allowed} />
       )}
     </div>
   );
 }
+
 export function useComposerDevices() {
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);

@@ -1,3 +1,4 @@
+import { validatePhoneMembership$ } from "./agentphone-membership.service";
 import { db$ } from "../external/db";
 import { formatIntegrationChatMessage$ } from "./integration-run-errors.service";
 import { sendPendingAgentPhoneContactCard$ } from "./agentphone-contact-card.service";
@@ -94,7 +95,7 @@ const formatAgentPhoneMessageContent$ = command(
 
 const loadAgentPhoneRouteBinding$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly target: AgentPhoneDeliveryTarget;
       readonly userId: string;
@@ -105,7 +106,12 @@ const loadAgentPhoneRouteBinding$ = command(
   ): Promise<{ readonly userLinkId: string } | undefined> => {
     const links = agentPhoneUserLinksForChannel(args.target.channel);
     const [route] = await get(db$)
-      .select({ userLinkId: links.id })
+      .select({
+        userLinkId: links.id,
+        orgId: links.orgId,
+        userId: links.userId,
+        createdAt: links.createdAt,
+      })
       .from(agentphoneChatThreadRoutes)
       .innerJoin(
         links,
@@ -128,7 +134,9 @@ const loadAgentPhoneRouteBinding$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    return route;
+    return route && (await set(validatePhoneMembership$, route, signal))
+      ? route
+      : undefined;
   },
 );
 

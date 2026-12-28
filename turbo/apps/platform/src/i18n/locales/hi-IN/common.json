@@ -42,6 +42,7 @@
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
     "liveStatsUnavailable": "लाइव आँकड़े उपलब्ध नहीं हैं।",
+    "liveUpdatesPaused": "लाइव अपडेट रुके हुए हैं",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "ऐक्सेस मिल गया?",
       "backToBrand": "{{brandName}} पर वापस जाएँ",
       "continue": "जारी रखें",
       "description": "यह निजी हो सकता है या अब उपलब्ध नहीं है।",
@@ -149,10 +151,15 @@
       "signedInAs": "{{email}} के रूप में साइन इन हैं",
       "signedInDescription": "हो सकता है यह मौजूद न हो, या इसे किसी दूसरे खाते या संगठन के साथ शेयर किया गया हो।",
       "signIn": "साइन इन करें",
+      "signInAnotherAccount": "दूसरे खाते से साइन इन करें",
       "signInFailed": "साइन इन नहीं खुल सका।",
       "switchAccount": "खाता बदलें",
-      "switchAccountFailed": "खाता बदलने की विंडो नहीं खुल सकी।",
+      "switchAccountFailed": "खाता नहीं बदला जा सका। फिर से कोशिश करें।",
+      "switchAction": "बदलें",
+      "switchingAccount": "खाता बदला जा रहा है…",
       "title": "आप यह आर्टिफ़ैक्ट नहीं देख सकते",
+      "tryAnotherAccount": "दूसरा खाता आज़माएँ",
+      "websiteAccessDenied": "को इस वेबसाइट का ऐक्सेस नहीं है।",
       "websiteAuthenticationDescription": "ऐसे खाते से साइन इन करें जिसे इस वेबसाइट का ऐक्सेस है।",
       "websiteAuthenticationSignedInDescription": "अपने मौजूदा खाते से ऐक्सेस की पुष्टि करने के लिए जारी रखें।",
       "websiteAuthenticationTitle": "इस वेबसाइट के ऐक्सेस की पुष्टि करें",
@@ -1700,6 +1707,7 @@
       "presentationFormat": {
         "html": "वेब स्लाइड्स",
         "htmlDescription": "वेब स्लाइड तेज़ी और लचीलेपन से बनाएँ।",
+        "htmlOnlyHint": "यह टेम्प्लेट केवल वेब स्लाइड्स का समर्थन करता है।",
         "pptx": "PowerPoint",
         "pptxDescription": "मूल स्लाइड जिन्हें आपकी टीम संपादित कर सकती है और फिर से इस्तेमाल कर सकती है।"
       },
@@ -2939,6 +2947,7 @@
       "categories": {
         "all": "सभी",
         "booking": "बुकिंग",
+        "holiday": "त्योहार",
         "product": "उत्पाद वेबसाइटें",
         "services": "परामर्श",
         "shop": "खरीदारी"
@@ -3654,6 +3663,8 @@
       "common": {
         "backToSettings": "सेटिंग्स पर वापस जाएँ",
         "checkingTitle": "खाते की स्थिति जाँची जा रही है...",
+        "confirmAccount": "क्या यह आपका खाता है?",
+        "confirmPhone": "क्या यह आपका फ़ोन नंबर है?",
         "connectionFailed": "कनेक्शन विफल",
         "invalidBotConnectLink": "यह कनेक्शन लिंक अमान्य है या इसकी समय-सीमा समाप्त हो गई है। {{provider}} पर वापस जाएँ और नया लिंक पाने के लिए बॉट को संदेश भेजें।",
         "invalidLink": "अमान्य लिंक",
@@ -4086,6 +4097,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "अनुरोध विफल रहा"
+    },
+    "sessionChanged": {
+      "description": "अपने मौजूदा खाते से जारी रखने के लिए इस पेज को रीफ़्रेश करें।",
+      "refresh": "रीफ़्रेश करें",
+      "title": "सेशन बदल गया है"
     }
   },
   "ideation": {

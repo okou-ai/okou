@@ -89,7 +89,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             },
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
-                setOf("_debug", "markdownHtmlPreview", "hideChatReplyAvatar")
+                setOf("_debug", "hideChatReplyAvatar")
             },
         ) { switches, settings ->
             settings.showConversation(true)
@@ -106,7 +106,6 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 ConversationSwitches(
                     debug = true,
                     usageSubscriptionTokens = false,
-                    markdownHtmlPreview = true,
                     hideChatReplyAvatar = true,
                 )
             assertEquals(expectedValue, populated.conversationOptions.value)

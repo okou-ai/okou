@@ -1,7 +1,7 @@
 //! Offline versionless Session archive export for [`HomeImageCache`].
 
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use guest_contracts::session_source::SessionSource;
 use runner_host::lock::TryLock;
@@ -148,36 +148,18 @@ impl HomeImageCache {
                 )
                 .into());
             }
-            extract_pinned_session(
-                pinned,
-                &image_path,
+            let dir = create_scratch_dir(&scratch_dir, ".session-export-")?;
+            extract_ext4_session_files(
+                pinned.clone_file_for_observation()?,
                 &selected_session,
-                &scratch_dir,
+                dir.path(),
                 u64::MAX,
             )
-            .map(|(dir, _)| dir)
+            .map_err(|failure| failure.source)?;
+            pinned.validate_path(&image_path)?;
+            Ok(dir)
         })
         .await
         .map_err(|e| LifecycleError::Internal(format!("session extract task failed: {e}")))?
     }
-}
-
-/// Discard the extraction if checkout moved the image or a writer changed it.
-/// Only the private copy survives into validation and compression.
-pub(super) fn extract_pinned_session(
-    pinned: PinnedImage,
-    image_path: &Path,
-    source: &SessionSource,
-    scratch_dir: &Path,
-    staging_bytes: u64,
-) -> Result<(ScratchDir, u64), HomeArchiveError> {
-    let extract_dir = create_scratch_dir(scratch_dir, ".session-export-")?;
-    let copied = extract_ext4_session_files(
-        pinned.clone_file_for_observation()?,
-        source,
-        extract_dir.path(),
-        staging_bytes,
-    )?;
-    pinned.validate_path(image_path)?;
-    Ok((extract_dir, copied))
 }

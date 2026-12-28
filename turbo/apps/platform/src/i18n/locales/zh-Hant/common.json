@@ -42,6 +42,7 @@
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
     "liveStatsUnavailable": "即時統計資料暫時無法使用。",
+    "liveUpdatesPaused": "即時更新已暫停",
     "now": "現在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -140,6 +141,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "已取得存取權限？",
       "backToBrand": "返回 {{brandName}}",
       "continue": "繼續",
       "description": "它可能是私有的，也可能已不再可用。",
@@ -149,10 +151,15 @@
       "signedInAs": "當前登入帳號：{{email}}",
       "signedInDescription": "它可能不存在，也可能分享給了其他帳號或組織。",
       "signIn": "登入",
+      "signInAnotherAccount": "登入其他帳號",
       "signInFailed": "無法開啟登入頁面。",
       "switchAccount": "切換帳號",
-      "switchAccountFailed": "無法開啟帳號切換器。",
+      "switchAccountFailed": "切換帳號失敗，請再試一次。",
+      "switchAction": "切換",
+      "switchingAccount": "正在切換帳號…",
       "title": "你沒有權限檢視這個成果",
+      "tryAnotherAccount": "換個帳號試試",
+      "websiteAccessDenied": "目前無法存取此網站。",
       "websiteAuthenticationDescription": "請使用有權存取此網站的帳號登入。",
       "websiteAuthenticationSignedInDescription": "繼續以目前帳號驗證存取權限。",
       "websiteAuthenticationTitle": "驗證此網站的存取權限",
@@ -1695,6 +1702,7 @@
       "presentationFormat": {
         "html": "網頁簡報",
         "htmlDescription": "快速靈活地製作網頁投影片。",
+        "htmlOnlyHint": "此範本僅支援網頁簡報。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生投影片，方便團隊修改與重複使用。"
       },
@@ -2919,6 +2927,7 @@
       "categories": {
         "all": "全部",
         "booking": "預約服務",
+        "holiday": "節日",
         "product": "產品官網",
         "services": "專業諮詢",
         "shop": "商品導購"
@@ -3632,6 +3641,8 @@
       "common": {
         "backToSettings": "返回設定",
         "checkingTitle": "正在檢查帳號狀態…",
+        "confirmAccount": "這是你的帳號嗎？",
+        "confirmPhone": "這是你的手機號碼嗎？",
         "connectionFailed": "連線失敗",
         "invalidBotConnectLink": "此綁定連結無效或已過期。請返回 {{provider}}，傳送訊息給機器人以取得新的綁定連結。",
         "invalidLink": "連結無效",
@@ -4064,6 +4075,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "請求失敗"
+    },
+    "sessionChanged": {
+      "description": "請重新整理頁面，使用目前的帳號繼續。",
+      "refresh": "重新整理",
+      "title": "登入狀態已變更"
     }
   },
   "ideation": {

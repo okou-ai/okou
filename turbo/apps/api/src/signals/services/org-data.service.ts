@@ -403,6 +403,7 @@ export const finalizeOrgMemberRemovalCleanup$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly membershipId?: string;
+      readonly removedAt?: Date;
     },
     requestSignal: AbortSignal,
   ): Promise<void> => {

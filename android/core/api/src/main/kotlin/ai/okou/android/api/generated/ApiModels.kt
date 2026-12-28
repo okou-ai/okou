@@ -513,6 +513,12 @@ data class ReorderPinnedThreadRequest(
 )
 
 @Serializable
+enum class BuiltinTemplatesPresentationsItemSupportedFormatsItem {
+    @SerialName("html") HTML,
+    @SerialName("pptx") PPTX,
+}
+
+@Serializable
 data class BuiltinTemplatesPresentationsItem(
     val `slug`: String,
     val `title`: String,
@@ -524,6 +530,7 @@ data class BuiltinTemplatesPresentationsItem(
     val `cardPreviewImagesByTheme`: Map<String, String>,
     val `colorSystemId`: String,
     val `templateId`: String,
+    val `supportedFormats`: List<BuiltinTemplatesPresentationsItemSupportedFormatsItem>? = null,
 )
 
 @Serializable

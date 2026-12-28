@@ -998,7 +998,9 @@ test.each(["online", "chat event"])(
   },
 );
 
-test("returning to a tab while its statistics stream closes reconnects the same run once", async () => {
+test("returning to a tab reconnects once and reports only a stream failure that preceded the tab switch", async () => {
+  const { reports } = context.mocks.sentry();
+  initSentry();
   const visibility = context.mocks.browser.visibilityState("visible");
   const run = crypto.randomUUID();
   let connections = 0;
@@ -1025,13 +1027,34 @@ test("returning to a tab while its statistics stream closes reconnects the same 
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByText("10.0 t/s");
 
-  mockNow(now() + 60_000, context.signal);
-  visibility.changeTo("hidden");
-  visibility.changeTo("visible");
+  const switchTabs = () => {
+    mockNow(now() + 60_000, context.signal);
+    visibility.changeTo("hidden");
+    visibility.changeTo("visible");
+  };
+  switchTabs();
 
   await panel.findByText("20.0 t/s");
   expect(connections).toBe(2);
   expect(node.activeConnections()).toBe(1);
+  expect(reports).toStrictEqual([]);
+
+  node.resetSubscription(switchTabs);
+  await panel.findByText("30.0 t/s");
+  expect(connections).toBe(3);
+  expect(node.activeConnections()).toBe(1);
+  expect(reports).toMatchObject([
+    {
+      type: "exception",
+      error: {
+        diagnostics: {
+          service: "svc:agent:context",
+          phase: "streaming",
+          owner_closed: false,
+        },
+      },
+    },
+  ]);
 });
 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
@@ -1120,7 +1143,7 @@ async function openProgress(enabled: boolean) {
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   const run = crypto.randomUUID();
   let connections = 0;
-  mockLiveDiagnostics(
+  const node = mockLiveDiagnostics(
     run,
     {
       ...speedSample(0),
@@ -1145,7 +1168,9 @@ async function openProgress(enabled: boolean) {
     },
     (send) => {
       connections++;
-      stream.resolve(send);
+      if (!stream.settled()) {
+        stream.resolve(send);
+      }
     },
   );
   createChatRunFixtures(context).installRunChat({
@@ -1190,8 +1215,68 @@ async function openProgress(enabled: boolean) {
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByRole("img", { name: "Output speed" });
   expect(connections).toBe(1);
-  return { panel, send: await stream.promise, update, user };
+  return { panel, send: await stream.promise, update, user, node };
 }
+
+test("losing a live diagnostics stream pauses statistics but keeps saved tasks until reconnect", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const network = context.mocks.browser.networkState(true);
+  const { panel, send, node } = await openProgress(true);
+  send(speedSample(10));
+  await panel.findByText("10.0 t/s");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+
+  node.crash();
+  await panel.findByText("Live updates paused");
+  await rail.findByText("Live updates paused");
+  expect(rail.getByText("Read source")).toBeInTheDocument();
+  expect(panel.queryByText("10.0 t/s")).toBeNull();
+  expect(node.activeConnections()).toBe(0);
+  expect(sentry.reports).toHaveLength(1);
+  const [report] = sentry.reports;
+  const event = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined },
+    { originalException: report?.type === "exception" ? report.error : null },
+  );
+  expect(event?.contexts?.node_subscription).toStrictEqual({
+    service: "svc:agent:context",
+    phase: "streaming",
+    owner_closed: false,
+  });
+
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  await panel.findByRole("img", { name: "Output speed" });
+  await rail.findByText("Ada");
+  expect(node.activeConnections()).toBe(1);
+  expect(sentry.reports).toHaveLength(1);
+  expect(screen.queryByText("Live updates paused")).toBeNull();
+});
+
+test("a timeout while reconnecting replaces the pause notice in live statistics", async () => {
+  const reports = captureDiagnosticsReports();
+  const network = context.mocks.browser.networkState(true);
+  const { panel, node } = await openProgress(true);
+  node.crash();
+  await panel.findByText("Live updates paused");
+
+  const dial = node.stallNextDial();
+  mockNow(now() + 60_000, context.signal);
+  network.changeTo(false);
+  network.changeTo(true);
+  await dial.started;
+  dial.timeOut();
+  await panel.findByText("Live statistics are unavailable.");
+  expect(panel.queryByText("Live updates paused")).toBeNull();
+  expect(reports).toMatchObject([
+    { type: "exception", error: { name: "NodeSubscriptionError" } },
+    { message: dialTimeoutMessage },
+  ]);
+});
 
 test("statistics share the warm stream but leave tasks and subagents in Run activity", async () => {
   const { panel, send, update, user } = await openProgress(true);
@@ -1219,7 +1304,7 @@ test("statistics share the warm stream but leave tasks and subagents in Run acti
 });
 
 test("Run activity shows saved task states and live subagent updates", async () => {
-  const { send, update, user } = await openProgress(true);
+  const { send, update, user, node } = await openProgress(true);
   await user.keyboard("{Escape}");
   const rail = within(
     await screen.findByRole("complementary", { name: "Run activity" }),
@@ -1253,6 +1338,11 @@ test("Run activity shows saved task states and live subagent updates", async () 
     expect(rail.queryByText("Read source")).toBeNull();
   });
   expect(rail.getByText("1:22")).toBeVisible();
+  node.crash();
+  await expect(
+    rail.findByText("Live updates paused"),
+  ).resolves.toBeInTheDocument();
+  expect(rail.queryByText("Ada")).toBeNull();
 });
 
 test("the original usage panel ignores subagents when disabled", async () => {
@@ -1523,9 +1613,15 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   });
 });
 
-test("background diagnostics wait for this Run's first output before dialing", async () => {
+test("background diagnostics wait for the first output and keep the current Run on stream loss", async () => {
+  const prior = crypto.randomUUID();
   const run = crypto.randomUUID();
-  const events = [input(run, 1, "Count the orders")];
+  const events = [
+    input(prior, 1, "Previous request"),
+    output(prior, 2, "Previous result"),
+    end(prior, 3),
+    input(run, 4, "Count the orders"),
+  ];
   const issued = context.mocks.deferred<void>();
   const node = mockLiveDiagnostics(
     () => {
@@ -1538,6 +1634,24 @@ test("background diagnostics wait for this Run's first output before dialing", a
     chatEvents: events,
     activeRunIds: [run],
   });
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, {
+        runId: prior,
+        completedAt: "2026-08-01T10:01:00Z",
+        activity: {
+          panel: {
+            connectors: [],
+            connections: [],
+            tasks: [
+              { id: "saved", label: "Previous plan", status: "completed" },
+            ],
+          },
+        },
+      });
+    },
+  );
   await setupPage({
     context,
     path: RUN_PATH,
@@ -1545,11 +1659,17 @@ test("background diagnostics wait for this Run's first output before dialing", a
     featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
   });
   await screen.findByText("Count the orders");
+  await screen.findByText("Previous plan");
   expect(issued.settled()).toBeFalsy();
-  events.push(output(run, 2, "Checking orders"));
+  events.push(output(run, 5, "Checking orders"));
   publishRunUpdate();
   await screen.findByRole("img", { name: "GitHub" });
   expect(node.activeConnections()).toBe(1);
+  node.crash();
+  await expect(
+    screen.findByText("Live updates paused"),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Previous plan")).toBeNull();
 });
 
 test("opening statistics before the first output still dials on demand", async () => {

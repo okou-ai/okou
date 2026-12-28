@@ -446,7 +446,6 @@ internal fun SessionRoot(
                                     workflowTimezone = preferences?.timezone ?: confirmedTimezone,
                                     feedbackInOverlay = feedbackInOverlay,
                                     debugRunLinksEnabled = switches?.debug == true,
-                                    htmlPreviewEnabled = switches?.markdownHtmlPreview == true,
                                     chatFormsEnabled = switches?.chatForms == true,
                                     mediaGalleryEnabled = switches?.chatMediaGallery == true,
                                     composerVoiceOnly = switches?.composerVoiceOnly == true,

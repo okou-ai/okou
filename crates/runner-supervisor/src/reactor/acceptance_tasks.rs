@@ -93,6 +93,7 @@ impl AcceptanceTasks {
                     device_rate_limits: &context.spawn_ctx.device_rate_limits,
                 },
                 work.deadline,
+                work.completed_predecessor_run_id,
                 &context.resources(),
                 acceptance_ready,
             )

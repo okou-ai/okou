@@ -136,15 +136,24 @@ describe("/api/feature-switches", () => {
       return initial.effectiveSwitches[key];
     });
     expect(enabledKeys).toContain(realAgent);
-    for (const extraHeaders of [
-      app,
+    const appEnabled = await accept(
+      api().enabled({ headers, extraHeaders: app }),
+      [200],
+    );
+    expect(appEnabled.body.enabled).toStrictEqual([
+      ...enabledKeys,
+      "markdownHtmlPreview",
+    ]);
+    await expect(read(app)).resolves.toStrictEqual(initial);
+    const registeredOnlyClients: readonly Record<string, string>[] = [
       {
         [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
         [CLIENT_VERSION_HEADER]:
           androidClientCompatibility.minimumSupportedVersion,
       },
       { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
-    ]) {
+    ];
+    for (const extraHeaders of registeredOnlyClients) {
       const enabled = await accept(
         api().enabled({ headers, extraHeaders }),
         [200],
@@ -159,6 +168,7 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "markdownHtmlPreview",
       "mailBatchSend",
       "mailBounceStatus",
       "computers",
@@ -171,6 +181,7 @@ describe("/api/feature-switches", () => {
       remoteDevices: true,
       mailBatchSend: true,
       mailBounceStatus: true,
+      markdownHtmlPreview: true,
       computers: true,
       remoteBatchApproval: true,
     });
@@ -280,6 +291,7 @@ describe("/api/feature-switches", () => {
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(initial.body.enabled).toContain("markdownHtmlPreview");
     expect(initial.body.enabled).toContain("mailBatchSend");
     expect(initial.body.enabled).toContain("mailBounceStatus");
     expect(initial.body.enabled).toContain("remoteBatchApproval");

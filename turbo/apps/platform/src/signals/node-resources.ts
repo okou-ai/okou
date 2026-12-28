@@ -43,7 +43,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
 type ResourceViewer = ResourceSample | null | undefined;
 
 // The node emits one JSON data line per event. A frame can span network chunks.
-async function* samples(body: ReadableStream<Uint8Array>) {
+async function* samples(body: AsyncIterable<Uint8Array>) {
   const decoder = new TextDecoder();
   let pending = "";
   let last: Infer<typeof snapshot> | undefined;
@@ -156,8 +156,9 @@ export function createResourceMonitor(location: "sidebar" | "standalone") {
         setLoop(
           () => {
             return set(readResources$, id, viewer$, signal).finally(() => {
-              signal.throwIfAborted();
-              set(viewer$, null);
+              if (!signal.aborted) {
+                set(viewer$, null);
+              }
             });
           },
           5000,

@@ -25,7 +25,7 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
     override fun onCreate() {
         transport = ChatListApiFixture()
         DefaultModelApiFixture(transport).apply { selectAutoElsewhere() }
-        proactive = ProactiveSettingsApiFixture(transport)
+        proactive = transport.installProactiveSettings()
         chatService = transport.service
         proactivePreferencesService = transport.service.proactivePreferences
         initialPreferences = testPreferences().copy(timezone = "Asia/Shanghai")

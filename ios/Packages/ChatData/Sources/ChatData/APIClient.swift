@@ -8,7 +8,7 @@ public enum APIClientError: LocalizedError, Sendable {
   case invalidResponse
   case incompatibleData
   case invalidURL
-  case uploadFailed(status: Int)
+  case uploadFailed(status: Int, retryAfter: TimeInterval? = nil)
   case downloadFailed(status: Int)
 
   public var statusCode: Int? {
@@ -23,6 +23,7 @@ public enum APIClientError: LocalizedError, Sendable {
 
   public var retryAfter: TimeInterval? {
     if case .http(_, _, _, let delay) = self { return delay }
+    if case .uploadFailed(_, let delay) = self { return delay }
     return nil
   }
 
@@ -297,7 +298,9 @@ public struct APIClient: Sendable {
     try Task.checkCancellation()
     guard let response = response as? HTTPURLResponse else { throw APIClientError.invalidResponse }
     guard (200..<300).contains(response.statusCode) else {
-      throw APIClientError.uploadFailed(status: response.statusCode)
+      throw APIClientError.uploadFailed(
+        status: response.statusCode,
+        retryAfter: Self.retryDelay(response.value(forHTTPHeaderField: "Retry-After")))
     }
     progress(1)
   }

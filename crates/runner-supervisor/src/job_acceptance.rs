@@ -92,6 +92,7 @@ pub(crate) async fn accept_supplied(
     context: ExecutionContext,
     request: AcceptanceRequest<'_>,
     deadline: tokio::time::Instant,
+    completed_predecessor_run_id: Option<RunId>,
     ctx: &AcceptanceResources<'_>,
     acceptance_ready: oneshot::Sender<()>,
 ) -> SuppliedAcceptance {
@@ -107,6 +108,7 @@ pub(crate) async fn accept_supplied(
         |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
             predecessor,
             deadline: deadline.into_std(),
+            completed_predecessor_run_id,
             reuse_key: reuse_key.to_owned(),
             source_run_id,
         },

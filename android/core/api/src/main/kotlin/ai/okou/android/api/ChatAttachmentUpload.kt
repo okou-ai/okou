@@ -37,7 +37,10 @@ import okio.BufferedSink
 private const val MultipartThresholdBytes = 5L * 1024 * 1024
 private const val MaxMultipartConcurrency = 4
 private const val MaxTransferProgressPercent = 99
-private val uploadTransferRetryDelays = listOf(500L, 1_000L, 2_000L, 4_000L)
+private val uploadTransferRetryDelays = listOf(500L, 1_000L, 1_500L, 2_500L)
+
+// Reserve the final transfer attempt for a new upload, after the old workers drain.
+private class RestartUpload(val delayMillis: Long, cause: IOException) : Exception(cause)
 
 private class StagedAttachmentReadException(message: String, cause: Throwable? = null) :
     IOException(message, cause)
@@ -60,7 +63,6 @@ suspend fun uploadChatAttachment(
     progress: (Int) -> Unit,
 ): ChatAttachmentReference {
     require(size in 0..MaxChatAttachmentBytes)
-    progress(0)
     val request =
         PrepareChatUploadRequest(
             filename = name,
@@ -69,13 +71,32 @@ suspend fun uploadChatAttachment(
             requirePrivateArtifact = true.takeIf { requirePrivateArtifact },
             multipart = CanonicalTrue.takeIf { size >= MultipartThresholdBytes },
         )
+    return try {
+        uploadPreparedFile(api, transfers, file, request, restart = false, progress)
+    } catch (restart: RestartUpload) {
+        delay(restart.delayMillis)
+        uploadPreparedFile(api, transfers, file, request, restart = true, progress)
+    }
+}
+
+private suspend fun uploadPreparedFile(
+    api: ApiClient,
+    transfers: SignedTransferClient,
+    file: File,
+    request: PrepareChatUploadRequest,
+    restart: Boolean,
+    progress: (Int) -> Unit,
+): ChatAttachmentReference {
+    currentCoroutineContext().ensureActive()
+    val size = request.size
+    progress(0)
     return when (val prepared = retryUploadApi { api.write { prepareChatUpload(it, request) } }) {
         is PrepareChatUploadResultVariant1 -> {
             val uploadUrl =
                 prepared.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
             val headers = mapOf("Content-Type" to prepared.contentType) + prepared.uploadHeaders
             val tracker = UploadProgressTracker(size, partCount = 1, onProgress = progress)
-            retryUploadTransfer {
+            retryUploadTransfer(restart) {
                 transfers.upload(
                     uploadUrl,
                     file.uploadBody(0, size) { written -> tracker.reportPartBytes(0, written) },
@@ -128,7 +149,7 @@ suspend fun uploadChatAttachment(
                         val length = minOf(multipart.partSize, size - offset)
                         launch {
                             slots.withPermit {
-                                retryUploadTransfer {
+                                retryUploadTransfer(restart) {
                                     transfers.upload(
                                         uploadUrl,
                                         file.uploadBody(offset, length) { written ->
@@ -238,7 +259,7 @@ private fun ApiFailure.uploadApiRetryDelayMillis(retries: Int): Long? =
     if (this is ApiFailure.Http && status == 425) boundedRetryDelayMillis(retries, this)
     else boundedApiRetryDelayMillis(retries)
 
-private suspend fun retryUploadTransfer(upload: suspend () -> Unit) {
+private suspend fun retryUploadTransfer(restart: Boolean, upload: suspend () -> Unit) {
     var retries = 0
     while (true) {
         currentCoroutineContext().ensureActive()
@@ -249,7 +270,9 @@ private suspend fun retryUploadTransfer(upload: suspend () -> Unit) {
             throw cancelled
         } catch (error: IOException) {
             currentCoroutineContext().ensureActive()
+            if (restart) throw error
             val wait = error.uploadTransferRetryDelayMillis(retries++) ?: throw error
+            if (retries == uploadTransferRetryDelays.size) throw RestartUpload(wait, error)
             delay(wait)
         }
     }
@@ -293,6 +316,9 @@ private suspend fun File.uploadBody(
         override fun contentType() = null
 
         override fun contentLength() = length
+
+        // Only the attachment retry policy may replay these bytes, with a new body per PUT.
+        override fun isOneShot() = true
 
         override fun writeTo(sink: BufferedSink) {
             val input =

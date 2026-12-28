@@ -37,6 +37,7 @@ interface OrgMemberCleanupInput {
   readonly orgId: string;
   readonly userId: string;
   readonly membershipId?: string;
+  readonly removedAt?: Date;
 }
 
 const disableDepartedMemberAutomations$ = command(
@@ -260,11 +261,7 @@ const revokedMemberRunSchema = object({
 });
 
 const commitOrgMemberRunRevocation$ = command(
-  async (
-    { set },
-    args: { readonly orgId: string; readonly userId: string },
-    _signal: AbortSignal,
-  ) => {
+  async ({ set }, args: OrgMemberCleanupInput, _signal: AbortSignal) => {
     // Membership revocation is a hard authority boundary, including credentials
     // retained by ordinary personal-settings disconnect. Commit revocation before
     // best-effort runner notification or the remaining member resource cleanup.

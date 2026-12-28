@@ -11,8 +11,9 @@ and `runner start --help`.
 ## Execution transports
 
 Official remote Runners receive complete execution publications through direct
-HTTP dispatch. The API still publishes cancellation, active input, Browser
-invalidation and connector sync hints over Ably during the receiver rollout.
+HTTP dispatch. Browser reconciliation and restart send HTTP invalidations to
+the assigned Runner process. Chat deletion, membership revocation, cancellation,
+active input and connector sync hints still use the Ably group receiver.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -57,6 +58,20 @@ peak RSS, peak allocation under the cache's `.session-backup` directory,
 actual free space, and time to recover headroom. Track staging skips separately
 from transfer failures. Alert on `evicted home session backup was not confirmed`
 and `home cache pressure eviction without a confirmed session backup`.
+
+For `home cache session staging skipped`, group failures by the hashed
+`cache_key`, extraction `step` and `error_kind`. A scratch lock held by
+another collector, occupied snapshot slots and concurrent checkout do
+not emit this warning. An ordinary failure keeps the Home for a later
+attempt after the 60-second producer backoff.
+
+Count only `result=Committed` as a confirmed backup. `Obsolete` means the
+API confirmed that the Thread disappeared or the producer changed. It ends
+publication without an alert. Investigate `PackFailed`, `GrantFailed`,
+`OpenFailed`, `PutFailed` and `Expired` separately. Grant and PUT failures
+include a bounded cause or HTTP status. A generic grant 404 and a conditional
+PUT 412 still alert. Keep response bodies, signed URLs and Session paths out
+of diagnostics.
 
 To stop uploads, drain the Runners and roll back to a version without the
 writer. Drain stops new work. The API can still issue grants while the
@@ -148,10 +163,17 @@ requires no retry. Cancellation and sync can finish later. Invalid batches
 fail before any effect. A 409 indicates a generation mismatch and a 503
 indicates unavailable admission.
 
-Before switching any publisher, record the deployed receiver build and verify
-support on all running and draining owners and every supported rollback build.
-Health alone cannot establish route support. Restore the Ably publishers before
-rolling back to a Runner that lacks these routes.
+Browser retirement sends the exact instance and primary window before release,
+including on closing retries. Whole-instance stops omit the window. The API
+groups identical scopes per process within one operation, sends up to two
+batches concurrently and allows one retry within a two-second HTTP budget.
+Residual failures count toward reconciliation errors without preventing
+provider cleanup. Persistent failure can leave a binding until reopen or teardown.
+
+Before switching a publisher, verify route support on all running and draining
+owners. Health alone cannot establish route support. Runner-first rollback
+enforces the [batched control minimum](../../.github/rollback-floors/runner-batched-control)
+even when the target API still publishes over Ably.
 
 ## Recover an incomplete mount in a retained Home
 

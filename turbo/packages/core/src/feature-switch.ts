@@ -130,8 +130,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Browse posters, illustrations and custom image templates by category in the composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
@@ -147,14 +146,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ProjectGitStatus]: {
     maintainer: "ethan@okou.ai",
@@ -179,8 +176,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Select images from a thumbnail strip in the chat preview panel.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
@@ -208,6 +204,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
+  },
+  [FeatureSwitchKey.HostedSiteAccountSwitch]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Choose an account already signed in to this browser when a website denies access.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ArtifactUploadFormat]: {
     maintainer: "bingjie@okou.ai",
@@ -254,12 +257,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Draw Okou's avatar with the animated design-system avatar everywhere the default artwork appears.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.MarkdownHtmlPreview]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
-    enabled: true,
   },
   [FeatureSwitchKey.FullBleedPresentationPreview]: {
     maintainer: "bingjie@okou.ai",
@@ -325,17 +322,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: true,
   },
-  [FeatureSwitchKey.PresentationColorSwatches]: {
+  [FeatureSwitchKey.PresentationColorThemes]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Preview a presentation template by clicking its color swatches.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationColorThemeSync]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Remember confirmed presentation color themes in local storage and sync template card covers, swatches, and direct selection.",
+      "Preview presentation templates from card color swatches, remember confirmed themes in local storage, and sync template card covers, swatches, and direct selection.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

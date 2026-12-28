@@ -1296,4 +1296,35 @@ describe("okou presentation convert", () => {
     expect(state.openedUrls.at(-1)).toContain("deck%20%23tag.html");
     expect(state.openedUrls.at(-1)).not.toContain("#");
   });
+
+  it("reminds operators to visually verify converted slides with screenshot before uploading", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await convert([]);
+      const output = logSpy.mock.calls.flat().join("\n");
+      expect(output).toContain(
+        `okou presentation screenshot --input ${outPath} --out <preview-dir>`,
+      );
+      expect(output).toContain(`okou web upload-file -f ${outPath}`);
+    } finally {
+      logSpy.mockRestore();
+    }
+
+    const convertSubcommand = presentationCommand.commands.find((cmd) => {
+      return cmd.name() === "convert";
+    });
+    let helpOutput = "";
+    const stdoutSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => {
+        helpOutput += String(chunk);
+        return true;
+      });
+    try {
+      convertSubcommand?.outputHelp();
+    } finally {
+      stdoutSpy.mockRestore();
+    }
+    expect(helpOutput).toContain("Do not rely on CLI conversion alone.");
+  });
 });

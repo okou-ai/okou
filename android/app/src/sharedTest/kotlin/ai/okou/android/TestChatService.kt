@@ -116,8 +116,7 @@ open class TestChatService : TestChatBackend {
 }
 
 internal object EmptyWorkspaceSearchService : WorkspaceSearchService {
-    override suspend fun searchMessages(keyword: String, htmlPreviewEnabled: Boolean) =
-        emptyList<SearchMessageHit>()
+    override suspend fun searchMessages(keyword: String) = emptyList<SearchMessageHit>()
 
     override suspend fun searchArtifacts(keyword: String) = SearchArtifactPage(emptyList(), null)
 }

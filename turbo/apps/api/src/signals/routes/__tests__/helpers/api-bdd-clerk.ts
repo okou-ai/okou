@@ -17,6 +17,7 @@ export function mockClerkMembership(
   const memberships = {
     data: [
       {
+        createdAt: Date.parse("2020-01-01T00:00:00.000Z"),
         role,
         organization: { id: actor.orgId },
         publicUserData: { userId: actor.userId },

@@ -415,6 +415,7 @@ export const readDirectRunCandidateSnapshot$ = command(
 export type DirectRunCandidate = PositiveRunnerPreference["runnerIdentity"] & {
   readonly hostname: string;
   readonly reuse: RunnerPreference;
+  readonly completedPredecessorRunId: string | undefined;
 };
 
 // Rank the evidence still valid at selection time. A finalizing process can
@@ -460,6 +461,16 @@ export function selectDirectRunCandidate(
       input.predecessorRunId,
       windows,
     );
+    // Only the original process can hand off a live VM. A replacement on
+    // the same host needs the wire budget for its source-bound disk hint.
+    const candidate: DirectRunCandidate = {
+      ...runnerIdentity,
+      hostname: row.hostname,
+      reuse,
+      completedPredecessorRunId: row.isPredecessorProcess
+        ? (input.predecessorRunId ?? undefined)
+        : undefined,
+    };
     // SQL orders equal preferences by runner ID. Only cold candidates use
     // capacity and the snapshot's random tie-break.
     if (reuse.kind === "preference") {
@@ -467,7 +478,7 @@ export function selectDirectRunCandidate(
         reuse.tier === "predecessorHome" ? reuse.home.evidence : reuse.tier;
       const priority = reusePriority[tier];
       if (priority > bestPriority) {
-        best = { ...runnerIdentity, hostname: row.hostname, reuse };
+        best = candidate;
         if (priority === reusePriority.exactSandbox) {
           return best;
         }
@@ -491,7 +502,7 @@ export function selectDirectRunCandidate(
     );
     const tie = tieBreak[index] ?? index;
     if (score > bestScore || (score === bestScore && tie < bestTieBreak)) {
-      best = { ...runnerIdentity, hostname: row.hostname, reuse };
+      best = candidate;
       bestScore = score;
       bestTieBreak = tie;
     }

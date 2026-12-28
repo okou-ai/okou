@@ -393,7 +393,7 @@ const snapshotFiles$ = command(
       [...originals.values()],
       signal,
     );
-    const videos: string[] = [];
+    const videos: PrivateArtifactRecord[] = [];
     for (const { file } of live.values()) {
       if (
         !file.isReady ||
@@ -403,12 +403,12 @@ const snapshotFiles$ = command(
         throw new SharedThreadArtifactUnavailable();
       }
       if (file.contentType.startsWith("video/")) {
-        videos.push(file.id);
+        videos.push(file);
       }
     }
     const covers = await set(
       uploadedArtifactPreviewImageUrls$,
-      { ids: videos, userId: args.userId, orgId: args.orgId },
+      { files: videos, userId: args.userId, orgId: args.orgId },
       signal,
     );
     const files = new Map<string, SnapshotFile>();
@@ -416,7 +416,7 @@ const snapshotFiles$ = command(
       files.set(id, {
         file,
         original: originals.get(id)!,
-        previewImageUrl: covers.get(id) ?? null,
+        previewImageUrl: covers.get(file.id) ?? null,
       });
     }
     return files;

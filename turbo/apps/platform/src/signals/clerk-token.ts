@@ -1,39 +1,85 @@
+import { isClerkAPIResponseError } from "@clerk/shared/error";
+import type {
+  BrowserClerk,
+  SignedInSessionResource,
+} from "@clerk/shared/types";
+import { i18n } from "../i18n/index.ts";
 import { createDeferredPromise } from "./utils.ts";
 
-interface ClerkTokenSession {
-  getToken(options?: { readonly skipCache?: boolean }): Promise<string | null>;
+type SettledClerkSession = SignedInSessionResource | null;
+
+interface TokenOptions {
+  readonly session?: SignedInSessionResource;
+  readonly organizationId?: string;
+  readonly skipCache?: true;
+  readonly refreshOwner?: string;
 }
 
-interface ClerkTokenResources {
-  readonly session?: ClerkTokenSession | null;
-}
-
-interface ClerkTokenSource {
-  readonly session: ClerkTokenSession | null | undefined;
-  addListener(
-    listener: (resources: ClerkTokenResources) => void,
-    options?: { readonly skipInitialEmit?: boolean },
-  ): () => void;
-}
-
-type SettledClerkSession = Exclude<ClerkTokenSource["session"], undefined>;
-
-/** Coalesce forced refreshes for one provider and active Clerk identity. */
-export function createSessionTokenRefresh() {
+/** A provider shares only forced refreshes for the same authenticated member. */
+export function createSessionTokenReader() {
   const pending = new Map<string, Promise<string | null>>();
-  return async (owner: string, refresh: () => Promise<string | null>) => {
-    const request = pending.get(owner) ?? refresh();
-    pending.set(owner, request);
-    return await request.finally(() => {
-      if (pending.get(owner) === request) {
+  return async (
+    clerk: BrowserClerk,
+    signal?: AbortSignal,
+    options?: TokenOptions,
+  ) => {
+    signal?.throwIfAborted();
+    const {
+      session: pinned,
+      refreshOwner: owner,
+      ...tokenOptions
+    } = options ?? {};
+    const session =
+      pinned ??
+      (signal ? await waitForClerkSession(clerk, signal) : clerk.session);
+    signal?.throwIfAborted();
+    if (!session) {
+      return null;
+    }
+
+    const lifecycle = window._okou;
+    if (!lifecycle) {
+      throw new Error("Platform lifecycle was not initialized");
+    }
+    const request = owner
+      ? (pending.get(owner) ??
+        session.getToken({ ...tokenOptions, skipCache: true }))
+      : session.getToken(options ? tokenOptions : undefined);
+    if (owner) {
+      pending.set(owner, request);
+    }
+    const guarded = lifecycle.guardClerkSession(request, (error) => {
+      signal?.throwIfAborted();
+      if (!isMissingSession(error)) {
+        return null;
+      }
+      // A late rejection must not retire the replacement account.
+      if (clerk.session?.id !== session.id) {
+        throw new DOMException("Session changed", "AbortError");
+      }
+      return missingSessionDetails(session);
+    });
+    const token = await guarded.finally(() => {
+      if (owner && pending.get(owner) === request) {
         pending.delete(owner);
       }
     });
+    signal?.throwIfAborted();
+    return token;
   };
 }
 
+/** One-off reads have no shared refresh owner. */
+export function readClerkToken(
+  clerk: BrowserClerk,
+  signal: AbortSignal,
+  options?: { readonly skipCache?: true },
+): Promise<string | null> {
+  return createSessionTokenReader()(clerk, signal, options);
+}
+
 export function waitForClerkSession(
-  clerk: ClerkTokenSource,
+  clerk: BrowserClerk,
   signal: AbortSignal,
 ): Promise<SettledClerkSession> {
   signal.throwIfAborted();
@@ -43,7 +89,7 @@ export function waitForClerkSession(
   }
 
   const deferred = createDeferredPromise<SettledClerkSession>(signal);
-  const resolveIfSettled = (session: ClerkTokenSource["session"]): void => {
+  const resolveIfSettled = (session: BrowserClerk["session"]): void => {
     if (session === undefined) {
       return;
     }
@@ -65,29 +111,37 @@ export function waitForClerkSession(
   return deferred.promise;
 }
 
-export async function readClerkToken(
-  clerk: ClerkTokenSource,
-  signal?: AbortSignal,
-  options: { readonly skipCache?: true } = {},
-): Promise<string | null> {
-  if (!signal) {
-    const session = clerk.session;
-    if (!session) {
-      return null;
-    }
-    return await session.getToken(
-      options.skipCache ? { skipCache: true } : undefined,
-    );
-  }
-
-  const session = await waitForClerkSession(clerk, signal);
-  signal.throwIfAborted();
-  if (session === null) {
-    return null;
-  }
-  const token = await session.getToken(
-    options.skipCache ? { skipCache: true } : undefined,
+function isMissingSession(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    isClerkAPIResponseError(error) &&
+    error.status === 404 &&
+    error.errors.some((detail) => {
+      return (
+        detail.code === "session_not_found" ||
+        (detail.code === "resource_not_found" &&
+          /no session was found|session not found/iu.test(
+            [detail.message, detail.longMessage, error.message].join(" "),
+          ))
+      );
+    })
   );
-  signal.throwIfAborted();
-  return token;
+}
+
+function missingSessionDetails(session: SignedInSessionResource) {
+  return {
+    userId: session.user.id,
+    orgId: session.lastActiveOrganizationId,
+    prompt: {
+      title: i18n.t(($) => {
+        return $.global.sessionChanged.title;
+      }),
+      description: i18n.t(($) => {
+        return $.global.sessionChanged.description;
+      }),
+      refresh: i18n.t(($) => {
+        return $.global.sessionChanged.refresh;
+      }),
+    },
+  };
 }

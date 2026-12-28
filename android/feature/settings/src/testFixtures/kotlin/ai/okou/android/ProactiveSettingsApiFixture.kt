@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 
-internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
+class ProactiveSettingsApiFixture {
     @Volatile var suggestionsEligible = true
     @Volatile var morningEnabled = false
     @Volatile var morningNeedsTimezone = false
@@ -23,6 +23,8 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var sourceWriteStatus = 200
     @Volatile var commitBeforeError = false
     @Volatile var scheduleError = false
+    @Volatile var sourcesReadOverride: () -> MockResponse? = { null }
+    @Volatile var suggestionsReadOverride: () -> MockResponse? = { null }
     @Volatile var beforeMorningRead: () -> Unit = {}
     @Volatile var beforeMorningWrite: () -> Unit = {}
     @Volatile var beforeSuggestionsReadResponse: () -> Unit = {}
@@ -31,52 +33,58 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     val reads = CopyOnWriteArrayList<String>()
     val writes = CopyOnWriteArrayList<Pair<ProactiveSetting, Boolean>>()
 
-    init {
-        api.interceptCommand { request ->
-            val path = request.requestUrl?.encodedPath
-            when (path) {
-                "/api/preferences/morning-brief" -> {
-                    if (request.method == "PUT") {
-                        val choice = request.enabled()
-                        writes += ProactiveSetting.MorningBrief to choice
-                        beforeMorningWrite()
-                        if (morningWriteStatus == 200 || commitBeforeError) morningEnabled = choice
-                        morning(morningWriteStatus)
-                    } else {
-                        verifyRead(request, "morning-brief")
-                        val response = morning(readStatus)
-                        beforeMorningRead()
-                        response
-                    }
-                }
-                "/api/preferences/proactive-suggestions" -> {
-                    verifyRead(request, "suggestions")
-                    val response = suggestions(if (suggestionsEligible) readStatus else 403)
-                    beforeSuggestionsReadResponse()
+    fun respond(request: RecordedRequest): MockResponse? {
+        return when (request.requestUrl?.encodedPath) {
+            "/api/preferences/morning-brief" -> {
+                if (request.method == "PUT") {
+                    val choice = request.enabled()
+                    writes += ProactiveSetting.MorningBrief to choice
+                    beforeMorningWrite()
+                    if (morningWriteStatus == 200 || commitBeforeError) morningEnabled = choice
+                    morning(morningWriteStatus)
+                } else {
+                    verifyRead(request, "morning-brief")
+                    val response = morning(readStatus)
+                    beforeMorningRead()
                     response
                 }
-                "/api/feed/sources" ->
-                    if (request.method == "PATCH") writeSource(request)
-                    else {
-                        verifyRead(request, "feed-sources")
-                        val response = sources(sourcesReadStatus)
-                        beforeSourcesReadResponse()
-                        response
-                    }
-                "/api/preferences/proactive-suggestions/with-feed" -> {
-                    assertEquals("PUT", request.method)
-                    val choice = request.enabled()
-                    writes += ProactiveSetting.Suggestions to choice
-                    if (suggestionsWriteStatus == 200 || commitBeforeError) {
-                        suggestionsEnabled = choice
-                        cardsEnabled = choice
-                    }
-                    suggestions(suggestionsWriteStatus)
-                }
-                else -> null
             }
+            "/api/preferences/proactive-suggestions" -> {
+                verifyRead(request, "suggestions")
+                suggestionsReadOverride()?.let {
+                    return it
+                }
+                val response = suggestions(if (suggestionsEligible) readStatus else 403)
+                beforeSuggestionsReadResponse()
+                response
+            }
+            "/api/feed/sources" ->
+                if (request.method == "PATCH") writeSource(request)
+                else {
+                    verifyRead(request, "feed-sources")
+                    sourcesReadOverride()?.let {
+                        return it
+                    }
+                    val response = sources(sourcesReadStatus)
+                    beforeSourcesReadResponse()
+                    response
+                }
+            "/api/preferences/proactive-suggestions/with-feed" -> {
+                assertEquals("PUT", request.method)
+                val choice = request.enabled()
+                writes += ProactiveSetting.Suggestions to choice
+                if (suggestionsWriteStatus == 200 || commitBeforeError) {
+                    suggestionsEnabled = choice
+                    cardsEnabled = choice
+                }
+                suggestions(suggestionsWriteStatus)
+            }
+            else -> null
         }
     }
+
+    private fun RecordedRequest.jsonBody() =
+        Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
 
     private fun writeSource(request: RecordedRequest): MockResponse {
         assertEquals("Bearer fixture-token", request.getHeader("Authorization"))

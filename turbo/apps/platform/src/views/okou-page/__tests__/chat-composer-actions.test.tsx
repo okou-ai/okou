@@ -90,7 +90,10 @@ async function openComputersSidebar(mobile = false) {
         {
           id: "b2000000-0000-4000-8000-000000000001",
           displayName: "Office Mac",
-          accessAllowed: true,
+          ownerAccess: true,
+          sharing: { scope: "organization" },
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
+          accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
@@ -100,6 +103,14 @@ async function openComputersSidebar(mobile = false) {
               lastSeenAt: null,
             },
           ],
+        },
+        {
+          id: crypto.randomUUID(),
+          displayName: "Team server",
+          sharedWithMe: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
         },
       ],
     });
@@ -131,9 +142,10 @@ test("Find a computer in a chat and inspect the scope of device access without l
   await expect(
     findFastControl("button", /Office Mac/, panel),
   ).resolves.toBeInTheDocument();
-  await fill(sidebar.getByRole("searchbox"), "Office");
+  const search = sidebar.getByRole("textbox", { name: "Search devices" });
+  await fill(search, "Office");
   expect(queryFastControl("button", /Home/, panel)).toBeNull();
-  await fill(sidebar.getByRole("searchbox"), "Lab");
+  await fill(search, "Lab");
   click(await findFastControl("button", "Lab", panel));
   await expect(findFastControl("link", "Lab", panel)).resolves.toHaveAttribute(
     "href",
@@ -155,7 +167,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
 
 test("Manage device permissions from a collapsed sidebar row without losing the search or draft", async () => {
   const { editor, panel } = await openComputersSidebar();
-  const search = within(panel).getByRole("searchbox");
+  const search = within(panel).getByRole("textbox", { name: "Search devices" });
   await fill(search, "Home");
   const row = await findFastControl("button", "Home", panel);
   const permissions = await findFastControl(
@@ -174,14 +186,28 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
-test("Computers in the chat sidebar keeps the draft and separates owned and shared devices", async () => {
+test("Inspect sharing and find a teammate's device without leaving the chat draft", async () => {
   const { editor, panel } = await openComputersSidebar(true);
   const sidebar = within(panel);
-  await sidebar.findByText("My devices");
-  await sidebar.findByText("Devices shared with me");
-  expect(sidebar.queryByText("Okou Computers")).toBeNull();
-  expect(sidebar.queryByText(/active in workspace/)).toBeNull();
-  await sidebar.findByText("Office Mac");
+  const mine = await findFastControl("tab", /My devices\s*3/, panel);
+  expect(mine).toHaveAttribute("aria-selected", "true");
+  const search = sidebar.getByRole("textbox", { name: "Search devices" });
+  await fill(search, "Office");
+  expect(sidebar.getByText("Ask every time")).toBeInTheDocument();
+  click(
+    await findFastControl(
+      "button",
+      "Office Mac · Sharing scope · Entire organization",
+      panel,
+    ),
+  );
+  const scope = await screen.findByRole("dialog", { name: "Sharing scope" });
+  expect(within(scope).getByText("Entire organization")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await fill(search, "Team");
+  const shared = await findFastControl("tab", /Shared with me\s*1/, panel);
+  expect(shared).toHaveAttribute("aria-selected", "true");
+  expect(sidebar.getByText("Team server")).toBeInTheDocument();
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
