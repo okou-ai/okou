@@ -1,5 +1,12 @@
-import { Button, cn } from "@okouai/ui";
-import { ArrowRight, Loader2, Plus } from "lucide-react";
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@okouai/ui";
+import { ChevronDown, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import {
@@ -15,19 +22,16 @@ const accountArt = platformStaticAssetUrl(
 function SiteAccountChoice({
   account,
   busy,
-  primary,
   onSwitch,
 }: {
   readonly account: SessionAccount;
   readonly busy: boolean;
-  readonly primary: boolean;
   readonly onSwitch: (sessionId: string) => void;
 }) {
   const { t } = useTranslation();
   return (
-    <Button
-      variant="quiet"
-      className="h-auto w-full min-w-0 gap-3 rounded-xl border border-border/60 bg-gray-50 px-3.5 py-3 text-left text-foreground hover:bg-gray-100"
+    <DropdownMenuItem
+      className="gap-3 px-3"
       disabled={busy}
       onClick={() => {
         onSwitch(account.sessionId);
@@ -47,18 +51,12 @@ function SiteAccountChoice({
           {account.email}
         </bdi>
       </span>
-      <span
-        className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs",
-          primary && "bg-foreground text-background",
-        )}
-      >
+      <span className="shrink-0 text-xs text-muted-foreground">
         {t(($) => {
           return $.artifacts.access.switchAction;
         })}
-        <ArrowRight aria-hidden className="hidden sm:block" />
       </span>
-    </Button>
+    </DropdownMenuItem>
   );
 }
 
@@ -110,17 +108,31 @@ export function SiteAccountPicker({
           )}
         </p>
         <div className="mt-6 flex flex-col gap-1.5">
-          {alternatives.map((account) => {
-            return (
-              <SiteAccountChoice
-                key={account.sessionId}
-                account={account}
-                busy={busy}
-                primary={alternatives.length === 1}
-                onSwitch={onSwitch}
-              />
-            );
-          })}
+          {alternatives.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={busy}
+                render={<Button size="lg" className="w-full" />}
+              >
+                {t(($) => {
+                  return $.artifacts.access.switchAccount;
+                })}
+                <ChevronDown aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-(--anchor-width)">
+                {alternatives.map((account) => {
+                  return (
+                    <SiteAccountChoice
+                      key={account.sessionId}
+                      account={account}
+                      busy={busy}
+                      onSwitch={onSwitch}
+                    />
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             size="lg"
             variant={alternatives.length ? "quiet" : "default"}
