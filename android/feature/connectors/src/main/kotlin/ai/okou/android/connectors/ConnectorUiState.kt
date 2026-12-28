@@ -304,6 +304,15 @@ data class ConnectorUiState(
         accountsFor(ConnectorTarget.Builtin(slug))
 }
 
+internal fun ConnectorUiState.builtinCatalogEntry(
+    target: ConnectorTarget.Builtin,
+    filter: ConnectorBrowseFilter?,
+): ConnectorEntry? {
+    val filtered = matches?.takeIf { it.filter == filter }?.entries?.data
+    return filtered?.entries?.find { it.target == target }
+        ?: browse.data?.entries?.find { it.target == target }
+}
+
 internal fun ConnectorUiState.currentAccount(id: String): ConnectorAccountTarget? {
     val selected = target ?: return null
     return if (accounts.data.orEmpty().any { it.id == id }) ConnectorAccountTarget(selected, id)
