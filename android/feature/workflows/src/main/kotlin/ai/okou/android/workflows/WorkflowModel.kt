@@ -901,15 +901,18 @@ class WorkflowModel(
         val activeScopes =
             if (visible) scopes
             else if (WorkflowReadScope.Catalog in scopes) catalogScope else return
-        if (mutable.value.writing) {
-            readsAfterWrite.addAll(activeScopes)
-            return
-        }
-        for (scope in activeScopes) when (scope) {
-            WorkflowReadScope.Detail -> selected?.let(::loadDetail)
-            WorkflowReadScope.Catalog -> loadCatalog()
-            WorkflowReadScope.Rules -> loadDirectoryRules()
-            WorkflowReadScope.Connections -> loadConnections()
+        for (scope in activeScopes) {
+            // Connection retries continue during workflow writes and can consume this refresh.
+            if (mutable.value.writing && scope != WorkflowReadScope.Connections) {
+                readsAfterWrite.add(scope)
+                continue
+            }
+            when (scope) {
+                WorkflowReadScope.Detail -> selected?.let(::loadDetail)
+                WorkflowReadScope.Catalog -> loadCatalog()
+                WorkflowReadScope.Rules -> loadDirectoryRules()
+                WorkflowReadScope.Connections -> loadConnections()
+            }
         }
     }
 

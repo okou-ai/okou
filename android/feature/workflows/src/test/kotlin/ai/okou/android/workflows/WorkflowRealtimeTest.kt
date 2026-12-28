@@ -193,6 +193,30 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun completingAPauseDoesNotReplayAResyncConsumedByConnectionRetries() = workflowTest {
+        val attempts = mutableListOf<Long>()
+        service.connectionsRead = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 8)
+        }
+        val rule = openRule()
+        val receipt = CompletableDeferred<WorkflowAutomation>()
+        service.toggle = { _, _ -> receipt.await() }
+        toggleAndRun(rule)
+        advance(1_000)
+        act { model.realtimeChanged(resync = true) }
+        advance(15_000)
+        assertTrue(ui.connectionsFailure is WorkflowReadFailure.Failed)
+        assertEquals(1, service.ruleReads)
+
+        service.setSingleRule(rule.paused())
+        completeAndRun(receipt, rule.paused())
+        assertEquals(listOf(0L, 8_000L, 16_000L), attempts)
+        assertEquals(2, service.ruleReads)
+        assertRuleSettled(rule.paused())
+    }
+
+    @Test
     fun directoryResyncDiscardsAnOldResponseAndStopsOnDenial() = workflowTest {
         val old = service.holdConnections()
         showDirectory()
