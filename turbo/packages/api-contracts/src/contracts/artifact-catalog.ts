@@ -3,10 +3,12 @@ import {
   boolean,
   coerce,
   discriminatedUnion,
+  iso,
   literal,
   number,
   object,
   string,
+  url,
   uuid,
   enum as zEnum,
   type ZodType,
@@ -247,6 +249,22 @@ export interface ArtifactCatalogGetClientRequest extends ArtifactCatalogRequestO
   readonly query?: ArtifactCatalogGetClientQuery;
 }
 
+export interface ArtifactCatalogPreviewResponse {
+  readonly url: string;
+  readonly expiresAt: string | null;
+  readonly previewImageUrl?: string;
+}
+
+export interface ArtifactCatalogPreviewServerRequest extends ArtifactCatalogRequestOptions {
+  readonly headers: ArtifactCatalogAuthHeaders;
+  readonly params: ArtifactIdPathParams;
+}
+
+export interface ArtifactCatalogPreviewClientRequest extends ArtifactCatalogRequestOptions {
+  readonly headers?: ArtifactCatalogAuthHeaders;
+  readonly params: ArtifactIdPathParams;
+}
+
 export interface ArtifactCatalogDeleteServerRequest extends ArtifactCatalogRequestOptions {
   readonly headers: ArtifactCatalogAuthHeaders;
   readonly params: ArtifactIdPathParams;
@@ -273,6 +291,12 @@ export type ArtifactCatalogGetRouteResponse =
   | ArtifactCatalogApiErrorRouteResponse<403>
   | ArtifactCatalogApiErrorRouteResponse<404>;
 
+export type ArtifactCatalogPreviewRouteResponse =
+  | { readonly status: 200; readonly body: ArtifactCatalogPreviewResponse }
+  | ArtifactCatalogApiErrorRouteResponse<401>
+  | ArtifactCatalogApiErrorRouteResponse<403>
+  | ArtifactCatalogApiErrorRouteResponse<404>;
+
 export type ArtifactCatalogDeleteRouteResponse =
   | { readonly status: 200; readonly body: { readonly deleted: true } }
   | ArtifactCatalogApiErrorRouteResponse<400>
@@ -292,6 +316,12 @@ export interface ArtifactCatalogGetRouteTypes extends AnyRouteTypeSlots {
   readonly serverRequest: ArtifactCatalogGetServerRequest;
   readonly clientRequest: ArtifactCatalogGetClientRequest;
   readonly response: ArtifactCatalogGetRouteResponse;
+}
+
+export interface ArtifactCatalogPreviewRouteTypes extends AnyRouteTypeSlots {
+  readonly serverRequest: ArtifactCatalogPreviewServerRequest;
+  readonly clientRequest: ArtifactCatalogPreviewClientRequest;
+  readonly response: ArtifactCatalogPreviewRouteResponse;
 }
 
 export interface ArtifactCatalogDeleteRouteTypes extends AnyRouteTypeSlots {
@@ -437,6 +467,12 @@ export const artifactDetailSchema = discriminatedUnion("kind", [
   }),
 ]);
 
+const artifactCatalogPreviewResponseSchema = object({
+  url: url(),
+  expiresAt: iso.datetime().nullable(),
+  previewImageUrl: url().optional(),
+});
+
 const artifactCatalogRuntimeSpec = {
   list: {
     method: "GET",
@@ -464,6 +500,20 @@ const artifactCatalogRuntimeSpec = {
     },
     summary: "Get one artifact with its kind-specific detail",
   },
+  preview: {
+    method: "GET",
+    path: "/api/artifacts/catalog/:artifactId/preview",
+    headers: authHeadersSchema,
+    pathParams: artifactIdPathParamsSchema,
+    responses: {
+      200: artifactCatalogPreviewResponseSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary:
+      "Resolve a hosted-site or presentation artifact's preview URL and cover by artifact ID",
+  },
   delete: {
     method: "DELETE",
     path: "/api/artifacts/catalog/:artifactId",
@@ -481,7 +531,10 @@ const artifactCatalogRuntimeSpec = {
     },
     summary: "Delete an owned artifact and withdraw its Okou links",
   },
-} as const satisfies Record<"list" | "get" | "delete", AppRouteSpec>;
+} as const satisfies Record<
+  "list" | "get" | "preview" | "delete",
+  AppRouteSpec
+>;
 
 type ArtifactCatalogResponses<T> = Readonly<Record<number, ZodType>> & {
   readonly 200: ZodType<T>;
@@ -520,9 +573,24 @@ export type ArtifactCatalogGetRoute = AppRoute<ArtifactCatalogGetRouteTypes> & {
   readonly responses: ArtifactCatalogResponses<ArtifactDetail>;
 };
 
+export type ArtifactCatalogPreviewRoute =
+  AppRoute<ArtifactCatalogPreviewRouteTypes> & {
+    readonly method: "GET";
+    readonly path: "/api/artifacts/catalog/:artifactId/preview";
+    readonly body?: never;
+    readonly query?: never;
+    readonly headers: ZodSchema<
+      ArtifactCatalogAuthHeaders,
+      ArtifactCatalogAuthHeaders
+    >;
+    readonly pathParams: ZodType<ArtifactIdPathParams, ArtifactIdPathParams>;
+    readonly responses: ArtifactCatalogResponses<ArtifactCatalogPreviewResponse>;
+  };
+
 export type ArtifactCatalogContract = {
   readonly list: ArtifactCatalogListRoute;
   readonly get: ArtifactCatalogGetRoute;
+  readonly preview: ArtifactCatalogPreviewRoute;
   readonly delete: AppRoute<ArtifactCatalogDeleteRouteTypes> & {
     readonly method: "DELETE";
     readonly path: "/api/artifacts/catalog/:artifactId";
