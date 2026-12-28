@@ -716,6 +716,7 @@ else:
             ("empty", None),
             ("partial", None),
             ("same transport", None),
+            ("transport lost during probe", None),
             ("reboot", "boot ID changed"),
             ("disconnect again", "logcat failed"),
             ("stale retry and cleanup timeout", "missing from logcat"),
@@ -726,11 +727,15 @@ else:
                 dumps = []
                 writes = []
                 flags = marker = ""
+                stale = fault == "transport lost during probe"
+
+                def elapse(seconds):
+                    clock.return_value += seconds
 
                 def command(argv, **options):
-                    nonlocal flags, marker
+                    nonlocal flags, marker, stale
                     args = argv[1:]
-                    transport = "42" if dumps and fault != "same transport" else "41"
+                    transport = "42" if dumps and fault != "same transport" and not stale else "41"
                     if args == ["devices"]:
                         return subprocess.CompletedProcess(argv, 0, "", "")
                     if args == ["devices", "-l"]:
@@ -739,6 +744,11 @@ else:
                     args = args[2:]
                     output = ""
                     if args[0] == "shell" and args[1].startswith("getprop "):
+                        if dumps and stale:
+                            # The listed ID disappears before the shell starts. ADB waits for that ID.
+                            stale = False
+                            elapse(options["timeout"])
+                            raise subprocess.TimeoutExpired(argv, options["timeout"])
                         current = "a2758ed9-e92a-428a-b842-3e88006fc801" if dumps and fault == "reboot" else boot_id
                         output = f"{root.name}\n1\n{current}\n"
                     elif args[:4] == ["shell", "cmd", "package", "list"]:
@@ -793,6 +803,8 @@ else:
                     return subprocess.CompletedProcess(argv, 0, output, "")
 
                 with mock.patch.dict(os.environ, ANDROID_HOME=temp), \
+                     mock.patch.object(time, "monotonic", return_value=0) as clock, \
+                     mock.patch.object(time, "sleep", side_effect=elapse), \
                      mock.patch.object(subprocess, "run", side_effect=command), \
                      mock.patch.object(subprocess, "Popen") as emulator:
                     emulator.return_value.poll.return_value = None

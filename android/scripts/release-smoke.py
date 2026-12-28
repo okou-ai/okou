@@ -657,9 +657,9 @@ def run(
     transport = None
     boot_id = None
 
-    def booted():
+    def booted(*, timeout=15):
         nonlocal transport, boot_id
-        devices = adb_command("devices", "-l").stdout
+        devices = adb_command("devices", "-l", timeout=timeout).stdout
         candidate = re.search(
             rf"^{SERIAL}[ \t]+device\b[^\n]*\btransport_id:(\d+)\b", devices, re.MULTILINE,
         )
@@ -668,7 +668,7 @@ def run(
         result = adb_command(
             "-t", candidate[1], "shell",
             "getprop ro.boot.qemu.avd_name && getprop sys.boot_completed && cat /proc/sys/kernel/random/boot_id",
-            check=False,
+            check=False, timeout=timeout,
         )
         properties = result.stdout.splitlines()
         if result.returncode or not properties or not properties[0]:
@@ -704,7 +704,8 @@ def run(
             )
             transport = None
             try:
-                wait_until(emulator, booted, "ADB reconnect", 5)
+                # A listed transport can vanish before the shell starts. Leave time to list again.
+                wait_until(emulator, lambda: booted(timeout=2), "ADB reconnect", 5)
             except (OSError, RuntimeError) as error:
                 result.stderr += f"Could not reconnect to {SERIAL}: {error}\n"
             else:
