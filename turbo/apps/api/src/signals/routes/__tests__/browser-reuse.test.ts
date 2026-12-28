@@ -126,7 +126,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
   );
 
   it(
-    "browser-reclaim-011 reuses a renewed window instead of reclaiming it at its earlier deadline",
+    "browser-reclaim-011 recovers a renewal after a lost reply and reuses the window past its original deadline",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
@@ -142,9 +142,24 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         "https://a.example.test/working";
 
       mockNow(START + 9 * MINUTE);
-      await browserFixtures.renew(chatA);
+      const api = browserClient();
+      const headers = {
+        authorization: `Bearer ${okouTokenFromExecution(chatA.execution)}`,
+      };
+      // Discard the acknowledgement. Recovery can only use subsequent requests.
+      await api.lease({ headers, body: {} });
 
       mockNow(START + 11 * MINUTE);
+      const current = await accept(api.current({ headers }), [200]);
+      expect(current.body.browser).toMatchObject({
+        window: windowA,
+        idleExpiresAt: new Date(START + 19 * MINUTE).toISOString(),
+      });
+      const replay = await accept(api.lease({ headers, body: {} }), [200]);
+      expect(replay.body.browser).toMatchObject({
+        window: windowA,
+        idleExpiresAt: new Date(START + 21 * MINUTE).toISOString(),
+      });
       const reusedA = await browserFixtures.open(chatA);
 
       expect(requireActiveWindow(reusedA)).toStrictEqual(windowA);
@@ -427,6 +442,82 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       expect(provider.sessionRequests).toHaveLength(1);
     },
   );
+
+  it("browser-lease-001 distinguishes failed checks and preserves the original window and expiry until retry", async () => {
+    mockNow(START);
+    onTestFinished(() => {
+      clearMockNow();
+    });
+
+    const { start, provider } = await browserFixtures.fixture();
+    const chat = await start();
+    const opened = await browserFixtures.open(chat);
+    const window = requireActiveWindow(opened);
+    const api = browserClient();
+    const headers = {
+      authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
+    };
+    mockNow(START + 9 * MINUTE);
+    server.use(
+      http.get(
+        `${PROVIDER_URL}/browsers/:id`,
+        () => {
+          return HttpResponse.json({ status: "private-provider-input" });
+        },
+        { once: true },
+      ),
+      http.get(
+        `${PROVIDER_URL}/browsers/:id`,
+        () => {
+          return HttpResponse.json(
+            { detail: "private-provider-error" },
+            { status: 502 },
+          );
+        },
+        { once: true },
+      ),
+    );
+    const lookup = await accept(api.lease({ headers, body: {} }), [502]);
+    expect(lookup.body.error).toStrictEqual({
+      code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+      message:
+        "The browser session lookup failed. The lease was not extended. Retry the renewal.",
+    });
+    const upstream = await accept(api.lease({ headers, body: {} }), [502]);
+    expect(upstream.body.error).toStrictEqual({
+      code: "BROWSER_USE_ERROR",
+      message: lookup.body.error.message,
+    });
+
+    provider.native.windowBoundsError = {
+      code: -32_000,
+      message: "private-window-detail",
+    };
+    const check = await accept(
+      api.leaseByThread({
+        headers: sessionHeaders,
+        params: { threadId: chat.threadId },
+        body: {},
+      }),
+      [502],
+    );
+    expect(check.body.error).toStrictEqual({
+      code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+      message:
+        "The browser window check failed. The lease was not extended. Retry the renewal.",
+    });
+
+    provider.native.windowBoundsError = undefined;
+    await expect(browserFixtures.view(chat)).resolves.toMatchObject({
+      window,
+      idleExpiresAt: opened.idleExpiresAt,
+    });
+    await expect(browserFixtures.renew(chat)).resolves.toMatchObject({
+      window,
+      idleExpiresAt: new Date(START + 19 * MINUTE).toISOString(),
+    });
+    expect(provider.sessionRequests).toHaveLength(1);
+  });
 
   it(
     "browser-expiry-008 preserves the native health timeout response and recovers the same window",
