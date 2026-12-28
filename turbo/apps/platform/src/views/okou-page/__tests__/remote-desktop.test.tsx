@@ -31,6 +31,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import terminalStyles from "./terminal-stream-fixture.css?inline";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
 // discovery, snapshots, selection and stream framing real.
@@ -44,10 +45,14 @@ vi.mock("ghostty-web", () => {
     },
     Terminal: class {
       loadAddon() {}
+      private readonly canvas = document.createElement("canvas");
       private readonly keyboard = document.createElement("textarea");
+      constructor({ theme }: { theme: { background: string } }) {
+        this.canvas.style.backgroundColor = theme.background;
+      }
       open(element: HTMLElement) {
         this.keyboard.setAttribute("aria-label", "Terminal input");
-        element.append(this.keyboard);
+        element.append(this.canvas, this.keyboard);
       }
       onData(send: (value: string) => void) {
         this.keyboard.addEventListener("input", () => {
@@ -1986,6 +1991,46 @@ test("a shared agent stops remotely while its end confirmation is open", async (
     { type: "attach", name: "two" },
   ]);
 });
+
+test.each(["agent", "terminal"])(
+  "the %s panel centers the unscaled canvas on a matching black background",
+  async (tab) => {
+    const connectionId = crypto.randomUUID();
+    const agent = tab === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    arrangeDesktop({ ids: [crypto.randomUUID()], requests: [], agent });
+    await setupPage({
+      context,
+      path: `/computers?pnl_type=${tab}&pnl_connectionId=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    const keyboard = await screen.findByLabelText("Terminal input");
+    const surface = keyboard.parentElement!;
+    const canvas = surface.querySelector("canvas")!;
+    const sheet = document.createElement("style");
+    sheet.textContent = terminalStyles;
+    document.head.append(sheet);
+    context.signal.addEventListener(
+      "abort",
+      () => {
+        sheet.remove();
+      },
+      { once: true },
+    );
+
+    expect(surface).toHaveStyle({
+      display: "flex",
+      backgroundColor: "#000000",
+    });
+    expect(canvas).toHaveStyle({
+      backgroundColor: "#000000",
+      margin: "auto",
+      flex: "none",
+    });
+  },
+);
 
 test.each(["agent", "terminal"])(
   "reconnecting the %s panel resumes the selected session",

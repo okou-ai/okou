@@ -465,7 +465,7 @@ export function RemoteTerminal(props: TerminalProps) {
         </div>
       )}
       {online && <Sessions signals={signals} embedded={props.embedded} />}
-      <div className="min-h-0 flex-1 overflow-auto bg-[#1e1e1e] p-2">
+      <div className="min-h-0 flex-1 overflow-auto bg-[#000000]">
         <div
           ref={mount}
           data-embedded={props.embedded || undefined}

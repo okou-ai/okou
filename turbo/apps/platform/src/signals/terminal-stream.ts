@@ -63,7 +63,9 @@ export function createTerminalStream(
       parent.throwIfAborted();
       const signal = set(reset$, parent);
       const element = document.createElement("div");
-      element.className = "relative h-full w-full";
+      // Center whole cells without clipping the origin while a resize is in flight.
+      element.className =
+        "relative flex size-full bg-[#000000] [&>canvas]:m-auto [&>canvas]:flex-none";
       set(surface$, element);
       get(host$)?.append(element);
       set(resetView$, "connecting");
@@ -227,7 +229,7 @@ function mountScreen(
   const term = new Terminal({
     fontSize: 14,
     cursorBlink: true,
-    theme: { background: "#1e1e1e" },
+    theme: { background: "#000000" },
   });
   signal.addEventListener(
     "abort",
