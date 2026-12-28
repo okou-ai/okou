@@ -32,7 +32,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
-    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -77,6 +76,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
     [FeatureSwitchKey.PresentationTemplatePage, "released"],
+    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
