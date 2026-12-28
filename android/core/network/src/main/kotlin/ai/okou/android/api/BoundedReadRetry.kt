@@ -161,23 +161,34 @@ suspend fun <T> retryContinuousForegroundRead(
             if (!canRead()) return null
             val retryable = error.isTransientApiFailure()
             if (!onFailure(error, retryable) || !retryable) return null
-            val afterSeconds = error.retryAfterSeconds()
-            val retryAfter = retryAfterDelayMillis(afterSeconds)
-            val backgrounded =
-                if (retryAfter != null) {
-                    awaitRetryAfterObservingBackground(retryAfter, foreground)
-                } else {
-                    val wait = continuousRetryDelayMillis(backoffIndex)
-                    withTimeoutOrNull(wait) { foreground.first { !it } } != null
-                }
-            foreground.first { it }
-            currentCoroutineContext().ensureActive()
-            if (!canRead()) return null
             backoffIndex =
-                if (backgrounded) 0 else nextContinuousRetryIndex(backoffIndex, afterSeconds)
+                awaitContinuousForegroundRetry(backoffIndex, error.retryAfterSeconds(), foreground)
+            if (!canRead()) return null
         }
     }
     return null
+}
+
+/**
+ * Waits for an eligible retry and returns its next backoff index. Backgrounding resets ordinary
+ * backoff on return, but never shortens a server delay. The caller rechecks access before retrying.
+ */
+suspend fun awaitContinuousForegroundRetry(
+    backoffIndex: Int,
+    retryAfterSeconds: Long?,
+    foreground: Flow<Boolean>,
+): Int {
+    val retryAfter = retryAfterDelayMillis(retryAfterSeconds)
+    val backgrounded =
+        if (retryAfter != null) {
+            awaitRetryAfterObservingBackground(retryAfter, foreground)
+        } else {
+            val wait = continuousRetryDelayMillis(backoffIndex)
+            withTimeoutOrNull(wait) { foreground.first { !it } } != null
+        }
+    foreground.first { it }
+    currentCoroutineContext().ensureActive()
+    return if (backgrounded) 0 else nextContinuousRetryIndex(backoffIndex, retryAfterSeconds)
 }
 
 private suspend fun awaitRetryAfterObservingBackground(

@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.continuousRetryDelayMillis
+import ai.okou.android.api.awaitContinuousForegroundRetry
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
@@ -25,7 +25,6 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2Kind
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3Kind
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
@@ -46,9 +45,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -75,6 +74,7 @@ internal class ChatComposerOwner(
         val recovery: ComposerRecoveryAccess? = null,
         val history: ComposerHistory? = null,
         val sendActions: ComposerSendActions? = null,
+        val foreground: StateFlow<Boolean>,
         val onWorkflowsAccepted: (Set<String>) -> Unit = {},
         val onMessageAccepted: () -> Unit = {},
     ) {
@@ -2122,6 +2122,12 @@ internal class ChatComposerOwner(
 
     private class DeliveryRetry(val afterSeconds: Long? = null)
 
+    private suspend fun awaitDeliveryForeground(op: Operation) {
+        if (op.connection.foreground.value) return
+        op.connection.foreground.first { it }
+        requireCurrent(op)
+    }
+
     /**
      * A delivery attempt either requests another iteration or finishes. Each route owns its
      * authorization, readback and replay decisions.
@@ -2134,9 +2140,15 @@ internal class ChatComposerOwner(
         while (true) {
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
+            // A newly attached connection can resume an already dispatched input.
+            if (pending.stage != TextStage.Prepared) awaitDeliveryForeground(op)
             val retry = attempt(pending) ?: return
-            delay(continuousRetryDelayMillis(retryIndex, retry.afterSeconds))
-            retryIndex = nextContinuousRetryIndex(retryIndex, retry.afterSeconds)
+            retryIndex =
+                awaitContinuousForegroundRetry(
+                    retryIndex,
+                    retry.afterSeconds,
+                    op.connection.foreground,
+                )
         }
     }
 
@@ -2158,11 +2170,12 @@ internal class ChatComposerOwner(
                 if (checking) observation = readInput(op, pending.threadId, pending.eventId)
                 reading = false
                 val disposition = observation?.disposition
-                val canPost = !checking || pending.canReplayDirection(store.wallMillis())
-                if (
-                    disposition != null &&
-                        (!custom || disposition == TextDisposition.Rejected || !canPost)
-                ) {
+                val needsPost =
+                    disposition == null || custom && disposition != TextDisposition.Rejected
+                if (checking && needsPost) awaitDeliveryForeground(op)
+                val canPost =
+                    needsPost && (!checking || pending.canReplayDirection(store.wallMillis()))
+                if (disposition != null && !canPost) {
                     settle(op, pending, disposition)
                     return@retryDelivery null
                 }
@@ -2179,6 +2192,8 @@ internal class ChatComposerOwner(
                                 .also {
                                     updatePending(op.key, it)
                                     durable(op, it)
+                                    if (pending.stage != TextStage.Prepared)
+                                        awaitDeliveryForeground(op)
                                 }
                         }
                     op.inputMayHaveBeenSent = true
@@ -2238,7 +2253,8 @@ internal class ChatComposerOwner(
                         settle(op, sending, it)
                         return@retryDelivery null
                     }
-                    // The safe replay window can close while the read is in flight.
+                    // The replay window can close during the read or while backgrounded.
+                    awaitDeliveryForeground(op)
                     sending = restrictFirstInputReplay(op, sending)
                 }
                 val firstInput = checkNotNull(sending.firstInput)
@@ -2368,6 +2384,7 @@ internal class ChatComposerOwner(
                         settle(op, pending, it)
                         return@retryDelivery null
                     }
+                    awaitDeliveryForeground(op)
                 }
                 if (pending.canReplayExistingSend()) {
                     val sending = stage(op, pending, TextStage.Sending)
@@ -2419,6 +2436,7 @@ internal class ChatComposerOwner(
             if (pending.stage == TextStage.Creating) pending
             else stage(op, pending, TextStage.Creating)
         durable(op, creating)
+        if (pending.stage == TextStage.Creating) awaitDeliveryForeground(op)
         val created = createThread(create)
         requireCurrent(op)
         if (created.id != pending.threadId || created.projectId != create.projectId)

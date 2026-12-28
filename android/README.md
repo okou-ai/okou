@@ -1976,6 +1976,12 @@ not provider-live, production synchronization or distribution evidence.
 
 ## Foreground Chat Updates
 
+Automatic delivery recovery for existing chats, first messages and For You
+suggestions pauses in the background. Returning resumes ordinary backoff
+immediately, while a server `Retry-After` deadline still applies. Requests
+already in flight can settle in the background. Before replay, the composer
+checks access and the original request's replay window again.
+
 Run-failure titles and descriptions use exhaustive switches over the generated
 `KnownRunFailureReason` cases from the public contract. History keeps raw reason
 tokens, including unknown future values; only presentation/recovery normalizes

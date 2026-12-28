@@ -197,7 +197,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 backgroundScope.launch(StandardTestDispatcher(testScheduler)) {
                     model.messageAccepted.collect { acceptedSignals++ }
                 }
-            runCurrent()
+            step { model.foregroundChanged(true) }
             advanceAndRun(4_000)
             val composer = model.readyWorkspace().composer
             val target = ComposerTarget()
@@ -208,8 +208,12 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 composer.edit(target, "Interactive recovered message")
                 composer.send(target)
             }
+            step { model.foregroundChanged(false) }
+            advanceAndRun(4_000)
             assertEquals(0, acceptedSignals)
-            expectAfter(4_000) { assertEquals(1, acceptedSignals) }
+            assertNotNull(composer.uiState.value.entry(target).pending)
+            step { model.foregroundChanged(true) }
+            assertEquals(1, acceptedSignals)
             collector.cancel()
         }
     }

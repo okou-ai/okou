@@ -28,6 +28,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -114,6 +115,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     protected val identity =
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
+    protected val foreground = MutableStateFlow(true)
 
     protected fun forwardedChatSource() =
         parseJsonObject(
@@ -372,7 +374,15 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                 val owner = ViewModelStore().also { owners += it }
                 return owner
                     .testModel {
-                        ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                        ChatComposerModel(
+                            service,
+                            store,
+                            scope,
+                            authorized,
+                            onFailure,
+                            {},
+                            foreground = foreground,
+                        )
                     }
                     .also { it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add) }
             }
@@ -864,6 +874,29 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     ) =
         check(wallMillis = { 10_000L }, onFailure = onFailure) { service, store, create ->
             action(service, store, create(false, identity))
+        }
+
+    @Test
+    fun presetWaitsForForegroundBetweenRetriedChatCreationAndSending() =
+        checkAt10s { service, _, model ->
+            val create = service.create
+            val created = service.gate()
+            service.create = { request ->
+                if (service.creates.size == 1) throw networkError()
+                created.await()
+                create(request)
+            }
+            val result = async { model.sendPreset() }
+            runCurrent()
+            val original = service.creates.single()
+            advanceAndRun(3_000)
+            assertEquals(listOf(original, original), service.creates)
+            runStep { foreground.value = false }
+            runStep { created.complete(Unit) }
+            assertTrue(service.requests.isEmpty())
+            runStep { foreground.value = true }
+            assertEquals(original.clientThreadId, service.requests.single().threadId)
+            assertEquals(Disposition.Accepted, result.await()?.disposition)
         }
 
     @Test
@@ -2003,6 +2036,54 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun existingChatWaitsForForegroundAndAcceptsAnInFlightReplayInBackground() =
+        checkOpened { service, _, model ->
+            val receipt = service.gate()
+            service.write = { request ->
+                if (service.requests.size == 1) throw networkError()
+                receipt.await()
+                AcceptedInput(checkNotNull(request.threadId))
+            }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            model.edit(existing, "Later draft")
+            advanceAndRun(1_000)
+            runStep { foreground.value = false }
+            advanceAndRun(11_000)
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(original), service.requests)
+            assertTrue(model.messages().single().sending)
+
+            runStep { foreground.value = true }
+            assertEquals(listOf(original.threadId to original.clientEventId), service.observations)
+            assertEquals(listOf(original, original), service.requests)
+            runStep { foreground.value = false }
+            runStep { receipt.complete(Unit) }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertNull(model.entry().pending)
+            assertEquals("Later draft", model.entry().text)
+            runStep { foreground.value = true }
+            assertEquals(listOf(original, original), service.requests)
+        }
+
+    @Test
+    fun losingAccessWhilePausedPreventsStatusAndReplayOnReturn() {
+        var authorized = true
+        check(authorized = { authorized }) { service, _, create ->
+            val model = openModel(create)
+            service.write = { throw networkError() }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            runStep { foreground.value = false }
+            advanceAndRun(3_000)
+            authorized = false
+            runStep { foreground.value = true }
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(original), service.requests)
+        }
+    }
+
+    @Test
     fun unavailableStatusRetriesFrozenRequestsAtTheDesignIntervals() =
         checkOpened { service, _, model ->
             service.write = {
@@ -2030,7 +2111,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val model = create(false, identity)
             val threadId = checkNotNull(existing.threadId)
             model.edit(cardTarget, "Direction")
-            service.failFirstWrite({ httpError(503, retryAfter = 7) }) {
+            service.failFirstWrite({ httpError(503, retryAfter = 9) }) {
                 assertEquals(listOf(threadId to it.clientEventId), service.observations)
             }
             service.read = { thread, event -> InputObservation(thread, event, Disposition.Queued) }
@@ -2040,7 +2121,11 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             runCurrent()
             val original = service.requests.single()
             val eventId = checkNotNull(original.clientEventId)
-            advanceAndRun(6_999)
+            advanceAndRun(1_000)
+            runStep { foreground.value = false }
+            advanceAndRun(4_000)
+            runStep { foreground.value = true }
+            advanceAndRun(3_999)
             assertEquals(listOf(original), service.requests)
             assertTrue(service.observations.isEmpty())
             advanceAndRun(1)
@@ -2050,15 +2135,27 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun expiredDeduplicationWindowOnlyChecksTheOriginalInput() {
+    fun replayWindowExpiringInBackgroundDuringStatusReadLeavesOnlyStatusChecks() {
         val clock = TestTimeSource()
         checkOpened(sendClock = clock) { service, _, model ->
+            val response = service.gate()
             service.write = { throw networkError() }
-            editAndSend(model, existing, "retained request")
+            service.read = { thread, event ->
+                response.await()
+                InputObservation(thread, event, null)
+            }
+            editAndSend(model, existing, "Original")
+            val original = service.requests.single()
+            advanceAndRun(3_000)
+            assertEquals(1, service.observations.size)
+            runStep { foreground.value = false }
+            runStep { response.complete(Unit) }
+            assertEquals(listOf(original), service.requests)
             clock += 30.days
-            advanceAndRun(6_000)
+            runStep { foreground.value = true }
+            advanceAndRun(3_000)
             assertEquals(2, service.observations.size)
-            assertEquals(1, service.requests.size)
+            assertEquals(listOf(original), service.requests)
         }
     }
 
@@ -2421,16 +2518,20 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             model.revokeDestinationFolder(projectTarget, folder)
             assertFalse(model.entry(projectTarget).destinationUnavailable)
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
+            runStep { foreground.value = false }
             model = openModel(create, projectTarget, replace = true)
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(request), service.firstInputs)
+            runStep { foreground.value = true }
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
             assertEquals("", service.draftText(workspaceDraft))
         }
 
     @Test
-    fun lostFirstInputReceiptIsRecoveredFromTheOriginalStatus() =
+    fun firstInputRecoversFromOriginalStatusOnReturnAfterTheServerDeadline() =
         checkOpened(homeTarget) { service, store, model ->
-            service.firstWrite = { throw networkError("lost acceptance") }
+            service.firstWrite = { throw httpError(503, retryAfter = 9) }
             sendToNewProject(model)
             val request = service.firstInputs.single()
             val project = request.destination as NewProjectDest
@@ -2438,7 +2539,13 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 assertEquals(request.eventKey, thread to event)
                 InputObservation(thread, event, Disposition.Queued)
             }
-            advanceAndRun(3_000)
+            advanceAndRun(1_000)
+            runStep { foreground.value = false }
+            advanceAndRun(11_000)
+            assertTrue(service.observations.isEmpty())
+            assertEquals(listOf(request), service.firstInputs)
+            runStep { foreground.value = true }
+            assertEquals(listOf(request.eventKey), service.observations)
             assertEquals(listOf(request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(homeTarget).createdThreadId)
             assertEquals(
