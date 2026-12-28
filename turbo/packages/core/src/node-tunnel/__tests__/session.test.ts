@@ -1,5 +1,5 @@
 import { createControlPool } from "../control-pool";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   EXEC_MESSAGE,
   ExecMessageDecoder,
@@ -505,6 +505,51 @@ describe("node tunnel session", () => {
     await expect(link.closed).resolves.toBe("handshake failed");
   });
 
+  it.each([
+    [
+      `aborted by peer: ${NODE_ID}`,
+      "Peer aborted the tunnel while awaiting welcome",
+    ],
+    [
+      `disconnected from ${NODE_ID}`,
+      "Tunnel link closed while awaiting welcome",
+    ],
+  ])("omits transport details from %s", async (reason, message) => {
+    const owner = new AbortController();
+    let disconnect!: (reason: string) => void;
+    const closed = new Promise<string>((resolve) => {
+      disconnect = resolve;
+    });
+    const peer = new TestNode({
+      control() {
+        disconnect(reason);
+      },
+      onClose() {
+        owner.abort();
+      },
+    });
+    const close = vi.fn<NativeTunnelLink["close"]>(peer.close.bind(peer));
+    const link = { closed, close, streamCount: 0, open: peer.open.bind(peer) };
+    await expect(start(link, owner.signal)).rejects.toStrictEqual(
+      new NodeTunnelError("handshake_closed", message),
+    );
+    expect(close).toHaveBeenCalledExactlyOnceWith("handshake failed", "abort");
+    expect(peer.streamCount).toBe(0);
+  });
+
+  it("preserves owner cancellation while waiting for welcome", async () => {
+    const owner = new AbortController();
+    const reason = new DOMException("Panel closed", "AbortError");
+    const link = new TestNode({
+      control() {
+        owner.abort(reason);
+      },
+    });
+    await expect(start(link, owner.signal)).rejects.toBe(reason);
+    await expect(link.closed).resolves.toBe("aborted");
+    expect(link.streamCount).toBe(0);
+  });
+
   it("surfaces handshake errors with their protocol code", async () => {
     const link = fakeNode(undefined, {
       type: "error",
@@ -585,6 +630,19 @@ describe("node tunnel session", () => {
     const session = await start(link);
     await session.reauth("next");
     expect(session.welcome.ticketExp).toBe(42);
+  });
+
+  it("keeps an interrupted renewal distinct from the initial handshake", async () => {
+    const link = new TestNode({
+      control(request) {
+        if (request.type === "hello") return WELCOME;
+        link.close("connection lost");
+      },
+    });
+    const session = await start(link);
+    await expect(session.reauth("next")).rejects.toStrictEqual(
+      new NodeTunnelError("internal", "connection lost"),
+    );
   });
 
   it("rejects re-authentication at once when the session has closed", async () => {

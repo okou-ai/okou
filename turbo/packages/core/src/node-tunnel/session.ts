@@ -231,6 +231,7 @@ function controlError(value: Record<string, unknown>): NodeTunnelError {
 }
 
 interface PendingControl {
+  readonly type: "hello" | "reauth";
   readonly resolve: (value: Record<string, unknown>) => void;
   readonly reject: (error: Error) => void;
 }
@@ -275,6 +276,19 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     void link.closed.then(
       (reason) => {
+        if (this.pending?.type === "hello") {
+          // WASM supplies QUIC display text. Keep the peer indication only,
+          // since the rest of the reason can include peer-supplied details.
+          const message = reason.startsWith("aborted by peer: ")
+            ? "Peer aborted the tunnel while awaiting welcome"
+            : "Tunnel link closed while awaiting welcome";
+          this.close(
+            "handshake failed",
+            "abort",
+            new NodeTunnelError("handshake_closed", message),
+          );
+          return;
+        }
         this.close(reason);
       },
       () => {
@@ -307,7 +321,10 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
   }
 
-  private request(value: unknown): Promise<Record<string, unknown>> {
+  private request(value: {
+    type: PendingControl["type"];
+    [key: string]: unknown;
+  }): Promise<Record<string, unknown>> {
     if (this.closeReason !== null)
       throw new NodeTunnelError("internal", this.closeReason);
     if (this.pending)
@@ -315,7 +332,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         "protocol_error",
         "Control request already in progress",
       );
-    const reply = this.nextControl();
+    const reply = this.nextControl(value.type);
     void this.control.sendHeader(value).catch(() => {
       this.close("Control write failed", "abort");
     });
@@ -444,13 +461,19 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.link.close(reason, pending ? "abort" : mode);
   }
 
-  private nextControl(): Promise<Record<string, unknown>> {
+  private nextControl(
+    type: PendingControl["type"],
+  ): Promise<Record<string, unknown>> {
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new NodeTunnelError("timeout", "Node did not answer in time"));
-        this.close("Control timed out", "abort");
+        this.close(
+          "Control timed out",
+          "abort",
+          new NodeTunnelError("timeout", "Node did not answer in time"),
+        );
       }, HANDSHAKE_TIMEOUT_MS);
       this.pending = {
+        type,
         resolve: (value) => {
           clearTimeout(timer);
           resolve(value);
