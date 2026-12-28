@@ -27,11 +27,6 @@ impl ApiDecodePath for ExecutionContext {
         &decode_paths::runners::execution_publication::CONTEXT;
 }
 
-impl ApiDecodePath for ably_subscriber::TokenRequest {
-    const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
-        &decode_paths::runners::realtime::token::RESPONSE;
-}
-
 impl ApiDecodePath for ConnectorRuntimeSyncBatchResponse {
     const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
         &decode_paths::runners::runs::by_run_id::connector_runtime::sync::RESPONSE;

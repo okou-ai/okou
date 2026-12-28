@@ -1,6 +1,5 @@
 //! Assignment-bound guest RPC, browser and usage services.
 
-mod authority_invalidation;
 mod authority_response;
 pub mod browser;
 mod connector_accounts;

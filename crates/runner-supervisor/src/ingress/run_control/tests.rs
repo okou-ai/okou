@@ -62,7 +62,7 @@ impl Harness {
             .unwrap(),
             TOKEN.into(),
             ApiProviderConfig {
-                ably_side_message_handler: None,
+                browser_control: None,
                 runner_identity: identity,
                 group: "test".into(),
             },
