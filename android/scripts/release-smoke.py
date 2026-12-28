@@ -604,17 +604,13 @@ def check_clean_device(device):
         raise RuntimeError("Expected a ready device without Okou")
 
 
-def collect_logcat(device, artifacts, mode):
+def save_logcat(artifacts, mode, dump):
+    status = "timeout" if isinstance(dump, subprocess.TimeoutExpired) else f"exit {dump.returncode}"
     try:
-        dump = device(
-            "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
-            check=False, timeout=LOGCAT_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired as error:
-        print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
-        dump = error
-    with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
-        logcat.write(f"--- {mode} ---\n{_coerce_output(dump.stdout)}{_coerce_output(dump.stderr)}\n")
+        with (artifacts / "release-smoke-logcat.log").open("a") as logcat:
+            logcat.write(f"--- {mode}, {status} ---\n{_coerce_output(dump.stdout)}{_coerce_output(dump.stderr)}\n")
+    except OSError as error:
+        print(f"Could not save emulator logcat: {error}", file=sys.stderr)
 
 
 def run(
@@ -687,16 +683,25 @@ def run(
         transport = candidate[1]
         return True
 
+    def read_logcat(*args, save_on_success=False, **options):
+        # Retain each interrupted dump for Retrace, separate from the result used for verification.
+        try:
+            dump = adb_command("-t", transport, *args, check=False, errors="replace", **options)
+        except subprocess.TimeoutExpired as error:
+            save_logcat(artifacts, mode, error)
+            raise
+        if save_on_success or dump.returncode:
+            save_logcat(artifacts, mode, dump)
+        return dump
+
     def device(*args, check=True, **options):
         nonlocal transport
         if args[:2] != ("logcat", "-d"):
             return adb_command("-t", transport, *args, check=check, **options)
 
-        # A truncated character must not hide the exit status of an interrupted dump.
-        options["errors"] = "replace"
         # ADB returns 255 when the shell stream ends without an exit status.
         # A reconnected emulator can have a new transport even on the same boot.
-        result = adb_command("-t", transport, *args, check=False, **options)
+        result = read_logcat(*args, **options)
         if result.returncode == 255:
             print(
                 f"logcat exit 255 on transport {transport} after {len(result.stdout.splitlines())} lines",
@@ -707,10 +712,12 @@ def run(
                 # A listed transport can vanish before the shell starts. Leave time to list again.
                 wait_until(emulator, lambda: booted(timeout=2), "ADB reconnect", 5)
             except (OSError, RuntimeError) as error:
-                result.stderr += f"Could not reconnect to {SERIAL}: {error}\n"
+                message = f"Could not reconnect to {SERIAL}: {error}"
+                print(message, file=log, flush=True)
+                result.stderr += message + "\n"
             else:
                 print(f"Retrying logcat on transport {transport}", file=log, flush=True)
-                result = adb_command("-t", transport, *args, check=False, **options)
+                result = read_logcat(*args, **options)
                 if result.returncode == 255:
                     transport = None
         if check and result.returncode:
@@ -788,8 +795,11 @@ def run(
         finally:
             try:
                 if transport is not None and not seed:
-                    collect_logcat(device, artifacts, mode)
-            except OSError as error:
+                    device(
+                        "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
+                        check=False, timeout=LOGCAT_TIMEOUT, save_on_success=True,
+                    )
+            except (OSError, subprocess.TimeoutExpired) as error:
                 print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
             finally:
                 if emulator.poll() is None:

@@ -725,6 +725,7 @@ else:
                 root = Path(temp)
                 (root / "boot-id").write_text(boot_id)
                 dumps = []
+                cleanup_dumps = []
                 writes = []
                 flags = marker = ""
                 stale = fault == "transport lost during probe"
@@ -788,6 +789,9 @@ else:
                         if fault == "stale retry and cleanup timeout":
                             output = output.replace(marker, "old")
                     elif args[:2] == ["logcat", "-d"] and fault == "stale retry and cleanup timeout":
+                        cleanup_dumps.append(transport)
+                        if len(cleanup_dumps) == 1:
+                            return subprocess.CompletedProcess(argv, 255, "first diagnostic\n", "stream closed\n")
                         raise subprocess.TimeoutExpired(argv, 30, output=b"partial dump\n", stderr=b"waiting for device\n")
                     elif args[:4] == ["shell", "cmd", "package", "resolve-activity"]:
                         output = "ai.okou.android/.MainActivity"
@@ -818,7 +822,9 @@ else:
                 self.assertEqual(len(dumps), 1 if fault == "reboot" else 2)
                 self.assertTrue((root / "art-verify.txt").exists())
                 if fault == "stale retry and cleanup timeout":
-                    self.assertIn("partial dump\nwaiting for device", (root / "release-smoke-logcat.log").read_text())
+                    diagnostics = (root / "release-smoke-logcat.log").read_text()
+                    self.assertIn("first diagnostic\nstream closed", diagnostics)
+                    self.assertIn("partial dump\nwaiting for device", diagnostics)
 
     def test_quick_boot_discards_stale_devices_but_never_retries_an_install_failure(self):
         module = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
