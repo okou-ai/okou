@@ -1374,10 +1374,13 @@ into Gradle Build Cache keys.
 For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
 rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
-1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` (serving restored
-   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums locally
-   with zero R2 or upstream traffic, including KMP `-android.aar` artifacts
-   whose Gradle Module Metadata `.module` `url` maps to a shorter local `name`).
+1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` serves restored
+   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums without
+   R2 or upstream traffic. Gradle Module Metadata maps KMP `-android.aar` URLs
+   to shorter local names. For Android JARs such as Guava, Gradle can store
+   the file under the corresponding `-jre` version. The mirror uses that copy
+   only when the JRE component's `.module` declares the exact relative URL and
+   filename for the requested `-android` JAR.
 2. For `GET`, immutable per-artifact R2 objects under
    `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
    streamed up to 512 MiB, written with `If-None-Match: *`). `HEAD` local

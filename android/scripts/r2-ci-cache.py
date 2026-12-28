@@ -256,6 +256,12 @@ def _maven_content_type(relpath: str) -> str:
 def _find_unique_local_file(
     version_dir: Path, resolved_root: Path, filename: str
 ) -> tuple[str, Path | None]:
+    if version_dir.is_symlink():
+        return "invalid", None
+    if not version_dir.is_dir():
+        return "missing", None
+    if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
+        return "invalid", None
     matches: list[Path] = []
     for entry in version_dir.iterdir():
         if entry.is_symlink() or not entry.is_dir():
@@ -276,10 +282,10 @@ def _find_unique_local_file(
 
 
 def _resolve_module_local_name(
-    version_dir: Path, resolved_root: Path, artifact: str, version: str, base_name: str
+    version_dir: Path, resolved_root: Path, file_url: str
 ) -> str | None:
-    module_filename = f"{artifact}-{version}.module"
-    if base_name == module_filename:
+    module_filename = f"{version_dir.parent.name}-{version_dir.name}.module"
+    if file_url == module_filename:
         return None
     state, module_path = _find_unique_local_file(version_dir, resolved_root, module_filename)
     if state != "found" or module_path is None:
@@ -308,7 +314,7 @@ def _resolve_module_local_name(
         if not isinstance(files, list):
             continue
         for file_entry in files:
-            if not isinstance(file_entry, dict) or file_entry.get("url") != base_name:
+            if not isinstance(file_entry, dict) or file_entry.get("url") != file_url:
                 continue
             name = file_entry.get("name")
             if (
@@ -321,7 +327,7 @@ def _resolve_module_local_name(
     if len(mapped_names) != 1:
         return None
     local_name = next(iter(mapped_names))
-    return None if local_name == base_name else local_name
+    return None if local_name == file_url else local_name
 
 
 def resolve_local_gradle_artifact(
@@ -350,10 +356,6 @@ def resolve_local_gradle_artifact(
             return None
         resolved_root = files_root.resolve(strict=True)
         version_dir = files_root / group / artifact / version
-        if version_dir.is_symlink() or not version_dir.is_dir():
-            return None
-        if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
-            return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, base_name)
         if state == "found" and matched is not None:
             return matched, hash_alg
@@ -361,11 +363,17 @@ def resolve_local_gradle_artifact(
             return None
         # KMP Android artifacts publish a distinct Gradle Module Metadata `name` (e.g. coil.aar)
         # while requesting the Maven `url` (e.g. coil-android-3.6.3.aar).
-        local_name = _resolve_module_local_name(
-            version_dir, resolved_root, artifact, version, base_name
-        )
+        local_name = _resolve_module_local_name(version_dir, resolved_root, base_name)
         if local_name is None:
-            return None
+            if not version.endswith("-android") or base_name != f"{artifact}-{version}.jar":
+                return None
+            # Gradle stores Guava's Android variant under its JRE component. Match the
+            # published URL literally, without resolving metadata paths on disk.
+            version_dir = version_dir.with_name(version.removesuffix("-android") + "-jre")
+            file_url = f"../{version}/{base_name}"
+            local_name = _resolve_module_local_name(version_dir, resolved_root, file_url)
+            if local_name != base_name:
+                return None
         state, matched = _find_unique_local_file(version_dir, resolved_root, local_name)
     except OSError:
         return None
