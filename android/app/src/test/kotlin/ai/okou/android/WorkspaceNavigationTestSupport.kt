@@ -7,6 +7,7 @@ import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInf
 import ai.okou.android.state.WorkflowsRoute as Route
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.unit.width
 import androidx.navigationevent.*
 import org.junit.Assert.*
 
