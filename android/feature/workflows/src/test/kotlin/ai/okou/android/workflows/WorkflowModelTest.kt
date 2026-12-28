@@ -874,6 +874,29 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         )
     }
 
+    @Test
+    fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
+        val active = service.boundRule()
+        service.chatRead = { listOf(active) }
+        visitChat()
+        val rule = openRule(active.copy(workflow = null))
+        advance(590_000)
+        service.toggle = { _, _ -> rule.paused() }
+        toggleAndRun(rule)
+        assertEquals(listOf(rule.paused()), automations)
+        showDirectory(false)
+
+        advance(10_001)
+        model.showChatAutomations("one")
+        assertNull(chatState.rules)
+        model.showChatAutomations(null)
+        val _ = service.holdDetail()
+        openWorkflow(tab = Tab.Automations)
+        assertNull(ui.detail)
+    }
+}
+
+internal class WorkflowRunTargetTest : WorkflowModelTestFixture() {
     private fun WorkflowTestScope.leaveChatDuringRun(
         target: WorkflowAutomationVariant1,
         sibling: WorkflowAutomationVariant1? = null,
@@ -1001,27 +1024,6 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertEquals(listOf(moved), rulesFor())
         awaitFailedChatRefresh()
         assertEquals(emptyList<WorkflowAutomation>(), chatState.rules)
-    }
-
-    @Test
-    fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
-        val active = service.boundRule()
-        service.chatRead = { listOf(active) }
-        visitChat()
-        val rule = openRule(active.copy(workflow = null))
-        advance(590_000)
-        service.toggle = { _, _ -> rule.paused() }
-        toggleAndRun(rule)
-        assertEquals(listOf(rule.paused()), automations)
-        showDirectory(false)
-
-        advance(10_001)
-        model.showChatAutomations("one")
-        assertNull(chatState.rules)
-        model.showChatAutomations(null)
-        val _ = service.holdDetail()
-        openWorkflow(tab = Tab.Automations)
-        assertNull(ui.detail)
     }
 }
 
