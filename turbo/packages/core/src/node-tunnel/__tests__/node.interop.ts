@@ -182,6 +182,60 @@ it.each(["guest", "process"])(
   },
 );
 
+it("admits concurrent first dials through the relay before the Guest has published addresses", async () => {
+  const relay = spawn(binary, ["iroh", "relay"]);
+  const exit = once(relay, "exit");
+  onTestFinished(async () => {
+    relay.stdin.end();
+    await exit;
+  });
+  const [ready] = await once(createInterface({ input: relay.stdout }), "line");
+  const { relayUrl } = object({ relayUrl: string() }).parse(
+    JSON.parse(string().parse(ready)),
+  );
+  const runId = randomUUID();
+  const host = await startGuest(runId, relayUrl);
+  await expect
+    .poll(() => {
+      return host.epoch;
+    })
+    .toBeDefined();
+  const [endpointId] = host.endpoints;
+  if (!endpointId) throw new Error("Guest did not register");
+  expect(host.state).toBeUndefined();
+  const dial = async () => {
+    host.requestRelay();
+    const session = await dialProcessIrohV3(binary)({
+      target: { endpointId, relayUrls: [relayUrl], directAddrs: [] },
+      ticket: ticket(
+        {
+          aud: host.threadId,
+          runId,
+          sub: "org:user",
+          eid: endpointId,
+          scope: ["svc:network"],
+          operations: ["tcp"],
+          exp: Math.floor(Date.now() / 1000) + 55,
+        },
+        host.privateKey,
+      ),
+      expectedNodeId: host.threadId,
+      client,
+      signal: AbortSignal.timeout(10000),
+    });
+    onTestFinished(() => {
+      session.close();
+    });
+    expect(session.welcome.endpointId).toBe(endpointId);
+  };
+  await Promise.all([dial(), dial()]);
+  await expect
+    .poll(() => {
+      return host.state?.relayUrls;
+    })
+    .toEqual([relayUrl]);
+});
+
 it("reuses a Guest QUIC network session for a later Sandbox publication", async () => {
   const source = randomUUID();
   const runId = randomUUID();

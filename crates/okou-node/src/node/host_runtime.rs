@@ -2,7 +2,7 @@
 //! Device and Run adapters own authentication and the lifetime of their grants.
 use std::{sync::Arc, time::Duration};
 
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -56,14 +56,14 @@ pub(crate) trait Host {
 
 // Devices register a live listener. Runs must authenticate the assignment
 // before accepting traffic or installing the API's ticket verification keys.
-pub(crate) enum Endpoint {
+pub(crate) enum Endpoint<'a> {
     Device(Box<IrohHost>),
-    Run(Box<IrohIdentity>),
+    Run(Box<IrohIdentity>, &'a Notify),
 }
 
 pub(crate) async fn run<H: Host>(
     api: &H,
-    mut endpoint: Endpoint,
+    mut endpoint: Endpoint<'_>,
     binding: &str,
     mut state: watch::Receiver<H::State>,
     shutdown: &CancellationToken,
@@ -73,7 +73,7 @@ pub(crate) async fn run<H: Host>(
     let discovery = async {
         match &mut endpoint {
             Endpoint::Device(host) => host.registration(binding).await,
-            Endpoint::Run(identity) => identity.registration(binding),
+            Endpoint::Run(identity, _) => identity.registration(binding),
         }
     };
     let transport = tokio::select! {
@@ -101,22 +101,10 @@ pub(crate) async fn run<H: Host>(
             return Err(error);
         }
     };
-    let mut host = match endpoint {
-        Endpoint::Device(host) => *host,
-        Endpoint::Run(identity) => {
-            match IrohHost::bind(*identity, context.clone(), shutdown.child_token()).await {
-                Ok(host) => host,
-                Err(_) => {
-                    api.drain().await;
-                    context.shutdown();
-                    let error = api.endpoint_error();
-                    api.unregister(Some(&grant), Some(&error)).await;
-                    return Err(error);
-                }
-            }
-        }
+    let (mut host, pending) = match endpoint {
+        Endpoint::Device(host) => (Some(*host), None),
+        Endpoint::Run(identity, requested) => (None, Some((identity, requested))),
     };
-
     let stop = CancellationToken::new();
     let presence = api.presence(&grant, stop.clone());
     tokio::pin!(presence);
@@ -124,7 +112,17 @@ pub(crate) async fn run<H: Host>(
         biased;
         () = shutdown.cancelled() => (Ok(()), false),
         result = &mut presence => (result, true),
-        result = refresh(api, &grant, &mut host, binding, state, (observed, transport), relays) => (result, false),
+        result = async {
+            if let Some((identity, requested)) = pending {
+                // Only one waiter for this registration, even on concurrent dials.
+                requested.notified().await;
+                host = Some(IrohHost::bind(*identity, context.clone(), shutdown.child_token())
+                    .await
+                    .map_err(|_| api.endpoint_error())?);
+            }
+            let host = host.as_mut().ok_or_else(|| api.endpoint_error())?;
+            refresh(api, &grant, host, binding, state, (observed, transport), relays).await
+        } => (result, false),
     };
     stop.cancel();
     let close = async {
@@ -135,8 +133,13 @@ pub(crate) async fn run<H: Host>(
     let teardown = async {
         api.drain().await;
         context.shutdown();
+        let shutdown_host = async {
+            if let Some(host) = host {
+                host.shutdown().await;
+            }
+        };
         tokio::join!(
-            host.shutdown(),
+            shutdown_host,
             api.unregister(Some(&grant), result.as_ref().err())
         );
     };

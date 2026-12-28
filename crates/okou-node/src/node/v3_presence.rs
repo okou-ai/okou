@@ -12,7 +12,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -105,14 +105,14 @@ const MAX_AGE: Duration = Duration::from_secs(60);
 
 pub(crate) enum Host<'a> {
     Device(&'a Client),
-    Run(&'a AtomicBool),
+    Run(&'a AtomicBool, &'a Notify),
 }
 
 impl Host<'_> {
     fn attached(&self) -> &AtomicBool {
         match self {
             Self::Device(client) => &client.attached,
-            Self::Run(attached) => attached,
+            Self::Run(attached, _) => attached,
         }
     }
 }
@@ -154,7 +154,7 @@ pub(crate) async fn listen(
 pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Event>) {
     let device = match host {
         Host::Device(client) => Some(*client),
-        Host::Run(_) => None,
+        Host::Run(..) => None,
     };
     tokio::pin!(events);
     // Device grants alone have a revocation window. Run tokens never
@@ -194,6 +194,11 @@ pub(super) async fn listen_events(host: &Host<'_>, events: impl Stream<Item = Ev
                 }
             }
             Some(Event::Message(message)) => {
+                if let Host::Run(_, requested) = host
+                    && message.name.as_deref() == Some("relayRequested")
+                {
+                    requested.notify_one();
+                }
                 if let Some(client) = device {
                     match message.name.as_deref() {
                         Some("accessChanged") => {
