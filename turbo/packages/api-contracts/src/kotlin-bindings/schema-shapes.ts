@@ -22,10 +22,11 @@ export function scalarPredicate(value: Schema, expression: string): string {
   switch (value.type) {
     case "null":
       return `${expression} === JsonNull`;
-    case "string":
+    case "string": {
+      const content = `${expression}.content`;
       checks.push(`${expression}.isString`);
       if (typeof value.const === "string")
-        checks.push(`${expression}.content == ${quote(value.const)}`);
+        checks.push(`${content} == ${quote(value.const)}`);
       if (Array.isArray(value.enum)) {
         if (
           !value.enum.every((item) => {
@@ -33,19 +34,22 @@ export function scalarPredicate(value: Schema, expression: string): string {
           })
         )
           throw new Error("Unsupported scalar enum");
-        checks.push(
-          `${expression}.content in setOf(${value.enum.map(quote).join(", ")})`,
-        );
+        checks.push(`${content} in setOf(${value.enum.map(quote).join(", ")})`);
       }
-      if (typeof value.minLength === "number")
-        checks.push(`${expression}.content.length >= ${value.minLength}`);
-      if (typeof value.maxLength === "number")
-        checks.push(`${expression}.content.length <= ${value.maxLength}`);
+      const { minLength, maxLength } = value;
+      const length = `${content}.codePointCount(0, ${content}.length)`;
+      if (typeof minLength === "number" && typeof maxLength === "number")
+        checks.push(`${length} in ${minLength}..${maxLength}`);
+      else if (typeof minLength === "number")
+        checks.push(`${length} >= ${minLength}`);
+      else if (typeof maxLength === "number")
+        checks.push(`${length} <= ${maxLength}`);
       if (typeof value.pattern === "string")
         checks.push(
-          `Regex(${quote(value.pattern)}).containsMatchIn(${expression}.content)`,
+          `Regex(${quote(value.pattern)}).containsMatchIn(${content})`,
         );
       break;
+    }
     case "integer":
     case "number": {
       checks.push(`!${expression}.isString`);
