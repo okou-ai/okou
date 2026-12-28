@@ -102,6 +102,59 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     }
 
     @Test
+    fun resourcesRetryAtTheDeadlineAndReconcileWithTheWarmCommit() = runTest {
+        val driver = HistoryDriver()
+        val initial = checkpoint()
+        val warmed = row("warmed", 38)
+        val latest = row("latest", 39)
+        val first = SuspendGate()
+        val service =
+            Service().apply {
+                rowsRead = { _, _ ->
+                    if (requested.size == 1) {
+                        first.hold()
+                        throw httpError(429, retryAfter = 8)
+                    }
+                    HistoryPage(listOf(latest), latest.cursor(), false)
+                }
+            }
+        withHistoryModel(
+            service,
+            lease = openLease(cache(driver)),
+            gates = listOf(first.release),
+        ) { model, lease ->
+            lease.save(initial)
+            // Hold the transaction after warming has checked selection and accepted the reply.
+            val barrier = RequestBarrier()
+            driver.beforeInsert = barrier::hold
+            val writer = async { lease.appendSingle(listOf(warmed), 2345) }
+            barrier.run {
+                barrier.await()
+                val visit = model.openVisit()
+                first.started.await()
+                model.endVisit(visit)
+                model.setResourcesVisible(CHAT_PERSONAL, true)
+                runStep { first.release.complete(Unit) }
+
+                expectAfter(7_999) { assertEquals(listOf(initial.cursor), service.requested) }
+                advanceAndRun(1)
+                assertEquals(listOf(initial.cursor, initial.cursor), service.requested)
+                assertEquals(listOf(initial.cursor.eventId), model.st().ids())
+                assertNull(model.st().confirmation)
+            }
+            writer.await()
+            val ready = model.awaitPhase(Ready)
+            val expected = listOf(initial.cursor.eventId, warmed.id, latest.id)
+            assertEquals(expected, ready.ids())
+            assertEquals(latest.cursor(), ready.confirmation?.cursor)
+            assertEquals(expected, lease.cp()?.rows?.map { it.id })
+            assertEquals(2, service.requested.size)
+            assertNull(model.readSessionFor(CHAT_PERSONAL))
+            assertEquals(0, service.markCount)
+        }
+    }
+
+    @Test
     fun lateWarmCommitDuringSnapshotRestoresOfflineScreensWithoutRevealingDeniedAccess() {
         val cases =
             listOf(
@@ -1063,6 +1116,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         val scopeQueries = AtomicInteger()
         @Volatile var beforePayload: () -> Unit = {}
         @Volatile var beforeDelete: () -> Unit = {}
+        @Volatile var beforeInsert: () -> Unit = {}
         val failRead = AtomicBoolean()
         val insertFailure = AtomicReference<Exception?>()
 
@@ -1097,6 +1151,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
                                         throw IOException("history read failure fixture")
                                 }
                                 if (historyInsert) {
+                                    beforeInsert()
                                     val error = insertFailure.getAndSet(null)
                                     if (error != null) throw error
                                 }
