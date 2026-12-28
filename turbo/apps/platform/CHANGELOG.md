@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1377.1](https://github.com/okou-ai/okou/compare/app-v0.1377.0...app-v0.1377.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **app:** restore hosted site access after switching accounts ([#59793](https://github.com/okou-ai/okou/issues/59793)) ([0bc7747](https://github.com/okou-ai/okou/commit/0bc7747fe9da0e6a4cb0ac32266c5e3596a93c06))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1047.1
+    * @okouai/ui bumped to 1.38.15
+
 ## [0.1377.0](https://github.com/okou-ai/okou/compare/app-v0.1376.0...app-v0.1377.0) (2026-12-28)
 
 
