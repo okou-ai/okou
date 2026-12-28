@@ -18,7 +18,6 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import build
-from agent_tools import BINARIES as AGENT_TOOL_BINARIES
 from package_chrome_extension import stage_chrome_extension
 
 SCRIPT = Path(__file__).with_name("debug_symbols.py")
@@ -78,7 +77,6 @@ def make_app(directory, value):
     resources = contents / "Resources"
     (resources / "Clerk_ClerkKit.bundle").mkdir(parents=True)
     (resources / "Clerk_ClerkKitUI.bundle").mkdir()
-    (resources / "AgentTools").mkdir()
     (resources / "desktop-runtime-config.json").write_text(
         json.dumps(
             {
@@ -114,7 +112,6 @@ def make_app(directory, value):
             ("Helpers/okou-node", None),
             ("Helpers/Okou Chat.app/Contents/MacOS/Electron", None),
             ("Helpers/okou-screen", None),
-            *((f"Helpers/{name}", None) for name in AGENT_TOOL_BINARIES),
         )
     ):
         source = directory / f"main-{index}.c"
