@@ -539,7 +539,10 @@ actions on the same object and rolling back failed unconfirmed projections.
 - **Floating feedback and Undo:**
   - **Android:** Show pane Snackbars for `Chat archived` / `Chat unarchived`
     with `Undo` after confirmed archive/restore, and `Chat marked as read` with
-    `Undo` after manual read inside `Unread`. Other writes communicate success
+    `Undo` after manual read inside `Unread`. Disable `Undo` while another action
+    on that chat is pending. Keep `Undo` for a read disabled while confirming
+    a change back to unread. When the action settles, keep the offer only if
+    the original change still applies. Other writes communicate success
     visually. Report `Couldn’t mark chats as read.` and `Couldn’t delete the
     chat.` on failure.
   - **iOS:** Show the floating Liquid Glass feedback bar above the bottom bar
@@ -597,6 +600,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
   down` Project reorder, `Create and move`, and `Chat marked as read` Undo at
   `200%` font scale.
+- On Android, verify that a failed `Mark as unread` restores the previous
+  `Undo` action if the chat is still read and unmuted. A refresh that mutes
+  the chat or reverses an archive must retire the corresponding offer.
 - On iPad, rotate and resize with a draft, switch chats, and hide and restore
   the list. Verify the active chat, reading position, draft, and selected filter.
 - In tiled and floating iPad windows, verify that the workspace switcher

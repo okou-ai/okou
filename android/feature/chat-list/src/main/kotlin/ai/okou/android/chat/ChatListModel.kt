@@ -1103,8 +1103,8 @@ class ChatListModel(
                                 else mutable.value = state
                             }
                         } else if (!rolledBack) {
-                            if (confirmation.ownWriteConfirmed)
-                                readMutations.recordConfirmedUndo(threadId, undo)
+                            if (confirmation.ownWriteConfirmed && undo != null)
+                                readMutations.offerUndo(undo)
                             if (movingProject && !confirmation.ownWriteConfirmed) {
                                 // Project metadata can arrive before the chat event readback.
                                 reconcileProjectMoves(mutable.value, rowsChanged = true)
@@ -1180,7 +1180,7 @@ class ChatListModel(
                     pendingRowActions = pendingRowActions,
                     confirmedRenameIds = confirmedRenameIds,
                 )
-                .pruneInvalidUndo { it.threadId !in pendingRowActions }
+                .pruneInvalidUndo()
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
@@ -2050,6 +2050,7 @@ class ChatListModel(
                 resetIndicatorReadFailures()
                 mutable.value =
                     state
+                        .retireReversedUndo(settledVisible)
                         .copy(
                             indicators = reconciled,
                             indicatorsPhase = ChatReadPhase.Ready,
@@ -2060,7 +2061,7 @@ class ChatListModel(
                             readIntents = state.readIntents - settledVisible,
                             confirmationRevision = state.confirmationRevision + 1,
                         )
-                        .pruneInvalidUndo { it.threadId !in state.pendingRowActions }
+                        .pruneInvalidUndo()
                 unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
             } catch (superseded: ChatDependencyRetry.Superseded) {
                 // A verification for another write cannot consume a realtime cursor signal.

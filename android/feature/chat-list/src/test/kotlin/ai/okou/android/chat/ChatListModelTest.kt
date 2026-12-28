@@ -311,6 +311,15 @@ internal class ChatListModelTest : ChatListTestFixture() {
     }
 }
 
+private fun FakeChatListService.replaceExpiredList(row: ConfirmedChat) {
+    chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
+    chatArchiveRead = { ChatArchive(listOf(row)) }
+    eventsRead = { since ->
+        if (since == 17L) throw httpError(410)
+        EmptyChatEvents
+    }
+}
+
 internal class ChatListUnreadModelTest : ChatListTestFixture() {
     @Test
     fun newerIndicatorsRetireTheCachedUnreadSnapshotAndLocalReadIntent() = runTest {
@@ -476,21 +485,93 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
     }
 
     @Test
-    fun unconfirmedMarkUnreadKeepsThePreviousReadUndoAfterRollback() {
+    fun rejectedMarkUnreadDropsReadUndoWhenAReplacementMutedTheChat() {
+        val response = deferred<ReadState>()
         settledModelTest({
             statusRead = { unreadIndicators() }
             readWrite = { _, _ -> ReadState(CHAT_DATE) }
-            unreadWrite = { throw lostResponse() }
+            unreadWrite = { response.await() }
         }) { service, model ->
             model.selectFilter(Filter.Unread)
-            service.statusRead = { EmptyIndicators }
-            runRowAction(model, Action.MarkRead, settle = true)
-            val offer = checkNotNull(model.state.rowUndo)
-            model.selectFilter(Filter.Inbox)
             service.statusRead = { throw IOException("Indicators unavailable") }
-            runRowAction(model, Action.MarkUnread, settle = true)
+            runRowAction(model, Action.MarkRead, settle = true)
+            assertEquals(Action.MarkRead, model.state.rowUndo?.action)
+            model.selectFilter(Filter.Inbox)
+            runRowAction(model, Action.MarkUnread)
+            service.replaceExpiredList(model.singleConfirmed.copy(muted = true))
+            refreshList(model, settle = true)
+            reject(response, httpError(400), settle = true)
+            assertEquals(true, model.singleThread.muted)
+            assertEquals(Action.MarkUnread, model.state.failedRowAction?.action)
             assertFalse(model.isUnread())
-            assertSame(offer, model.state.rowUndo)
+            assertNull(model.state.rowUndo)
+        }
+    }
+
+    @Test
+    fun pinReadbackDuringUnconfirmedMarkUnreadKeepsOnlyAValidUndoAfterRollback() = runTest {
+        for (muted in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw lostResponse() }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                val offer = checkNotNull(model.state.rowUndo)
+                model.selectFilter(Filter.Inbox)
+                val verification = deferred<Indicators>()
+                service.statusRead = { verification.await() }
+                runRowAction(model, Action.MarkUnread)
+                assertTrue(model.isUnread())
+                assertTrue(model.state.pendingRowActions.isEmpty())
+                assertFalse(model.undoRowAction(offer))
+                service.pinWrite = { _, order, _ ->
+                    service.replaceExpiredList(
+                        model.singleConfirmed.copy(
+                            muted = muted,
+                            pinnedAt = CHAT_DATE,
+                            pinOrder = order,
+                        ),
+                    )
+                }
+                runRowAction(model, Action.Pin, settle = true)
+                assertNotNull(model.singleConfirmed.pinnedAt)
+                reject(verification, IOException("Indicators unavailable"), settle = true)
+                assertFalse(model.isUnread())
+                assertEquals(muted, model.singleThread.muted)
+                if (muted) assertNull(model.state.rowUndo)
+                else assertSame(offer, model.state.rowUndo)
+            }
+        }
+    }
+
+    @Test
+    fun markUnreadConfirmedByTheCursorRetiresReadUndoEvenWithoutAnIndicator() = runTest {
+        for (beforeRetry in listOf(false, true)) {
+            val service =
+                Service().apply {
+                    statusRead = { unreadIndicators() }
+                    readWrite = { _, _ -> ReadState(CHAT_DATE) }
+                    unreadWrite = { throw if (beforeRetry) connectFailure() else lostResponse() }
+                    detailRead = { ThreadDetail(null) }
+                }
+            withRefreshedModel(service, settle = true) { model ->
+                model.selectFilter(Filter.Unread)
+                service.statusRead = { EmptyIndicators }
+                runRowAction(model, Action.MarkRead, settle = true)
+                assertEquals(Action.MarkRead, model.state.rowUndo?.action)
+                model.selectFilter(Filter.Inbox)
+                if (beforeRetry)
+                    service.statusRead = { throw IOException("Indicators unavailable") }
+                runRowAction(model, Action.MarkUnread, settle = true)
+                if (beforeRetry) assertTrue(model.isUnread())
+                assertNull(model.state.failedRowAction)
+                assertNull(model.state.rowUndo)
+            }
         }
     }
 
@@ -868,15 +949,6 @@ internal class ChatListRowActionsModelTest : ChatListTestFixture() {
                 assertFalse(model.state.thread(CHAT_PERSONAL).archived)
                 assertEquals(1, inverseWrites)
             }
-        }
-    }
-
-    private fun Service.replaceExpiredList(row: ConfirmedChat) {
-        chatSnapshotRead = { chatSnapshot(eventId = seqId(19), seqId = 19) }
-        chatArchiveRead = { ChatArchive(listOf(row)) }
-        eventsRead = { since ->
-            if (since == 17L) throw httpError(410)
-            EmptyChatEvents
         }
     }
 
