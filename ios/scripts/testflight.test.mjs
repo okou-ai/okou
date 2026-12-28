@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { AppStoreConnect, prepare, distribute } from "./testflight.mjs";
+import { AppStoreConnect, prepare } from "./testflight.mjs";
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", {
   namedCurve: "P-256",
 });
-const release = {
-  appId: "app",
-  groupId: "group",
-  version: "0.1.1",
-  buildNumber: "8",
-};
 
 async function apple(t, handler) {
   const requests = [];
@@ -93,34 +87,12 @@ function setup({ url }) {
   throw new Error(`Unexpected request ${url}`);
 }
 
-function buildResponse(processing = "VALID") {
-  return {
-    body: {
-      data: [
-        {
-          id: "build",
-          attributes: { processingState: processing, expired: false },
-        },
-      ],
-    },
-  };
-}
-
-function betaResponse(state = "IN_BETA_TESTING") {
-  return {
-    body: {
-      data: {
-        type: "buildBetaDetails",
-        id: "detail",
-        attributes: state === null ? {} : { internalBuildState: state },
-      },
-    },
-  };
-}
-
 test("resolves the production bundle, internal group and next build across pages", async (t) => {
   const { client, requests } = await apple(t, setup);
-  assert.deepEqual(await prepare(client, "0.1.1", "Internal"), release);
+  assert.deepEqual(await prepare(client, "0.1.1", "Internal"), {
+    appId: "app",
+    buildNumber: "8",
+  });
   assert.equal(
     requests[0].url.searchParams.get("filter[bundleId]"),
     "ai.okou.ios",
@@ -158,150 +130,11 @@ for (const condition of ["external", "missing", "empty"]) {
   });
 }
 
-test("waits for processing and persisted internal group availability", async (t) => {
-  let reads = 0;
-  let betaReads = 0;
-  let assigned = false;
-  const { client, requests } = await apple(t, ({ url, method, body }) => {
-    if (url.pathname === "/v1/builds") {
-      assert.equal(url.searchParams.get("filter[app]"), "app");
-      assert.equal(url.searchParams.get("filter[version]"), "8");
-      assert.equal(
-        url.searchParams.get("filter[preReleaseVersion.version]"),
-        "0.1.1",
-      );
-      assert.equal(
-        url.searchParams.get("filter[preReleaseVersion.platform]"),
-        "IOS",
-      );
-      reads++;
-      if (reads === 1) return { body: { data: [] } };
-      if (reads === 2) return buildResponse("PROCESSING");
-      return buildResponse();
-    }
-    if (url.pathname === "/v1/builds/build/buildBetaDetail") {
-      assert.equal(
-        url.searchParams.get("fields[buildBetaDetails]"),
-        "internalBuildState",
-      );
-      betaReads++;
-      if (betaReads === 1) return betaResponse(null);
-      return betaResponse(
-        assigned ? "IN_BETA_TESTING" : "READY_FOR_BETA_TESTING",
-      );
-    }
-    if (url.pathname === "/v1/betaGroups/group")
-      return { body: { data: { attributes: { isInternalGroup: true } } } };
-    if (url.pathname === "/v1/betaGroups/group/relationships/builds") {
-      if (method === "POST") {
-        assert.deepEqual(body, { data: [{ type: "builds", id: "build" }] });
-        assigned = true;
-        return { status: 204 };
-      }
-      return {
-        body: { data: assigned ? [{ id: "build", type: "builds" }] : [] },
-      };
-    }
-    throw new Error(`Unexpected request ${url}`);
-  });
-  assert.equal(
-    await distribute(client, release, { pollMs: 1, timeoutMs: 2000 }),
-    "build",
-  );
-  assert.ok(assigned);
-  assert.equal(requests.filter((r) => r.method === "POST").length, 1);
-});
-
-test("already distributed build is verified without another mutation", async (t) => {
-  const { client, requests } = await apple(t, ({ url }) => {
-    if (url.pathname === "/v1/builds") return buildResponse();
-    if (url.pathname === "/v1/builds/build/buildBetaDetail")
-      return betaResponse();
-    if (url.pathname === "/v1/betaGroups/group")
-      return { body: { data: { attributes: { isInternalGroup: true } } } };
-    return { body: { data: [{ id: "build", type: "builds" }] } };
-  });
-  assert.equal(await distribute(client, release), "build");
-  assert.ok(requests.every((r) => r.method === "GET"));
-});
-
-for (const [label, response, beta, error] of [
-  ["invalid build", buildResponse("INVALID"), undefined, /rejected/],
-  [
-    "processing exception",
-    buildResponse(),
-    betaResponse("PROCESSING_EXCEPTION"),
-    /requires action/,
-  ],
-  [
-    "missing compliance",
-    buildResponse(),
-    betaResponse("MISSING_EXPORT_COMPLIANCE"),
-    /requires action/,
-  ],
-  ["denied API access", { status: 403, body: {} }, undefined, /HTTP 403/],
-  [
-    "denied beta detail access",
-    buildResponse(),
-    { status: 403, body: {} },
-    /HTTP 403/,
-  ],
-  ["missing beta metadata", buildResponse(), betaResponse(null), /Timed out/],
-  ["processing timeout", buildResponse("PROCESSING"), undefined, /Timed out/],
-]) {
-  test(`does not report success for ${label}`, async (t) => {
-    const { client, requests } = await apple(t, ({ url }) => {
-      if (url.pathname === "/v1/builds") return response;
-      if (url.pathname === "/v1/builds/build/buildBetaDetail") return beta;
-      throw new Error(`Unexpected request ${url}`);
-    });
-    await assert.rejects(distribute(client, release, { timeoutMs: 0 }), error);
-    assert.ok(requests.every((r) => r.method === "GET"));
-  });
-}
-
-test("distribution rechecks group and never assigns a build to an external group", async (t) => {
-  const { client, requests } = await apple(t, ({ url }) => {
-    if (url.pathname === "/v1/builds") return buildResponse();
-    if (url.pathname === "/v1/builds/build/buildBetaDetail")
-      return betaResponse();
-    return { body: { data: { attributes: { isInternalGroup: false } } } };
-  });
-  await assert.rejects(distribute(client, release), /Refusing external/);
-  assert.ok(requests.every((r) => r.method === "GET"));
-});
-
 test("pagination cannot forward Apple credentials to another origin", async (t) => {
   const { client } = await apple(t, () => ({
     body: { data: [], links: { next: "https://example.invalid/steal" } },
   }));
   await assert.rejects(client.list("/v1/apps"), /pagination origin/);
-});
-
-test("automatic internal group waits for Apple's assignment without writing", async (t) => {
-  let reads = 0;
-  const { client, requests } = await apple(t, ({ url }) => {
-    if (url.pathname === "/v1/builds") return buildResponse();
-    if (url.pathname === "/v1/builds/build/buildBetaDetail")
-      return betaResponse();
-    if (url.pathname === "/v1/betaGroups/group")
-      return {
-        body: {
-          data: {
-            attributes: { isInternalGroup: true, hasAccessToAllBuilds: true },
-          },
-        },
-      };
-    reads++;
-    return {
-      body: { data: reads > 1 ? [{ id: "build", type: "builds" }] : [] },
-    };
-  });
-  assert.equal(
-    await distribute(client, release, { pollMs: 1, timeoutMs: 2000 }),
-    "build",
-  );
-  assert.ok(requests.every((r) => r.method === "GET"));
 });
 
 test("App Review failures report structured fields without exposing Apple account data", async (t) => {

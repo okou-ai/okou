@@ -56,9 +56,11 @@ def prepare(target, output):
             ["git", "checkout", "--quiet", "--detach", KANTUTANI],
             cwd=repo, check=True, timeout=30,
         )
+        # Stay at the Okou root so rustup selects the toolchain that owns the target.
         subprocess.run(
-            ["cargo", "build", "--locked", "--release", "--target", target],
-            cwd=repo, check=True, timeout=600,
+            ["cargo", "build", "--manifest-path", repo / "Cargo.toml",
+             "--locked", "--release", "--target", target],
+            check=True, timeout=600,
             env={k: os.environ[k] for k in ("PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME",
                  "MACOSX_DEPLOYMENT_TARGET", "SDKROOT") if k in os.environ},
         )

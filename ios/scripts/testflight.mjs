@@ -1,7 +1,6 @@
 import { createPrivateKey, sign } from "node:crypto";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { setTimeout as sleep } from "node:timers/promises";
 
 const origin = "https://api.appstoreconnect.apple.com";
 const bundleId = "ai.okou.ios";
@@ -128,98 +127,7 @@ export async function prepare(client, version, groupName) {
     maximum = Math.max(maximum, Number(number));
   }
   if (maximum >= 9999) throw new Error("iOS build number range exhausted");
-  return { appId, groupId, version, buildNumber: String(maximum + 1) };
-}
-
-export async function distribute(
-  client,
-  release,
-  { timeoutMs = 30 * 60_000, pollMs = 30_000 } = {},
-) {
-  const deadline = Date.now() + timeoutMs;
-  let assigned = false;
-  do {
-    const response = await client.request(
-      `/v1/builds?${new URLSearchParams({
-        "filter[app]": release.appId,
-        "filter[version]": release.buildNumber,
-        "filter[preReleaseVersion.version]": release.version,
-        "filter[preReleaseVersion.platform]": "IOS",
-      })}`,
-    );
-    if (!Array.isArray(response.data) || response.data.length > 1)
-      throw new Error("Ambiguous uploaded iOS build");
-    const build = response.data[0];
-    if (build) {
-      const state = build.attributes.processingState;
-      if (build.attributes.expired || ["FAILED", "INVALID"].includes(state))
-        throw new Error(
-          `Apple rejected or expired build ${release.buildNumber}: ${state}`,
-        );
-      if (state === "VALID") {
-        const detail = await client.request(
-          `/v1/builds/${build.id}/buildBetaDetail?${new URLSearchParams({
-            "fields[buildBetaDetails]": "internalBuildState",
-          })}`,
-        );
-        const internal = detail.data.attributes?.internalBuildState;
-        if (
-          [
-            "PROCESSING_EXCEPTION",
-            "MISSING_EXPORT_COMPLIANCE",
-            "IN_EXPORT_COMPLIANCE_REVIEW",
-            "EXPIRED",
-          ].includes(internal)
-        ) {
-          throw new Error(
-            `Internal distribution requires action in App Store Connect: ${internal}`,
-          );
-        }
-        if (["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(internal)) {
-          const group = await client.request(
-            `/v1/betaGroups/${release.groupId}`,
-          );
-          if (group.data.attributes.isInternalGroup !== true)
-            throw new Error("Refusing external TestFlight distribution");
-          let members = await client.list(
-            `/v1/betaGroups/${release.groupId}/relationships/builds?limit=200`,
-          );
-          if (
-            !members.some((member) => member.id === build.id) &&
-            group.data.attributes.hasAccessToAllBuilds !== true &&
-            !assigned
-          ) {
-            await client.request(
-              `/v1/betaGroups/${release.groupId}/relationships/builds`,
-              {
-                method: "POST",
-                body: { data: [{ type: "builds", id: build.id }] },
-              },
-            );
-            assigned = true;
-            members = await client.list(
-              `/v1/betaGroups/${release.groupId}/relationships/builds?limit=200`,
-            );
-          }
-          if (
-            internal === "IN_BETA_TESTING" &&
-            members.some((member) => member.id === build.id)
-          )
-            return build.id;
-        }
-        console.log(
-          `Waiting for internal distribution: ${internal ?? "metadata pending"}`,
-        );
-      } else if (state !== "PROCESSING") {
-        throw new Error(`Unknown Apple processing state: ${state}`);
-      }
-    }
-    if (Date.now() >= deadline) break;
-    await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
-  } while (Date.now() < deadline);
-  throw new Error(
-    "Timed out waiting for the exact build to become available to internal testers",
-  );
+  return { appId, buildNumber: String(maximum + 1) };
 }
 
 export function required(name) {
@@ -239,31 +147,15 @@ export function appleClientFromEnvironment() {
 }
 
 async function main() {
-  const client = appleClientFromEnvironment();
-  const file = required("IOS_RELEASE_METADATA");
-  if (process.argv[2] === "prepare") {
-    const release = await prepare(
-      client,
-      required("IOS_VERSION"),
-      required("IOS_INTERNAL_GROUP_NAME"),
-    );
-    writeFileSync(file, JSON.stringify(release), { mode: 0o600 });
-    appendFileSync(
-      required("GITHUB_OUTPUT"),
-      `build_number=${release.buildNumber}\napp_id=${release.appId}\n`,
-    );
-  } else if (process.argv[2] === "distribute") {
-    const release = JSON.parse(readFileSync(file, "utf8"));
-    const buildId = await distribute(client, release);
-    appendFileSync(
-      required("GITHUB_STEP_SUMMARY"),
-      `Okou ${release.version} (${release.buildNumber}) is available to the internal TestFlight group. Build ID: ${buildId}.\n`,
-    );
-  } else {
-    throw new Error(
-      "Usage: node ios/scripts/testflight.mjs prepare|distribute",
-    );
-  }
+  const { buildNumber, appId } = await prepare(
+    appleClientFromEnvironment(),
+    required("IOS_VERSION"),
+    required("IOS_INTERNAL_GROUP_NAME"),
+  );
+  appendFileSync(
+    required("GITHUB_OUTPUT"),
+    `build_number=${buildNumber}\napp_id=${appId}\n`,
+  );
 }
 
 if (
