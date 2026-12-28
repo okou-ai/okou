@@ -240,38 +240,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    fun driveMcpSharesOnlyAfterTheSelectedProviderDecision() {
-        val payload =
-            memberPayload(
-                source = "google-drive-slides-mcp",
-                toolContext = "google-drive-slides-mcp · share_file · drive · user@example.com",
-            )
-        backend.onRead = { _, _ -> pendingMemberForm(payload) }
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
-        render { ElicitationActionCard(request) }
-        awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
-        onIdle {
-            val answer = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
-        }
-    }
-
-    @Test
-    fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
-        render { ElicitationActionCard(request) }
-        await("Share file?")
-        text("Submit").assertIsNotEnabled()
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
-        waitGone(hasText("Submit"), 5_000)
-        text("Always").performClick()
-        awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }
-        onIdle {
-            val answer = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
-        }
-    }
-
-    @Test
     fun gmailApprovalRetriesOnlyTheChatFollowUpAfterDeliveryFails() {
         gmailRead("inbox@example.org")
         val firstSend = SuspendGate()
@@ -517,6 +485,44 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         onIdle {
             assertEquals(2, backend.reads.size)
             assertAllTrue(backend.answers.isEmpty(), api.writes.isEmpty())
+        }
+    }
+}
+
+internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
+    private val request = memberConfirmationFixtureRequest()
+    private val backend = FakeMemberConfirmationBackend()
+    override val memberConfirmations = backend.service()
+
+    @Test
+    fun driveMcpSharesOnlyAfterTheSelectedProviderDecision() {
+        val payload =
+            memberPayload(
+                source = "google-drive-slides-mcp",
+                toolContext = "google-drive-slides-mcp · share_file · drive · user@example.com",
+            )
+        backend.onRead = { _, _ -> pendingMemberForm(payload) }
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        render { ElicitationActionCard(request) }
+        awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
+        onIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
+        }
+    }
+
+    @Test
+    fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
+        render { ElicitationActionCard(request) }
+        await("Share file?")
+        text("Submit").assertIsNotEnabled()
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        waitGone(hasText("Submit"), 5_000)
+        text("Always").performClick()
+        awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }
+        onIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
         }
     }
 }
