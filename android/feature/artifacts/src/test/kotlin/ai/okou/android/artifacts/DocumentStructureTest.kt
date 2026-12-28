@@ -43,6 +43,47 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun yamlFlowNodesPointToDisplayedTokensAcrossTabsAndLines() {
+        val raw = "items: [\t🚀,\t\tred, blue,\t{next: [\tgreen, gold]}]\r\nlast: [\tone,\ttwo]\r\n"
+        val code = checkNotNull(prepareCodeForPreview(raw, "yaml"))
+        val tree = checkNotNull(code.structure)
+        val tokens =
+            listOf(
+                "items:",
+                "🚀",
+                "red",
+                "blue",
+                "{next",
+                "next:",
+                "green",
+                "gold",
+                "last:",
+                "one",
+                "two",
+            )
+        assertEquals(
+            tokens.map { code.displayText.indexOf(it) },
+            tree.nodes.map { it.sourceOffset },
+        )
+        val match = tree.at(tree.searchText.indexOf("gold"))
+        assertEquals("$.items[3].next[1]", match.path)
+        assertEquals("gold", match.copy())
+        assertEquals(raw, code.copyText)
+    }
+
+    @Test
+    fun tomlDottedKeysCanRevisitAnEarlierTabbedLine() {
+        val raw = "a.first = [\t42,\t43]\r\n\tb = 'outside'\r\n\ta.last = 'inside'"
+        val code = checkNotNull(prepareCodeForPreview(raw, "toml"))
+        val tree = checkNotNull(code.structure)
+        val tokens = listOf("a.first", "a.first", "42", "43", "a.last", "b =")
+        assertEquals(
+            tokens.map { code.displayText.indexOf(it) },
+            tree.nodes.map { it.sourceOffset },
+        )
+    }
+
+    @Test
     fun tomlGroupsDottedKeysAndArrayTablesAndMapsDisplayPositions() {
         val raw =
             "[libs]\r\n\t\"a.b\" = { flags = [1, 2] }\r\n[[jobs]]\r\nname = 'build'\r\n[[jobs]]\r\nname = 'test'"
