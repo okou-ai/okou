@@ -21,7 +21,9 @@ export function MyOkouAvatarButton({
   return (
     <IconButton
       type="button"
-      className="group/avatar size-fit shrink-0 rounded-xl"
+      // The artwork carries its own corners at about 30% of its size. Match them
+      // for the focus ring, and drop the hover fill that would show past them.
+      className="group/avatar size-fit shrink-0 rounded-[30%] hover:bg-transparent"
       aria-label={t(($) => {
         return $.myOkou.title;
       })}
