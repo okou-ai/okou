@@ -1888,6 +1888,37 @@ test("Works shows a busy Teams card only before the first status and revalidates
   ).resolves.toBeEnabled();
 });
 
+test("Works allows connecting Teams while WeChat status is still loading", async () => {
+  mockTeams(context, { isInstalled: true, installUrl: null });
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(integrationsWechatContract.status, async ({ respond }) => {
+    requested.resolve();
+    await release.promise;
+    return respond(200, {
+      configured: true,
+      status: "disconnected",
+      binding: null,
+    });
+  });
+
+  const page = await startPage({
+    context,
+    path: "/works",
+    featureSwitches: { [FeatureSwitchKey.WechatIntegration]: true },
+  });
+  await requested.promise;
+  await page.content;
+  await expect(
+    screen.findByTestId("teams-connect-button"),
+  ).resolves.toBeEnabled();
+  release.resolve();
+  await page.ready;
+  await expect(
+    findAction("button", "Connect", getIntegrationCard("WeChat")),
+  ).resolves.toBeEnabled();
+});
+
 test("integrations-wechat-005 Escape returns focus to the keyboard connection trigger", async () => {
   const id = crypto.randomUUID();
   context.mocks.api(integrationsWechatContract.status, ({ respond }) => {

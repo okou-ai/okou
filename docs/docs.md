@@ -158,8 +158,8 @@ What to check, what to accept, and a link to the owning guide.
   follow-ups in the causing command, and CSS layout and measurement ownership.
 - [onRejection](app/signals/onRejection.md): error-callback misuse, loadable-owned
   request state, and reviewed infrastructure exceptions.
-- [withCleanup](app/signals/withCleanup.md): cleanup anti-patterns, derived request
-  state, resource ownership, and the reduction-only legacy-use lint boundary.
+- [withCleanup](apps/withCleanup.md) explains when a reload suffices, which
+  callbacks to remove, and how to handle resources that outlive the page.
 - [settle and bestEffort](app/signals/settle.md): settled-result and swallowed
   failure anti-patterns, notification-driven state, and the reduction-only
   legacy-use lint boundary.
