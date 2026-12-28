@@ -256,6 +256,18 @@ function mountScreen(
       }
     }
   }
+  // At the split breakpoint the panel can still be zero-width on window
+  // resize. Resolve its owner at event time because the host can remount.
+  function onPanelTransition(event: TransitionEvent) {
+    if (
+      (event.propertyName === "flex-basis" || event.propertyName === "width") &&
+      event.target === element.closest('[data-sidebar-layout-owner="panel"]')
+    ) {
+      resize();
+    }
+  }
+  document.addEventListener("transitionend", onPanelTransition, { signal });
+  document.addEventListener("transitioncancel", onPanelTransition, { signal });
   window.addEventListener("resize", resize, { signal });
   document.addEventListener("fullscreenchange", resize, { signal });
   window.addEventListener("pointerup", resize, { signal });

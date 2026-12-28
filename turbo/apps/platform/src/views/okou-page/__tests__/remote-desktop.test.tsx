@@ -2179,6 +2179,19 @@ test("returning to a retained shell fits the space that changed while its tab wa
       { type: "resize", id, ...small },
     ]);
   });
+  await publish({ type: "size", ...small });
+  // At the split breakpoint, the panel starts at zero width on window resize.
+  fit.mockReturnValue(undefined);
+  fireEvent.resize(window);
+  const split = { cols: 83, rows: 63 };
+  fit.mockReturnValue(split);
+  const panel = keyboard.closest('[data-sidebar-layout-owner="panel"]')!;
+  const end = new Event("transitionend", { bubbles: true });
+  Object.defineProperty(end, "propertyName", { value: "flex-basis" });
+  fireEvent(panel, end);
+  await waitFor(() => {
+    expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...split });
+  });
   await publish({ type: "control", control: false });
   await findFastControl("button", "Take control");
   expect(scrollbar()).not.toBe("none");
