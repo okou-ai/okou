@@ -2231,6 +2231,14 @@
       "gmailAttachments": "Buka Gmail untuk memeriksa atau mengunduh lampiran.",
       "gmailRead": "Tinjau akses",
       "gmailReadRequired": "Google memerlukan persetujuan Anda untuk menampilkan email ini.",
+      "gmailSendStale": {
+        "failed": "Email belum dikirim. Draf gagal dimuat ulang.",
+        "permission": "Email belum dikirim. Google memerlukan izin Anda untuk memuat ulang draf.",
+        "reason": "Konfirmasi pengiriman kedaluwarsa atau draf berubah.",
+        "refreshed": "Email belum dikirim. Draf sudah dimuat ulang secara otomatis.",
+        "refreshing": "Email belum dikirim. Draf sedang dimuat ulang…",
+        "retry": "Coba lagi"
+      },
       "gmailTimeout": "Gmail terlalu lama merespons.",
       "gmailTrash": "Pindahkan ke Sampah",
       "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",

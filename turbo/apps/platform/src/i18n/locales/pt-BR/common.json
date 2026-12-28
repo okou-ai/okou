@@ -2275,6 +2275,14 @@
       "gmailAttachments": "Abra o Gmail para conferir ou baixar os anexos.",
       "gmailRead": "Revisar acesso",
       "gmailReadRequired": "O Google precisa da sua aprovação para mostrar este e-mail.",
+      "gmailSendStale": {
+        "failed": "O e-mail não foi enviado. Não foi possível atualizar o rascunho.",
+        "permission": "O e-mail não foi enviado. O Google precisa da sua autorização para atualizar o rascunho.",
+        "reason": "A confirmação de envio expirou ou o rascunho foi alterado.",
+        "refreshed": "O e-mail não foi enviado. O rascunho foi atualizado automaticamente.",
+        "refreshing": "O e-mail não foi enviado. Atualizando o rascunho…",
+        "retry": "Atualizar"
+      },
       "gmailTimeout": "O Gmail demorou muito para responder.",
       "gmailTrash": "Mover para a lixeira",
       "gmailTrashDescription": "O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.",

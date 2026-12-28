@@ -2247,6 +2247,14 @@
       "gmailAttachments": "Open Gmail to check or download attachments.",
       "gmailRead": "Review access",
       "gmailReadRequired": "Google needs your approval to show this email.",
+      "gmailSendStale": {
+        "failed": "The email wasn’t sent and the draft couldn’t be refreshed.",
+        "permission": "Your email wasn’t sent. Google needs your permission to refresh the draft.",
+        "reason": "Your approval expired or the draft changed.",
+        "refreshed": "We refreshed the draft without sending it.",
+        "refreshing": "We’re refreshing the draft without sending it.",
+        "retry": "Try again"
+      },
       "gmailTimeout": "Gmail took too long to respond.",
       "gmailTrash": "Move to Trash",
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",

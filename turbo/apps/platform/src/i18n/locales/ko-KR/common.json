@@ -2231,6 +2231,14 @@
       "gmailAttachments": "Gmail에서 첨부파일을 확인하거나 다운로드하세요.",
       "gmailRead": "액세스 검토",
       "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
+      "gmailSendStale": {
+        "failed": "이메일은 전송되지 않았어요. 초안을 새로고침하지 못했어요.",
+        "permission": "이메일은 전송되지 않았어요. 초안을 새로고침하려면 Google의 승인 요청을 확인하세요.",
+        "reason": "전송 확인이 만료되었거나 초안이 변경되었어요.",
+        "refreshed": "이메일은 전송되지 않았어요. 초안을 자동으로 새로고침했어요.",
+        "refreshing": "이메일은 전송되지 않았어요. 초안을 새로고침하는 중이에요…",
+        "retry": "다시 시도"
+      },
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
       "gmailTrash": "휴지통으로 이동",
       "gmailTrashDescription": "Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.",

@@ -2275,6 +2275,14 @@
       "gmailAttachments": "Abre Gmail para ver o descargar los archivos adjuntos.",
       "gmailRead": "Revisar acceso",
       "gmailReadRequired": "Google necesita tu aprobación para mostrar este correo.",
+      "gmailSendStale": {
+        "failed": "El correo no se ha enviado. No se ha podido actualizar el borrador.",
+        "permission": "El correo no se ha enviado. Google necesita tu permiso para actualizar el borrador.",
+        "reason": "La confirmación de envío ha caducado o el borrador ha cambiado.",
+        "refreshed": "El correo no se ha enviado. El borrador se ha actualizado automáticamente.",
+        "refreshing": "El correo no se ha enviado. Actualizando el borrador…",
+        "retry": "Reintentar"
+      },
       "gmailTimeout": "Gmail tardó demasiado en responder.",
       "gmailTrash": "Mover a la papelera",
       "gmailTrashDescription": "Google pedirá confirmación antes de mover cada borrador de Gmail a la papelera. Los demás borradores seleccionados se eliminarán.",

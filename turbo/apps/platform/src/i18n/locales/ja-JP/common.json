@@ -2231,6 +2231,14 @@
       "gmailAttachments": "添付ファイルの確認やダウンロードは Gmail で行ってください。",
       "gmailRead": "アクセスを確認",
       "gmailReadRequired": "このメールを表示するには Google への承認が必要です。",
+      "gmailSendStale": {
+        "failed": "メールは未送信です。下書きを再読み込みできませんでした。",
+        "permission": "メールは未送信です。下書きの再読み込みには Google の承認が必要です。",
+        "reason": "送信確認の有効期限が切れたか、下書きが変更されました。",
+        "refreshed": "メールは未送信です。下書きを自動で再読み込みしました。",
+        "refreshing": "メールは未送信です。下書きを再読み込みしています…",
+        "retry": "再読み込み"
+      },
       "gmailTimeout": "Gmail の応答がタイムアウトしました。",
       "gmailTrash": "ゴミ箱に移動",
       "gmailTrashDescription": "Gmail の下書きをゴミ箱に移動する前に、Google が 1 件ずつ確認します。選択した他の下書きは削除されます。",

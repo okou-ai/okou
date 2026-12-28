@@ -2231,6 +2231,14 @@
       "gmailAttachments": "请在 Gmail 中查看或下载附件。",
       "gmailRead": "查看授权请求",
       "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
+      "gmailSendStale": {
+        "failed": "邮件未发送，草稿刷新失败。",
+        "permission": "邮件未发送，需要 Google 授权才能刷新草稿。",
+        "reason": "发送确认已过期或草稿已更改。",
+        "refreshed": "邮件未发送，草稿已自动刷新。",
+        "refreshing": "邮件未发送，正在刷新草稿…",
+        "retry": "重新刷新"
+      },
       "gmailTimeout": "Gmail 响应超时。",
       "gmailTrash": "移入回收站",
       "gmailTrashDescription": "Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。",

@@ -2231,6 +2231,14 @@
       "gmailAttachments": "請在 Gmail 中查看或下載附件。",
       "gmailRead": "查看授權要求",
       "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
+      "gmailSendStale": {
+        "failed": "郵件尚未傳送，無法重新整理草稿。",
+        "permission": "郵件尚未傳送，需要 Google 授權才能重新整理草稿。",
+        "reason": "傳送確認已過期或草稿已變更。",
+        "refreshed": "郵件尚未傳送，草稿已自動重新整理。",
+        "refreshing": "郵件尚未傳送，正在重新整理草稿…",
+        "retry": "重試"
+      },
       "gmailTimeout": "Gmail 回應逾時。",
       "gmailTrash": "移至垃圾桶",
       "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
