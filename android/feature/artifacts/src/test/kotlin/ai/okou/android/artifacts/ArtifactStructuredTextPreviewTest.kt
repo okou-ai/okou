@@ -592,6 +592,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
     fun truncationNoticeOmitsRoundedTotalsAndRespectsExportPermissionOnPartialTables() {
+        val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_TEXT_BYTES)
         val totalLabel = Formatter.formatShortFileSize(compose.activity, 4_200_000L)
         val nearLimit = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L)
         val previewState = mutableStateOf(truncatedTextState("near-limit.log", "INFO", nearLimit))
