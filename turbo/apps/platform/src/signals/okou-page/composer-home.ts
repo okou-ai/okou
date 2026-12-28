@@ -15,6 +15,7 @@ import {
 } from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
 import type { CapabilitySurface } from "../../lib/posthog.ts";
+import { updateWithViewTransition } from "../../lib/view-transition.ts";
 import { createCapabilityCards } from "./capability-card-telemetry.ts";
 import type {
   WorkflowRecommendationActions,
@@ -259,10 +260,10 @@ function createHomeSwapCommand(
       "startViewTransition" in document &&
       CSS.supports("selector(:active-view-transition-type(a))")
     ) {
-      await document.startViewTransition({
+      await updateWithViewTransition({
         update,
         types: [HOME_SWAP_TRANSITION],
-      }).updateCallbackDone;
+      });
     } else {
       update();
     }
