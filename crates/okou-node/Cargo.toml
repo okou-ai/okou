@@ -62,6 +62,7 @@ netlink-proto = { workspace = true, features = ["tokio_socket"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["event"] }
 plist = { workspace = true }
+unicode-normalization = { workspace = true, features = ["std"] }
 
 [features]
 default = []

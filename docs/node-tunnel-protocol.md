@@ -1079,8 +1079,10 @@ a `type` and the following fields.
 
 Use the empty name for the root only. Other names are single UTF-8
 components. Reject dot segments, reserved staging names, duplicates,
-special files and incomplete scans. Limit nesting to 64 directories and
-account at most 32 MiB for names in open directories. Include dotfiles and
+special files and incomplete scans. On macOS compare lowercase NFC names for
+duplicates, even on case-sensitive volumes. Preserve the original spelling
+when creating each entry. Limit nesting to 64 directories and account at
+most 32 MiB for names in open directories. Include dotfiles and
 empty directories. Never descend through child links. Recreate symbolic
 links without replacing conflicting names. Hard-linked files are independent
 copies. A source enumeration failure can send `{"scanError":"…"}` in place of

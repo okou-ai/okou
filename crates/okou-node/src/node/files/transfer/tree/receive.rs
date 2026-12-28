@@ -98,8 +98,13 @@ impl Tree {
         if path.as_os_str().len() >= libc::PATH_MAX as usize {
             return Err(Error::BadRequest("Tree path is too long"));
         }
+        // macOS volumes can resolve canonically equivalent spellings to
+        // the same entry. Keep the original path and normalize only the key.
         #[cfg(target_os = "macos")]
-        let name = name.to_lowercase();
+        let name = {
+            use unicode_normalization::UnicodeNormalization;
+            name.to_lowercase().nfc().collect::<String>()
+        };
         // Account for both the allocation and hash entry in open directories.
         self.names_size += name.len() + 48;
         if self.names_size > 32 * 1024 * 1024 {

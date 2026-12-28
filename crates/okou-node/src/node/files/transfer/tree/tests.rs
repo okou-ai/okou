@@ -85,6 +85,43 @@ async fn rejects_ambiguous_oversized_and_out_of_root_batches() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn macos_rejects_equivalent_names_across_batches() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("root");
+    let (mut peer, io) = duplex(4096);
+    let send = async {
+        frame::write_json(&mut peer, &vec![dir(), file("Café")])
+            .await
+            .unwrap();
+        let _: Value = frame::read_json(&mut peer).await.unwrap();
+        peer.write_all(b"one").await.unwrap();
+        frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "committed"
+        );
+        frame::write_json(
+            &mut peer,
+            &vec![file("Cafe\u{301}"), json!({"type":"leave"})],
+        )
+        .await
+        .unwrap();
+        peer.shutdown().await.unwrap();
+        let failure: Value = frame::read_json(&mut peer).await.unwrap();
+        assert!(
+            failure["failed"]["message"]
+                .as_str()
+                .is_some_and(|msg| msg.contains("ambiguous_name")),
+            "{failure}"
+        );
+    };
+    let (result, ()) = tokio::join!(receive::tree(io, root.clone(), None), send);
+    assert!(result.is_err());
+    assert_eq!(fs::read(root.join("Café")).unwrap(), b"one");
+}
+
 #[tokio::test]
 async fn skip_checks_the_destination_again_at_commit() {
     let temp = tempfile::tempdir().unwrap();
