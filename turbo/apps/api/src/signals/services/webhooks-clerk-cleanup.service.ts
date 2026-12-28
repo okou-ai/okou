@@ -285,6 +285,7 @@ export const cleanupClerkDeletedOrgMembership$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly membershipId?: string;
+      readonly removedAt?: Date;
     },
     signal: AbortSignal,
   ): Promise<void> => {

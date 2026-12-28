@@ -1,3 +1,4 @@
+import { validatePhoneMembership$ } from "../services/agentphone-membership.service";
 import { requestIO } from "../context/request-io";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
@@ -54,7 +55,9 @@ import type { RouteEntry } from "../route-entry";
 import {
   consumeAgentPhoneConnectionCode$,
   createAgentPhoneConnectionCode$,
-  isAgentPhoneConnectionCodeMessage,
+  normalizeAgentPhoneConnectionCode,
+  resolveAgentPhoneConnectionCode$,
+  type AgentPhoneCodeResolution,
   type AgentPhoneConnectionCodeConsumeResult,
 } from "../services/agentphone-connection-code.service";
 import {
@@ -1355,52 +1358,35 @@ function parseAgentPhoneWebhookRouting(
 
 /** A connection code binds an unlinked sender, so a sender that already has a
  *  link keeps the normal prompt path even when the body looks like a code. */
-function isAgentPhoneConnectionCodeCandidate(
+function prepareAgentPhoneInboundMessage(
   event: AgentPhoneMessageEvent,
   userLink: AgentPhoneUserLink | null,
-): boolean {
-  return (
-    userLink === null &&
-    !event.isGroup &&
-    isAgentPhoneConnectionCodeMessage(event.body)
-  );
-}
-
-function agentPhoneEventForStorage(
-  event: AgentPhoneMessageEvent,
-  userLink: AgentPhoneUserLink | null,
-): AgentPhoneMessageEvent {
-  if (!isAgentPhoneConnectionCodeCandidate(event, userLink)) {
-    return event;
-  }
-  return { ...event, body: "[connection code redacted]" };
+) {
+  const code =
+    userLink === null && !event.isGroup
+      ? normalizeAgentPhoneConnectionCode(event.body)
+      : null;
+  return {
+    code,
+    storedEvent:
+      code === null ? event : { ...event, body: "[connection code redacted]" },
+  };
 }
 
 const handleAgentPhoneConnectionCode$ = command(
   async (
     { set },
     event: AgentPhoneMessageEvent,
-    userLink: AgentPhoneUserLink | null,
+    resolution: AgentPhoneCodeResolution,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    if (!isAgentPhoneConnectionCodeCandidate(event, userLink)) {
-      return false;
-    }
-
+  ): Promise<void> => {
     const result = await set(
       consumeAgentPhoneConnectionCode$,
-      {
-        message: event.body,
-        phoneHandle: event.fromNumber,
-        channel: event.channel,
-        secret: env("SECRETS_ENCRYPTION_KEY"),
-      },
+      resolution,
+      event.fromNumber,
       signal,
     );
     signal.throwIfAborted();
-    if (result.kind === "not-code") {
-      return false;
-    }
 
     if (result.kind === "linked") {
       if (result.getStartedTaskEventId) {
@@ -1446,7 +1432,6 @@ const handleAgentPhoneConnectionCode$ = command(
       },
     );
     signal.throwIfAborted();
-    return true;
   },
 );
 
@@ -1467,7 +1452,7 @@ const handleUnsupportedWhatsappEvent$ = command(
     }
     const shouldDispatch = await set(
       storeInboundAgentPhoneMessage$,
-      { event: agentPhoneEventForStorage(event, null) },
+      { event: prepareAgentPhoneInboundMessage(event, null).storedEvent },
       signal,
     );
     signal.throwIfAborted();
@@ -1497,7 +1482,7 @@ const handleUnsupportedWhatsappEvent$ = command(
 );
 
 const loadAgentPhoneSenderLink$ = command(
-  async ({ get }, event: AgentPhoneMessageEvent, signal: AbortSignal) => {
+  async ({ get, set }, event: AgentPhoneMessageEvent, signal: AbortSignal) => {
     const links = agentPhoneUserLinksForChannel(event.channel);
     const [link] = await get(db$)
       .select()
@@ -1510,7 +1495,9 @@ const loadAgentPhoneSenderLink$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    return link ?? null;
+    return link && (await set(validatePhoneMembership$, link, signal))
+      ? link
+      : null;
   },
 );
 
@@ -1591,11 +1578,30 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   // A group sender never borrows a participant's or route owner's link.
   const userLink = await set(loadAgentPhoneSenderLink$, event, signal);
+  // A directory outage must leave this delivery retryable. Only the receipt
+  // winner may consume the code, publish the link and send confirmation.
+  const { code, storedEvent } = prepareAgentPhoneInboundMessage(
+    event,
+    userLink,
+  );
+  const resolution =
+    code === null
+      ? null
+      : await set(
+          resolveAgentPhoneConnectionCode$,
+          {
+            code,
+            channel: event.channel,
+            secret: env("SECRETS_ENCRYPTION_KEY"),
+          },
+          signal,
+        );
+  signal.throwIfAborted();
 
   const shouldDispatch = await set(
     storeInboundAgentPhoneMessage$,
     {
-      event: agentPhoneEventForStorage(event, userLink),
+      event: storedEvent,
       userLinkId: userLink?.id ?? null,
     },
     signal,
@@ -1605,7 +1611,8 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     return okText();
   }
 
-  if (await set(handleAgentPhoneConnectionCode$, event, userLink, signal)) {
+  if (resolution) {
+    await set(handleAgentPhoneConnectionCode$, event, resolution, signal);
     return okText();
   }
 

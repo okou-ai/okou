@@ -12,6 +12,7 @@ import { integrationsAgentPhoneContract } from "@okouai/api-contracts/contracts/
 import { integrationsPhoneMessageRoutes } from "../integrations-phone-message";
 import { integrationsPhoneDownloadFileRoutes } from "../integrations-phone-download-file";
 import { integrationsAgentPhoneGroupRoutes } from "../integrations-agentphone-groups";
+import { mockClerkMembership } from "./helpers/api-bdd-clerk";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { webFileUrlRoutes } from "../web-file-url";
 import { addPersonalSubscription } from "./helpers/personal-subscription";
@@ -1615,6 +1616,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
 
     await suite.linkWithCode(userOne, phoneOne, "imessage");
     await suite.linkWithCode(userTwo, phoneTwo, "imessage");
+    mockClerkMembership(context, userOne, "org:admin");
 
     await suite.agentPhone.postAgentPhoneInboundMessage({
       channel: "imessage",
@@ -1675,6 +1677,7 @@ describe("INT-03: AgentPhone linked-run lifecycle through public APIs", () => {
     mockNow(start + 4000);
     await suite.linkWithCode(userThree, phoneThree, "imessage");
     await suite.linkWithCode(newcomer, newcomerPhone, "imessage");
+    mockClerkMembership(context, userOne, "org:admin");
 
     const delayedNoteId = await suite.agentPhone.postAgentPhoneInboundMessage({
       channel: "imessage",
@@ -3265,6 +3268,7 @@ describe("AgentPhone run reactions and group addressing", () => {
       const peer = phone.bdd.user();
       const peerPhone = uniquePhoneHandle();
       await phone.linkWithCode(peer, peerPhone);
+      mockClerkMembership(context, phone.actor, "org:admin");
       const groupId = bddGroupId(phone.conversationId);
       const roster = [phone.handle, peerPhone, AGENTPHONE_BDD_PHONE_NUMBER];
       server.use(

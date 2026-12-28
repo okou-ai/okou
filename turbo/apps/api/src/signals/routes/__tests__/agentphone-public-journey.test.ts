@@ -619,10 +619,10 @@ test(
   },
 );
 
-test(
-  "agentphone.bdd-096 rejects a pending SMS after the member unlinks the phone",
+test.each(["unlink", "membership removal"])(
+  "agentphone.bdd-096 rejects a pending SMS after %s",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
+  async (reason) => {
     const flow = await phoneJourney();
     const { actor, runnerGroup } = flow.owner;
     await flow.phone.linkViaWebhookConnectPrompt(
@@ -642,7 +642,13 @@ test(
     expect(input?.prompt).toContain(`Message ID: ${messageId}`);
     expect(input?.prompt).toContain(`User phone handle: ${flow.handle}`);
     expect(runners.unobservedDispatches(runnerGroup)).toStrictEqual([]);
-    await integrations.requestUnlinkAgentPhone(actor, [204]);
+    if (reason === "unlink") {
+      await integrations.requestUnlinkAgentPhone(actor, [204]);
+    } else {
+      context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
+        { data: [] },
+      );
+    }
     const sent = flow.capture.messages.length;
     await complete(first);
     createRouteMocks(context).clerk.session(
