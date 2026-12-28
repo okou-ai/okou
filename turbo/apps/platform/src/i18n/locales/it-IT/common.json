@@ -3302,6 +3302,7 @@
       "uninstalling": "Disinstallazione..."
     },
     "authorizationWindow": {
+      "blocked": "Impossibile aprire la finestra di autorizzazione. Consenti i popup per questo sito e riprova.",
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
       "open": "Apri {{connector}}",
       "source": {

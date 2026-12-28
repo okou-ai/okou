@@ -1,7 +1,9 @@
 import type { ConnectorAccountIdentityFields } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { openIsolatedWindow } from "@okouai/ui";
+import { openIsolatedWindowAt } from "@okouai/ui";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
+import { i18n } from "../../../i18n/index.ts";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
 export type AuthorizationWindowConnector =
@@ -27,7 +29,11 @@ export interface AuthorizationWindowRequest {
   readonly reconnect: boolean;
   readonly account: AuthorizationWindowAccount | null;
   readonly url: string;
-  readonly features: string | undefined;
+  readonly standalone: boolean;
+}
+
+export function authorizationWindowFeatures(standalone: boolean) {
+  return standalone ? undefined : "width=600,height=700";
 }
 
 /**
@@ -50,7 +56,7 @@ export const authorizationWindowRequest$ = computed((get) => {
 });
 
 /**
- * After an identity prompt or a failed opener isolation, the dialog supplies
+ * After an identity prompt or a refused window, the dialog supplies
  * a fresh user gesture to open the provider's window.
  */
 export const requestAuthorizationWindow$ = command(
@@ -62,14 +68,26 @@ export const requestAuthorizationWindow$ = command(
     signal.throwIfAborted();
     const pending = {
       request,
-      outcome: createDeferredPromise<AuthorizationWindowOutcome>(signal),
+      outcome: createDeferredPromise<AuthorizationWindowOutcome>(
+        { rejection: "owner" },
+        signal,
+      ),
     };
     set(pending$, pending);
-    return await pending.outcome.promise.finally(() => {
+    const outcome = await pending.outcome.promise.finally(() => {
       if (get(pending$) === pending) {
         set(pending$, null);
       }
     });
+    signal.throwIfAborted();
+    if (outcome.kind === "blocked" && !request.standalone) {
+      toast.warning(
+        i18n.t(($) => {
+          return $.connectors.authorizationWindow.blocked;
+        }),
+      );
+    }
+    return outcome;
   },
 );
 
@@ -79,14 +97,10 @@ export const openRequestedAuthorizationWindow$ = command(({ get, set }) => {
   if (!pending) {
     return;
   }
-  const { url, features } = pending.request;
-  const opened = openIsolatedWindow(features);
-  if (opened.kind === "opened") {
-    opened.window.location.href = url;
-  }
+  const { url, standalone } = pending.request;
   set(pending$, null);
   pending.outcome.resolve(
-    opened.kind === "opened" ? opened : { kind: "blocked" },
+    openIsolatedWindowAt(url, authorizationWindowFeatures(standalone)),
   );
 });
 

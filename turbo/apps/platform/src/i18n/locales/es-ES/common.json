@@ -3302,6 +3302,7 @@
       "uninstalling": "Desinstalando..."
     },
     "authorizationWindow": {
+      "blocked": "No se pudo abrir la ventana de autorización. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.",
       "description": "{{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
       "open": "Abrir {{connector}}",
       "source": {

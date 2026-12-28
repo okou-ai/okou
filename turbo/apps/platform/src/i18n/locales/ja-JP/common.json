@@ -3238,6 +3238,7 @@
       "uninstalling": "アンインストール中..."
     },
     "authorizationWindow": {
+      "blocked": "認証ウィンドウを開けませんでした。このサイトのポップアップを許可して、もう一度お試しください。",
       "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
       "open": "{{connector}} を開く",
       "source": {
