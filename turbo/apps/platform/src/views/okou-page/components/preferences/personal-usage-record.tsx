@@ -15,6 +15,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Skeleton,
 } from "@okouai/ui";
 import { TooltipProvider } from "@okouai/ui/components/ui/tooltip";
 import {
@@ -265,14 +266,14 @@ function UsageRecordSkeleton() {
         return (
           <div
             key={i}
-            className="flex animate-pulse items-center gap-3 px-5 py-3.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-border/50"
+            className="flex items-center gap-3 px-5 py-3.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-border/50"
           >
-            <span className="h-8 w-8 rounded-lg bg-muted/40" />
-            <span className="min-w-0 flex-1">
-              <span className="block h-4 w-40 rounded bg-muted/50" />
-              <span className="mt-2 block h-2 w-full rounded bg-muted/30" />
-            </span>
-            <span className="h-4 w-12 rounded bg-muted/40" />
+            <Skeleton className="h-8 w-8 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <Skeleton className="h-4 w-40 rounded" />
+              <Skeleton className="mt-2 h-2 w-full rounded" />
+            </div>
+            <Skeleton className="h-4 w-12 shrink-0 rounded" />
           </div>
         );
       })}

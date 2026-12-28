@@ -815,24 +815,24 @@ function OAuthAccountTableRowSkeleton() {
       data-testid="oauth-account-table-skeleton"
       className={cn(PERSONAL_ACCOUNT_ROW_CLASS, "hover:bg-transparent")}
     >
-      <div role="cell" className={cn(ACCOUNT_IDENTITY_CLASS, "animate-pulse")}>
-        <span className="h-4 w-4 shrink-0 rounded-full bg-muted/50" />
+      <div role="cell" className={ACCOUNT_IDENTITY_CLASS}>
+        <Skeleton className="h-4 w-4 shrink-0 rounded-full" />
         <div className="min-w-0">
-          <span className="block h-4 w-36 max-w-full rounded bg-muted/50" />
-          <span className="mt-1.5 block h-3 w-20 max-w-full rounded bg-muted/30" />
+          <Skeleton className="h-4 w-36 max-w-full rounded" />
+          <Skeleton className="mt-1.5 h-3 w-20 max-w-full rounded" />
         </div>
       </div>
       <div className={ACCOUNT_DETAILS_CLASS}>
         <div role="cell">
-          <span className="block h-5 w-12 animate-pulse rounded bg-muted/30" />
+          <Skeleton className="h-5 w-12 rounded" />
         </div>
-        <div role="cell" className="flex animate-pulse items-center gap-1.5">
-          <span className="h-7 w-7 rounded-full bg-muted/30" />
-          <span className="h-7 w-7 rounded-full bg-muted/30" />
+        <div role="cell" className="flex items-center gap-1.5">
+          <Skeleton className="h-7 w-7 rounded-full" />
+          <Skeleton className="h-7 w-7 rounded-full" />
         </div>
       </div>
       <div role="cell" className={ACCOUNT_MENU_CLASS}>
-        <span className="block h-8 w-8 animate-pulse rounded-lg bg-muted/30" />
+        <Skeleton className="h-8 w-8" />
       </div>
     </div>
   );

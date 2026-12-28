@@ -1,5 +1,5 @@
 import { useGet, useLoadable } from "ccstate-react";
-import { Button } from "@okouai/ui";
+import { Button, Skeleton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { OrgMember } from "@okouai/api-contracts/contracts/org-members";
 import type { BillingStatusResponse } from "@okouai/api-contracts/contracts/billing";
@@ -533,8 +533,8 @@ export function CreditBalanceCard({
     <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
       {billingLoading && !billing ? (
         <div className="px-5 py-4 space-y-2">
-          <div className="h-4 w-48 rounded bg-muted/50 animate-pulse" />
-          <div className="h-1.5 w-full rounded-full bg-muted/40 animate-pulse" />
+          <Skeleton className="h-4 w-48 rounded" />
+          <Skeleton className="h-1.5 w-full rounded-full" />
         </div>
       ) : billing ? (
         <CreditBalanceChart

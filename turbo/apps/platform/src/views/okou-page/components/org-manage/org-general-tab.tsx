@@ -14,6 +14,7 @@ import {
   DropdownMenuRadioItemIndicator,
   Input,
   Button,
+  Skeleton,
   Dialog,
   DialogClose,
   DialogContent,
@@ -86,8 +87,8 @@ function ProfileLogoFace({
       role={loading ? "status" : undefined}
       aria-label={loading ? loadingLabel : undefined}
       className={cn(
-        "block h-full w-full bg-muted/50",
-        loading && "animate-pulse",
+        "block h-full w-full bg-skeleton",
+        loading && "motion-safe:animate-skeleton-pulse",
       )}
     />
   );
@@ -635,36 +636,36 @@ function GeneralTabSkeleton() {
       })}
     >
       <section className="flex flex-col gap-3">
-        <div className="h-4 w-12 rounded bg-muted/50 animate-pulse" />
+        <Skeleton className="h-4 w-12 rounded" />
         <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
           <div className="flex items-center justify-between gap-4 px-5 py-4">
             <div className="min-w-0">
-              <div className="h-4 w-8 rounded bg-muted/50 animate-pulse" />
-              <div className="h-3 w-48 rounded bg-muted/30 animate-pulse mt-1.5" />
+              <Skeleton className="h-4 w-8 rounded" />
+              <Skeleton className="mt-1.5 h-3 w-48 rounded" />
             </div>
-            <div className="h-9 w-9 shrink-0 rounded-lg bg-muted/50 animate-pulse" />
+            <Skeleton className="h-9 w-9 shrink-0" />
           </div>
           <div className="h-0 border-t border-t-gray-400 mx-5" />
 
           <div className="flex items-center justify-between gap-4 px-5 py-4">
             <div className="min-w-0">
-              <div className="h-4 w-10 rounded bg-muted/50 animate-pulse" />
-              <div className="h-3 w-40 rounded bg-muted/30 animate-pulse mt-1.5" />
+              <Skeleton className="h-4 w-10 rounded" />
+              <Skeleton className="mt-1.5 h-3 w-40 rounded" />
             </div>
-            <div className="h-9 w-[220px] shrink-0 rounded-lg bg-muted/30 animate-pulse" />
+            <Skeleton className="h-9 w-[220px] shrink-0" />
           </div>
         </div>
       </section>
 
       <section className="flex flex-col gap-3">
-        <div className="h-4 w-20 rounded bg-muted/50 animate-pulse" />
+        <Skeleton className="h-4 w-20 rounded" />
         <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
           <div className="flex items-center justify-between gap-4 px-5 py-4">
             <div className="min-w-0">
-              <div className="h-4 w-28 rounded bg-muted/50 animate-pulse" />
-              <div className="h-3 w-64 rounded bg-muted/30 animate-pulse mt-1.5" />
+              <Skeleton className="h-4 w-28 rounded" />
+              <Skeleton className="mt-1.5 h-3 w-64 rounded" />
             </div>
-            <div className="h-8 w-16 shrink-0 rounded-md bg-muted/30 animate-pulse" />
+            <Skeleton className="h-8 w-16 shrink-0 rounded-md" />
           </div>
         </div>
       </section>

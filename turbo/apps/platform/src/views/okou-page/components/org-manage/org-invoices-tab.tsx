@@ -1,14 +1,7 @@
 import { useGet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { CircleCheck, Download } from "lucide-react";
-import {
-  cn,
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-  Badge,
-} from "@okouai/ui";
+import { Download } from "lucide-react";
+import { Badge, cn } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { invoicesAsync$ } from "../../../../signals/okou-page/billing.ts";
 import {
@@ -118,71 +111,83 @@ export function OrgInvoicesTab() {
           {invoices.map((inv, i) => {
             const invoiceDate = new Date(inv.date * 1000);
             const invoiceMonth = monthFormat.format(invoiceDate);
+            const statusLabel = inv.status
+              ? inv.status.charAt(0).toUpperCase() + inv.status.slice(1)
+              : null;
+            const isPaid = inv.status?.toLowerCase() === "paid";
+            const isOverdueOrFailed =
+              inv.status?.toLowerCase() === "past_due" ||
+              inv.status?.toLowerCase() === "uncollectible";
+            const downloadLabel = t(
+              ($) => {
+                return $.billing.invoices.downloadInvoice;
+              },
+              { month: invoiceMonth },
+            );
+            const rowContent = (
+              <>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-sm font-medium text-foreground truncate">
+                    {inv.number ?? inv.id}
+                  </span>
+                  {statusLabel &&
+                    (isPaid ? (
+                      <span className="text-xs text-muted-foreground">
+                        {statusLabel}
+                      </span>
+                    ) : (
+                      <Badge
+                        className={cn(
+                          "text-xs font-medium text-muted-foreground",
+                          isOverdueOrFailed && "text-destructive",
+                        )}
+                      >
+                        {statusLabel}
+                      </Badge>
+                    ))}
+                </div>
+                <div className="text-left text-sm text-muted-foreground tabular-nums">
+                  {dateFormat.format(invoiceDate)}
+                </div>
+                <div className="text-left text-sm text-foreground tabular-nums">
+                  {usdFormat.format(inv.amount / 100)}
+                </div>
+                <div className="flex justify-end">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-lg transition-colors",
+                      inv.hostedInvoiceUrl
+                        ? "text-muted-foreground group-hover/invoice:text-foreground"
+                        : "text-muted-foreground/30",
+                    )}
+                  >
+                    <Download size={14} />
+                  </span>
+                </div>
+              </>
+            );
             return (
               <div key={inv.id}>
                 {i > 0 && (
                   <div className="h-0 border-t border-t-gray-400 mx-4" />
                 )}
-                <div className={cn(ROW_GRID, "px-4 py-3")}>
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-sm font-medium text-foreground truncate">
-                      {inv.number ?? inv.id}
-                    </span>
-                    {inv.status && (
-                      <Badge className="text-xs font-medium text-muted-foreground">
-                        <CircleCheck className="text-green-600" />
-                        {inv.status.charAt(0).toUpperCase() +
-                          inv.status.slice(1)}
-                      </Badge>
+                {inv.hostedInvoiceUrl ? (
+                  <a
+                    href={inv.hostedInvoiceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={downloadLabel}
+                    className={cn(
+                      ROW_GRID,
+                      "group/invoice px-4 py-3 text-left transition-colors hover:bg-state-hover active:bg-state-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     )}
-                  </div>
-                  <div className="text-left text-sm text-muted-foreground tabular-nums">
-                    {dateFormat.format(invoiceDate)}
-                  </div>
-                  <div className="text-left text-sm text-foreground tabular-nums">
-                    {usdFormat.format(inv.amount / 100)}
-                  </div>
-                  <div className="flex justify-end">
-                    {inv.hostedInvoiceUrl ? (
-                      <TooltipProvider delay={200}>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <a
-                                href={inv.hostedInvoiceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-state-hover transition-colors"
-                                aria-label={t(
-                                  ($) => {
-                                    return $.billing.invoices.downloadInvoice;
-                                  },
-                                  { month: invoiceMonth },
-                                )}
-                              >
-                                <Download size={14} />
-                              </a>
-                            }
-                          />
-                          <TooltipContent side="bottom">
-                            <p className="text-xs">
-                              {t(
-                                ($) => {
-                                  return $.billing.invoices.downloadInvoice;
-                                },
-                                { month: invoiceMonth },
-                              )}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    ) : (
-                      <span className="flex h-7 w-7 items-center justify-center text-muted-foreground/30">
-                        <Download size={14} />
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  >
+                    {rowContent}
+                  </a>
+                ) : (
+                  <div className={cn(ROW_GRID, "px-4 py-3")}>{rowContent}</div>
+                )}
               </div>
             );
           })}

@@ -47,7 +47,7 @@ import {
   type BillingTier,
   type ConcurrencyConfirmDialogState,
 } from "../../../../signals/okou-page/billing.ts";
-import { Badge, Button, Input, buttonVariants, cn } from "@okouai/ui";
+import { Badge, Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import type {
   BillingStatusResponse,
   ConcurrencySubscriptionChangePreviewResponse,
@@ -2018,10 +2018,10 @@ function OrgPlanCard({
         {statusLoading && !status ? (
           <div className="flex items-center justify-between gap-4 px-5 py-4">
             <div className="min-w-0">
-              <div className="h-4 w-28 rounded bg-muted/50 animate-pulse" />
-              <div className="h-3 w-48 rounded bg-muted/30 animate-pulse mt-1.5" />
+              <Skeleton className="h-4 w-28 rounded" />
+              <Skeleton className="mt-1.5 h-3 w-48 rounded" />
             </div>
-            <div className="h-8 w-24 shrink-0 rounded-lg bg-muted/30 animate-pulse" />
+            <Skeleton className="h-8 w-24 shrink-0" />
           </div>
         ) : statusError ? (
           <div className="px-5 py-6 text-center">

@@ -30,6 +30,7 @@ import {
   panelHeaderClassName,
   panelSurfaceClassName,
   Button,
+  Skeleton,
   buttonVariants,
   cn,
 } from "@okouai/ui";
@@ -107,29 +108,29 @@ function MailDraftSidebarSkeleton({
       className={panelSurfaceClassName}
     >
       {showCloseButton && close && <MailDraftHeader close={close} />}
-      <div className="min-h-0 flex-1 overflow-hidden px-5 py-5 animate-pulse">
+      <div className="min-h-0 flex-1 overflow-hidden px-5 py-5">
         <div className="border-b border-border/60 pb-5">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="h-6 w-52 max-w-full rounded bg-muted/60" />
-            <div className="relative top-0.5 h-5 w-12 shrink-0 rounded-full bg-muted/50" />
+            <Skeleton className="h-6 w-52 max-w-full rounded" />
+            <Skeleton className="relative top-0.5 h-5 w-12 shrink-0 rounded-full" />
           </div>
           <div className="mt-4 flex items-center gap-3">
-            <div className="size-9 shrink-0 rounded-full bg-muted/60" />
+            <Skeleton className="size-9 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-4 w-44 max-w-full rounded bg-muted/60" />
-              <div className="h-3 w-64 max-w-full rounded bg-muted/50" />
+              <Skeleton className="h-4 w-44 max-w-full rounded" />
+              <Skeleton className="h-3 w-64 max-w-full rounded" />
             </div>
           </div>
         </div>
         <div className="space-y-2 py-5">
-          <div className="h-4 w-full rounded bg-muted/60" />
-          <div className="h-4 w-5/6 rounded bg-muted/60" />
-          <div className="h-4 w-2/3 rounded bg-muted/60" />
+          <Skeleton className="h-4 w-full rounded" />
+          <Skeleton className="h-4 w-5/6 rounded" />
+          <Skeleton className="h-4 w-2/3 rounded" />
         </div>
       </div>
-      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-4 py-3 animate-pulse">
-        <div className="h-8 w-20 rounded-md bg-muted/50" />
-        <div className="h-8 w-24 rounded-md bg-muted/50" />
+      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
+        <Skeleton className="h-8 w-20 rounded-md" />
+        <Skeleton className="h-8 w-24 rounded-md" />
       </footer>
     </Container>
   );
@@ -601,7 +602,7 @@ function MailDraftInlineImage({
             filename: image.alt,
           },
         )}
-        className="my-2 inline-block aspect-video w-full rounded-lg bg-muted/50 align-middle animate-pulse"
+        className="my-2 inline-block aspect-video w-full rounded-lg bg-skeleton align-middle motion-safe:animate-skeleton-pulse"
       />
     );
   }

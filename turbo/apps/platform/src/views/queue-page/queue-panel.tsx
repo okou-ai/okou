@@ -793,8 +793,8 @@ function QueuePanelContent() {
   if (!data) {
     return (
       <div className="flex flex-col gap-4">
-        <div className="h-24 animate-pulse rounded-[var(--okou-card-radius)] bg-muted/20" />
-        <div className="h-48 animate-pulse rounded-[var(--okou-card-radius)] bg-muted/20" />
+        <Skeleton className="h-24 rounded-[var(--okou-card-radius)]" />
+        <Skeleton className="h-48 rounded-[var(--okou-card-radius)]" />
       </div>
     );
   }

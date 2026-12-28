@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { surfaceVariants } from "@okouai/ui";
+import { Skeleton, surfaceVariants } from "@okouai/ui";
 import { noConnectorImg } from "./platform-assets.ts";
 
 const gridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3";
@@ -15,15 +15,15 @@ export function ConnectorCardSkeletons() {
             key={index}
             data-testid="connector-skeleton"
             className={surfaceVariants({
-              className: "flex flex-col animate-pulse",
+              className: "flex flex-col",
             })}
           >
             <div className="flex h-14 items-center gap-2.5 px-5">
-              <span className="h-5 w-5 shrink-0 rounded-lg bg-muted/50" />
-              <span className="h-4 w-24 rounded bg-muted/50" />
+              <Skeleton className="h-5 w-5 shrink-0" />
+              <Skeleton className="h-4 w-24 rounded" />
             </div>
             <div className="flex h-11 items-center border-t border-border/30 px-5">
-              <span className="h-3 w-16 rounded bg-muted/30" />
+              <Skeleton className="h-3 w-16 rounded" />
             </div>
           </div>
         );

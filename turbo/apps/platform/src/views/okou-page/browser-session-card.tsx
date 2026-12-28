@@ -1,6 +1,6 @@
 import { AppWindow } from "lucide-react";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import { cn } from "@okouai/ui";
+import { Skeleton, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -116,16 +116,13 @@ function BrowserSessionCardSkeleton() {
   return (
     <ChatCard
       data-testid="browser-session-card-loading"
-      className={cn(
-        BROWSER_SESSION_CARD_CLASS,
-        "animate-pulse border-border/70",
-      )}
+      className={cn(BROWSER_SESSION_CARD_CLASS, "border-border/70")}
     >
-      <span className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
-        <span className="h-4 w-24 rounded bg-muted/70" />
-        <span className="ml-auto h-3 w-10 rounded bg-muted/60" />
-      </span>
-      <span className="block aspect-[16/10] w-full bg-muted/40" />
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2">
+        <Skeleton className="h-4 w-24 rounded" />
+        <Skeleton className="ml-auto h-3 w-10 rounded" />
+      </div>
+      <Skeleton className="aspect-[16/10] w-full rounded-none" />
     </ChatCard>
   );
 }

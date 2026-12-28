@@ -54,11 +54,15 @@ function TransactionStatus({
       return $.settings.wallet.transactions.status.canceled;
     }),
   };
+  if (status === "succeeded") {
+    return (
+      <span className="text-xs text-muted-foreground">{labels[status]}</span>
+    );
+  }
   return (
     <Badge
       className={cn(
         "text-xs text-muted-foreground",
-        status === "succeeded" && "text-emerald-600 dark:text-emerald-400",
         (status === "failed" || status === "denied") && "text-destructive",
         (status === "pending_approval" || status === "requires_action") &&
           "text-amber-600 dark:text-amber-400",
@@ -104,11 +108,13 @@ function LinkTransactionStatus({ status }: { readonly status: string }) {
             : t(($) => {
                 return $.settings.wallet.transactions.unknownStatus;
               });
+  if (succeeded) {
+    return <span className="text-xs text-muted-foreground">{label}</span>;
+  }
   return (
     <Badge
       className={cn(
         "text-xs text-muted-foreground",
-        succeeded && "text-emerald-600 dark:text-emerald-400",
         failed && "text-destructive",
       )}
     >

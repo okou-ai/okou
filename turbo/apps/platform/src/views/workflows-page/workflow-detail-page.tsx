@@ -91,6 +91,7 @@ import {
   DropdownMenuRadioItemIndicator,
   DropdownMenuTrigger,
   Input,
+  Skeleton,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -881,10 +882,10 @@ function DetailHeader({
           </div>
         </>
       ) : (
-        <div className="animate-pulse space-y-3">
-          <div className="h-5 w-48 rounded bg-muted" />
-          <div className="h-4 w-72 rounded bg-muted" />
-          <div className="mt-4 h-9 w-80 rounded bg-muted" />
+        <div className="space-y-3">
+          <Skeleton className="h-5 w-48 rounded" />
+          <Skeleton className="h-4 w-72 rounded" />
+          <Skeleton className="mt-4 h-9 w-80 rounded" />
         </div>
       )}
     </DetailPageHeader>
@@ -6373,10 +6374,10 @@ function DetailSkeleton() {
     <DetailPageShell scroll={false}>
       <WorkflowBreadcrumb detail={null} />
       <DetailPageHeader className="pb-3">
-        <div className="animate-pulse space-y-3">
-          <div className="h-5 w-48 rounded bg-muted" />
-          <div className="h-4 w-72 rounded bg-muted" />
-          <div className="mt-4 h-9 w-80 rounded bg-muted" />
+        <div className="space-y-3">
+          <Skeleton className="h-5 w-48 rounded" />
+          <Skeleton className="h-4 w-72 rounded" />
+          <Skeleton className="mt-4 h-9 w-80 rounded" />
         </div>
       </DetailPageHeader>
     </DetailPageShell>

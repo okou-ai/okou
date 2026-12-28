@@ -31,6 +31,7 @@ import {
   panelHeaderClassName,
   Button,
   FullscreenPanel,
+  Skeleton,
   buttonVariants,
   panelSurfaceClassName,
 } from "@okouai/ui";
@@ -259,7 +260,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
           onClose={close}
         />
         <div className="min-h-0 flex-1 px-4 py-4">
-          <div className="h-full w-full animate-pulse rounded-lg bg-muted/30" />
+          <Skeleton className="h-full w-full" />
         </div>
       </aside>
     );

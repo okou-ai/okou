@@ -1,4 +1,4 @@
-import { cn } from "@okouai/ui";
+import { Skeleton, cn } from "@okouai/ui";
 import type { Root } from "hast";
 
 import {
@@ -63,10 +63,10 @@ function PlainMarkdown({
 function RichContentLoading({ className }: { readonly className?: string }) {
   return (
     <MarkdownFrame className={className}>
-      <span
+      <Skeleton
         aria-hidden="true"
         data-testid="rich-content-loading"
-        className="block h-5 w-24 max-w-full animate-pulse rounded bg-muted/60"
+        className="h-5 w-24 max-w-full rounded"
       />
     </MarkdownFrame>
   );

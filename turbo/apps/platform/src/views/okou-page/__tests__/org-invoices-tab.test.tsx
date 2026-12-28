@@ -21,6 +21,14 @@ test("Open an individual invoice from invoice history", async () => {
           status: "paid",
           hostedInvoiceUrl: hostedInvoice,
         },
+        {
+          id: "in_april_2026",
+          number: "OKOU-0426",
+          date: Date.parse("2026-04-15T12:00:00.000Z") / 1000,
+          amount: 4900,
+          status: "open",
+          hostedInvoiceUrl: null,
+        },
       ],
     });
   });
@@ -31,4 +39,9 @@ test("Open an individual invoice from invoice history", async () => {
   expect(invoice).toHaveAttribute("href", hostedInvoice);
   expect(invoice).toHaveAttribute("target", "_blank");
   expect(invoice).toHaveAttribute("rel", "noopener noreferrer");
+  expect(invoice).toContainElement(screen.getByText("OKOU-0326"));
+
+  expect(screen.getByText("Paid")).not.toHaveAttribute("data-slot", "badge");
+  expect(screen.getByText("Open")).toHaveAttribute("data-slot", "badge");
+  expect(screen.getByText("OKOU-0426").closest("a")).toBeNull();
 });

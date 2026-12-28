@@ -36,7 +36,7 @@ function SharedImageAttachment({
           })}
         </span>
       ) : (
-        <span className="h-full w-full animate-pulse bg-muted/30" />
+        <span className="h-full w-full motion-safe:animate-skeleton-pulse bg-skeleton" />
       )}
     </span>
   );

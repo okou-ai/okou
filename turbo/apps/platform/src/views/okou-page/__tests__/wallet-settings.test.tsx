@@ -471,3 +471,51 @@ test.each(["activity", "cards"] as const)(
     expect(screen.queryByText("Recent purchase")).toBeNull();
   },
 );
+
+test("Wallet transactions reserve status badges for non-succeeded statuses", async () => {
+  serveWallet(context, () => {
+    return linkStatus("connected");
+  });
+  context.mocks.api(walletUserContract.paymentMethods, ({ respond }) => {
+    return respond(200, { data: [] });
+  });
+  context.mocks.api(walletUserContract.activity, ({ respond }) => {
+    return respond(200, {
+      data: [
+        {
+          id: "tx_ok",
+          sourceId: null,
+          amount: 2150,
+          currency: "usd",
+          date: "2026-09-18",
+          description: "Coffee Roasters",
+          origin: "link",
+          category: null,
+          status: "succeeded",
+        },
+        {
+          id: "tx_fail",
+          sourceId: null,
+          amount: 4500,
+          currency: "usd",
+          date: "2026-09-19",
+          description: "Declined Order",
+          origin: "link",
+          category: null,
+          status: "failed",
+        },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    });
+  });
+
+  await setupPage({ context, path: "/?settings=wallet" });
+
+  await screen.findByText("Coffee Roasters");
+  expect(screen.getByText("Payment succeeded")).not.toHaveAttribute(
+    "data-slot",
+    "badge",
+  );
+  expect(screen.getByText("Failed")).toHaveAttribute("data-slot", "badge");
+});

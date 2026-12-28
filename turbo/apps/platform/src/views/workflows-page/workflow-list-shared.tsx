@@ -415,7 +415,7 @@ function WorkflowHoverContent({
           {loading ? (
             <Skeleton
               aria-hidden="true"
-              className="size-6 shrink-0 rounded-full animate-none motion-safe:animate-pulse"
+              className="size-6 shrink-0 rounded-full"
             />
           ) : (
             <MemberAvatar label={ownerLabel} imageUrl={profile?.imageUrl} />
@@ -427,10 +427,7 @@ function WorkflowHoverContent({
           >
             {loading ? (
               <>
-                <Skeleton
-                  aria-hidden="true"
-                  className="h-3 w-24 max-w-full animate-none motion-safe:animate-pulse"
-                />
+                <Skeleton aria-hidden="true" className="h-3 w-24 max-w-full" />
                 <span className="sr-only">{ownerStatus}</span>
               </>
             ) : (

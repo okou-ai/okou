@@ -3319,7 +3319,7 @@ function UsagePackMigrationPage({
       tabIndex={-1}
     >
       {!ready ? (
-        <div className="h-80 animate-pulse rounded-xl bg-muted/40" />
+        <Skeleton className="h-80 rounded-xl" />
       ) : (
         <>
           <MemberUsageConfiguration
