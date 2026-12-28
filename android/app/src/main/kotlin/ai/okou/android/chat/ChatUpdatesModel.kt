@@ -82,14 +82,15 @@ class ChatUpdatesModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                // Cleanup can outlast a foreground transition. Pass the deadline to the next
+                // job under the connection lock even when this job can no longer publish.
+                val retryDelay = dependencyRetryDelayMillis(error, retryIndex)
+                val retryAfter = retryDelay?.let { error.retryAfterSeconds() }
+                serverRetryAt = clock.retryAfterDeadline(retryAfter)
                 if (!current(ticket)) return
                 publishPhase(RealtimePhase.Unavailable)
                 onFailure(error)
-                val retryDelay = dependencyRetryDelayMillis(error, retryIndex) ?: return
-                // An active SDK observation handles its own reconnections. Start over only after
-                // it has ended and released its subscriptions and token request.
-                val retryAfter = error.retryAfterSeconds()
-                serverRetryAt = clock.retryAfterDeadline(retryAfter)
+                if (retryDelay == null) return
                 if (serverRetryAt == null) delay(retryDelay)
                 retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
             }

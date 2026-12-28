@@ -162,16 +162,20 @@ class ChatUpdatesModelTest {
         owner.close()
     }
 
-    private class FailingRealtime(private val scope: TestScope, private val retryAfter: Long? = 9) :
-        RealtimeService {
+    private class FailingRealtime(
+        private val scope: TestScope,
+        private val retryAfter: Long? = 9,
+        private val cleanup: suspend () -> Unit = {},
+    ) : RealtimeService {
         val starts = mutableListOf<Long>()
         val resyncs = mutableListOf<Long>()
+        val failures = mutableListOf<Exception>()
         val owner =
             ChatUpdatesModel(
                 this,
                 scope.backgroundScope,
                 { true },
-                {},
+                failures::add,
                 clock = scope.testScheduler.timeSource,
             ) {
                 if (it.resync) resyncs += scope.testScheduler.currentTime
@@ -183,7 +187,11 @@ class ChatUpdatesModelTest {
             observe: suspend (RealtimeSnapshot) -> Unit,
         ): Nothing {
             starts += scope.testScheduler.currentTime
-            throw httpError(503, retryAfter = retryAfter)
+            try {
+                throw httpError(503, retryAfter = retryAfter)
+            } finally {
+                cleanup()
+            }
         }
     }
 
@@ -205,6 +213,21 @@ class ChatUpdatesModelTest {
         assertEquals(continuous.starts, resumed.starts)
         continuous.owner.close()
         resumed.owner.close()
+    }
+
+    @Test
+    fun returningDuringCleanupKeepsTheDeadlineButDoesNotPublishTheOldFailure() = runTest {
+        val cleanup = CompletableDeferred<Unit>()
+        val realtime = FailingRealtime(this) { withContext(NonCancellable) { cleanup.await() } }
+        runStep { realtime.owner.foreground(true) }
+        realtime.owner.foreground(false)
+        runStep { realtime.owner.foreground(true) }
+        runStep { cleanup.complete(Unit) }
+        expectAfter(8_999) { assertEquals(listOf(0L), realtime.starts) }
+        assertEquals(Phase.Connecting, realtime.owner.phase.value)
+        assertTrue(realtime.failures.isEmpty())
+        expectAfter(1) { assertEquals(listOf(0L, 9_000L), realtime.starts) }
+        realtime.owner.close()
     }
 
     @Test
