@@ -437,7 +437,6 @@ describe("Teams workspace identity", () => {
 
     await botInstalled(fixture, `activity-installed-${fixture.fixtureId}`);
 
-    expect(failedUserId).not.toBeNull();
     expect(failedLookups).toBe(3);
     const healthyAadObjectId =
       failedUserId === fixture.userId

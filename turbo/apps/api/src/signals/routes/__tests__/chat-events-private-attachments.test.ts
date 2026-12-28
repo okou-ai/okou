@@ -951,7 +951,6 @@ describe("private attachments through normal chat send", () => {
     const artifactEntry = catalog.body.artifacts.find((entry) => {
       return entry.title === artifactUpload.filename;
     });
-    expect(artifactEntry).toBeDefined();
     if (!artifactEntry) {
       throw new Error("Expected completed private artifact in catalog");
     }

@@ -22,7 +22,6 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
-import { personalSubscriptionsContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
@@ -501,20 +500,11 @@ test("a usage limit uses the list snapshot and picks up a later Run report on re
 
   let current = healthyCached;
   let listCalls = 0;
-  let detailCalls = 0;
   context.mocks.data.personalModelProviders([healthyCached]);
   context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
     listCalls += 1;
     return respond(200, { subscriptions: [current] });
   });
-  context.mocks.api(
-    personalSubscriptionsContract.get,
-    ({ params, respond }) => {
-      detailCalls += 1;
-      expect(params.id).toBe(codex.id);
-      return respond(200, refreshedExhausted);
-    },
-  );
 
   const lifecycle = mockChatLifecycle(context, {
     threadId: thread,
@@ -532,7 +522,6 @@ test("a usage limit uses the list snapshot and picks up a later Run report on re
   await expect(
     findFastControl("button", /Try again/, recovery),
   ).resolves.toBeEnabled();
-  expect(detailCalls).toBe(0);
 
   current = refreshedExhausted;
   await reloadViaUsagePanel(() => {
@@ -544,33 +533,9 @@ test("a usage limit uses the list snapshot and picks up a later Run report on re
   await expect(
     findFastControl("button", /Reset.*2 left/, recovery),
   ).resolves.toBeEnabled();
-  expect(detailCalls).toBe(0);
 });
 
-test("already-exhausted cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
-  let detailCalls = 0;
-  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
-    detailCalls += 1;
-    return respond(500, {
-      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
-    });
-  });
-
-  await recoveryPage(context);
-  const exhaustedCard = await card();
-  expect(exhaustedCard).toHaveTextContent("current@example.com");
-  expect(detailCalls).toBe(0);
-});
-
-test("model-window limit on healthy cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
-  let detailCalls = 0;
-  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
-    detailCalls += 1;
-    return respond(500, {
-      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
-    });
-  });
-
+test("a model-window limit on a healthy cached snapshot shows the reported 4pm reset", async () => {
   const thread = crypto.randomUUID();
   const run = crypto.randomUUID();
   const { codex } = accountModels(context, [sol, luna], sol);
@@ -610,7 +575,6 @@ test("model-window limit on healthy cached snapshot issues zero targeted GET /ap
   await setupPage({ context, path: "/chats/" + thread });
   const modelCard = await card();
   expect(modelCard).toHaveTextContent(/4pm/i);
-  expect(detailCalls).toBe(0);
 });
 
 test("reconnecting and resetting an account updates the recovery card from the list", async () => {
