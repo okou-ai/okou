@@ -59,8 +59,9 @@ while preserving adjacent content, quotes and sent history.
   and typing and move the selection to its boundaries. On replacement, close
   obsolete pickers and return focus. Never apply typing, a choice or dictation
   intended for replaced text to another field.
-- Keep each occurrence on its own side of a quote, even with identical labels.
-  Removing a quote removes its note. Edits beside a reference never restore a
+- Keep each occurrence on its own side of a [quote](composer.md#quoted-passages),
+  even with identical labels. Keep note edits with their quote and drop them
+  if another device removes it. Edits beside a reference never restore a
   reference or file removed on another device.
 
 ## System share into a new chat

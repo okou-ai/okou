@@ -172,8 +172,10 @@ compact Android window or keyboard layout). Keep `+` and Send reachable.
   Show text between quotes when populated or focused. Keep a newly emptied
   field visible while its `+` menu is open and until focus returns.
 - Target the active field for [tools](composer-tools.md), mentions, attachments
-  and dictation. Removing a quote joins adjacent text without losing references.
-  Return to one field after the last removal. Allow quote-only sends.
+  and dictation. Allow quote-only sends.
+- Removing a quote joins the surrounding text without losing references.
+  Return to one field after the last removal. Discard the note except in
+  [iOS reply forks](#reply-forks).
 - On Android show a localized count for two or more quotes beside any compact
   attachment count.
 
@@ -185,13 +187,19 @@ Prefill a quote for a text selection. Keep the original Project when sending.
 - **Android** opens a [panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   titled `Fork chat` with `git-branch`, `Forked from <chat title>` and the
   original Project. Keep the draft, model, attachments and voice separate from
-  the source. Dismissing after Send leaves delivery running. Reopening that
-  reply shows progress. Check uncertain delivery against the same send and
+  the source. Removing the quote keeps the fork linked to the original reply.
+  Dismissing after Send leaves delivery running. Reopening that reply shows
+  progress. Check uncertain delivery against the same send and
   preserve the draft and model with inline errors. Return to the original
   reading position on success. Give each `New chat created` notice its full
   display time, with `Open` targeting the latest fork. Clear it on departure.
-- **iOS** opens a fitted `New chat` sheet starting at the quote. Block swipe
-  and close while sending. Confirm `Discard draft?` before closing unsent work.
+- **iOS** opens a fitted `New chat` sheet from text selection. Removing the
+  quote turns its note into editable message text and detaches the new chat
+  from the source reply. Block swipe and close while sending. Allow editing
+  after rejection. If delivery is unconfirmed, keep the message read-only
+  and offer `Retry` for the same message. Ask `Discard draft?` before closing
+  with edits or a pending attempt. Warn that closing won’t cancel an unconfirmed
+  message. The prefilled quote alone needs no confirmation.
 
 ## Project target
 
@@ -232,5 +240,6 @@ the composer when composing inside a Project.
 - Check microphone denial, interruption and the recording limit. Compare
   silence with a failed transcription and check voice-only labels on saved clips.
 - Edit and remove adjacent quotes in RTL without losing intervening text.
-- Dismiss and reopen a pending fork. Check its destination and the source draft.
+- Remove a fork’s quote and check the note, source link and Project. Check
+  dismissal and retry after an unconfirmed send on each platform.
 - Reopen a pending Project with a folder and verify recovery after access loss.
