@@ -7,6 +7,7 @@ import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts
 import {
   HostedSiteDomains,
   HostedSiteDomainRemoveDialog,
+  VerifiedDomainStatus,
   type HostedSiteDomainOperations,
 } from "./hosted-site-domains.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -43,6 +44,7 @@ import { SharePeople } from "./share-people.tsx";
 import { ShareAudienceChoices } from "./share-audience-choices.tsx";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 import {
+  activeDomainUrl,
   domainVerificationDeadline,
   domainVerificationTimedOut,
 } from "../../lib/hosted-site-domains.ts";
@@ -282,9 +284,11 @@ function WebsiteUrlStatus({
 function DomainChoiceStatus({
   session,
   domain,
+  active,
 }: {
   readonly session: HostedSiteShareSession;
   readonly domain: zInfer<typeof hostedDomainSettingsSchema>["domains"][number];
+  readonly active: boolean;
 }) {
   const { t } = useTranslation();
   const expiredThrough = useGet(session.domains.expiredThrough$);
@@ -293,9 +297,7 @@ function DomainChoiceStatus({
   return (
     <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
       {domain.ready ? (
-        t(($) => {
-          return $.artifacts.customDomain.httpsReady;
-        })
+        <VerifiedDomainStatus active={active} />
       ) : deadline && !timedOut ? (
         <>
           <Loader2 size={12} aria-hidden className="motion-safe:animate-spin" />
@@ -325,7 +327,6 @@ function WebsiteDomainChoices({
   readonly configuration: zInfer<typeof hostedDomainSettingsSchema>;
 }) {
   const { t } = useTranslation();
-  const selectedDomainId = useGet(session.domains.selectedDomainId$);
   const showDomains = useSet(session.domains.show$);
   const manageDomain = useSet(session.domains.manage$);
   const requestRemoval = useSet(session.domains.requestRemoval$);
@@ -340,13 +341,13 @@ function WebsiteDomainChoices({
           className="space-y-2"
         >
           {configuration.domains.map((domain) => {
-            const selected = domain.id === selectedDomainId;
+            const active = activeDomainUrl(domain, configuration) !== null;
             return (
               <li
                 key={domain.id}
                 className={cn(
                   "relative rounded-xl border border-border",
-                  selected && "bg-gray-50",
+                  active && "bg-gray-50",
                 )}
               >
                 <Button
@@ -361,7 +362,7 @@ function WebsiteDomainChoices({
                       hostname: domain.hostname,
                     },
                   )}
-                  aria-current={selected ? "true" : undefined}
+                  aria-current={active ? "true" : undefined}
                   disabled={saving || domain.removing}
                   onClick={() => {
                     return manageDomain(domain.id);
@@ -371,13 +372,17 @@ function WebsiteDomainChoices({
                     className="flex size-4 shrink-0 items-center justify-center"
                     aria-hidden
                   >
-                    {selected && <Check size={16} />}
+                    {active && <Check size={16} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block break-all text-sm font-medium">
                       {domain.hostname}
                     </span>
-                    <DomainChoiceStatus session={session} domain={domain} />
+                    <DomainChoiceStatus
+                      session={session}
+                      domain={domain}
+                      active={active}
+                    />
                   </span>
                   <ChevronRight size={14} aria-hidden />
                 </Button>

@@ -442,11 +442,14 @@ test("custom domain verification stays manual and saves directly from the verifi
   ).toBeInTheDocument();
   expect(verifies).toBe(0);
   click(getNamedButton("Verify", menu));
-  await within(menu).findByRole("heading", { name: "Domain ready" });
+  await within(menu).findByRole("heading", {
+    name: "Verified. Save to activate",
+  });
   expect(verifies).toBe(1);
   expect(saves).toBe(0);
   expect(getNamedButton("Cancel", menu)).toBeEnabled();
-  click(getNamedButton("Save", menu));
+  expect(within(menu).queryByLabelText("Copy to clipboard")).toBeNull();
+  click(getNamedButton("Save and activate", menu));
   await waitFor(() => {
     return expect(getNamedButton("Copy link", menu)).toBeEnabled();
   });
@@ -468,6 +471,19 @@ test("custom domain verification stays manual and saves directly from the verifi
     findNamedButton("Manage www.customer-example.net", menu),
   ).resolves.toHaveAttribute("aria-current", "true");
   expect(getNamedButton("Remove www.customer-example.net", menu)).toBeEnabled();
+  expect(within(menu).getByText("Domain active")).toBeInTheDocument();
+  click(getNamedButton("Manage www.customer-example.net", menu));
+  await within(menu).findByRole("heading", { name: "Domain active" });
+  expect(
+    within(menu).getByText("https://www.customer-example.net"),
+  ).toBeVisible();
+  click(getNamedButton("Copy to clipboard", menu));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([
+      "https://www.customer-example.net",
+      "https://www.customer-example.net",
+    ]);
+  });
   click(tabNamed("Okou URL", menu));
   await expect(
     within(menu).findByLabelText("Website URL"),
@@ -598,7 +614,7 @@ test("a workspace without an active subscription cannot select an existing verif
   ).toBeEnabled();
 });
 
-test("the timeline separates DNS actions from automatic progress and applies the ready address only on Save", async () => {
+test("the timeline keeps a verified address inactive until saving succeeds", async () => {
   const hostname = "www.customer-example.net";
   const domainId = "00000000-0000-4000-8000-000000000091";
   const revision = "00000000-0000-4000-8000-000000000092";
@@ -712,8 +728,15 @@ test("the timeline separates DNS actions from automatic progress and applies the
     };
     return respond(200, settings);
   });
+  let conflict = true;
   context.mocks.api(hostContract.selectSiteDomain, ({ body, respond }) => {
     expect(body.domainId).toBe(domainId);
+    if (conflict) {
+      conflict = false;
+      return respond(409, {
+        error: { code: "REVISION_CONFLICT", message: "The address changed" },
+      });
+    }
     settings = {
       ...settings,
       selectedDomainId: domainId,
@@ -738,7 +761,7 @@ test("the timeline separates DNS actions from automatic progress and applies the
   expect(getNamedButton("Verify again", menu)).toBeEnabled();
   expect(
     queryAllByRoleFast("button", menu).find((button) => {
-      return button.textContent === "Save";
+      return button.textContent === "Save and activate";
     }),
   ).toBeUndefined();
   const name = `_okou-challenge.${hostname}`;
@@ -843,13 +866,11 @@ test("the timeline separates DNS actions from automatic progress and applies the
   await act(() => {
     return context.mocks.ably.trigger(topic);
   });
-  await findNamedButton("Save", menu);
-  expect(within(menu).getByText(`https://${hostname}`)).toBeInTheDocument();
-  click(getNamedButton("Copy to clipboard", menu));
-  await waitFor(() => {
-    return expect(clipboard.writes.at(-1)).toBe(`https://${hostname}`);
-  });
-  click(await findNamedButton("Save", menu));
+  click(await findNamedButton("Save and activate", menu));
+  await within(menu).findByText("The address changed");
+  expect(within(menu).queryByText(`https://${hostname}`)).toBeNull();
+  expect(within(menu).queryByLabelText("Copy to clipboard")).toBeNull();
+  click(getNamedButton("Save and activate", menu));
   await waitFor(() => {
     expect(getNamedButton("Copy link", menu)).toBeEnabled();
   });
@@ -1121,7 +1142,7 @@ test("reopening catches up without a verification POST, and an expired attempt c
   expect(within(reopened).queryByRole("img", { name: "Checking…" })).toBeNull();
   expect(requests).toBe(1);
   click(getNamedButton("Verify again", reopened));
-  await findNamedButton("Save", reopened);
+  await findNamedButton("Save and activate", reopened);
   expect(requests).toBe(2);
   click(getNamedButton("Cancel", reopened));
   click(getNamedButton("Cancel", reopened));
@@ -1243,8 +1264,8 @@ test.each(["list", "timeline"] as const)(
     releaseFinal.resolve();
     const readyControl =
       view === "timeline"
-        ? await findNamedButton("Save", menu)
-        : await within(menu).findByText("HTTPS ready");
+        ? await findNamedButton("Save and activate", menu)
+        : await within(menu).findByText("Verified, inactive");
     await act(() => {
       releaseEntry.resolve();
       return releaseEntry.promise;
