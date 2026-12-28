@@ -608,7 +608,6 @@ fun ComputerDetailHost(
                         ComputerSharingSheet(
                             editor = editor,
                             currentAudience = device.sharing,
-                            currentUserId = currentUserId,
                             members = displayedState.orgMembers,
                             loadingMembers = displayedState.orgMembersLoading,
                             orgMembersStartedAt = displayedState.orgMembersStartedAt,
@@ -617,9 +616,7 @@ fun ComputerDetailHost(
                             actionsEnabled = actionsEnabled,
                             feedback = detailSnackbar,
                             onDismiss = { if (!sharingPending) closeEditor(editor) },
-                            onSave = { audience ->
-                                model.saveSharing(device.id, audience) { editor.result = it }
-                            },
+                            onSave = { form -> model.saveSharing(editor, form) },
                         )
                     }
 
@@ -1181,7 +1178,6 @@ private fun ComputerUpdateModal(
 private fun ComputerSharingSheet(
     editor: ComputerEditor.Sharing,
     currentAudience: RemoteDeviceSharingAudience,
-    currentUserId: String?,
     members: List<WorkspaceMemberSummary>?,
     loadingMembers: Boolean,
     orgMembersStartedAt: TimeMark?,
@@ -1190,12 +1186,12 @@ private fun ComputerSharingSheet(
     actionsEnabled: Boolean,
     feedback: androidx.compose.material3.SnackbarHostState,
     onDismiss: () -> Unit,
-    onSave: (RemoteDeviceSharingAudience) -> Unit,
+    onSave: (SharingForm) -> Unit,
 ) {
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val otherMembers =
-        remember(members, currentUserId) { visibleSharingMembers(members, currentUserId) }
+        remember(members, editor) { visibleSharingMembers(members, editor.currentUserId) }
     val visibleMemberIds =
         remember(members, otherMembers) {
             if (members == null) null else otherMembers.mapTo(mutableSetOf()) { it.userId }
@@ -1245,10 +1241,7 @@ private fun ComputerSharingSheet(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onDismiss,
-                    confirm = {
-                        editor.result = null
-                        onSave(form.audience)
-                    },
+                    confirm = { onSave(form) },
                     confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),

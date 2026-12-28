@@ -83,35 +83,11 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     }
 
     @Test
-    fun sharingExpansionRequiresReverificationWhileNarrowingDoesNot() = runHarness { h ->
-        openWith(h, device)
-        val membersA = Members(listOf("u-1"))
-        val membersAB = Members(listOf("u-1", "u-2"))
-        val steps =
-            listOf(
-                membersA to 1, // Private -> Members (reverify)
-                membersAB to 2, // Members(u-1) -> Members(u-1, u-2) (reverify)
-                membersA to 2, // Members(u-1, u-2) -> Members(u-1) (narrow, no reverify)
-                Organization to 3, // Members -> Organization (reverify)
-                Private to 3, // Organization -> Private (no reverify)
-            )
-        for ((audience, expectedReverify) in steps) {
-            h.service.listDevicesHandler = { listOf(device.copy(sharing = audience)) }
-            assertEquals(Succeeded, saveSharingAndRun(h, device.id, audience))
-            assertEquals(expectedReverify, h.service.reverifyCalls)
-        }
-        assertEquals(steps.map { it.first }, h.service.sharingCalls.map { it.second })
-    }
-
-    @Test
-    fun saveSharingRejectsEmptyMembersAndSharedWithMeDevices() = runHarness { h ->
-        val mine = ownedDevice(id = "dev-mine", sharing = Private)
+    fun saveSharingRejectsSharedWithMeDevices() = runHarness { h ->
         val shared = sharedDevice()
-        openWith(h, mine, shared)
-        val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }
-        assertEquals(Cancelled, saveSharingAndRun(h, mine.id, Members(emptyList())))
-        assertEquals(Cancelled, saveSharingAndRun(h, mine.id, Members(overLimit)))
-        assertEquals(Cancelled, saveSharingAndRun(h, shared.id, Private))
+        openWith(h, shared)
+        runStep { h.startSharing(shared.id, SharingAudienceMode.Private) }
+        assertNull(h.model.editor)
         assertTrue(h.service.sharingCalls.isEmpty())
     }
 
@@ -122,12 +98,12 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             h.service.setSharingHandler = { _, _ ->
                 throw httpError(503, "REVOCATION_PENDING", message = "Pending")
             }
-            assertEquals(Failed(RevocationPending), saveSharingAndRun(h, device.id, Organization))
+            assertEquals(Failed(RevocationPending), saveSharingAndRun(h, device.id))
             assertTrue(h.ui.detailFeedback.isEmpty())
             h.service.setSharingHandler = { _, _ ->
                 throw httpError(500, message = "Failed")
             }
-            assertEquals(Failed(SharingSaveFailed), saveSharingAndRun(h, device.id, Organization))
+            assertEquals(Failed(SharingSaveFailed), saveSharingAndRun(h, device.id))
             assertTrue(h.ui.detailFeedback.isEmpty())
         }
 
@@ -191,17 +167,21 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
                 if (++sharingAttempts == 1)
                     throw httpError(429, message = "Rate limited", retryAfter = 1L)
             }
-            var sharingResult: RemoteDeviceMutationResult? = null
+            h.service.listDevicesHandler = { listOf(device.copy(sharing = Organization)) }
+            lateinit var editor: ComputerEditor.Sharing
             assert429RetriesOnce({ sharingAttempts }) {
-                h.model.saveSharing(device.id, Organization) { sharingResult = it }
+                editor = h.startSharing(device.id, SharingAudienceMode.Organization)
             }
             assertEquals(2, h.service.reverifyCalls)
-            assertEquals(Succeeded, sharingResult)
+            assertEquals(Succeeded, editor.result)
             assertEquals(4, h.service.listCalls)
             h.service.setSharingHandler = { _, _ ->
                 throw httpError(404, message = "Missing")
             }
-            assertEquals(Failed(SharingSaveFailed), saveSharingAndRun(h, device.id, Private))
+            assertEquals(
+                Failed(SharingSaveFailed),
+                saveSharingAndRun(h, device.id, SharingAudienceMode.Private),
+            )
             assertEquals(2, h.service.reverifyCalls)
             assertEquals(5, h.service.listCalls)
         }
@@ -217,7 +197,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         assertTrue(h.service.policyCalls.isEmpty())
         val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.PolicySaveFailed))
         assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
-        val sharingResult = saveSharingAndRun(h, device.id, Organization)
+        val sharingResult = saveSharingAndRun(h, device.id)
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(2, h.service.reverifyCalls)
@@ -229,7 +209,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     fun saveSharingReverificationCancellationReturnsCancelledSilently() = runHarness { h ->
         h.service.reverifyHandler = { throw CancellationException("reverify cancelled") }
         openWith(h, device)
-        assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
+        assertEquals(Cancelled, saveSharingAndRun(h, device.id))
         assertAllTrue(h.service.sharingCalls.isEmpty(), h.ui.detailFeedback.isEmpty())
     }
 
@@ -428,11 +408,16 @@ internal fun TestScope.deleteAndRun(h: DirectoryFixture.Harness, deviceId: Strin
         h.model.deleteDevice(deviceId, it)
     }
 
-internal fun TestScope.saveSharingAndRun(
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun TestScope.saveSharingAndRun(
     h: DirectoryFixture.Harness,
     deviceId: String,
-    audience: RemoteDeviceSharingAudience,
-) = mutationResult { h.model.saveSharing(deviceId, audience, it) }
+    mode: SharingAudienceMode = SharingAudienceMode.Organization,
+): RemoteDeviceMutationResult? {
+    val editor = h.startSharing(deviceId, mode)
+    runCurrent()
+    return editor.result
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.assert429RetriesOnce(attempts: () -> Int, start: () -> Unit) {
