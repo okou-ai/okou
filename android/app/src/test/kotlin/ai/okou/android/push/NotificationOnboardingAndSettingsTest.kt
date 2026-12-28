@@ -80,6 +80,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         val registrar =
             AndroidPushRegistrar(
                 authentication = app.authentication,
+                updatesRequired = app.updates.required,
                 store = store,
                 service =
                     object : TestAndroidPushService() {

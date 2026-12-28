@@ -118,7 +118,9 @@ and run anchor, and return to the workspace list on Back.
 Active status-bar notifications reconcile against
 `/api/android-notifications/reconcile` on foreground resume, local
 read/mute/archive/delete confirmations, and debounced Ably updates.
-They clear locally on sign-out or account switch.
+They clear locally on sign-out or account switch. Required updates stop
+registration and reconciliation, including pending and in-flight work.
+Local notification cleanup remains active while the update screen is shown.
 `Settings → On this device → Notifications` shows `On`, `Off`, or `Unavailable`
 across all 12 locales without bespoke error banners. Store publication remains
 later delivery.

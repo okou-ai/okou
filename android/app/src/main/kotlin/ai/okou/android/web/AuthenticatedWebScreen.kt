@@ -436,7 +436,10 @@ internal class AuthenticatedWebAttempt(
         transferJob?.cancel()
         transferJob = scope.launch {
             try {
-                profileStore.clearForTransfer()
+                if (!profileStore.prepareTransfer(sessionScope)) {
+                    failAttempt(webView)
+                    return@launch
+                }
                 if (inactive) return@launch
                 val result =
                     sessionTransfer.loadInWebView(sessionScope, webView, destinationUrl.toString())

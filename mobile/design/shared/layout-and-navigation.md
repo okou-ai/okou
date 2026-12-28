@@ -225,7 +225,11 @@ platforms.
     underlying native screen.
   - **Session isolation & navigation safety:** Isolate web session storage from
     hosted website and presentation previews and clear it on fresh sign-in
-    handoff, sign-out, or account reset. Keep in-view navigation strictly on Okou's
+    handoff, sign-out, account reset, loss of workspace access or a change to
+    the active membership's role or permissions. When reopening after a role
+    change, wait for membership confirmation before loading the page. Show
+    the same retry action if confirmation fails. A delayed confirmation of
+    the same access keeps the reopened page open. Keep in-view navigation strictly on Okou's
     first-party web origin without ever exposing Web sign-in or sign-up forms;
     route external links and popups to Custom Tabs (and `mailto:` to email
     apps). On session transfer failure, auth redirect, network/TLS error, or
@@ -240,8 +244,8 @@ platforms.
     destination URL), an overlay `LinearProgressIndicator` while loading with
     no layout shift, and a theme-matched background to avoid white flashes.
     Support IME resizing, file choosers, and Back precedence `IME → web history
-    → close`. Close immediately on sign-out, workspace switch, or required
-    updates.
+    → close`. Close immediately on sign-out, workspace switch, loss of access,
+    an active role or permission change, or a required update.
   - For WebView profile isolation and implementation constraints, see
     [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 - **iOS:**

@@ -7,6 +7,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import okhttp3.mockwebserver.*
 
 internal const val TEST_PUSH_APP_VERSION = "1.2.3"
@@ -103,9 +104,11 @@ internal fun testPushRegistrar(
     notificationsEnabled: () -> Boolean = { true },
     ensureChannel: () -> Unit = {},
     diagnostics: PushDiagnostics? = null,
+    updatesRequired: StateFlow<Boolean?> = MutableStateFlow(false),
 ): AndroidPushRegistrar =
     AndroidPushRegistrar(
         authentication = authentication,
+        updatesRequired = updatesRequired,
         store = store,
         service = service,
         tokenProvider = tokenProvider,

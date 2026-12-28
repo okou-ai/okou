@@ -14,6 +14,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.settings.*
 import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.testImageContext
+import ai.okou.android.web.AuthenticatedWebProfileStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
@@ -150,6 +151,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         extraScopes: () -> Iterable<Job> = { emptyList() },
         workspaceFactory: WorkspaceSessionFactory? = null,
         updatesRequired: Flow<Boolean?> = flowOf(false),
+        authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
         incomingShares: IncomingShareInbox? = null,
         appEntries: AppEntryInbox? = null,
         block: suspend TestScope.(SessionModel, MutableList<Resource>) -> Unit,
@@ -203,6 +205,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
                                     defaultModelStore,
                                     dispatcher,
                                     updatesRequired = updatesRequired,
+                                    authenticatedWebProfileStore = authenticatedWebProfileStore,
                                     incomingShares = incomingShares,
                                     appEntries = appEntries,
                                     notificationTaps = notificationTaps,

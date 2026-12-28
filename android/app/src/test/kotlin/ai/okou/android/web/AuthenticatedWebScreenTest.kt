@@ -2,9 +2,9 @@ package ai.okou.android.web
 
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.web.AuthenticatedWebSessionScope as SessionScope
 import ai.okou.android.web.AuthenticatedWebTransferResult as TransferResult
 import android.app.Activity
 import android.content.*
@@ -54,8 +54,8 @@ class FileChooserParamsShadow {
 internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val policy = AuthenticatedWebPolicy("https://app.okou.ai".toHttpUrl(), "clerk.okou.ai")
-    private val sessionScope = SessionScope("https://api.okou.ai", "user-1", "sess-1", "org-a")
-    private val cardSessionScope = SessionScope(BuildConfig.API_ORIGIN, "user-1", "sess-1", "org-1")
+    private val cardIdentity =
+        WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-1", "sess-1", "org-1")
     private val destination = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
 
     @After fun tearDown() = testScope.cancel()
@@ -221,9 +221,10 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                     }
                 }
             } else null
+        val app = compose.activity.application as TestOkouApplication
         val opener =
             rememberAuthenticatedWebOpener(
-                cardSessionScope,
+                app.authenticatedWebProfileStore.sessionScope(cardIdentity),
                 { themeMode },
                 { colorPalette },
                 supportedOverride = true,
@@ -250,7 +251,16 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 TransferResult.Success
             },
     ): RenderedWebScreen {
-        val store = AuthenticatedWebProfileStore(backend = backend, scope = testScope)
+        val store =
+            AuthenticatedWebProfileStore(
+                authentication = TestAuthentication(testAuthenticationState("user-1", "sess-1")),
+                backend = backend,
+                scope = testScope,
+            )
+        val sessionScope =
+            store.sessionScope(
+                WorkspaceIdentity("https://api.okou.ai", "user-1", "sess-1", "org-a"),
+            )
         val createdViews = CopyOnWriteArrayList<SpyWebView>()
         val openedExternal = CopyOnWriteArrayList<HttpUrl>()
         val transferAttempts = AtomicInteger(0)
@@ -743,7 +753,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                     AuthenticatedWebLaunchRequest(
                         url = "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL".toHttpUrl(),
                         title = "Initial browser",
-                        sessionScope = cardSessionScope,
+                        sessionScope = app.authenticatedWebProfileStore.sessionScope(cardIdentity),
                         themeMode = OkouThemeMode.DARK,
                         colorPalette = OkouColorPalette.BLUE_HORIZON,
                     )

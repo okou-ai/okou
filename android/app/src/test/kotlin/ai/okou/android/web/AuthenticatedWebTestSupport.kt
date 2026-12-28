@@ -16,7 +16,7 @@ internal fun TestOkouApplication.extractTestLaunchRequest(launched: Intent?) =
     AuthenticatedWebActivity.extractLaunchRequest(
         intent = launched,
         policy = authenticatedWebPolicy,
-        expectedLaunchToken = authenticatedWebLaunchToken,
+        expectedLaunchToken = authenticatedWebProfileStore.launchToken.value,
         expectedApiOrigin = BuildConfig.API_ORIGIN,
     )
 
@@ -26,8 +26,8 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
 ) {
     val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
     assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
-    val request =
-        (compose.activity.application as TestOkouApplication).extractTestLaunchRequest(launched)
+    val app = compose.activity.application as TestOkouApplication
+    val request = app.extractTestLaunchRequest(launched)
     val expected =
         AuthenticatedWebLaunchRequest(
             url = expectedUrl,
@@ -38,6 +38,7 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
                     userId = "user-a",
                     sessionId = "session-a",
                     workspaceId = "org-a",
+                    launchToken = app.authenticatedWebProfileStore.launchToken.value,
                 ),
             themeMode = OkouThemeMode.SYSTEM,
             colorPalette = OkouColorPalette.DEFAULT,

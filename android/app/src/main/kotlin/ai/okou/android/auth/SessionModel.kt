@@ -44,6 +44,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.web.AuthenticatedWebProfileStore
+import ai.okou.android.web.AuthenticatedWebSessionScope
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -192,6 +193,7 @@ data class SessionUiState(
     val entryPageGeneration: Long = generation,
     val workspaceSwitch: WorkspaceSwitch? = null,
     val signingOut: Boolean = false,
+    internal val webSessionScope: AuthenticatedWebSessionScope? = null,
 )
 
 // A transient entry error can change the screen while the same read keeps retrying.
@@ -266,6 +268,12 @@ private class VerifiedWorkspaceAccess(val membership: MembershipAccess?)
 
 internal fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
     this?.sessionId == other?.sessionId && this?.userId == other?.userId
+
+internal fun AuthenticationState.effectiveForSession(): AuthenticationState {
+    val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
+    val access = membershipAccess ?: return this
+    return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
+}
 
 /** One owner for authorization, pending work and the currently permitted workspace resource. */
 class SessionModel(
@@ -556,7 +564,12 @@ class SessionModel(
     }
 
     private fun setUiState(state: SessionUiState) {
-        mutable.value = state
+        // Bind the launch to this presentation. A role refresh can revoke Web without
+        // replacing the native workspace, and an old opener must keep its old token.
+        val identity = state.ready?.identity ?: state.opening?.identity
+        val webScope = identity?.let { authenticatedWebProfileStore?.sessionScope(it) }
+        mutable.value =
+            if (state.webSessionScope == webScope) state else state.copy(webSessionScope = webScope)
         syncPushForeground(state)
         homeScreenSync?.update(this, state.toHomeScreenSource(requiredUpdate))
     }
@@ -625,12 +638,6 @@ class SessionModel(
         )
     }
 
-    private fun AuthenticationState.effectiveForSession(): AuthenticationState {
-        val activeWorkspaceId = session?.workspaceId ?: return copy(membershipAccess = null)
-        val access = membershipAccess ?: return this
-        return copy(membershipAccess = access.filter { it.workspaceId == activeWorkspaceId })
-    }
-
     private fun effectiveAuthState(): AuthenticationState =
         authentication.state.value.effectiveForSession()
 
@@ -639,6 +646,7 @@ class SessionModel(
         val snapshot = rawSnapshot.effectiveForSession()
         // SDK token refreshes and non-active workspace membership changes do not disrupt this view.
         if (!force && observed == snapshot) return
+        authenticatedWebProfileStore?.syncAuthentication()
         val session = snapshot.session
         val previousEntry = workspaceEntry
         val checkingFrom =
@@ -698,7 +706,6 @@ class SessionModel(
         if (resetWorkspaceMemory) {
             clearWorkspaceMemory()
             workspaceSetup = null
-            authenticatedWebProfileStore?.clearAllAsync()
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {
@@ -877,6 +884,7 @@ class SessionModel(
                     } ?: return null
                 ensureCurrent()
                 if (verified.membership != known) {
+                    authenticatedWebProfileStore?.confirmMembership(verified.membership)
                     instructionsDrafts.forgetConfirmed(scoped)
                     retire()
                     prepare(snapshot, verifiedAccess = verified)
@@ -900,6 +908,9 @@ class SessionModel(
                     else -> authentication.refresh(session)
                 }
             ensureCurrent()
+            if (refreshed != null && verifiedAccess == null) {
+                authenticatedWebProfileStore?.confirmMembership(refreshed)
+            }
             val fastAccess = refreshed?.takeIf(::hasSelectedPermissions)
             val entry = startup?.readEntryWorkspaces(ticket, snapshot, session)
             val memberships =
@@ -918,8 +929,10 @@ class SessionModel(
                 returnToPickerAfterRemoval(snapshot, memberships)
                 return
             }
-            if (membershipsComplete && entry == null && launchMemberships == null)
+            if (membershipsComplete && entry == null && launchMemberships == null) {
+                if (role != null) authenticatedWebProfileStore?.observeRole(role)
                 confirmMemberships(session.userId, memberships)
+            }
             if (identity == null || role == null) {
                 showPicker(entry, memberships)
                 return
@@ -931,6 +944,7 @@ class SessionModel(
             // Fresh selected permissions authorize the scoped list while metadata loads.
             val organization = if (fastAccess == null) owner.organization() else null
             ensureCurrent()
+            if (organization != null) authenticatedWebProfileStore?.observeRole(organization.role)
             val prepared = prepareModels(owner, scoped, role, local)
             open(prepared, memberships, organization, local)
         }
@@ -1441,10 +1455,12 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
                     membershipsComplete = true
-                    if (memberships.none { it.id == session.workspaceId }) {
+                    val selected = memberships.firstOrNull { it.id == session.workspaceId }
+                    if (selected == null) {
                         returnToPickerAfterRemoval(snapshot, memberships)
                         return@launch
                     }
+                    authenticatedWebProfileStore?.observeRole(selected.role)
                     confirmMemberships(session.userId, memberships)
                     setUiState(
                         mutable.value.copy(
@@ -1485,6 +1501,7 @@ class SessionModel(
         val session = checkNotNull(snapshot.session)
         val removed = checkNotNull(session.workspaceIdentity())
         discardFirstInputsAndInstructions(removed)
+        authenticatedWebProfileStore?.clearAllAsync()
         externalSwitches.discardRevoked(removed)
         confirmMemberships(session.userId, memberships)
         val failure =
@@ -1560,12 +1577,15 @@ class SessionModel(
                     try {
                         val updated =
                             readWithBoundedRetry({ current(ticket, snapshot) }) {
+                                // This attempt covers changes received during the retry delay.
+                                val _ = requests.tryReceive()
                                 if (foreground.value) owner.organization() else null
                             } ?: continue
                         if (!current(ticket, snapshot)) break
                         val state = mutable.value
                         val ready = state.ready ?: continue
                         if (ready.organization != updated) {
+                            authenticatedWebProfileStore?.observeRole(updated.role)
                             setUiState(state.copy(ready = ready.copy(organization = updated)))
                         }
                     } catch (cancelled: CancellationException) {
@@ -1595,6 +1615,7 @@ class SessionModel(
                     val resolved = owner.organization()
                     currentCoroutineContext().ensureActive()
                     requireCurrent(ticket, snapshot)
+                    authenticatedWebProfileStore?.observeRole(resolved.role)
                     val state = mutable.value
                     val memberships =
                         state.memberships.ifEmpty {
@@ -1733,7 +1754,7 @@ class SessionModel(
         val returning = active && !foreground.value
         foreground.value = active
         pushForeground?.setForeground(this, active)
-        if (active && signOutJob == null) {
+        if (active && signOutJob == null && !requiredUpdate) {
             pushRegistrar?.onForeground()
             notificationReconciler?.requestReconcile(0L)
             if (returning) homeScreenSync?.onForeground(this)
@@ -1790,6 +1811,7 @@ class SessionModel(
         val identity = snapshot.session?.workspaceIdentity()
         identity?.let(::discardFirstInputsAndInstructions)
         if (stage == SessionStage.AccessRemoved) {
+            authenticatedWebProfileStore?.clearAllAsync()
             val session = snapshot.session
             if (error is ApiFailure.Unauthenticated) {
                 if (session == null) clearWorkspaceMemory()

@@ -4,11 +4,12 @@ import android.webkit.WebView
 import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
 
-internal data class AuthenticatedWebSessionScope(
+data class AuthenticatedWebSessionScope(
     val apiOrigin: String,
     val userId: String,
     val sessionId: String,
     val workspaceId: String,
+    val launchToken: String,
 )
 
 internal enum class AuthenticatedWebTransferResult {
