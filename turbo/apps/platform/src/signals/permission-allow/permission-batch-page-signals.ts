@@ -1,8 +1,6 @@
 import { uuid } from "zod";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../../lib/accept.ts";
 import { jsonParseOr } from "../utils.ts";
 import {
@@ -47,9 +45,6 @@ export const remoteBatchPage$ = computed(async (get) => {
   if (params.size === 1 && !link.url.hash) {
     const id = uuid().safeParse(params.get("actionId"));
     if (!id.success) {
-      return null;
-    }
-    if (!(await get(featureSwitches$))[FeatureSwitchKey.RemoteAgentSessions]) {
       return null;
     }
     const response = await accept(

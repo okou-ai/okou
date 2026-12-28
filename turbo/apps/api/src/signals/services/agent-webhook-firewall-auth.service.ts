@@ -3564,7 +3564,7 @@ interface ResolveTemplatesArgs {
   readonly authAwsSigv4?: FirewallAwsSigv4AuthConfig;
 }
 
-function resolveTemplates(args: ResolveTemplatesArgs): {
+export function resolveTemplates(args: ResolveTemplatesArgs): {
   readonly headers: Record<string, string>;
   readonly resolvedSecrets: readonly string[];
   readonly base?: string;

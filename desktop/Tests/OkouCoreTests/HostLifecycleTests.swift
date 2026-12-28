@@ -1200,6 +1200,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
+        "node.agent-pty.v1",
         NodeProcessManager.nodeTunnelV3Capability,
         "node.v3.presence.v1",
       ]))

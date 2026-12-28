@@ -15,6 +15,7 @@ import {
   seedOrgMembership$,
 } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
+import { createMcpWebApi } from "./helpers/mcp-web-api";
 
 const context = testContext();
 const store = createStore();
@@ -27,7 +28,7 @@ const RESOURCE = "https://api.mcp.example.test/mcp";
 const METADATA_URL =
   "https://api.mcp.example.test/.well-known/oauth-protected-resource/mcp";
 const DEFAULT_SCOPES =
-  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel offline_access";
+  "openid email profile user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel okou:remote:read okou:remote:connect okou:connector:read okou:connector:request offline_access";
 const FULL_GRANT =
   "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const LEGACY_VERSION = "2025-11-25";
@@ -454,6 +455,25 @@ function enableClerkMcp() {
 }
 
 describe("Clerk MCP migration", () => {
+  it("discovers and calls the scoped device tools through Clerk without a standalone session", async () => {
+    enableClerkMcp();
+    const token = accessToken(await member(), {
+      claims: { scope: "user:org:read okou:remote:read okou:connector:read" },
+    });
+    const mcp = createMcpWebApi(context);
+    await expect(mcp.rpc(token, "tools/list")).resolves.toMatchObject({
+      result: {
+        tools: [
+          { name: "remote_setup" },
+          { name: "remote_list" },
+          { name: "connector_search" },
+        ],
+      },
+    });
+    const result = await mcp.call(token, "remote_list");
+    expect(result.structuredContent).toStrictEqual({ devices: [] });
+  });
+
   it("serves protected discovery and keeps tools private without challenging for offline_access", async () => {
     enableClerkMcp();
     configureMcp();

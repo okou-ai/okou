@@ -14,6 +14,7 @@ import {
   supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_AGENT_CAPABILITY,
+  NODE_AGENT_PTY_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
   NODE_CHROME_CAPABILITY,
@@ -987,6 +988,7 @@ function supportsHostChrome(host: ComputerUseHostRow) {
 interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
+  readonly dialerTerminal?: boolean;
   readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
@@ -1044,6 +1046,8 @@ const resolveOnlineTargetHost$ = command(
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
         !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
+      (params.dialerTerminal &&
+        !host.supportedCapabilities.includes(NODE_AGENT_PTY_CAPABILITY)) ||
       (params.terminal &&
         !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
       (params.services.includes("resources") &&

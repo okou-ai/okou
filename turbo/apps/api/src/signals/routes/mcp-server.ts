@@ -1,3 +1,6 @@
+import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
+import { mcpConnectorRoutes } from "./mcp-connector";
+import { mcpRemoteRoutes, mcpDialerRoutes } from "./mcp-remote";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
@@ -206,6 +209,7 @@ const mcpRealtimeToken$ = command(async ({ set }, signal: AbortSignal) => {
 // The project and chat reads reuse canonical routes in the scoped MCP slice.
 const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
   new Set([
+    ...Object.values(mcpConnectContract),
     chatThreadsContract.create,
     mcpChatCommandContract.realtimeToken,
     uploadsContract.preparePrivate,
@@ -233,6 +237,8 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
 const toolRoutes = [
   ...chatThreadCreateRoutes,
   { route: mcpChatCommandContract.realtimeToken, handler: mcpRealtimeToken$ },
+  ...mcpConnectorRoutes,
+  ...mcpRemoteRoutes,
   ...uploadsPrepareRoutes,
   ...uploadsCompleteRoutes,
   ...transcribeRoutes,
@@ -431,6 +437,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const mcpServerRoutes: readonly RouteEntry[] = [
+  ...mcpDialerRoutes,
   { route: mcpServerContract.metadata, handler: metadata$ },
   { route: mcpServerContract.request, handler: mcpRequest$ },
   { route: mcpServerContract.get, handler: mcpRequest$ },
