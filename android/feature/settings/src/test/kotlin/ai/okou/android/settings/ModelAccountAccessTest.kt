@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package ai.okou.android.settings
 
 import ai.okou.android.*
@@ -23,21 +25,25 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private val google =
+    ModelAccountSubscription(
+        id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        type = ModelAccountType.ANTIGRAVITY,
+        framework = ModelAccountFramework.CODEX,
+        createdAt = "2026-01-01T00:00:00Z",
+        updatedAt = "2026-01-01T00:00:00Z",
+        needsReconnect = true,
+        lastRefreshErrorCode = null,
+    )
+
+private fun googleSession(token: String = "g", expiresIn: Int = 60) =
+    """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
+        .toJsonResponse()
+
+private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
+    prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
+
 class ModelAccountAccessTest {
-    @get:Rule val temporary = TemporaryFolder()
-
-    private val google =
-        ModelAccountSubscription(
-            id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-            type = ModelAccountType.ANTIGRAVITY,
-            framework = ModelAccountFramework.CODEX,
-            createdAt = "2026-01-01T00:00:00Z",
-            updatedAt = "2026-01-01T00:00:00Z",
-            needsReconnect = true,
-            lastRefreshErrorCode = null,
-        )
-
     private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
     private val tokenSteps = ConcurrentLinkedQueue<suspend () -> Unit>()
@@ -80,9 +86,6 @@ class ModelAccountAccessTest {
         assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
     }
 
-    private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
-        prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
-
     private fun chatGptSession(token: String = "first", expiresIn: Int = 60) =
         """{"sessionToken":"$token","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":$expiresIn,"browserUrl":"https://auth.example/device"}"""
             .toJsonResponse()
@@ -124,10 +127,6 @@ class ModelAccountAccessTest {
         server.expectPost("codex/device-auth/sessions/complete", token)
         server.expectPost("codex/device-auth/sessions/cancel", token)
     }
-
-    private fun googleSession(token: String = "g", expiresIn: Int = 60) =
-        """{"sessionToken":"$token","type":"antigravity","status":"pending","expiresIn":$expiresIn,"browserUrl":"https://accounts.example/start"}"""
-            .toJsonResponse()
 
     private fun retryCrossesExpiry(provider: ModelAccountProvider, retryAfter: Int? = null) =
         withAccess { server, access ->
@@ -415,6 +414,32 @@ class ModelAccountAccessTest {
         refreshDuringDisconnect(404, emptyList())
 
     @Test
+    fun disconnectWaitsForConfirmationAndOnlyRemovesAfterSuccess() = withAccess { server, access ->
+        access.requestDisconnect(google.id)
+        access.dismiss()
+        assertEquals(0, server.requestCount)
+        server.enqueue(
+            """{"error":{"message":"Try again","code":"CONFLICT"}}""".toJsonResponse(409),
+        )
+        server.enqueue(MockResponse().setResponseCode(204))
+        access.requestDisconnect(google.id)
+        access.disconnect()
+        access.disconnect()
+        access.prompt.first { it is AccountPrompt.Disconnect && it.failed }
+        assertTrue(changes.isEmpty())
+        access.disconnect()
+        access.prompt.first { it == null }
+        assertEquals(listOf(google.id), changes)
+        repeat(2) {
+            server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
+        }
+    }
+}
+
+internal class ModelAccountRefreshTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
     fun disconnectDuringBackoffRemovesImmediatelyAndKeepsTheRemainingAttempts() =
         withThrottledAccounts { model, attempts ->
             disconnect(model.accountAccess)
@@ -556,26 +581,4 @@ class ModelAccountAccessTest {
                 Dispatchers.resetMain()
             }
         }
-
-    @Test
-    fun disconnectWaitsForConfirmationAndOnlyRemovesAfterSuccess() = withAccess { server, access ->
-        access.requestDisconnect(google.id)
-        access.dismiss()
-        assertEquals(0, server.requestCount)
-        server.enqueue(
-            """{"error":{"message":"Try again","code":"CONFLICT"}}""".toJsonResponse(409),
-        )
-        server.enqueue(MockResponse().setResponseCode(204))
-        access.requestDisconnect(google.id)
-        access.disconnect()
-        access.disconnect()
-        access.prompt.first { it is AccountPrompt.Disconnect && it.failed }
-        assertTrue(changes.isEmpty())
-        access.disconnect()
-        access.prompt.first { it == null }
-        assertEquals(listOf(google.id), changes)
-        repeat(2) {
-            server.requireRequest("DELETE", "/api/me/model-provider-accounts/${google.id}")
-        }
-    }
 }
