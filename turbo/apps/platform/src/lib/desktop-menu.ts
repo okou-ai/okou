@@ -1,8 +1,6 @@
 export interface DesktopMenuChoice {
   readonly action: string;
-  readonly deliver?: (
-    data: string | Uint8Array | { text: string; html: string },
-  ) => Promise<boolean>;
+  readonly deliver?: (data: string | Uint8Array) => Promise<boolean>;
 }
 
 export type DesktopMenu = (

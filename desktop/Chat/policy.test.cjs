@@ -325,25 +325,18 @@ test("copy is bound to a native choice, one delivery and one page", async () => 
   );
   const own = w.menu(["copyMessage"]);
   w.choose("Copy Message");
-  assert.equal(
-    await w.deliver((await own).ticket, {
-      text: "note",
-      html: "<div>note</div>",
-    }),
-    true,
-  );
-  assert.equal(await w.writes[1].parts["text/html"].text(), "<div>note</div>");
-  const code = w.menu(["copyCode"]);
-  w.choose("Copy Code");
+  assert.deepEqual(await own, { action: "copyMessage" });
+  const stale = w.menu(["copyImage"], file);
+  w.choose("Copy Image");
   w.event.sender.emit("did-start-navigation", {
     isMainFrame: true,
     isSameDocument: false,
   });
-  assert.equal(await w.deliver((await code).ticket, "stale"), false);
+  assert.equal(await w.deliver((await stale).ticket, bytes), false);
   const canceled = w.menu(["copyReply"]);
   w.menus.at(-1).options.callback();
   assert.equal(await canceled, undefined);
-  assert.equal(w.writes.length, 2);
+  assert.equal(w.writes.length, 1);
 });
 
 test("Finder is offered only after a successful matching download; executable files never get an open command", async () => {

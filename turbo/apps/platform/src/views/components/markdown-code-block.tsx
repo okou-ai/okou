@@ -63,8 +63,8 @@ export function MarkdownCodeBlock({
           event,
           [
             {
-              copyCode: (choice) => {
-                return choice.deliver?.(code);
+              copyCode: () => {
+                button.click();
               },
               saveCode: () => {
                 save(

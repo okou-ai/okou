@@ -1,3 +1,8 @@
+import {
+  readSingleRichClipboardWrite,
+  readClipboardItemText,
+  parseChatClipboardPayload,
+} from "./chat-clipboard-test-helpers.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 import {
   artifactReferencesContract,
@@ -556,10 +561,8 @@ test("Mac preview saves the authorized original, ignores its margin and never of
 
 test("Mac code menus preserve indentation and do not leak into the reply menu", async () => {
   const code = "function read() {\n  return true;\n}";
-  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
-  const show = vi
-    .fn<DesktopMenu>()
-    .mockResolvedValue({ action: "copyCode", deliver });
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const show = vi.fn<DesktopMenu>().mockResolvedValue({ action: "copyCode" });
   desktop(undefined, show);
   const fence = "```";
   mockChatLifecycle(context, {
@@ -580,7 +583,7 @@ test("Mac code menus preserve indentation and do not leak into the reply menu", 
   expect(show).toHaveBeenCalledTimes(1);
   expect(show).toHaveBeenCalledWith(["copyCode", "saveCode"], undefined);
   await waitFor(() => {
-    expect(deliver).toHaveBeenCalledWith(code + "\n");
+    expect(clipboard.writes).toStrictEqual([code + "\n"]);
   });
 });
 
@@ -655,14 +658,28 @@ test("Mac file sharing opens the existing private access picker without creating
 
 test("Mac Copy Message uses the same structured payload as the composer", async () => {
   const { show } = await menuConversation();
-  const deliver = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
-  show.mockResolvedValueOnce({ action: "copyMessage", deliver });
+  const clipboard = context.mocks.browser.clipboardWrite();
+  show.mockResolvedValueOnce({ action: "copyMessage" });
   fireEvent.contextMenu(await screen.findByText("Prepare the first response"));
+  const item = await readSingleRichClipboardWrite(clipboard);
+  await expect(readClipboardItemText(item, "text/plain")).resolves.toBe(
+    "Prepare the first response",
+  );
+  const payload = parseChatClipboardPayload(
+    await readClipboardItemText(item, "text/html"),
+  );
+  expect(payload.userMessage?.parts).toStrictEqual([
+    { type: "text", text: "Prepare the first response" },
+  ]);
+});
+
+test("Mac Copy Reply writes the complete answer only once", async () => {
+  const { reply, show } = await menuConversation();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  show.mockResolvedValueOnce({ action: "copyReply" });
+  fireEvent.contextMenu(reply);
   await waitFor(() => {
-    expect(deliver).toHaveBeenCalledWith({
-      text: "Prepare the first response",
-      html: expect.stringContaining("userMessage"),
-    });
+    expect(clipboard.writes).toStrictEqual([answer]);
   });
 });
 

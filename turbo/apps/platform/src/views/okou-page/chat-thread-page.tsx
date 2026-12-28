@@ -275,10 +275,9 @@ import {
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import {
-  desktopMessageClipboard,
-  type ChatClipboardAttachment,
-  type ChatClipboardPayload,
+import type {
+  ChatClipboardAttachment,
+  ChatClipboardPayload,
 } from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type {
@@ -6755,6 +6754,7 @@ function useUserMessageMenu(
 ) {
   const viewSignal = useViewSignal();
   const paste = useSet(thread.composer.draft.pasteMessage$);
+  const copyEvent = useSet(thread.copyEvent$);
   return (click: ReactMouseEvent) => {
     if (
       !renderDocument ||
@@ -6770,10 +6770,8 @@ function useUserMessageMenu(
       click,
       [
         {
-          copyMessage: (choice) => {
-            return choice.deliver?.(
-              desktopMessageClipboard(messagePayload(renderDocument)),
-            );
+          copyMessage: () => {
+            return copyEvent(messagePayload(renderDocument), viewSignal);
           },
           reuse: () => {
             const content = composerMessage(messagePayload(renderDocument));
@@ -6973,7 +6971,11 @@ function RunWorkSectionActions({
   return (
     <PagedGroupActions
       group={group}
-      content={replyText(group, main)}
+      content={main
+        .map((event) => {
+          return event.content;
+        })
+        .join("\n\n")}
       thread={thread}
       shareEvents={main}
       estimateAction={
@@ -7085,26 +7087,7 @@ function PagedAssistantGroup(props: PagedAssistantGroupProps) {
   );
 }
 
-function replyText(group: ChatEventGroup, main?: readonly EnrichedChatEvent[]) {
-  if (main) {
-    return main
-      .map((event) => {
-        return event.content;
-      })
-      .join("\n\n");
-  }
-  return group.events
-    .filter((event) => {
-      return isChatEventContentTextType(event.eventType);
-    })
-    .map((event) => {
-      return event.content;
-    })
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-function useReplyMenu(group: ChatEventGroup, section?: RunWorkSectionControl) {
+function useReplyMenu() {
   const menuSignal = useViewSignal();
   return (event: ReactMouseEvent) => {
     if (
@@ -7141,14 +7124,7 @@ function useReplyMenu(group: ChatEventGroup, section?: RunWorkSectionControl) {
       event,
       [
         {
-          copyReply: action("copyReply")
-            ? (choice) => {
-                const main = section
-                  ? group.events.slice(0, section.resultCount)
-                  : undefined;
-                return choice.deliver?.(replyText(group, main));
-              }
-            : undefined,
+          copyReply: action("copyReply"),
           forkReply: action("forkReply"),
         },
         {
@@ -7174,7 +7150,7 @@ function AssistantGroupLayout({
   finalEvent: EnrichedChatEvent | undefined;
   children: ReactNode;
 }) {
-  const menu = useReplyMenu(group, runWorkSection);
+  const menu = useReplyMenu();
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
@@ -7254,7 +7230,15 @@ function AssistantGroupLayout({
       {!runWorkSection && !statusTail ? (
         <PagedGroupActions
           group={group}
-          content={replyText(group)}
+          content={group.events
+            .filter((event) => {
+              return isChatEventContentTextType(event.eventType);
+            })
+            .map((m) => {
+              return m.content;
+            })
+            .filter(Boolean)
+            .join("\n\n")}
           thread={thread}
           shareEvents={group.events}
         />

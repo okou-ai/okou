@@ -153,12 +153,6 @@ function installContextMenu(win, origin, ready, electron) {
   });
 
   const pending = new Map();
-  const copies = new Set([
-    "copyReply",
-    "copyMessage",
-    "copySelection",
-    "copyCode",
-  ]);
   const fileActions = new Set([
     "copyImage",
     "saveImage",
@@ -213,7 +207,7 @@ function installContextMenu(win, origin, ready, electron) {
                 error("This file is no longer available.");
               else if (action === "reveal") shell.showItemInFolder(local);
               else void open(local);
-            } else if (fileActions.has(action) || copies.has(action)) {
+            } else if (fileActions.has(action)) {
               const id = ++ticket;
               pending.set(id, { action, key: file?.key, name: file?.name });
               setTimeout(() => pending.delete(id), 120000).unref();
@@ -239,31 +233,18 @@ function installContextMenu(win, origin, ready, electron) {
     if (!allowed(event) || !request) return false;
     pending.delete(id);
     const { action } = request;
-    if (copies.has(action) || action === "copyImage") {
+    if (action === "copyImage") {
+      if (!(data instanceof Uint8Array)) return false;
       try {
-        if (action === "copyImage") {
-          if (!(data instanceof Uint8Array)) return false;
-          await clipboard.write([
-            new ClipboardItem({
-              "image/png": new Blob([data], { type: "image/png" }),
-            }),
-          ]);
-        } else if (action === "copyMessage") {
-          if (typeof data?.text !== "string" || typeof data.html !== "string")
-            return false;
-          await clipboard.write([
-            new ClipboardItem({
-              "text/plain": new Blob([data.text], { type: "text/plain" }),
-              "text/html": new Blob([data.html], { type: "text/html" }),
-            }),
-          ]);
-        } else {
-          if (typeof data !== "string") return false;
-          await clipboard.writeText(data);
-        }
+        // A web clipboard write adds Chromium's source-URL pasteboard type.
+        // Keep this explicit native write limited to the original image pixels.
+        await clipboard.write([
+          new ClipboardItem({
+            "image/png": new Blob([data], { type: "image/png" }),
+          }),
+        ]);
         return true;
       } catch {
-        if (action !== "copyImage") error("Could not copy to the clipboard.");
         return false;
       }
     }

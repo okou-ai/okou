@@ -801,6 +801,7 @@ function createToolbarRef({
 }
 
 interface SelectionListenerSignals {
+  readonly copy$: ChatThreadFeedbackSignals["copy$"];
   readonly start$: ChatThreadFeedbackSignals["start$"];
   readonly startForward$?: ChatThreadFeedbackSignals["startForward$"];
   readonly selection$: Computed<CapturedFeedbackSelection | null>;
@@ -811,6 +812,7 @@ interface SelectionListenerSignals {
 }
 
 function createSelectionMenu({
+  copy$,
   selection$,
   capture$,
   start$,
@@ -850,7 +852,7 @@ function createSelectionMenu({
         set(start$);
       }
       if (choice?.action === "copySelection") {
-        await choice.deliver?.(passage.text);
+        await set(copy$, signal);
       }
       if (choice?.action === "forkSelection" && fork) {
         await set(fork, null, signal);
@@ -1062,6 +1064,7 @@ function selectionControls(
     start$,
   });
   const setListenersRef$ = createListenersRef({
+    copy$: selection.copy$,
     start$,
     startForward$,
     selection$: selection.capturedSelection$,

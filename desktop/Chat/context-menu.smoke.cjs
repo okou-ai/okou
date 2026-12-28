@@ -141,7 +141,16 @@ async function run() {
     click(110, ctrl);
     assert.equal(await js("window.result"), true);
     const [copied] = await clipboard.read();
-    assert.deepEqual(copied.types, ["image/png"]);
+    // AppKit publishes PNG and TIFF aliases for the same image. Reject any
+    // additional representation, including HTML, text or a Chromium source URL.
+    const expected = ["image/png"];
+    if (process.platform === "darwin") {
+      expected.push(
+        'electron application/osclipboard;format="Apple PNG pasteboard type"',
+        'electron application/osclipboard;format="NeXT TIFF v4.0 pasteboard type"',
+      );
+    }
+    assert.deepEqual([...copied.types].sort(), expected.sort());
     const bytes = await (await copied.getType("image/png")).arrayBuffer();
     const pasted = nativeImage.createFromBuffer(Buffer.from(bytes));
     assert.deepEqual(pasted.getSize(), original.getSize());
