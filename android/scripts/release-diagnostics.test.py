@@ -455,69 +455,65 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                         if mode == "compile-fail":
                             return subprocess.CompletedProcess(args, 1, "Failure\n", "dex2oat exited 1\n")
                         return subprocess.CompletedProcess(args, 0, "Success\n", "")
-                    if args[:2] == ("logcat", "-d"):
-                        self.assertEqual(
-                            args,
-                            ("logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", *expected_filters),
-                        )
-                        self.assertEqual(options.get("check"), False)
-                        self.assertEqual(options.get("timeout"), expected_timeout)
-                        marker = marker_seen[-1]
-                        if mode == "logcat-timeout":
-                            raise subprocess.TimeoutExpired(
-                                ["adb", *args],
-                                expected_timeout,
-                                output=b"12-24 10:00:00.000 100 100 I artd: partial\n",
-                                stderr=b"adb: logcat stalled\n",
-                            )
-                        lines = [
-                            "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
-                            "--compiler-filter=verify --abort-on-hard-verifier-error "
-                            "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
-                        ]
-                        if mode == "missing-marker":
-                            lines.extend(
-                                f"12-24 10:00:01.{i:03d} 100 100 I artd: noise-{i}"
-                                for i in range(80)
-                            )
-                        else:
-                            lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
-                        if mode == "missing-flag-proof":
-                            lines.append(
-                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
-                                "--compiler-filter=verify --comments=app-name:ai.okou.android"
-                            )
-                        elif mode == "wrong-package-proof":
-                            lines.append(
-                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
-                                "--compiler-filter=verify --abort-on-hard-verifier-error "
-                                "--comments=app-name:com.other.app"
-                            )
-                        elif mode == "reused-input-vdex":
-                            lines.append(
-                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
-                                "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
-                                "--comments=app-name:ai.okou.android"
-                            )
-                        elif mode == "pre-marker-only":
-                            pass
-                        elif mode != "missing-marker":
-                            lines.append(
-                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
-                                "--compiler-filter=verify --abort-on-hard-verifier-error "
-                                "--comments=app-name:ai.okou.android"
-                            )
-                        if mode == "rejected":
-                            lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
-                        if mode == "logcat-nonzero":
-                            return subprocess.CompletedProcess(
-                                args, 1, "\n".join(lines) + "\n", "read: unexpected EOF!\n",
-                            )
-                        return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
                     raise AssertionError(f"Unexpected adb call: {args}")
 
+                def logcat(*args, timeout):
+                    self.assertEqual(args, ("-v", "threadtime", "-b", "main", "-b", "system", *expected_filters))
+                    self.assertEqual(timeout, expected_timeout)
+                    marker = marker_seen[-1]
+                    if mode == "logcat-timeout":
+                        raise subprocess.TimeoutExpired(
+                            ["adb", "logcat", "-d", *args],
+                            expected_timeout,
+                            output=b"12-24 10:00:00.000 100 100 I artd: partial\n",
+                            stderr=b"adb: logcat stalled\n",
+                        )
+                    lines = [
+                        "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
+                        "--compiler-filter=verify --abort-on-hard-verifier-error "
+                        "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
+                    ]
+                    if mode == "missing-marker":
+                        lines.extend(
+                            f"12-24 10:00:01.{i:03d} 100 100 I artd: noise-{i}"
+                            for i in range(80)
+                        )
+                    else:
+                        lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
+                    if mode == "missing-flag-proof":
+                        lines.append(
+                            "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                            "--compiler-filter=verify --comments=app-name:ai.okou.android"
+                        )
+                    elif mode == "wrong-package-proof":
+                        lines.append(
+                            "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                            "--compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:com.other.app"
+                        )
+                    elif mode == "reused-input-vdex":
+                        lines.append(
+                            "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                            "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:ai.okou.android"
+                        )
+                    elif mode == "pre-marker-only":
+                        pass
+                    elif mode != "missing-marker":
+                        lines.append(
+                            "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                            "--compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:ai.okou.android"
+                        )
+                    if mode == "rejected":
+                        lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
+                    output = "\n".join(lines) + "\n"
+                    if mode == "logcat-nonzero":
+                        return [subprocess.CompletedProcess(args, 1, output, "read: unexpected EOF!\n")]
+                    return [subprocess.CompletedProcess(args, 0, output, "")]
+
                 if mode.startswith("pass-"):
-                    verify(device, artifacts)
+                    verify(device, logcat, artifacts)
                     report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
                     self.assertIn("--abort-on-hard-verifier-error", report)
                     self.assertIn("logcat resize exit: 0", report)
@@ -531,7 +527,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     self.assertLess(marker_idx, compile_idx)
                 else:
                     with self.assertRaises(RuntimeError) as error_ctx:
-                        verify(device, artifacts)
+                        verify(device, logcat, artifacts)
                     message = str(error_ctx.exception)
                     if mode != "setprop-ignored":
                         report = (artifacts / "art-verify.txt").read_text(encoding="utf-8")
@@ -708,7 +704,7 @@ else:
             self.assertEqual(firewalls, ["iptables", "ip6tables"])
             self.assertFalse((root / "cold-start").exists())
 
-    def test_interrupted_art_dump_stays_on_the_original_boot(self):
+    def test_interrupted_logcat_stays_on_the_original_boot_and_preserves_failures(self):
         run = runpy.run_path(str(SCRIPTS / "release-smoke.py"))["run"]
         real_run, real_popen = subprocess.run, subprocess.Popen
         boot_id = "f2758ed9-e92a-428a-b842-3e88006fc801"
@@ -720,11 +716,15 @@ else:
             ("reboot", "boot ID changed"),
             ("disconnect again", "logcat failed"),
             ("stale retry and cleanup timeout", "missing from logcat"),
+            ("verifier rejection", "ART verifier rejected"),
+            ("reused vdex", "reused an existing vdex"),
+            ("app crash", "Release app crashed"),
         ):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 (root / "boot-id").write_text(boot_id)
                 dumps = []
+                crash_dumps = []
                 cleanup_dumps = []
                 writes = []
                 flags = marker = ""
@@ -783,11 +783,21 @@ else:
                                 )
                                 with mock.patch.object(subprocess, "Popen", real_popen):
                                     return real_run([sys.executable, "-c", script], **options)
-                            if fault != "stale retry and cleanup timeout":
+                            if fault == "verifier rejection":
+                                output += "dex2oat64: Verifier rejected class Example\n"
+                            elif fault == "reused vdex":
+                                output += "artd: Running dex2oat: --input-vdex-fd=13 --comments=app-name:ai.okou.android,\n"
+                            elif fault == "same transport":
+                                output = "dex2oat64: Verifier rejected class Old\n" + output
+                            elif fault != "stale retry and cleanup timeout":
                                 output = ""
                             return subprocess.CompletedProcess(argv, 255, output, "")
                         if fault == "stale retry and cleanup timeout":
                             output = output.replace(marker, "old")
+                    elif args == ["logcat", "-d", "-b", "crash"] and fault == "app crash":
+                        crash_dumps.append(transport)
+                        if len(crash_dumps) == 1:
+                            return subprocess.CompletedProcess(argv, 255, "Process: ai.okou.android, PID: 3412\n", "")
                     elif args[:2] == ["logcat", "-d"] and fault == "stale retry and cleanup timeout":
                         cleanup_dumps.append(transport)
                         if len(cleanup_dumps) == 1:

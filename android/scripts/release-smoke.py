@@ -265,7 +265,37 @@ def _append_output_section(parts, heading, text):
         parts.append("\n")
 
 
-def verify_all_classes(device, artifacts):
+def art_log_lines(lines, marker):
+    for index in range(len(lines) - 1, -1, -1):
+        if marker in lines[index]:
+            return [
+                line for line in lines[index + 1:]
+                if (
+                    "dex2oat" in line
+                    or "artd" in line
+                    or "Verifier rejected" in line
+                    or VERIFIER_FAILURE_PATTERN.search(line)
+                )
+            ]
+    return None
+
+
+def check_art_commands(lines):
+    package_comment = re.compile(rf"app-name:{re.escape(PACKAGE)}(?:,|\s|$)")
+    commands = []
+    for line in lines:
+        if VERIFIER_FAILURE_PATTERN.search(line):
+            raise RuntimeError("ART verifier rejected package classes: " + line)
+        if "Running dex2oat:" in line and package_comment.search(line):
+            if "--input-vdex" in line:
+                raise RuntimeError(
+                    f"Full-package ART verification reused an existing vdex (--input-vdex) for {PACKAGE}"
+                )
+            commands.append(line)
+    return commands
+
+
+def verify_all_classes(device, logcat, artifacts):
     """Run ART MethodVerifier across 100% of package classes via artd/dex2oat."""
     previous = device("shell", "getprop", "dalvik.vm.dex2oat-flags").stdout.strip()
     tokens = previous.split()
@@ -296,11 +326,11 @@ def verify_all_classes(device, artifacts):
     logcat_timed_out = False
     logcat_returncode = None
     try:
-        logcat_result = device(
-            "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system",
-            *ART_VERIFY_LOGCAT_FILTERS,
-            check=False, timeout=LOGCAT_TIMEOUT,
+        dumps = logcat(
+            "-v", "threadtime", "-b", "main", "-b", "system", *ART_VERIFY_LOGCAT_FILTERS,
+            timeout=LOGCAT_TIMEOUT,
         )
+        logcat_result = dumps[-1]
         logcat_returncode = logcat_result.returncode
         logcat_stdout = _coerce_output(logcat_result.stdout)
         logcat_stderr = _coerce_output(logcat_result.stderr)
@@ -310,20 +340,7 @@ def verify_all_classes(device, artifacts):
         logcat_stderr = _coerce_output(error.stderr)
 
     all_lines = logcat_stdout.splitlines()
-    start_index = None
-    for idx, line in enumerate(all_lines):
-        if marker in line:
-            start_index = idx + 1
-    new_lines = all_lines[start_index:] if start_index is not None else []
-    dex2oat_lines = [
-        line for line in new_lines
-        if (
-            "dex2oat" in line
-            or "artd" in line
-            or "Verifier rejected" in line
-            or VERIFIER_FAILURE_PATTERN.search(line)
-        )
-    ]
+    dex2oat_lines = art_log_lines(all_lines, marker)
     logcat_status = (
         f"timeout after {LOGCAT_TIMEOUT}s"
         if logcat_timed_out
@@ -343,7 +360,7 @@ def verify_all_classes(device, artifacts):
     report_parts.append(f"logcat filtered lines: {len(all_lines)}\n")
     if logcat_stderr:
         _append_output_section(report_parts, "logcat stderr", logcat_stderr)
-    if start_index is not None:
+    if dex2oat_lines is not None:
         report_parts.append(
             f"\ndex2oat/artd logcat ({len(dex2oat_lines)} lines):\n"
             + "\n".join(dex2oat_lines)
@@ -368,24 +385,21 @@ def verify_all_classes(device, artifacts):
         raise RuntimeError(
             f"ART verification logcat failed (exit {logcat_returncode}): {detail}"
         )
-    if start_index is None:
+    if dex2oat_lines is None:
         raise RuntimeError(
             f"Full-package ART verification marker {marker!r} missing from logcat "
             f"({len(all_lines)} filtered lines)"
         )
-    rejections = [line for line in new_lines if VERIFIER_FAILURE_PATTERN.search(line)]
-    if rejections:
-        raise RuntimeError("ART verifier rejected package classes: " + rejections[0])
+    # The ring buffers can change between reads. A partial dump can disprove
+    # verification, but only the successful dump may supply the required proof.
+    for interrupted in dumps[:-1]:
+        check_art_commands(art_log_lines(interrupted.stdout.splitlines(), marker) or ())
+    running_lines = check_art_commands(dex2oat_lines)
     if result.returncode != 0 or "Success" not in result.stdout:
         raise RuntimeError(
             f"Full-package ART verification failed (exit {result.returncode}): "
             f"{result.stdout.strip()} {result.stderr.strip()}".strip()
         )
-    package_comment = re.compile(rf"app-name:{re.escape(PACKAGE)}(?:,|\s|$)")
-    running_lines = [
-        line for line in dex2oat_lines
-        if "Running dex2oat:" in line and package_comment.search(line)
-    ]
     if not any(
         "--compiler-filter=verify" in line and ART_VERIFY_FLAG in line
         for line in running_lines
@@ -393,10 +407,6 @@ def verify_all_classes(device, artifacts):
         raise RuntimeError(
             f"Full-package ART verification did not confirm --compiler-filter=verify and "
             f"{ART_VERIFY_FLAG} for {PACKAGE} in artd logcat"
-        )
-    if any("--input-vdex" in line for line in running_lines):
-        raise RuntimeError(
-            f"Full-package ART verification reused an existing vdex (--input-vdex) for {PACKAGE}"
         )
     print("Release smoke passed: full-package ART class verification", flush=True)
 
@@ -683,31 +693,32 @@ def run(
         transport = candidate[1]
         return True
 
-    def read_logcat(*args, save_on_success=False, **options):
-        # Retain each interrupted dump for Retrace, separate from the result used for verification.
-        try:
-            dump = adb_command("-t", transport, *args, check=False, errors="replace", **options)
-        except subprocess.TimeoutExpired as error:
-            save_logcat(artifacts, mode, error)
-            raise
-        if save_on_success or dump.returncode:
-            save_logcat(artifacts, mode, dump)
-        return dump
+    def device(*args, **options):
+        return adb_command("-t", transport, *args, **options)
 
-    def device(*args, check=True, **options):
+    def logcat(*args, timeout=15, save_on_success=False):
+        """Return each read separately so a retry cannot hide an observed failure."""
         nonlocal transport
-        if args[:2] != ("logcat", "-d"):
-            return adb_command("-t", transport, *args, check=check, **options)
-
-        # ADB returns 255 when the shell stream ends without an exit status.
-        # A reconnected emulator can have a new transport even on the same boot.
-        result = read_logcat(*args, **options)
-        if result.returncode == 255:
+        dumps = []
+        for attempt in range(2):
+            try:
+                result = device("logcat", "-d", *args, check=False, errors="replace", timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                save_logcat(artifacts, mode, error)
+                raise
+            if save_on_success or result.returncode:
+                save_logcat(artifacts, mode, result)
+            dumps.append(result)
+            # ADB returns 255 when the shell stream ends without an exit status.
+            if result.returncode != 255:
+                break
             print(
                 f"logcat exit 255 on transport {transport} after {len(result.stdout.splitlines())} lines",
                 file=log, flush=True,
             )
             transport = None
+            if attempt == 1:
+                break
             try:
                 # A listed transport can vanish before the shell starts. Leave time to list again.
                 wait_until(emulator, lambda: booted(timeout=2), "ADB reconnect", 5)
@@ -715,14 +726,9 @@ def run(
                 message = f"Could not reconnect to {SERIAL}: {error}"
                 print(message, file=log, flush=True)
                 result.stderr += message + "\n"
-            else:
-                print(f"Retrying logcat on transport {transport}", file=log, flush=True)
-                result = read_logcat(*args, **options)
-                if result.returncode == 255:
-                    transport = None
-        if check and result.returncode:
-            raise RuntimeError(f"adb logcat failed (exit {result.returncode}): {result.stderr}")
-        return result
+                break
+            print(f"Retrying logcat on transport {transport}", file=log, flush=True)
+        return dumps
 
     snapshot = "-no-snapshot-load" if seed else "-no-snapshot-save" if resume else "-no-snapshot"
     mode = "Quick Boot" if resume else "cold boot"
@@ -769,7 +775,7 @@ def run(
                 device, apk, artifacts,
                 bundletool=bundletool, keystore=keystore, key_alias=key_alias,
             )
-            verify_all_classes(device, artifacts)
+            verify_all_classes(device, logcat, artifacts)
             launcher = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
             component = device(
                 "shell", "cmd", "package", "resolve-activity", "--components", *launcher, "-p", PACKAGE,
@@ -789,15 +795,17 @@ def run(
                 device, emulator, artifacts / "required-update", "mandatory update", launcher, component, version,
                 expected_minimum=minimum, expected_required=True, channel=channel,
             )
-            crashes = device("logcat", "-d", "-b", "crash").stdout
-            if re.search(rf"^.*Process: {re.escape(PACKAGE)}, PID:", crashes, re.MULTILINE):
+            crashes = logcat("-b", "crash")
+            if any(f"Process: {PACKAGE}, PID:" in dump.stdout for dump in crashes):
                 raise RuntimeError("Release app crashed during startup smoke")
+            if crashes[-1].returncode:
+                raise RuntimeError(f"adb logcat failed (exit {crashes[-1].returncode}): {crashes[-1].stderr}")
         finally:
             try:
                 if transport is not None and not seed:
-                    device(
-                        "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
-                        check=False, timeout=LOGCAT_TIMEOUT, save_on_success=True,
+                    logcat(
+                        "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
+                        timeout=LOGCAT_TIMEOUT, save_on_success=True,
                     )
             except (OSError, subprocess.TimeoutExpired) as error:
                 print(f"Could not collect emulator logcat: {error}", file=sys.stderr)
