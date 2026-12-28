@@ -56,57 +56,39 @@ private enum class DesktopTool(@StringRes val label: Int) {
 }
 
 @Composable
-internal fun ViewerMenu(
-    switch: WorkspaceMenuItem?,
-    session: DesktopSession?,
-    onResolution: (CaptureLimit) -> Unit,
-) {
-    val target = session?.targets?.state?.collectAsStateWithLifecycle()?.value
-    val input = target?.input
+internal fun ViewerMenu(session: DesktopSession, onResolution: (CaptureLimit) -> Unit) {
+    val target by session.targets.state.collectAsStateWithLifecycle()
+    val input = target.input
     val owner = input?.control?.collectAsStateWithLifecycle()?.value
-    val clipboard = session?.clipboard?.exchange?.collectAsStateWithLifecycle()?.value
-    val displays = target?.takeIf { it.catalog?.showChoices == true }
-    val privacy = target?.privacy
-    val available = input != null || displays != null || privacy != null
-    if (switch == null && !available) return
+    val clipboard = session.clipboard.exchange.collectAsStateWithLifecycle().value
+    val hasClipboard = owner != null && clipboard != null
+    val hasDisplays = target.catalog?.showChoices == true
+    val privacy = target.privacy
+    val tools =
+        DesktopTool.entries.filter { tool ->
+            when (tool) {
+                DesktopTool.Displays -> hasDisplays
+                DesktopTool.Resolution,
+                DesktopTool.Statistics -> input != null
+                DesktopTool.Privacy -> privacy != null
+                DesktopTool.Clipboard -> hasClipboard
+            }
+        }
+    if (tools.isEmpty()) return
     var panel by remember(session) { mutableStateOf<DesktopTool?>(null) }
     Box {
         SettingsMenuTrigger(
             menu = { expanded, close ->
-                val items = buildList {
-                    if (available) {
-                        for (tool in DesktopTool.entries) {
-                            val visible =
-                                when (tool) {
-                                    DesktopTool.Displays -> displays != null
-                                    DesktopTool.Privacy -> privacy != null
-                                    DesktopTool.Clipboard -> clipboard != null && owner != null
-                                    DesktopTool.Resolution,
-                                    DesktopTool.Statistics -> input != null
-                                }
-                            if (!visible) continue
-                            val changesCapture =
-                                tool == DesktopTool.Displays || tool == DesktopTool.Resolution
-                            add(
-                                WorkspaceMenuItem(
-                                    stringResource(tool.label),
-                                    enabled = !changesCapture || privacy?.pending == null,
-                                ) {
-                                    close()
-                                    panel = tool
-                                },
-                            )
-                        }
+                val items = tools.map { tool ->
+                    val changesCapture =
+                        tool == DesktopTool.Displays || tool == DesktopTool.Resolution
+                    WorkspaceMenuItem(
+                        stringResource(tool.label),
+                        enabled = !changesCapture || privacy?.pending == null,
+                    ) {
+                        close()
+                        panel = tool
                     }
-                    if (switch != null)
-                        add(
-                            switch.copy(
-                                onClick = {
-                                    close()
-                                    switch.onClick()
-                                },
-                            ),
-                        )
                 }
                 WorkspaceMenu(expanded, items, close)
             },
@@ -119,21 +101,12 @@ internal fun ViewerMenu(
             )
         }
     }
-    if (session == null) return
     val tool = panel ?: return
     val dismiss: () -> Unit = { panel = null }
+    // Statistics and reconnect-based resolution can stay open while video is paused.
     when (tool) {
-        DesktopTool.Displays ->
-            if (displays != null) {
-                DisplaySheet(displays, session.targets, dismiss)
-            } else {
-                SideEffect(dismiss)
-            }
-        DesktopTool.Resolution -> {
-            if (privacy != null && input == null) {
-                SideEffect(dismiss)
-                return
-            }
+        DesktopTool.Displays if hasDisplays -> DisplaySheet(target, session.targets, dismiss)
+        DesktopTool.Resolution if privacy == null || input != null -> {
             val supported by session.supported.collectAsStateWithLifecycle()
             ResolutionSheet(session.limit, supported, dismiss, live = privacy != null) { limit ->
                 dismiss()
@@ -141,10 +114,8 @@ internal fun ViewerMenu(
                 else if (session.limit != limit) onResolution(limit)
             }
         }
-        DesktopTool.Privacy ->
-            if (privacy != null) {
-                PrivacySheet(privacy, target.pending == null, dismiss, session.targets::setPrivacy)
-            }
+        DesktopTool.Privacy if privacy != null ->
+            PrivacySheet(privacy, target.pending == null, dismiss, session.targets::setPrivacy)
         DesktopTool.Statistics -> {
             val display by session.display.collectAsStateWithLifecycle()
             val stats by session.statistics.collectAsStateWithLifecycle()
@@ -157,16 +128,13 @@ internal fun ViewerMenu(
                 SettingsGroup { StatisticsRows(display, stats) }
             }
         }
-        DesktopTool.Clipboard ->
-            if (clipboard != null && owner != null) {
-                ClipboardSheet(clipboard, session.clipboard::reset, dismiss) {
-                    panel == tool &&
-                        owner === input.control.value &&
-                        session.clipboard.exchange.value === clipboard
-                }
-            } else {
-                SideEffect(dismiss)
+        DesktopTool.Clipboard if hasClipboard ->
+            ClipboardSheet(clipboard, session.clipboard::reset, dismiss) {
+                panel == tool &&
+                    owner === input.control.value &&
+                    session.clipboard.exchange.value === clipboard
             }
+        else -> SideEffect(dismiss)
     }
 }
 
