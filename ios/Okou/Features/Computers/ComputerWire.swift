@@ -35,7 +35,7 @@ enum DesktopQuality: UInt8, CaseIterable, Sendable {
   }
 }
 
-enum ComputerConnectionFailure: Error {
+enum ComputerConnectionFailure: Error, Equatable {
   case denied, unsupported, disconnected, invalidVideo
   case replaced(DesktopController)
 }

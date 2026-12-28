@@ -33,7 +33,7 @@ export async function replacement(channel: Channel): Promise<DesktopHandoff> {
 
 export async function claimDesktop(
   channel: Channel,
-  prompt: (phase: DesktopHandoff | "connecting") => void,
+  update: (phase: DesktopHandoff | "connecting") => void,
   signal: AbortSignal,
 ) {
   const code = (await channel.read(1))[0];
@@ -48,7 +48,7 @@ export async function claimDesktop(
       decision.resolve(accepted);
     }
   }
-  prompt({ kind: "confirm", device, answer });
+  update({ kind: "confirm", device, answer });
   timeout(
     () => {
       answer(false);
@@ -61,7 +61,7 @@ export async function claimDesktop(
   if (!accepted) {
     return false;
   }
-  prompt("connecting");
+  update("connecting");
   await channel.write(Uint8Array.of(1));
   const style = privacyStyles[(await channel.read(1))[0]];
   if (!style) {

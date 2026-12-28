@@ -47,7 +47,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   }
 }
 
-public enum ComputerFailure: LocalizedError {
+public enum ComputerFailure: LocalizedError, Equatable {
   case denied, unsupported, disconnected, invalidVideo, unavailable
   case replaced(String)
 
