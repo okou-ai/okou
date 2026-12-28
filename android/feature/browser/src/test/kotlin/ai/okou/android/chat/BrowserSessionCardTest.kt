@@ -315,6 +315,94 @@ class BrowserSessionCardTest {
     }
 
     @Test
+    fun refreshedScreenshotRecoversWhenTheOldSignatureIsRejectedLate() =
+        refreshDuringDownload(originalSucceeds = false)
+
+    @Test
+    fun refreshedSignatureDoesNotRestartASuccessfulDownload() =
+        refreshDuringDownload(originalSucceeds = true)
+
+    private fun refreshDuringDownload(originalSucceeds: Boolean) {
+        val original = LatchGate()
+        val signature = AtomicReference("old")
+        val downloads = CopyOnWriteArrayList<String?>()
+        withScreenshotFixture(
+            dispatchImage = { request ->
+                val value = request.requestUrl?.queryParameter("X-Amz-Signature")
+                downloads.add(value)
+                if (value == "old") {
+                    original.hold(10)
+                    if (originalSucceeds) pngResponse() else httpStatusResponse(403)
+                } else pngResponse()
+            },
+            onBrowser = { server ->
+                val value = signature.get()
+                val url = server.url("/shot.png?X-Amz-Signature=$value")
+                browserSessionWire(
+                        name = "Shot $value",
+                        active = false,
+                        screenshotUrl = url.toString(),
+                    )
+                    .toJsonResponse()
+            },
+        ) { _, api, _, images ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            withBrowserCard(api, changes = changes, images = images, release = original.release) {
+                compose.waitUntil("Original summary and pending download", 5_000) {
+                    compose.onNodeWithText("Shot old", substring = true).isDisplayed() &&
+                        original.started.count == 0L
+                }
+                signature.set("new")
+                emitBrowserChange(changes)
+                compose.waitUntilAtLeastOneExists(hasText("Shot new", substring = true), 5_000)
+                original.release.countDown()
+                compose.waitUntil(5_000) { unmergedTag("browser-session-screenshot").isDisplayed() }
+                assertEquals(
+                    if (originalSucceeds) listOf("old") else listOf("old", "new"),
+                    downloads,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun rejectedScreenshotWaitsForADifferentSignatureWhenTheRefreshArrivesLater() {
+        val rejected = "/shot.png?X-Amz-Signature=old"
+        val renewed = "/shot.png?X-Amz-Signature=new"
+        val shot = AtomicReference("Previous" to "/previous.png")
+        val downloads = CopyOnWriteArrayList<String?>()
+        withScreenshotFixture(
+            dispatchImage = { request ->
+                downloads.add(request.path)
+                if (request.path == rejected) httpStatusResponse(403) else pngResponse()
+            },
+            onBrowser = { server ->
+                val (name, path) = shot.get()
+                browserSessionWire(name = name, screenshotUrl = server.url(path).toString())
+                    .toJsonResponse()
+            },
+        ) { _, api, _, images ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            withBrowserCard(api, changes = changes, images = images) {
+                fun refresh(name: String, path: String) {
+                    shot.set(name to path)
+                    emitBrowserChange(changes)
+                    compose.waitUntilAtLeastOneExists(hasText(name, substring = true), 5_000)
+                }
+                val screenshot = unmergedTag("browser-session-screenshot")
+                compose.waitUntil(5_000) { screenshot.isDisplayed() }
+                refresh("Expired", rejected)
+                // The previous picture disappears only once the replacement has failed.
+                compose.waitUntil(5_000) { !screenshot.isDisplayed() }
+                refresh("Unchanged", rejected)
+                refresh("Renewed", renewed)
+                compose.waitUntil(5_000) { screenshot.isDisplayed() }
+                assertEquals(listOf("/previous.png", rejected, renewed), downloads)
+            }
+        }
+    }
+
+    @Test
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
         val colors = resolvePalette(Palette.DEFAULT, false)
         val phase = AtomicInteger(0)
