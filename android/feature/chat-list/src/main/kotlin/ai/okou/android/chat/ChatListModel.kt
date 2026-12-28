@@ -34,9 +34,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -75,6 +73,7 @@ internal class ChatReadIntent(
     val action: ChatRowAction,
     val through: String?,
     val undoRequest: ChatRowUndo? = null,
+    val verifyingUnread: Boolean = action == ChatRowAction.MarkUnread,
 ) {
     // Indicators use the server's fixed-width UTC ISO timestamps.
     // A locally marked unread row can still lack a server watermark on the next action.
@@ -482,8 +481,8 @@ class ChatListModel(
     private val onDeleted: (String) -> Unit,
     private val draftReadOrder: () -> Long = ChatDraftOrder::current,
 ) : ViewModel() {
-    private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
-    val uiState = mutable.asStateFlow()
+    private val mutable = ChatListStatePublisher(initialFilter)
+    val uiState = mutable.flow
     @Volatile private var retired = false
 
     internal fun isCacheStale(confirmedAt: Long): Boolean =
@@ -649,7 +648,7 @@ class ChatListModel(
     private var indicatorsStartedAt: Long? = null
 
     suspend fun historyWarmingCandidates(): Set<String> {
-        val state = mutable.first { it.source != null && it.indicators != null }
+        val state = uiState.first { it.source != null && it.indicators != null }
         return withContext(dispatcher) {
             state.threadsByRecency
                 .asSequence()
@@ -988,9 +987,7 @@ class ChatListModel(
                 val submission =
                     try {
                         requireCurrent()
-                        if (
-                            undoRequest != null && !readMutations.undoStillApplicable(undoRequest)
-                        ) {
+                        if (undoRequest != null && !mutable.value.undoApplies(undoRequest)) {
                             readMutations.failRowUndo(undoRequest)
                             return@launch
                         }
@@ -1103,8 +1100,8 @@ class ChatListModel(
                                 else mutable.value = state
                             }
                         } else if (!rolledBack) {
-                            if (confirmation.ownWriteConfirmed)
-                                readMutations.recordConfirmedUndo(threadId, undo)
+                            if (confirmation.ownWriteConfirmed && undo != null)
+                                readMutations.offerUndo(undo)
                             if (movingProject && !confirmation.ownWriteConfirmed) {
                                 // Project metadata can arrive before the chat event readback.
                                 reconcileProjectMoves(mutable.value, rowsChanged = true)
@@ -1135,9 +1132,7 @@ class ChatListModel(
                     val currentState = mutable.value
                     val released =
                         if (releasePending) {
-                            currentState
-                                .copy(pendingRowActions = currentState.pendingRowActions - threadId)
-                                .releaseWriteLocks()
+                            currentState.releasePendingRowAction(threadId).releaseWriteLocks()
                         } else {
                             currentState.releaseWriteLocks()
                         }
@@ -1173,16 +1168,14 @@ class ChatListModel(
             }
         }
         mutable.value =
-            state
-                .copy(
-                    threads = rows.threads,
-                    confirmedThreads = projection.confirmedRows.threads,
-                    threadsByRecency = rows.byRecency,
-                    acceptedNewChats = projection.acceptedNewChats,
-                    pendingRowActions = pendingRowActions,
-                    confirmedRenameIds = confirmedRenameIds,
-                )
-                .pruneInvalidUndo { it.threadId !in pendingRowActions }
+            state.copy(
+                threads = rows.threads,
+                confirmedThreads = projection.confirmedRows.threads,
+                threadsByRecency = rows.byRecency,
+                acceptedNewChats = projection.acceptedNewChats,
+                pendingRowActions = pendingRowActions,
+                confirmedRenameIds = confirmedRenameIds,
+            )
     }
 
     private fun reconcileProjectMoves(state: ChatListUiState, rowsChanged: Boolean = false) {
@@ -1662,7 +1655,7 @@ class ChatListModel(
             val reconciliation = completedActivityReconciliation
             val finishedActivity =
                 if (reconciliation != null) projection.completedOutgoingAttempts() else emptyMap()
-            val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = true)
+            val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRowEdits = true)
             val draftListReadOrder = draftReadOrder()
             val result = sync.synchronize(confirmed?.checkpoint)
             publishList(
@@ -1757,7 +1750,7 @@ class ChatListModel(
     }
 
     private fun startListRebase(checkpoint: ChatCheckpoint) {
-        val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRenames = false)
+        val acknowledgedBeforeRead = projection.acknowledgedEventIds(includeRowEdits = false)
         listRebaseJob = viewModelScope.launch {
             try {
                 val draftListReadOrder = draftReadOrder()
@@ -2047,22 +2040,22 @@ class ChatListModel(
                     )
                 val unreadConfirmedAt = wallMillis()
                 val state = mutable.value
-                val (reconciled, settledVisible) =
-                    readMutations.reconcileIndicators(eligible, result, checkedCursors, state)
+                val (reconciled, settled, confirmedUnread) =
+                    readMutations.reconcileIndicators(eligible, result, checkedCursors)
                 resetIndicatorReadFailures()
-                mutable.value =
-                    state
-                        .copy(
-                            indicators = reconciled,
-                            indicatorsPhase = ChatReadPhase.Ready,
-                            indicatorsConfirmedAt = unreadConfirmedAt,
-                            indicatorsSkeletonStartedAt = null,
-                            indicatorsRefreshFailureOrder = null,
-                            cachedUnread = null,
-                            readIntents = state.readIntents - settledVisible,
-                            confirmationRevision = state.confirmationRevision + 1,
-                        )
-                        .pruneInvalidUndo { it.threadId !in state.pendingRowActions }
+                mutable.publish(
+                    state.copy(
+                        indicators = reconciled,
+                        indicatorsPhase = ChatReadPhase.Ready,
+                        indicatorsConfirmedAt = unreadConfirmedAt,
+                        indicatorsSkeletonStartedAt = null,
+                        indicatorsRefreshFailureOrder = null,
+                        cachedUnread = null,
+                        readIntents = state.readIntents - settled,
+                        confirmationRevision = state.confirmationRevision + 1,
+                    ),
+                    confirmedUnread,
+                )
                 unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
             } catch (superseded: ChatDependencyRetry.Superseded) {
                 // A verification for another write cannot consume a realtime cursor signal.

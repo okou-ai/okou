@@ -76,6 +76,11 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../contracts/runner-dispatch";
+import {
+  RUNNER_CONTROL_MAX_BODY_BYTES,
+  RUNNER_CONTROL_MAX_RUNS,
+  RUNNER_CONTROL_MAX_TARGET_PAIRS,
+} from "../contracts/runner-control";
 
 export type RustConstantValue =
   | {
@@ -476,6 +481,26 @@ export const rustConstantBindings = [
       "Maximum builtin firewall catalog response and cache size accepted by runners.",
       "This Runner wire and cache boundary is independent of the larger full connector catalog source-ingestion limit.",
     ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_BODY_BYTES",
+    value: rustU64(RUNNER_CONTROL_MAX_BODY_BYTES),
+    rustDoc: [
+      "Maximum unencoded JSON bytes per batched Runner control request.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_RUNS",
+    value: rustU64(RUNNER_CONTROL_MAX_RUNS),
+    rustDoc: ["Maximum distinct Runs per batched Runner control request."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "RUNNER_CONTROL_MAX_TARGET_PAIRS",
+    value: rustU64(RUNNER_CONTROL_MAX_TARGET_PAIRS),
+    rustDoc: ["Maximum Run and target pairs per connector wake request."],
   },
   {
     rustModulePath: ["runners"],

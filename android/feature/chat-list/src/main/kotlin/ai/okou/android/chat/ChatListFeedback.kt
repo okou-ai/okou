@@ -226,7 +226,7 @@ fun rememberChatConversationUndoFeedback(
     rememberChatUndoFeedback(
         chats = chats,
         undo = list.conversationUndo?.takeIf { it.threadId == visibleConversationId },
-        pendingActions = list.pendingRowActions,
+        list = list,
         snackbar = snackbar,
         onFocusedUndo = { onFocusedUndo() },
     )
@@ -353,7 +353,7 @@ fun ChatListPaneFeedback(
             rememberChatUndoFeedback(
                 chats,
                 listUndo,
-                list.pendingRowActions,
+                list,
                 listSnackbar,
                 onFocusedUndo = onFocusedListUndo,
             ),
@@ -364,11 +364,12 @@ fun ChatListPaneFeedback(
 private fun rememberChatUndoFeedback(
     chats: ChatListModel,
     undo: ChatRowUndo?,
-    pendingActions: Map<String, ChatRowAction>,
+    list: ChatListUiState,
     snackbar: SnackbarHostState,
     onFocusedUndo: (String) -> Unit,
 ): (@Composable () -> Unit)? {
     if (undo?.phase != ChatUndoPhase.Offered) return null
+    val enabled = !list.isUndoBlocked(undo)
     // The pane retains the time while a higher-priority error presents in its place.
     val undoTime = retain(chats, undo.sequence) { UndoSnackbarTime() }
     return {
@@ -389,7 +390,7 @@ private fun rememberChatUndoFeedback(
                     ChatFeedbackContent(
                         message,
                         action,
-                        undo.threadId !in pendingActions,
+                        enabled,
                         showDismiss = true,
                     ),
                 )

@@ -220,13 +220,13 @@ describe("okou generate presentation command", () => {
       "the current message's explicit format (including its selected template format) wins, then this input's frozen presentation default (unset when no Presentation Output Preference block accompanies this input), then HTML",
     );
     expect(stdout).toContain(
-      "An existing HTML deck requires an explicit conversion request; a default alone does not request its conversion",
+      "An existing HTML deck requires an explicit conversion request or confirmation; a default alone does not request its conversion",
     );
     expect(stdout).toContain(
       "Deliver one format unless the user requests multiple formats",
     );
     expect(stdout).toContain(
-      "If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions",
+      "Built-in HTML-only templates are always authored and delivered as HTML (web slides) first rather than auto-converted to PPTX",
     );
     expect(stdout).toContain("okou web upload-file -f <file> --visibility org");
     expect(stdout).toContain(
@@ -378,10 +378,10 @@ describe("okou generate presentation command", () => {
 
       expect(helpOutput).toContain("--format <format>");
       expect(helpOutput).toContain(
-        "An existing HTML deck requires an explicit conversion request",
+        "An existing HTML deck requires an explicit conversion request or confirmation",
       );
       expect(helpOutput).toContain(
-        "With an explicitly selected HTML-only template, author HTML and use okou presentation convert",
+        "With an explicitly selected HTML-only built-in template, author and host HTML first and ask whether to convert it to PPTX",
       );
       expect(helpOutput).toContain('choices: "html", "pptx"');
       expect(helpOutput).toMatch(/default:\s+"html"/);
@@ -396,6 +396,32 @@ describe("okou generate presentation command", () => {
       );
     },
   );
+
+  it("keeps HTML-only built-in templates on HTML delivery first and asks before PPTX conversion", async () => {
+    await generateCommand.parseAsync([
+      "node",
+      "cli",
+      "presentation",
+      "--format",
+      "pptx",
+      "--prompt",
+      "A chalk-style physics walkthrough",
+      "--template",
+      "template:html-ppt-chalkboard",
+    ]);
+
+    const stdout = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(stdout).toContain(
+      "okou resource pull template:html-ppt-chalkboard-runbook --dir ./generated/resources",
+    );
+    expect(stdout).toContain("For HTML delivery, host the finished deck:");
+    expect(stdout).toContain(
+      "asking whether the user would like to convert it to PPTX",
+    );
+    expect(stdout).toContain(
+      "okou presentation screenshot --input deck.pptx --out <preview-dir>",
+    );
+  });
 
   it("resolves --template to direct-HTML instructions", async () => {
     await generateCommand.parseAsync([

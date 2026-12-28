@@ -16,7 +16,13 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { findButton } from "./chat-run-test-fixtures.ts";
+import {
+  createChatRunFixtures,
+  findButton,
+  findEnabledButton,
+  RUN_PATH,
+  sendText,
+} from "./chat-run-test-fixtures.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   acme,
@@ -130,6 +136,56 @@ test("confirmation keeps the provider in Desktop's cookie partition and a blocke
   await screen.findByText(/GitHub opens in a new window/u);
 });
 
+test.each(["completion", "stop"])(
+  "Mac refresh is safe again after sending and run %s",
+  async (outcome) => {
+    const bridge = desktop();
+    const gate = context.mocks.deferred<void>();
+    const run = createChatRunFixtures(context).installRunChat({
+      sendGate: gate.promise,
+    });
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Review the launch plan.");
+    await expect(bridge.canRefresh()).resolves.toBeFalsy();
+    gate.resolve();
+    const stop = await findEnabledButton("Stop");
+    if (outcome === "stop") {
+      click(stop);
+      await screen.findByText("Run paused — resume anytime.");
+    } else {
+      run.completeRun("The plan is ready.");
+      await screen.findByText("The plan is ready.");
+    }
+    await findButton("Send");
+    await waitFor(async () => {
+      await expect(bridge.canRefresh()).resolves.toBeTruthy();
+    });
+  },
+);
+
+test("Mac refresh is safe after the audio worklet fails to start", async () => {
+  const bridge = desktop();
+  const opening = context.mocks.deferred<void>();
+  const worklet = context.mocks.deferred<void>();
+  context.mocks.browser.voiceInput({
+    rms: 0.25,
+    pcmWorkletReady: () => {
+      opening.resolve();
+      return worklet.promise;
+    },
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledButton("Voice input"));
+  await opening.promise;
+  await screen.findByText("Opening microphone...");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+  worklet.reject(new Error("Failed to load the recording worklet"));
+  await findEnabledButton("Voice input");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
+});
+
 test("a pending draft holds the Mac refresh until the server acknowledges it", async () => {
   const bridge = desktop();
   const received = context.mocks.deferred<void>();
@@ -151,6 +207,24 @@ test("a pending draft holds the Mac refresh until the server acknowledges it", a
     await expect(bridge.canRefresh()).resolves.toBeTruthy();
   });
   expect(editor).toHaveTextContent("Keep my last edit");
+});
+
+test("Mac refresh becomes available again after the sent message finishes", async () => {
+  const bridge = desktop();
+  const run = createChatRunFixtures(context).installRunChat({});
+  await setupPage({ context, path: RUN_PATH });
+  await findComposerEditor();
+  await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  await sendText("Check one message");
+  await findEnabledButton("Stop");
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
+
+  run.completeRun("Work confirmed.");
+  await screen.findByText("Work confirmed.");
+  await findButton("Send");
+  await waitFor(async () => {
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
+  });
 });
 
 const localId = "b0000000-0000-4000-8000-000000000002";

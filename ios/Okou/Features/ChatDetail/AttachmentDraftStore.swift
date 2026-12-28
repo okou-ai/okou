@@ -131,7 +131,10 @@ final class AttachmentDraftStore {
           update(
             item.id,
             local
-              ? .failed(String(localized: "File unavailable. Retry to upload it again."))
+              ? .failed(
+                String(
+                  localized: "File unavailable. Retry to upload it again.",
+                  table: "AttachmentRecovery"))
               : .unavailable)
           return
         }

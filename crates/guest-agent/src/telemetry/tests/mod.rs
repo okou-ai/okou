@@ -17,6 +17,7 @@ async fn final_shutdown_deadline_retires_an_unresponsive_worker() {
     let (incident_tx, _) = watch::channel(None);
     let telemetry = Telemetry {
         tx,
+        live: watch::channel(()).0,
         handle,
         incident_reporter: IncidentReporter { tx: incident_tx },
     };

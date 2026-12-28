@@ -268,11 +268,12 @@ Sign in with Apple on the main app, and disabled `get-task-allow`. The extension
 compiled sections and symbols have the same immutable archive contract as the
 main executable.
 
-The standard TestFlight & App Store export is distributed automatically only to
-the configured internal group. External testing and App Store review require
-separate submissions in App Store Connect. Processing/group availability checks
-and private symbol retention remain unchanged. Signing material and temporary
-IPA files are deleted on exit. A missing mapping input, archive, checksum, source
+The publisher records a successful upload of the verified TestFlight & App Store
+export and retains private symbols. Apple processes the build asynchronously.
+Configure [internal distribution](TESTFLIGHT.md#one-time-setup) in App Store
+Connect. External testing and App Store review require separate submissions.
+The script deletes signing material and temporary IPA files on exit.
+A missing mapping input, archive, checksum, source
 identity, toolchain, or signing verification fails without rebuilding or
 retesting. Restore the exact immutable object or fix the cause. Runner-image
 Xcode/SDK drift between validation, build and consumption requires a matching

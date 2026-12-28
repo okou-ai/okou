@@ -40,7 +40,12 @@ internal abstract class PhoneFileFixture {
     protected var duplicate = false
     protected var secondName = "Projects"
     protected var onRootQuery: (() -> Unit)? = null
-    protected var afterLocalListing: ((File) -> Unit)? = null
+    protected var afterLocalListing: (MatrixCursor.(File) -> Unit)? = null
+    protected var onChildCheck: ((String) -> Unit)? = null
+
+    protected var childCursor: (String, Array<out String>) -> MatrixCursor = { _, columns ->
+        MatrixCursor(columns)
+    }
 
     protected fun installProvider(
         listedSize: Long? = null,
@@ -60,8 +65,12 @@ internal abstract class PhoneFileFixture {
                 override fun queryRoots(projection: Array<out String>?) =
                     MatrixCursor(requireNotNull(projection))
 
-                override fun isChildDocument(parentDocumentId: String, documentId: String) =
-                    when (parentDocumentId) {
+                override fun isChildDocument(
+                    parentDocumentId: String,
+                    documentId: String,
+                ): Boolean {
+                    onChildCheck?.invoke(documentId)
+                    return when (parentDocumentId) {
                         "r" ->
                             localRoot != null && documentId.startsWith("r/") ||
                                 documentId in listOf("sub", "file", "ignore") ||
@@ -73,6 +82,7 @@ internal abstract class PhoneFileFixture {
                         "sub" -> documentId == "file"
                         else -> false
                     }
+                }
 
                 private fun MatrixCursor.document(id: String) {
                     val name =
@@ -124,7 +134,7 @@ internal abstract class PhoneFileFixture {
                     projection: Array<out String>?,
                     sortOrder: String?,
                 ) =
-                    MatrixCursor(requireNotNull(projection)).apply {
+                    childCursor(parentDocumentId, requireNotNull(projection)).apply {
                         val local =
                             if (parentDocumentId.substringBefore('/') == "r") localRoot
                             else otherRoot
@@ -152,7 +162,7 @@ internal abstract class PhoneFileFixture {
                                             Document.FLAG_SUPPORTS_DELETE,
                                     )
                             }
-                            afterLocalListing?.invoke(parent)
+                            afterLocalListing?.invoke(this, parent)
                             return@apply
                         }
                         if (parentDocumentId == loadingDirectory)

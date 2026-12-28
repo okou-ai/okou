@@ -112,7 +112,12 @@ internal class ChatRowMutationOwner(
                         } else if (retrying && projection.settleConfirmedTargets(listOf(edit))) {
                             alreadySatisfied = true
                             publishRows()
-                        } else write(edit)
+                        } else {
+                            val cursor = checkNotNull(projection.confirmedCheckpoint).cursor
+                            write(edit)
+                            requireCurrent()
+                            projection.acknowledgeRowEdit(edit, cursor)
+                        }
                     }
             }
         } catch (cancelled: CancellationException) {

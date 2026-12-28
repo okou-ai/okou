@@ -81,21 +81,27 @@ final class TransferNegotiationTests: XCTestCase {
     XCTAssertTrue(trace.all.isEmpty)
   }
 
+  private nonisolated static func preparedUpload(_ request: URLRequest, id: String) throws
+    -> ChatHTTPResponse
+  {
+    try request.require("POST", "/api/uploads/prepare")
+    let url = try XCTUnwrap(URL(string: "/put/\(id)", relativeTo: request.url))
+    return .init(
+      body: """
+        {"id":"\(id)","filename":"notes.txt","contentType":"text/plain","uploadUrl":"\(url.absoluteString)","uploadHeaders":{}}
+        """)
+  }
+
   func testLastTransferUsesANewSignedURLAndOnlyCompletesTheReplacement() async throws {
     let trace = RequestEvidence()
     let api = trace.server { request in
       switch request.url?.path {
       case "/api/uploads/prepare":
-        try request.require("POST", "/api/uploads/prepare")
-        let id = trace.all.count == 1 ? fixtureRun : fixtureThread
-        let url = try XCTUnwrap(URL(string: "/put/\(id)", relativeTo: request.url))
-        return .init(
-          body: """
-            {"id":"\(id)","filename":"notes.txt","contentType":"text/plain","uploadUrl":"\(url.absoluteString)","uploadHeaders":{}}
-            """)
+        return try Self.preparedUpload(
+          request, id: trace.all.count == 1 ? fixtureRun : fixtureThread)
       case "/put/\(fixtureRun)":
         try request.require("PUT", "/put/\(fixtureRun)")
-        return .init(status: 503, body: "")
+        return .init(status: 503, body: "", headers: ["Retry-After": "0"])
       case "/put/\(fixtureThread)":
         try request.require("PUT", "/put/\(fixtureThread)")
         return .init(status: 200, body: "")
@@ -118,6 +124,30 @@ final class TransferNegotiationTests: XCTestCase {
         "prepare", fixtureRun, fixtureRun, fixtureRun, fixtureRun, "prepare", fixtureThread,
         "complete"
       ])
+  }
+
+  func testStorageRateLimitKeepsTheServerDelayWithoutExtendingTheTransferBudget() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { request in
+      if request.url?.lastPathComponent == "prepare" {
+        return try Self.preparedUpload(
+          request, id: trace.all.count == 1 ? fixtureRun : fixtureThread)
+      }
+      let replacement = request.url?.lastPathComponent == fixtureThread
+      try request.require("PUT", "/put/\(replacement ? fixtureThread : fixtureRun)")
+      return .init(status: 429, body: "", headers: ["Retry-After": replacement ? "17" : "0"])
+    }
+    let file = try selectedFile(size: 5)
+    do {
+      _ = try await api.commands.uploadAttachment(
+        file: file, filename: "notes.txt", contentType: "text/plain")
+      XCTFail("Unexpected upload success")
+    } catch let error as APIClientError {
+      XCTAssertEqual(error.retryAfter, 17)
+    }
+    XCTAssertEqual(
+      trace.all.compactMap { $0.url?.lastPathComponent },
+      ["prepare", fixtureRun, fixtureRun, fixtureRun, fixtureRun, "prepare", fixtureThread])
   }
 
   func testMalformedPartPlanReleasesTheAllocatedUploadWithoutSendingAnyBytes() async throws {

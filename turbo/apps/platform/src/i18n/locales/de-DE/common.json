@@ -41,6 +41,8 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
+    "liveStatsUnavailable": "Live-Statistiken sind nicht verfügbar.",
+    "liveUpdatesPaused": "Live-Aktualisierungen pausiert",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "plan": {
@@ -1699,6 +1701,7 @@
       "presentationFormat": {
         "html": "Web-Folien",
         "htmlDescription": "Webfolien schnell und flexibel erstellen.",
+        "htmlOnlyHint": "Diese Vorlage unterstützt nur Web-Folien.",
         "pptx": "PowerPoint",
         "pptxDescription": "Native Folien, die Ihr Team bearbeiten und wiederverwenden kann."
       },
@@ -6000,12 +6003,18 @@
     },
     "paidTools": {
       "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
+      "descriptionWithNativeFallback": "Diese Tools verbrauchen bei Bedarf automatisch integrierte Credits. Wenn du eines deaktivierst, nutzt Okou dieses Tool nicht mehr; unterstützte Abos können weiterhin ihr eigenes verwenden.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
+      "imageGenerationDescription": "Erstelle Bilder mit Okou-Credits. Wenn deaktiviert, nutzen unterstützte Abos ihr eigenes Bild-Tool.",
       "imageModel": {
         "flux": "Produktfotos und feine Texturen",
         "gptImage": "Komplexe Layouts und genaue Vorgaben",
         "label": "Modell",
+        "modelNative": "Modell-nativ",
+        "modelNativeDescription": "Bild-Tool deines Abos nutzen",
         "nanoBanana": "Referenzbilder und gezielte Änderungen",
+        "off": "Aus",
+        "offDescription": "Okou-Bilderzeugung deaktivieren",
         "qwen": "Chinesischer Text, Poster und Grafiken",
         "recraft": "Bearbeitbare SVG-Icons und Illustrationen",
         "saveError": "Dein Bildmodell wurde nicht gespeichert.",

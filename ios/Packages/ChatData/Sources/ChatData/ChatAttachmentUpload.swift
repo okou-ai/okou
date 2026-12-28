@@ -173,7 +173,13 @@ struct ChatAttachmentUpload {
       } catch {
         try Task.checkCancellation()
         guard !restart, Self.isTransientPartError(error) else { throw error }
-        let delay = Duration.milliseconds(Self.retryDelays[retries])
+        let delay: Duration
+        if let seconds = (error as? APIClientError)?.retryAfter {
+          guard seconds < Double(Int64.max) else { throw error }
+          delay = .seconds(seconds)
+        } else {
+          delay = .milliseconds(Self.retryDelays[retries])
+        }
         retries += 1
         if retries == Self.retryDelays.count { throw RestartUpload(delay: delay) }
         try await Task.sleep(for: delay)
@@ -182,7 +188,7 @@ struct ChatAttachmentUpload {
   }
 
   private static func isTransientPartError(_ error: any Error) -> Bool {
-    if case APIClientError.uploadFailed(let status) = error {
+    if case APIClientError.uploadFailed(let status, _) = error {
       return status == 408 || status == 425 || status == 429 || (500..<600).contains(status)
     }
     guard let error = error as? URLError else { return false }

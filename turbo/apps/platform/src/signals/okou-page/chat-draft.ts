@@ -176,6 +176,13 @@ const UPLOAD_RETRY_DELAYS_MS = [500, 1000, 1500] as const;
 const RESTART_DELAY_MS = 2500;
 
 function canRetryTransfer(observation: StorageUploadObservation): boolean {
+  // Larger browser timers overflow and would retry before storage permits it.
+  if (
+    observation.retry_after_ms !== undefined &&
+    observation.retry_after_ms > 2_147_483_647
+  ) {
+    return false;
+  }
   const status = observation.response_status;
   return (
     observation.request_event !== "load" ||
@@ -207,7 +214,11 @@ async function finishFailedTransfer(
   const [source, abort, backoff] = await Promise.allSettled([
     probeUploadSource(file),
     cleanup,
-    retry ? delay(IN_VITEST ? 0 : RESTART_DELAY_MS, { signal }) : undefined,
+    retry
+      ? delay(IN_VITEST ? 0 : (failure.retry_after_ms ?? RESTART_DELAY_MS), {
+          signal,
+        })
+      : undefined,
   ]);
   signal.throwIfAborted();
   if (backoff.status === "rejected") {
@@ -263,7 +274,7 @@ async function uploadPart(
       }
       const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
       if (nextIntervalMs !== undefined && canRetryTransfer(observation)) {
-        return { nextIntervalMs };
+        return { nextIntervalMs: observation.retry_after_ms ?? nextIntervalMs };
       }
       failure = observation;
       return true;

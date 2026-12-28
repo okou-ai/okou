@@ -42,9 +42,94 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
-internal class PhoneFilesTest : PhoneFileFixture() {
+internal class PhoneFilesPageTest : PhoneFileFixture() {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
+    fun failedRemovalKeepsTheNoteAboveTheErrorAndTheActionsReachable() {
+        installProvider()
+        val workspace = "removal-failure"
+        val seed = PhoneFolders({ context }, workspace)
+        runBlocking { seed.add(seed.inspectSelection(tree, flags, null), true) }
+        val storage =
+            object : DataStore<Preferences> by FolderStore.get(context).data {
+                override suspend fun updateData(
+                    transform: suspend (t: Preferences) -> Preferences,
+                ): Preferences {
+                    throw IOException("Cannot persist removal")
+                }
+            }
+        val phone = PhoneFolders({ context }, workspace) { FolderStore(storage) }
+        runBlocking { phone.refresh() }
+        compose.setOkouContent {
+            PhoneFilesPage(
+                files = phone,
+                modifier = Modifier,
+                enabled = true,
+                status = AndroidNodeHostStatus.Idle,
+                policy = RemoteDeviceControlPolicy.Ask,
+                onBack = {},
+                onAccess = {},
+            )
+        }
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        val remove = compose.onNodeWithText("Remove folder")
+        remove.performScrollTo().performClick()
+        remove.performClick()
+        val failure = "Couldn’t access this folder. Try again."
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
+        }
+        val note = compose.onNodeWithText("Your files will stay on this phone.", substring = true)
+        val status = compose.onNodeWithText(failure).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(note.assertIsDisplayed().getUnclippedBoundsInRoot().bottom <= status.top)
+        val action = remove.assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
+        assertTrue(status.bottom + 8.dp <= action.top)
+    }
+
+    @Test
+    fun folderDetailsExplainReadOnlyAccessAndAllowRemovalWhileOffline() {
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-ui")
+        runBlocking { phone.add(phone.inspectSelection(tree, flags, null), false) }
+        val status = mutableStateOf(AndroidNodeHostStatus.Paused)
+        var openedAccess = false
+        compose.setOkouContent {
+            PhoneFilesPage(
+                files = phone,
+                modifier = Modifier,
+                enabled = true,
+                status = status.value,
+                policy = RemoteDeviceControlPolicy.Ask,
+                onBack = {},
+                onAccess = { openedAccess = true },
+            )
+        }
+        compose.onNodeWithText("Paused").assertExists()
+        compose.runOnIdle { status.value = AndroidNodeHostStatus.Online }
+        compose.onNodeWithText("Agent access").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(openedAccess)
+            status.value = AndroidNodeHostStatus.Idle
+        }
+        compose.onNodeWithText("Offline").assertExists()
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        compose.onNodeWithText("This location can’t replace files safely.").assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose
+            .onNodeWithText("Your files will stay on this phone.", substring = true)
+            .assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
+        compose.onNodeWithText("No folders added").assertExists()
+        assertEquals("hello", File(context.cacheDir, "note.txt").readText())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-mdpi")
+internal class PhoneFilesTest : PhoneFileFixture() {
     private val JsonObject.directoryNames
         get() = getValue("directories").jsonArray.map { it.jsonPrimitive.content }
 
@@ -160,87 +245,6 @@ internal class PhoneFilesTest : PhoneFileFixture() {
             finish.complete(Unit)
             phone.deactivate()
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
-    fun failedRemovalKeepsTheNoteAboveTheErrorAndTheActionsReachable() {
-        installProvider()
-        val workspace = "removal-failure"
-        val seed = PhoneFolders({ context }, workspace)
-        runBlocking { seed.add(seed.inspectSelection(tree, flags, null), true) }
-        val storage =
-            object : DataStore<Preferences> by FolderStore.get(context).data {
-                override suspend fun updateData(
-                    transform: suspend (t: Preferences) -> Preferences,
-                ): Preferences {
-                    throw IOException("Cannot persist removal")
-                }
-            }
-        val phone = PhoneFolders({ context }, workspace) { FolderStore(storage) }
-        runBlocking { phone.refresh() }
-        compose.setOkouContent {
-            PhoneFilesPage(
-                files = phone,
-                modifier = Modifier,
-                enabled = true,
-                status = AndroidNodeHostStatus.Idle,
-                policy = RemoteDeviceControlPolicy.Ask,
-                onBack = {},
-                onAccess = {},
-            )
-        }
-        compose.onNodeWithText("Projects").performScrollTo().performClick()
-        val remove = compose.onNodeWithText("Remove folder")
-        remove.performScrollTo().performClick()
-        remove.performClick()
-        val failure = "Couldn’t access this folder. Try again."
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText(failure).fetchSemanticsNodes().isNotEmpty()
-        }
-        val note = compose.onNodeWithText("Your files will stay on this phone.", substring = true)
-        val status = compose.onNodeWithText(failure).assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue(note.assertIsDisplayed().getUnclippedBoundsInRoot().bottom <= status.top)
-        val action = remove.assertIsDisplayed().assertIsEnabled().getUnclippedBoundsInRoot()
-        assertTrue(status.bottom + 8.dp <= action.top)
-    }
-
-    @Test
-    fun folderDetailsExplainReadOnlyAccessAndAllowRemovalWhileOffline() {
-        installProvider()
-        val phone = PhoneFolders({ context }, "test-ui")
-        runBlocking { phone.add(phone.inspectSelection(tree, flags, null), false) }
-        val status = mutableStateOf(AndroidNodeHostStatus.Paused)
-        var openedAccess = false
-        compose.setOkouContent {
-            PhoneFilesPage(
-                files = phone,
-                modifier = Modifier,
-                enabled = true,
-                status = status.value,
-                policy = RemoteDeviceControlPolicy.Ask,
-                onBack = {},
-                onAccess = { openedAccess = true },
-            )
-        }
-        compose.onNodeWithText("Paused").assertExists()
-        compose.runOnIdle { status.value = AndroidNodeHostStatus.Online }
-        compose.onNodeWithText("Agent access").performScrollTo().performClick()
-        compose.runOnIdle {
-            assertTrue(openedAccess)
-            status.value = AndroidNodeHostStatus.Idle
-        }
-        compose.onNodeWithText("Offline").assertExists()
-        compose.onNodeWithText("Projects").performScrollTo().performClick()
-        compose.onNodeWithText("This location can’t replace files safely.").assertExists()
-        compose.onNodeWithText("Remove folder").performClick()
-        compose
-            .onNodeWithText("Your files will stay on this phone.", substring = true)
-            .assertExists()
-        compose.onNodeWithText("Remove folder").performClick()
-        compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
-        compose.onNodeWithText("No folders added").assertExists()
-        assertEquals("hello", File(context.cacheDir, "note.txt").readText())
     }
 
     @Test
@@ -683,11 +687,12 @@ internal class PhoneFilesTest : PhoneFileFixture() {
         assertThrows(SecurityException::class.java) { paused.read() }
         assertEquals(403, session.transfer().open("list", "~").status)
         // Revoke between chunks, while the stream still has data available.
-        File(context.cacheDir, "note.txt").writeBytes(ByteArray(128 * 1024))
+        val size = 512 * 1024
+        note.writeBytes(ByteArray(size))
         var cancelled = 0
         val active = checkNotNull(phone.session).newTransfer(Long.MAX_VALUE) { cancelled++ }
         assertEquals(200, active.open("read", path).status)
-        assertTrue(checkNotNull(active.read()).isNotEmpty())
+        assertTrue(checkNotNull(active.read()).size in 1 until size)
         assertEquals(false, phone.activity.value[mount])
         phone.remove(mount)
         assertEquals(1, cancelled)

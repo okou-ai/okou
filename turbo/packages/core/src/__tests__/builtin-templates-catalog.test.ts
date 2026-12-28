@@ -30,6 +30,16 @@ describe("builtin templates catalog", () => {
     expect(parsed.presentations).toHaveLength(
       PRESENTATION_TEMPLATE_PICKER_ITEMS.length,
     );
+    expect(
+      parsed.presentations.find((item) => {
+        return item.templateId === "template:html-ppt-chalkboard";
+      })?.supportedFormats,
+    ).toEqual(["html"]);
+    expect(
+      parsed.presentations.find((item) => {
+        return item.templateId === "template:html-ppt-schoolhouse";
+      })?.supportedFormats,
+    ).toEqual(["html", "pptx"]);
     expect(parsed.documents).toHaveLength(DOCUMENT_TEMPLATE_ITEMS.length);
     expect(parsed.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,

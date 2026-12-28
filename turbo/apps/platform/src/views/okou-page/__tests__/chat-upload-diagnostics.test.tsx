@@ -61,7 +61,13 @@ test("chat-upload-diagnostics-002 a video upload can recover on the last attempt
   const failures = [
     HttpResponse.error(),
     new HttpResponse(null, { status: 408 }),
-    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, {
+      status: 429,
+      headers: {
+        "Retry-After": "0",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    }),
     new HttpResponse(null, { status: 503 }),
   ];
   context.mocks.http.put("https://upload.example.org/*", async () => {
@@ -144,7 +150,13 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
   const host = "private-account.r2.cloudflarestorage.com";
   const telemetry = storage(host);
   context.mocks.http.put(`https://${host}/*`, () => {
-    return new HttpResponse(null, { status: 403 });
+    return new HttpResponse(null, {
+      status: 403,
+      headers: {
+        "Retry-After": "17",
+        "Access-Control-Expose-Headers": "Retry-After",
+      },
+    });
   });
   await attach();
   await screen.findByText("Failed to upload " + filename + ".");
@@ -161,6 +173,7 @@ test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status with
             transfer_stage: "response_readable",
             request_event: "load",
             response_status: 403,
+            retry_after_ms: 17_000,
             target_origin: "cloudflare_r2",
             network_observation: "http_response",
           }),

@@ -79,7 +79,23 @@ interface AcquisitionEventSendTelemetry {
   readonly org_id: string;
 }
 
+interface BrowserTerminationTelemetry {
+  readonly event_name: "browser.target.termination";
+  readonly crash_id: string;
+  readonly status?: string;
+  readonly errorCode?: number;
+}
+
+interface BrowserReloadTelemetry {
+  readonly event_name: "browser.crash.reload";
+  readonly crash_id: string;
+  readonly attempt_id: string;
+  readonly next_crash_id?: string;
+}
+
 export type ClientTelemetryOperation =
+  | BrowserTerminationTelemetry
+  | BrowserReloadTelemetry
   | IndexedDbOpenTelemetry
   | IndexedDbTransactionCreateTelemetry
   | IndexedDbTransactionTelemetry
@@ -90,6 +106,12 @@ export type ClientTelemetryOperation =
   | AcquisitionEventSendTelemetry;
 
 function scopeName(operation: ClientTelemetryOperation): string {
+  if (
+    operation.event_name === "browser.target.termination" ||
+    operation.event_name === "browser.crash.reload"
+  ) {
+    return "okou-app/browser";
+  }
   if (operation.event_name === "acquisition.event.send") {
     return "okou-app/acquisition";
   }
@@ -128,6 +150,8 @@ function statusCode(
 
 function operationName(operation: ClientTelemetryOperation): string {
   if (
+    operation.event_name === "browser.target.termination" ||
+    operation.event_name === "browser.crash.reload" ||
     operation.event_name === "acquisition.event.send" ||
     operation.event_name === "bootstrap.stylesheet"
   ) {
@@ -151,6 +175,26 @@ function operationName(operation: ClientTelemetryOperation): string {
 function operationAttributes(
   operation: ClientTelemetryOperation,
 ): ClientTelemetryAttributes {
+  if (operation.event_name === "browser.target.termination") {
+    return {
+      "okou.browser.crash_id": operation.crash_id,
+      ...(operation.status && {
+        "okou.browser.termination_status": operation.status,
+      }),
+      ...(operation.errorCode !== undefined && {
+        "okou.browser.error_code": operation.errorCode,
+      }),
+    };
+  }
+  if (operation.event_name === "browser.crash.reload") {
+    return {
+      "okou.browser.crash_id": operation.crash_id,
+      "okou.browser.attempt_id": operation.attempt_id,
+      ...(operation.next_crash_id && {
+        "okou.browser.next_crash_id": operation.next_crash_id,
+      }),
+    };
+  }
   if (operation.event_name === "http.request" && operation.client_request_id) {
     return {
       "okou.client.request_id": operation.client_request_id,

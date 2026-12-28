@@ -17,7 +17,9 @@ struct ComposerAttachment: Identifiable, Equatable {
 
     static var unavailable: Self {
       .failed(
-        String(localized: "File unavailable. Remove it and choose it again."),
+        String(
+          localized: "File unavailable. Remove it and choose it again.", table: "AttachmentRecovery"
+        ),
         recovery: .chooseAgain)
     }
   }

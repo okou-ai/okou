@@ -9,7 +9,9 @@ mod tests;
 pub use host::HostSink;
 
 use crate::guest_rpc::{Scope, standard_request_deadline};
-use runner_network::axiom_ingest::{AXIOM_EDGE_ORIGIN, AxiomIngest, edge_ingest_url};
+use runner_network::axiom_ingest::{
+    AXIOM_EDGE_ORIGIN, AxiomIngest, IngestFailure, edge_ingest_url,
+};
 use runner_rpc_proto::{Delivery, ErrorCode, Request, Response, ResponseWriter};
 use runner_types::{ids::RunId, types::ExecutionContext};
 use sandbox::GuestRpcStream;
@@ -76,13 +78,24 @@ impl Sink {
         suffix: &str,
         session_id: String,
     ) -> Result<Self, reqwest::Error> {
-        let destination = |dataset: &str| {
+        let destination = |dataset: &'static str| {
             AxiomIngest::new(
                 edge_ingest_url(origin, &format!("vm0-{dataset}-{suffix}")),
                 token.to_owned(),
                 4 * 1024 * 1024,
                 runner_network::network_logs::NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES + 1,
-                |failure| tracing::warn!(?failure, "telemetry ingest failed"),
+                move |batch| {
+                    tracing::warn!(
+                        sink = dataset,
+                        delivery_mode = batch.mode,
+                        event_count = batch.event_count,
+                        body_bytes = batch.body_bytes,
+                        elapsed_ms = batch.elapsed_ms,
+                        outcome = batch.outcome(),
+                        failure = ?batch.failure,
+                        "telemetry ingest failed"
+                    )
+                },
             )
         };
         Ok(Self(Arc::new(Destinations {
@@ -145,31 +158,28 @@ impl RunSink {
             scope.error(input, ErrorCode::InvalidRequest).await;
             return;
         };
+        let mut work_deadline =
+            deadline - Duration::from_millis(runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS);
         // An incident has a shorter independent Guest timeout. Release its
         // slot before another bounded evidence attempt can arrive.
-        let work_deadline = if incident {
+        if incident {
             let budget = Duration::from_millis(
                 api_contracts::generated::constants::runners::AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS,
             );
-            (deadline - Duration::from_secs(1)).min(started + budget - Duration::from_millis(100))
-        } else {
-            deadline - Duration::from_secs(1)
-        };
+            work_deadline = work_deadline.min(started + budget - Duration::from_millis(100));
+        }
         if Instant::now() >= work_deadline {
             scope.error(input, ErrorCode::TimedOut).await;
             return;
         }
         let Some(result) = scope
-            .wait(tokio::time::timeout_at(
-                work_deadline,
-                destination.ingest_confirmed(&rows),
-            ))
+            .wait(destination.ingest_confirmed_until(&rows, work_deadline))
             .await
         else {
             return;
         };
         let response = match result {
-            Ok(true) => {
+            Ok(()) => {
                 let receipt = if incident {
                     serde_json::json!({"oomEvidenceVersion": 1})
                 } else {
@@ -180,8 +190,10 @@ impl RunSink {
                 };
                 Response::Result { data }
             }
-            Ok(false) => Response::error(ErrorCode::Unavailable, Delivery::Unknown),
-            Err(_) => Response::error(ErrorCode::TimedOut, Delivery::Unknown),
+            Err(IngestFailure::DeadlineExceeded) => {
+                Response::error(ErrorCode::TimedOut, Delivery::Unknown)
+            }
+            Err(_) => Response::error(ErrorCode::Unavailable, Delivery::Unknown),
         };
         let _ = scope.wait(ResponseWriter::new(input).send(&response)).await;
     }

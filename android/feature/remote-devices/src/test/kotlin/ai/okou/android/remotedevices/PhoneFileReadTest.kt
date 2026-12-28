@@ -1,6 +1,8 @@
 package ai.okou.android.remotedevices
 
 import android.content.ContentResolver
+import android.content.Intent
+import android.content.UriPermission
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -22,12 +24,38 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
+
+@Implements(ContentResolver::class)
+class CountingDocumentResolver : ShadowContentResolver() {
+    var queries = 0
+
+    @Implementation
+    override fun getPersistedUriPermissions(): List<UriPermission> {
+        queries++
+        return super.getPersistedUriPermissions()
+    }
+}
+
+// Lose the grant while the provider holds the read, before it returns a positive byte count.
+@Implements(ParcelFileDescriptor.AutoCloseInputStream::class)
+class RevokingDocumentStream {
+    @Implementation
+    fun read(data: ByteArray, offset: Int, length: Int): Int {
+        require(length > 0)
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val uri = resolver.persistedUriPermissions.single().uri
+        resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        data[offset] = 1
+        return 1
+    }
+}
 
 // Robolectric backs pipes with regular files. Model an unknown size only on the
 // descriptor handed to the caller, after ContentResolver wraps the provider's file.
@@ -58,6 +86,49 @@ class StreamingDocumentResolver : ShadowContentResolver() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class PhoneFileReadTest : PhoneFileFixture() {
+    @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun largeRangeChecksTheGrantTwicePerBlockAndStopsAtTheRequestedEnd() = runTest {
+        installProvider()
+        val bytes = ByteArray(512 * 1024 + 7) { (it / 997).toByte() }
+        File(context.cacheDir, "note.txt").writeBytes(bytes)
+        val phone = PhoneFolders({ context }, "large-range")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val read = checkNotNull(phone.session).transfer()
+            assertEquals(200, read.open("read", path).status)
+            assertEquals(200, read.selectRange(1, bytes.size - 2L))
+            val resolver = Shadow.extract<CountingDocumentResolver>(phone.resolver)
+            resolver.queries = 0
+            val received = generateSequence { read.read() }.toList()
+            assertEquals(6, resolver.queries)
+            assertArrayEquals(
+                bytes.copyOfRange(1, bytes.lastIndex),
+                received.reduce(ByteArray::plus),
+            )
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    @Config(shadows = [RevokingDocumentStream::class])
+    fun readDiscardsBytesWhenTheGrantIsLostDuringProviderIo() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "revoked-read")
+        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        try {
+            val read = checkNotNull(phone.session).transfer()
+            assertEquals(200, read.open("read", path).status)
+            assertThrows(SecurityException::class.java) { read.read() }
+            assertFalse(phone.resolver.persistedUriPermissions.any { it.isReadPermission })
+        } finally {
+            phone.deactivate()
+        }
+    }
+
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
     fun unknownLengthStreamDeliversIndependentChunksUntilEofDespiteAShorterListing() = runTest {

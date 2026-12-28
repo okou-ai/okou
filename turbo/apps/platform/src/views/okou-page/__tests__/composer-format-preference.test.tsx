@@ -1,9 +1,15 @@
-import { getAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
+import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
+import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import {
   userPreferencesContract,
   type UserPreferences,
 } from "@okouai/api-contracts/contracts/user-preferences";
 import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -149,3 +155,107 @@ test.each([
     });
   },
 );
+
+test("Selecting an HTML-only built-in presentation template locks the format picker to Web slides without overwriting saved PPTX preference", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const preferenceWrites: unknown[] = [];
+  context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
+    preferenceWrites.push(body);
+    return respond(200, preferences("html"));
+  });
+  const submission = captureTemplateSubmission(context);
+  const trigger = await openFormat();
+  await waitFor(() => {
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+  expect(trigger).toBeEnabled();
+
+  const editor = await findComposerEditor();
+  await fill(editor, "Physics walkthrough");
+  click(await findAction("button", "Use template Chalkboard"));
+  await waitFor(() => {
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveTextContent("Web slides");
+  });
+  expect(trigger).toHaveAttribute(
+    "aria-description",
+    "This template only supports Web slides.",
+  );
+  expect(preferenceWrites).toStrictEqual([]);
+
+  click(getAction("button", "Send"));
+  const sent = (await submission.promise).userMessage?.parts ?? [];
+  expect(sent).toContainEqual({
+    type: "template",
+    titleSnapshot: "Chalkboard",
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: "template:html-ppt-chalkboard",
+        previewUrl: expect.any(String),
+      },
+    },
+  });
+  expect(
+    sent.some((part) => {
+      return (
+        part.type === "additional_info" &&
+        part.text.includes("User-selected presentation format:")
+      );
+    }),
+  ).toBeFalsy();
+  expect(preferenceWrites).toStrictEqual([]);
+});
+
+test("Removing an HTML-only built-in template restores the PowerPoint format picker, while dual-format templates stay selectable", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const trigger = await openFormat();
+  await waitFor(() => {
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+
+  click(await findAction("button", "Use template Fluted Glass"));
+  await waitFor(() => {
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+
+  click(await findAction("button", "Use template Chalkboard"));
+  await waitFor(() => {
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveTextContent("Web slides");
+  });
+
+  const editor = await findComposerEditor();
+  editor.focus();
+  await userEvent.keyboard("{Backspace}");
+  await waitFor(() => {
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+});
+
+test("Older builtin-templates responses without supportedFormats leave the format picker enabled", async () => {
+  context.mocks.data.userPreferences({ presentationFormat: "pptx" });
+  const legacyPayload = buildBuiltinTemplatesResponse();
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...legacyPayload,
+      presentations: legacyPayload.presentations.map(
+        ({ supportedFormats: _omitted, ...rest }) => {
+          return rest;
+        },
+      ),
+    });
+  });
+
+  const trigger = await openFormat();
+  await waitFor(() => {
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+  click(await findAction("button", "Use template Chalkboard"));
+  await waitFor(() => {
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveTextContent("PowerPoint");
+  });
+});

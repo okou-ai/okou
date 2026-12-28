@@ -364,6 +364,7 @@ function buildUserPresentationTemplatePrompt(
         "- Background images from the package are optional visual material. New text, charts, tables, labels, and diagrams stay live HTML or SVG so they reflow and stay legible.",
         ...presentationImageInstructions(imageGenerationEnabled),
         PRESENTATION_STATIC_HTML_INSTRUCTION,
+        "- If the resolved new-presentation output is PPTX but the selected template is HTML-only, follow the platform's available conversion instructions. Otherwise, follow the HTML preview and hosting steps below.",
         ...presentationDeliveryInstructions(),
       ].join("\n");
     },

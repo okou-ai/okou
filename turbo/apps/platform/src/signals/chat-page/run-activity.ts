@@ -70,6 +70,9 @@ export function createAgentActivity(
   const current$ = createActivityPanel(visible$, activeRunId$, saved, stream);
   const usage$ = computed((get) => {
     const frame = get(stream.frame$);
+    if (frame === null) {
+      return null;
+    }
     return frame?.liveRates
       ? { rates: frame.liveRates, usage: frame.usage, context: frame.context }
       : undefined;
@@ -83,6 +86,7 @@ export function createAgentActivity(
     current$,
     usage$,
     harness$,
+    timedOut$: stream.timedOut$,
     liveRunId$,
     sync$: stream.syncRows$,
     openChange$: stream.openChange$,
@@ -233,7 +237,9 @@ function createActivityPanel(
 ) {
   const hasLiveActivity$ = computed((get) => {
     const frame = get(stream.frame$);
+    // The pause notice belongs to this Run even when its last live item is gone.
     return Boolean(
+      frame === null ||
       frame?.subagents?.length ||
       frame?.panel?.connectors.length ||
       frame?.panel?.connections.length,
@@ -261,6 +267,9 @@ function createActivityPanel(
     const subagents$ = computed((get) => {
       return get(live$)?.subagents ?? saved?.subagents;
     });
+    const paused$ = computed((get) => {
+      return get(live$) === null;
+    });
     const panel$ = computed((get) => {
       const panel = get(live$)?.panel;
       return panel
@@ -284,6 +293,7 @@ function createActivityPanel(
     });
     return {
       runId,
+      paused$,
       panel$,
       connectors$,
       devices$,

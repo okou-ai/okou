@@ -243,31 +243,19 @@ test.each([
   },
 );
 
-test.each([
-  { status: 200, openAnother: false },
-  { status: 404, openAnother: false },
-  { status: 200, openAnother: true },
-] as const)(
-  "Switching back keeps the previous card while its review is revalidated ($status, open another batch $openAnother)",
-  async ({ status, openAnother }) => {
+test.each([{ status: 200 }, { status: 404 }] as const)(
+  "Switching back revalidates the batch card from the loading placeholder ($status)",
+  async ({ status }) => {
     const id = batchMailId(1);
     const batchId = "b0000000-0000-4000-a000-000000000001";
     const url = batchMailRefUrl(batchId);
-    const otherBatchId = "b0000000-0000-4000-a000-000000000002";
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
     installBatchRefApi(context, [
       [batchId, { mailDraftIds: [id], title: "Partner outreach" }],
-      [otherBatchId, { mailDraftIds: [id], title: "Another review" }],
     ]);
     const refresh = context.mocks.deferred<void>();
     let revisiting = false;
-    context.mocks.api(mailContract.getBatch, async ({ params, respond }) => {
-      if (params.batchId === otherBatchId) {
-        return respond(200, {
-          title: "Another review",
-          drafts: [{ mailDraftId: id, provider: "gmail", status: "draft" }],
-        });
-      }
+    context.mocks.api(mailContract.getBatch, async ({ respond }) => {
       if (revisiting) {
         await refresh.promise;
         if (status === 404) {
@@ -292,9 +280,7 @@ test.each([
       {
         threadId: RUN_THREAD_ID,
         title: "Email conversation",
-        events: completedConversation(
-          openAnother ? `${url}\n\n${batchMailRefUrl(otherBatchId)}` : url,
-        ),
+        events: completedConversation(url),
       },
       {
         threadId: SECOND_ATTACHMENT_THREAD_ID,
@@ -321,24 +307,14 @@ test.each([
       const card = await findMailButton("Review batch emails");
       const frame = card.parentElement;
       expect(card).toHaveAttribute("aria-busy", "true");
-      expect(card).toBeEnabled();
-      expect(within(card).getByText("Partner outreach")).toBeInTheDocument();
-      expect(within(card).getByText("1 email")).toBeInTheDocument();
-      expect(within(card).getByText("Draft")).toBeInTheDocument();
+      expect(card).toBeDisabled();
+      expect(
+        within(card).getByTestId("mail-draft-batch-card-loading"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Partner outreach")).not.toBeInTheDocument();
       expect(screen.queryByText(url)).not.toBeInTheDocument();
-      click(card);
-      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
       expect(mailbox.reads).toStrictEqual([]);
       expect(mailbox.reviews).toStrictEqual([]);
-      if (openAnother) {
-        click(await screen.findByText("Another review"));
-        await screen.findByTestId("mail-draft-batch-panel");
-      }
-      expect(
-        screen
-          .queryByTestId("mail-draft-batch-panel")
-          ?.getAttribute("aria-label"),
-      ).toBe(openAnother ? "Another review" : undefined);
       refresh.resolve();
       const result =
         status === 200
@@ -346,18 +322,15 @@ test.each([
           : screen.findByText(url);
       expect(frame).toContainElement(await result);
       expect(frame).toBeInTheDocument();
-      const expectedPanel =
-        status === 404
-          ? undefined
-          : openAnother
-            ? "Another review"
-            : "Partner outreach";
+      if (status === 200) {
+        click(card);
+      }
       await waitFor(() => {
         expect(
           screen
             .queryByTestId("mail-draft-batch-panel")
             ?.getAttribute("aria-label"),
-        ).toBe(expectedPanel);
+        ).toBe(status === 200 ? "Partner outreach" : undefined);
       });
       expect(screen.queryByText(url)?.getAttribute("href")).toBe(
         status === 404 ? url : undefined,

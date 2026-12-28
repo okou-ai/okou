@@ -1,32 +1,33 @@
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { panelParams } from "./panel-location.ts";
 import { createArtifactFeedback } from "./chat-thread-feedback.ts";
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { chatArtifactCatalogChangedEvent } from "@okouai/api-contracts/validators/artifact-catalog";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { createThreadGallery } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { createThreadPanelSignals } from "./thread-panel.ts";
 import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
-import { authenticatedSessionKey$ } from "../auth.ts";
 
-const toolId$ = computed((get) => {
+const toolLocation$ = computed((get) => {
   const params = get(panelSearchParams$);
+  const kind = params.get("pnl_type");
   const id = params.get("pnl_threadId");
-  switch (params.get("pnl_type")) {
+  switch (kind) {
     case "attachment": {
-      return params.get("pnl_attachmentId") ? id : null;
+      const attachmentId = params.get("pnl_attachmentId");
+      return id !== null && attachmentId
+        ? { kind, threadId: id, attachmentId }
+        : null;
     }
-    case "artifact": {
-      return id;
+    case "artifact":
+    case "browser":
+    case "automations": {
+      return id !== null ? { kind, threadId: id, attachmentId: null } : null;
     }
     case "artifacts":
     case "computers": {
-      return id ?? "";
-    }
-    case "browser":
-    case "automations": {
-      return id;
+      return { kind, threadId: id ?? "", attachmentId: null };
     }
     default: {
       return null;
@@ -34,23 +35,14 @@ const toolId$ = computed((get) => {
   }
 });
 
-const toolKind$ = computed((get) => {
-  return get(panelSearchParams$).get("pnl_type");
-});
-const attachmentId$ = computed((get) => {
-  return get(toolKind$) === "attachment"
-    ? get(panelSearchParams$).get("pnl_attachmentId")
-    : null;
-});
 // This graph never owns a transcript, a composer or a message card.
+// setupToolPanel$ creates and clears the instance for each panel session.
+const runtime$ = state<ToolPanel | null>(null);
+export const hasToolLocation$ = computed((get) => {
+  return get(toolLocation$) !== null;
+});
 export const toolPanel$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(toolKind$);
-  const threadId = get(toolId$);
-  if (threadId === null) {
-    return null;
-  }
-  return createToolPanel(threadId, get(attachmentId$));
+  return get(runtime$);
 });
 function createToolPanel(threadId: string, attachmentId: string | null) {
   const catalog = createThreadGallery(threadId);
@@ -81,15 +73,20 @@ export const openToolArtifact$ = command(({ get, set }, artifactId: string) => {
     }),
   );
 });
+export const clearToolPanel$ = command(({ set }) => {
+  set(runtime$, null);
+});
 export const setupToolPanel$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const owner = get(toolPanel$);
-    if (!owner) {
+    const location = get(toolLocation$);
+    if (!location) {
       return;
     }
+    const owner = createToolPanel(location.threadId, location.attachmentId);
+    set(runtime$, owner);
     const { panel, threadId, headerAutomations } = owner;
     const params = get(panelSearchParams$);
-    const kind = params.get("pnl_type");
+    const { kind } = location;
     if (kind === "automations") {
       set(headerAutomations.reloadAutomations$);
       set(

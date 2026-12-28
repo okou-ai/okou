@@ -4,7 +4,7 @@ import type {
   StorageUploadContext,
   StorageUploadObservation,
 } from "./storage-upload-error.ts";
-import { monotonicNow } from "./time.ts";
+import { monotonicNow, now } from "./time.ts";
 
 export type FetchResourceOptions = Omit<
   RequestInit,
@@ -81,6 +81,24 @@ function transferStage(
   return bytes > 0 ? "progress_observed" : "no_progress_observed";
 }
 
+// Cross-origin storage may expose only a subset of response headers.
+function storageRetryDelay(request: XMLHttpRequest): number | undefined {
+  if (request.status < 400) {
+    return undefined;
+  }
+  const value = /^retry-after:[ \t]*(.+)$/imu
+    .exec(request.getAllResponseHeaders())?.[1]
+    ?.trim();
+  if (!value) {
+    return undefined;
+  }
+  if (/^\d+$/u.test(value)) {
+    return Number(value) * 1000;
+  }
+  const deadline = /^[a-z]{3},/iu.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(deadline) ? Math.max(0, deadline - now()) : undefined;
+}
+
 /** Transfer a presigned object with native upload progress and no app credentials. */
 export async function uploadResource(
   url: string | URL,
@@ -139,6 +157,7 @@ export async function uploadResource(
         reportedBytes,
       ),
       response_status: responseStatus,
+      retry_after_ms: storageRetryDelay(request),
       ready_state: request.readyState,
       reported_bytes: reportedBytes,
       total_bytes: body.size,

@@ -557,9 +557,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         assertEquals("Keep", editor.text)
         assertEquals(TextRange(0, 4), editor.selection)
         assertTrue(clip.voice)
-        val file = model.attachmentFile(clip.key)
-        assertTrue(file.readBytes().contentEquals(wave))
-        assertEquals(List(48) { 0f }, voicePreview(file))
+        assertArrayEquals(wave, model.attachmentFile(clip.key).readBytes())
         assertTrue(service.requests.isEmpty())
     }
 

@@ -1594,7 +1594,7 @@ export function createChatFilesBddApi(context: TestContext) {
         readonly mode: "original" | "google";
         readonly connectionId?: string;
       },
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 503)[],
     ) {
       return await accept(
         artifactGoogleDriveClient().uploadFromChat({

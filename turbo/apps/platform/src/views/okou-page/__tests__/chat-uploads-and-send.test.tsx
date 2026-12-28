@@ -1,4 +1,5 @@
 import { chatEventNormalSendBodySchema } from "@okouai/api-contracts/contracts/chat-event-send";
+import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -112,8 +113,25 @@ test("chat-continuity-uploads-001 each file uses its own MIME type and storage r
   }
 });
 
+function captureSentParts() {
+  const sent = context.mocks.deferred<UserMessageDocument["parts"]>();
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    onSendRequest: ({ userMessage }) => {
+      return sent.resolve(userMessage?.parts ?? []);
+    },
+  });
+  return sent.promise;
+}
+
+function sentFileIds(parts: UserMessageDocument["parts"]) {
+  return parts.flatMap((part) => {
+    return part.type === "file" ? [part.fileId] : [];
+  });
+}
+
 test("chat-continuity-uploads-015 a new signed URL recovers a single-part upload without reselecting it", async () => {
-  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  const sent = captureSentParts();
   const plans: string[] = [];
   const transfers: string[] = [];
   const confirmed: string[] = [];
@@ -146,7 +164,11 @@ test("chat-continuity-uploads-015 a new signed URL recovers a single-part upload
   });
   await userEvent.upload(await uploader(), file);
   await findFastControl("button", "Remove notes.txt");
-  expect(plans).toHaveLength(2);
+  await waitFor(() => {
+    expect(queryFastControl("button", "Send")).toBeEnabled();
+  });
+  click(await findFastControl("button", "Send"));
+  expect(sentFileIds(await sent)).toStrictEqual([plans[1]]);
   expect(transfers).toHaveLength(5);
   expect(new Set(transfers)).toStrictEqual(new Set(["full contents"]));
   expect(confirmed).toStrictEqual([plans[1]]);
@@ -189,73 +211,76 @@ test("chat-continuity-uploads-016 an unreadable failed file can be removed witho
   );
 });
 
-test("chat-continuity-uploads-004 a failed file can be retried in place without losing the ready file or caption", async () => {
-  const sent = context.mocks.deferred<unknown>();
-  mockChatLifecycle(context, {
-    threadId: RUN_THREAD_ID,
-    onSendRequest: (b) => {
-      return sent.resolve(b);
-    },
-  });
-  const records = new Map<string, ReturnType<typeof metadata>>();
-  const preparations: string[] = [];
-  const failedPuts: string[] = [];
-  context.mocks.api(uploadsContract.prepare, ({ body, respond }) => {
-    const file = metadata(body, crypto.randomUUID());
-    records.set(file.id, file);
-    preparations.push(body.filename);
-    return respond(200, {
-      ...file,
-      uploadUrl: origin + "/" + body.filename + "/" + file.id,
-      uploadHeaders: {},
+test.each(["keyboard", "pointer"])(
+  "chat-continuity-uploads-004 a %s retry keeps the ready file and caption",
+  async (activation) => {
+    const sent = captureSentParts();
+    const records = new Map<string, ReturnType<typeof metadata>>();
+    let readyId: string | undefined;
+    const failedPuts: string[] = [];
+    context.mocks.api(uploadsContract.prepare, ({ body, respond }) => {
+      const file = metadata(body, crypto.randomUUID());
+      records.set(file.id, file);
+      if (body.filename === "ready.txt") {
+        readyId ??= file.id;
+      }
+      return respond(200, {
+        ...file,
+        uploadUrl: origin + "/" + body.filename + "/" + file.id,
+        uploadHeaders: {},
+      });
     });
-  });
-  context.mocks.http.put(origin + "/ready.txt/*", () => {
-    return new HttpResponse(null, { status: 200 });
-  });
-  let offline = true;
-  context.mocks.http.put(origin + "/failed.txt/*", ({ request }) => {
-    failedPuts.push(request.url);
-    return offline
-      ? HttpResponse.error()
-      : new HttpResponse(null, { status: 200 });
-  });
-  context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
-    return respond(200, records.get(body.id)!);
-  });
-  const picker = await uploader();
-  await fill(await findComposerEditor(), "Ship both files");
-  await userEvent.upload(
-    picker,
-    ["ready", "failed"].map((n) => {
-      return new File([n], n + ".txt", { type: "text/plain" });
-    }),
-  );
-  await screen.findByText("Failed to upload failed.txt.");
-  expect(screen.getAllByText("Failed to upload failed.txt.")).toHaveLength(1);
-  await findFastControl("button", "Remove ready.txt");
-  expect(failedPuts).toHaveLength(5);
-  expect(new Set(failedPuts.slice(0, 4)).size).toBe(1);
-  expect(failedPuts[4]).not.toBe(failedPuts[0]);
-  const retry = await findFastControl("button", /^Retry\s*failed\.txt$/u);
-  await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
-  offline = false;
-  click(retry);
-  await waitFor(() => {
-    expect(queryFastControl("button", "Send")).toBeEnabled();
-  });
-  click(await findFastControl("button", "Send"));
-  const body = await sent.promise;
-  expect(
-    preparations.filter((name) => {
-      return name === "ready.txt";
-    }),
-  ).toHaveLength(1);
-  expect(new Set(failedPuts).size).toBe(3);
-  expect(JSON.stringify(body)).toContain("Ship both files");
-  expect(JSON.stringify(body)).toContain("ready.txt");
-  expect(JSON.stringify(body)).toContain("failed.txt");
-});
+    context.mocks.http.put(origin + "/ready.txt/*", () => {
+      return new HttpResponse(null, { status: 200 });
+    });
+    let offline = true;
+    context.mocks.http.put(origin + "/failed.txt/*", ({ request }) => {
+      failedPuts.push(request.url);
+      return offline
+        ? HttpResponse.error()
+        : new HttpResponse(null, { status: 200 });
+    });
+    context.mocks.api(uploadsContract.complete, ({ body, respond }) => {
+      return respond(200, records.get(body.id)!);
+    });
+    const picker = await uploader();
+    await fill(await findComposerEditor(), "Ship both files");
+    await userEvent.upload(
+      picker,
+      ["ready", "failed"].map((n) => {
+        return new File([n], n + ".txt", { type: "text/plain" });
+      }),
+    );
+    await screen.findByText("Failed to upload failed.txt.");
+    expect(screen.getAllByText("Failed to upload failed.txt.")).toHaveLength(1);
+    await findFastControl("button", "Remove ready.txt");
+    expect(failedPuts).toHaveLength(5);
+    expect(new Set(failedPuts.slice(0, 4)).size).toBe(1);
+    expect(failedPuts[4]).not.toBe(failedPuts[0]);
+    const retry = await findFastControl("button", /^Retry\s*failed\.txt$/u);
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
+    offline = false;
+    if (activation === "keyboard") {
+      retry.focus();
+      await userEvent.keyboard("{Enter}");
+    } else {
+      click(retry);
+    }
+    await waitFor(() => {
+      expect(queryFastControl("button", "Send")).toBeEnabled();
+    });
+    click(await findFastControl("button", "Send"));
+    const parts = await sent;
+    const replacementId = new URL(failedPuts.at(-1)!).pathname
+      .split("/")
+      .at(-1);
+    expect(new Set(failedPuts).size).toBe(3);
+    expect(sentFileIds(parts)).toStrictEqual([readyId, replacementId]);
+    expect(parts).toContainEqual(
+      expect.objectContaining({ type: "text", text: "Ship both files" }),
+    );
+  },
+);
 
 test("chat-continuity-uploads-013 a file exactly at the limit starts uploading and can be cancelled", async () => {
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });

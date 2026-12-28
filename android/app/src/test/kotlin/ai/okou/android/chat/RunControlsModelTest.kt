@@ -665,10 +665,14 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 }
             assertTrue(submitted.visibleQueueIds(f.history.state, CHAT_PERSONAL).isEmpty())
             f.remote.failRows.set(true)
+            // Either skip can queue a timeline read. Fail it before recovering on the next visit.
+            f.history.invalidate(CHAT_PERSONAL)
+            f.history.uiState.first { it.phase == HistoryPhase.Failed }
             f.controls.check(CHAT_PERSONAL)
             f.controls.awaitAllPhase(Phase.Unknown)
             f.remote.failRows.set(false)
-            f.refresh()
+            assertNotNull(f.history.beginVisit(CHAT_PERSONAL, f.history.state.generation))
+            f.history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != null }
             f.controls.checkUnknown(CHAT_PERSONAL)
             val checked = f.controls.awaitAllPhase(Phase.Retryable)
             assertEquals(submitted.pending, checked.actionFailures.map { it.value })

@@ -469,7 +469,7 @@ class LicenseCatalog:
             ("rustls-platform-verifier", "0.7.1", (apache,)),
             ("serde", "1.0.230", (apache,)),
             ("serde_json", "1.0.157", (apache,)),
-            ("tokio", "1.55.0", (tokio,)),
+            ("tokio", "1.55.1", (tokio,)),
             ("tokio-util", "0.7.20", (tokio,)),
         ):
             website = f"https://crates.io/crates/{crate}/{version}"

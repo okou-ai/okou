@@ -1,4 +1,4 @@
-"""Prepare both native agent helpers for a trusted release, or stage them in a Mac app.
+"""Prepare pinned agent tools for standalone Okou Node and Desktop releases.
 
 Run from the repository root with one Rust target triple. CI supplies
 RUNNER_TEMP and GITHUB_ENV. Local builds can point OKOU_AGENT_TOOLS at
@@ -21,22 +21,6 @@ DIGESTS = {
     "macos-aarch64": "42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09",
     "macos-x86_64": "e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33",
 }
-BINARIES = ("herdr-core", "kantutani")
-NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES", "kantutani-LICENSE")
-
-
-def stage_agent_tools(app):
-    folder = os.environ.get("OKOU_AGENT_TOOLS")
-    if not folder:
-        return
-    helpers = app / "Contents/Helpers"
-    notices = app / "Contents/Resources/AgentTools"
-    notices.mkdir(parents=True, exist_ok=True)
-    for name in BINARIES:
-        shutil.copyfile(Path(folder) / name, helpers / name)
-        (helpers / name).chmod(0o755)
-    for name in NOTICES:
-        shutil.copyfile(Path(folder) / name, notices / name)
 
 
 def prepare(target, output):
@@ -56,9 +40,11 @@ def prepare(target, output):
             ["git", "checkout", "--quiet", "--detach", KANTUTANI],
             cwd=repo, check=True, timeout=30,
         )
+        # Stay at the Okou root so rustup selects the toolchain that owns the target.
         subprocess.run(
-            ["cargo", "build", "--locked", "--release", "--target", target],
-            cwd=repo, check=True, timeout=600,
+            ["cargo", "build", "--manifest-path", repo / "Cargo.toml",
+             "--locked", "--release", "--target", target],
+            check=True, timeout=600,
             env={k: os.environ[k] for k in ("PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME",
                  "MACOSX_DEPLOYMENT_TARGET", "SDKROOT") if k in os.environ},
         )

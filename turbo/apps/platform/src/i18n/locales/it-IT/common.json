@@ -42,6 +42,8 @@
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
+    "liveStatsUnavailable": "Le statistiche in tempo reale non sono disponibili.",
+    "liveUpdatesPaused": "Aggiornamenti in tempo reale in pausa",
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "plan": {
@@ -1713,6 +1715,7 @@
       "presentationFormat": {
         "html": "Diapositive web",
         "htmlDescription": "Crea slide con rapidità e flessibilità.",
+        "htmlOnlyHint": "Questo modello supporta solo Diapositive web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Diapositive native che il team può modificare e riutilizzare."
       },
@@ -2041,7 +2044,7 @@
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
-      "summary": "Biglietti e siti di Natale",
+      "summary": "Biglietti e siti per le feste",
       "tinsel": {
         "description": "Gira gli specchi per accendere le lanterne.",
         "sample": "Crea un rompicapo con specchi per bambini. Mostra un animale diverso ogni volta che si accende una lanterna.",
@@ -6056,12 +6059,18 @@
     },
     "paidTools": {
       "description": "Questi strumenti consumano crediti integrati e Okou li usa automaticamente mentre lavora alle tue attività. Se disattivi uno strumento, Okou non lo userà.",
+      "descriptionWithNativeFallback": "Questi strumenti consumano automaticamente crediti integrati quando necessario. Disattivane uno per smettere di usare lo strumento di Okou; gli abbonamenti supportati possono comunque usare il proprio.",
       "disabledForCreation": "{{tool}} è disattivato per te",
+      "imageGenerationDescription": "Genera immagini con i crediti Okou. Quando è disattivato, gli abbonamenti supportati usano il proprio strumento per immagini.",
       "imageModel": {
         "flux": "Foto di prodotti e texture dettagliate",
         "gptImage": "Impaginazioni complesse e istruzioni precise",
         "label": "Modello",
+        "modelNative": "Nativo del modello",
+        "modelNativeDescription": "Usa lo strumento immagini del tuo abbonamento",
         "nanoBanana": "Immagini di riferimento e ritocchi mirati",
+        "off": "Disattivato",
+        "offDescription": "Disattiva la generazione immagini di Okou",
         "qwen": "Testi in cinese, poster e grafica",
         "recraft": "Icone e illustrazioni SVG modificabili",
         "saveError": "Il modello di immagine non è stato salvato.",

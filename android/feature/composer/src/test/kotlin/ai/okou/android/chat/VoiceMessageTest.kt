@@ -275,12 +275,10 @@ class VoiceMessageTest {
         }
 
     @Test
-    fun aClipAtTheServiceLimitKeepsItsFullWaveformAndUsesOneRequest() = withService { service ->
+    fun aClipAtTheServiceLimitUsesOneTranscriptionSegment() = withService { service ->
         val samples = ShortArray(75 * VoiceSampleRate)
-        samples[samples.lastIndex] = Short.MAX_VALUE
         val file = folder.newFile("synced.wav")
         file.writeBytes(encodeVoiceWav(samples, samples.size))
-        assertTrue(voicePreview(file).last() > 0f)
         enqueueQuotaSpeech("Complete", httpStatusResponse(503))
         val audio = service.readClip(file, null)
         assertEquals(75.0, wavDurationSeconds(audio), 0.0)

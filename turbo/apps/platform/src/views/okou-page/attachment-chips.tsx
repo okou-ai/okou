@@ -871,7 +871,9 @@ function FailedUpload({
     );
   }
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="sm"
       type="button"
       className={cn(
         FILE_CHIP_CLASSES,
@@ -885,7 +887,7 @@ function FailedUpload({
         return $.artifacts.actions.retry;
       })}
       <span className="truncate">{filename}</span>
-    </button>
+    </Button>
   );
 }
 

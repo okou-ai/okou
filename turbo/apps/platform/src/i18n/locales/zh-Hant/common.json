@@ -41,6 +41,8 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
+    "liveStatsUnavailable": "即時統計資料暫時無法使用。",
+    "liveUpdatesPaused": "即時更新已暫停",
     "now": "現在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -1694,6 +1696,7 @@
       "presentationFormat": {
         "html": "網頁簡報",
         "htmlDescription": "快速靈活地製作網頁投影片。",
+        "htmlOnlyHint": "此範本僅支援網頁簡報。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生投影片，方便團隊修改與重複使用。"
       },
@@ -2019,7 +2022,7 @@
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
-      "summary": "聖誕賀卡與網頁",
+      "summary": "節日賀卡與網頁",
       "tinsel": {
         "description": "轉動鏡子，讓光線點亮所有燈籠。",
         "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
@@ -5971,12 +5974,18 @@
     },
     "paidTools": {
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
+      "descriptionWithNativeFallback": "這些工具會在需要時自動消耗內建積分。關閉後不再使用 Okou 託管工具；支援的個人訂閱仍可使用其內建能力。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
+      "imageGenerationDescription": "使用 Okou 積分生成圖片。關閉後，支援的個人訂閱會改用內建生圖工具。",
       "imageModel": {
         "flux": "產品攝影、材質細節與商業視覺",
         "gptImage": "複雜構圖、精細排版與指令還原",
         "label": "模型",
+        "modelNative": "模型內建",
+        "modelNativeDescription": "使用訂閱內建生圖",
         "nanoBanana": "日常創作、多圖參考與局部修改",
+        "off": "關閉",
+        "offDescription": "關閉 Okou 生圖",
         "qwen": "中文文字、海報與圖文設計",
         "recraft": "生成可編輯的 SVG 圖示和向量插畫",
         "saveError": "圖片模型沒有儲存成功。",

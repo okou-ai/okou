@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use crate::axiom_ingest::{
-    AXIOM_EDGE_ORIGIN, AxiomIngest, IngestFailure, IngestGuard, IngestItem, edge_ingest_url,
+    AXIOM_EDGE_ORIGIN, AxiomIngest, FailedBatch, IngestGuard, IngestItem, edge_ingest_url,
 };
 
 const PREFIX: &str = "VM0_SUBSCRIPTION_LLM_USAGE_V1 ";
@@ -74,14 +74,63 @@ impl SubscriptionUsageSink {
     }
 }
 
-fn report_ingest_failure(failure: IngestFailure) {
-    tracing::warn!(?failure, "subscription usage Axiom batch delivery failed");
+fn report_ingest_failure(batch: FailedBatch) {
+    tracing::warn!(
+        sink = "subscription-llm-usage",
+        delivery_mode = batch.mode,
+        event_count = batch.event_count,
+        body_bytes = batch.body_bytes,
+        elapsed_ms = batch.elapsed_ms,
+        outcome = batch.outcome(),
+        failure = ?batch.failure,
+        "subscription usage Axiom batch delivery failed"
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use httpmock::prelude::{MockServer, POST};
+
+    #[tokio::test]
+    async fn incomplete_usage_receipt_reports_batch_counts_without_row_or_failure_details() {
+        let server = MockServer::start_async().await;
+        let row = r#"{"run_id":"private-run"}"#;
+        let body = format!("[{row},{row}]");
+        let endpoint = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/ingest").body(&body);
+                then.status(200).json_body(serde_json::json!({
+                    "ingested":1,"failed":1,"failures":[{"error":"private-response"}]
+                }));
+            })
+            .await;
+        let mut ingest = AxiomIngest::new(
+            server.url("/ingest"),
+            "private-token".into(),
+            4096,
+            10,
+            report_ingest_failure,
+        )
+        .unwrap();
+        ingest.push(row.as_bytes().to_vec()).await;
+        ingest.push(row.as_bytes().to_vec()).await;
+        let ((), events) = tracing_test_support::capture_future_events(ingest.flush()).await;
+        endpoint.assert_calls_async(1).await;
+        let fields = &tracing_test_support::find_captured_event(
+            &events,
+            "subscription usage Axiom batch delivery failed",
+        )
+        .unwrap()
+        .fields;
+        assert_eq!(fields["sink"], "subscription-llm-usage");
+        assert_eq!(fields["delivery_mode"], "queued");
+        assert_eq!(fields["event_count"], "2");
+        assert_eq!(fields["body_bytes"], body.len().to_string());
+        assert_eq!(fields["outcome"], "incomplete_receipt");
+        assert!(fields["failure"].contains("ingested: 1, failed: 1"));
+        assert!(fields.values().all(|field| !field.contains("private-")));
+    }
 
     #[tokio::test]
     async fn flushes_subscription_envelope_as_an_axiom_event() {
