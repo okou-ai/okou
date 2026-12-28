@@ -20,6 +20,7 @@ import {
   setupPage,
   startPage,
 } from "../../../__tests__/page-helper.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -293,52 +294,17 @@ async function runningChat() {
   });
   const loaded = context.mocks.deferred<void>();
   const events = { events: { [thread.id]: [] }, notFoundThreads: [] };
-  context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
-    if (!loaded.settled()) {
-      loaded.resolve();
-    }
-    return respond(200, events);
-  });
-  context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-    return respond(200, { threads: { [thread.id]: "active" }, unreadAt: {} });
-  });
-  await setupPage({ ...workspace.pageOptions, context, path: "/" });
-  await loaded.promise;
-  const link = () => {
-    return threadLinkByTitle("Build in progress");
+  const unread = {
+    threads: { [thread.id]: "unread" },
+    unreadAt: { [thread.id]: thread.updatedAt },
   };
-  await waitFor(() => {
-    expect(link()).toHaveAccessibleName("Build in progress Running");
-  });
-  return {
-    thread,
-    orgId: workspace.pageOptions.auth.organization?.activeOrg?.id,
-    events,
-    link,
-    unread: {
-      threads: { [thread.id]: "unread" },
-      unreadAt: { [thread.id]: thread.updatedAt },
-    },
-  };
-}
-
-async function expiredChatReads() {
-  const chat = await runningChat();
-  const refresh = context.mocks.deferred<string>();
-  const scopes: (string | undefined)[] = [];
+  let expired = false;
   const retried: string[] = [];
   const deniedReads: string[] = [];
-  mockedClerk.sessionGetToken.mockImplementation(async (options) => {
-    if (options?.skipCache) {
-      scopes.push(options.organizationId);
-      return await refresh.promise;
-    }
-    return "test-token";
-  });
   function read(
     request: Request,
     name: string,
-    body: typeof chat.events | typeof chat.unread,
+    body: typeof events | typeof unread,
   ) {
     if (request.headers.get("authorization") === "Bearer renewed") {
       retried.push(name);
@@ -347,18 +313,61 @@ async function expiredChatReads() {
     deniedReads.push(name);
     return denied();
   }
-  context.mocks.http.get(
-    "*" + chatThreadsContract.indicators.path,
-    ({ request }) => {
-      return read(request, "indicators", chat.unread);
-    },
-  );
   context.mocks.http.post(
     "*" + chatThreadEventsContract.catchUp.path,
     ({ request }) => {
-      return read(request, "sync", chat.events);
+      if (expired) {
+        return read(request, "sync", events);
+      }
+      if (!loaded.settled()) {
+        loaded.resolve();
+      }
+      return HttpResponse.json(events);
     },
   );
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    ({ request }) => {
+      if (expired) {
+        return read(request, "indicators", unread);
+      }
+      return HttpResponse.json({
+        threads: { [thread.id]: "active" },
+        unreadAt: {},
+      });
+    },
+  );
+  await setupPage({ ...workspace.pageOptions, context, path: "/" });
+  await loaded.promise;
+  const link = () => {
+    return threadLinkByTitle("Build in progress");
+  };
+  await waitFor(() => {
+    expect(link()).toHaveAccessibleName("Build in progress Running");
+  });
+  expired = true;
+  return {
+    thread,
+    user: workspace.pageOptions.auth.user,
+    orgId: workspace.pageOptions.auth.organization?.activeOrg?.id,
+    link,
+    deniedReads,
+    retried,
+  };
+}
+
+async function expiredChatReads() {
+  const refresh = context.mocks.deferred<string>();
+  const scopes: (string | undefined)[] = [];
+  mockedClerk.sessionGetToken.mockImplementation(async (options) => {
+    if (options?.skipCache) {
+      scopes.push(options.organizationId);
+      return await refresh.promise;
+    }
+    return "test-token";
+  });
+  const chat = await runningChat();
+  const { deniedReads, retried } = chat;
   context.mocks.ably.trigger("chatIndicatorsChanged", {});
   context.mocks.ably.trigger("chatRunFinished", { threadId: chat.thread.id });
   await waitFor(() => {
@@ -423,34 +432,35 @@ test("a missing session during a shared refresh leaves the workspace once", asyn
   expect(retried).toStrictEqual([]);
 });
 
-test("a Clerk update restores expired background indicators without another push", async () => {
+test("expired indicators wait past unrelated Clerk updates for a renewed token", async () => {
   const { reports } = context.mocks.sentry();
   setupSentryLogger();
   const chat = await runningChat();
-  const tokens: (string | null)[] = [];
-  context.mocks.http.get(
-    "*" + chatThreadsContract.indicators.path,
-    ({ request }) => {
-      const token = request.headers.get("authorization");
-      tokens.push(token);
-      return token === "Bearer renewed"
-        ? HttpResponse.json(chat.unread)
-        : denied();
-    },
-  );
   context.mocks.ably.trigger("chatIndicatorsChanged", {});
   await waitFor(() => {
     expect(reports).toMatchObject([{ error: { status: 401 } }]);
   });
+
+  // A profile edit can notify listeners while the expired token is unchanged.
+  mockNow(now() + 2000, context.signal);
+  const clerk = context.mocks.clerk();
+  const user = { ...chat.user, fullName: "Updated name" };
+  await act(() => {
+    clerk.user(user, { token: "test-token" });
+    clerk.stateChanged();
+  });
   expect(chat.link()).toHaveAccessibleName("Build in progress Running");
-  mockedClerk.sessionGetToken.mockResolvedValue("renewed");
-  act(() => {
-    context.mocks.clerk().stateChanged();
+  expect(chat.deniedReads).toStrictEqual(["indicators"]);
+
+  await act(() => {
+    clerk.user(user, { token: "renewed" });
+    clerk.stateChanged();
   });
   await waitFor(() => {
     expect(chat.link()).toHaveAccessibleName("Build in progress Unread");
   });
-  expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+  expect(chat.retried).toStrictEqual(["indicators"]);
+  expect(reports).toHaveLength(1);
 });
 
 test.each([true, false])(

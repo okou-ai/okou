@@ -78,9 +78,10 @@ const refreshChatThreadIndicators$ = command(
     }
     set(resetIndicatorRecovery$);
 
-    // Keep the last good indicators until the next settled Clerk update.
-    // A newer push supersedes this one-shot recovery.
-    const waitForSessionUpdate = () => {
+    // Clerk also emits for profile edits. Keep the last good indicators
+    // until the token changes or a newer push supersedes this recovery.
+    const waitForRenewal = () => {
+      const previous = clerk.session?.lastActiveToken?.getRawString();
       const pending = set(resetIndicatorRecovery$, signal);
       const unsubscribe = clerk.addListener(
         () => {
@@ -92,10 +93,16 @@ const refreshChatThreadIndicators$ = command(
           ) {
             return;
           }
-          set(resetIndicatorRecovery$);
-          if (authenticatedSessionKey(clerk) === owner) {
-            set(scheduleIndicatorsRefresh$, "recovery", signal);
+          if (authenticatedSessionKey(clerk) !== owner) {
+            set(resetIndicatorRecovery$);
+            return;
           }
+          const current = clerk.session?.lastActiveToken?.getRawString();
+          if (!current || current === previous) {
+            return;
+          }
+          set(resetIndicatorRecovery$);
+          set(scheduleIndicatorsRefresh$, "recovery", signal);
         },
         { skipInitialEmit: true },
       );
@@ -116,7 +123,7 @@ const refreshChatThreadIndicators$ = command(
             sessionTokenExpired(response) &&
             authenticatedSessionKey(clerk) === owner
           ) {
-            waitForSessionUpdate();
+            waitForRenewal();
           }
         },
       },
