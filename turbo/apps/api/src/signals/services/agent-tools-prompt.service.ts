@@ -14,7 +14,6 @@ export interface AgentToolsPromptInputs {
   readonly larkEnabled: boolean;
   readonly wechatEnabled: boolean;
   readonly artifactThreePointTimingEnabled: boolean;
-  readonly markdownHtmlPreviewEnabled: boolean;
 }
 
 export function buildAgentToolsPromptInputs(args: {
@@ -25,10 +24,6 @@ export function buildAgentToolsPromptInputs(args: {
   const context = args.featureSwitchContext;
   return {
     workspaceMcpOnly: workspaceMcpOnly(context),
-    markdownHtmlPreviewEnabled: isFeatureEnabled(
-      FeatureSwitchKey.MarkdownHtmlPreview,
-      context,
-    ),
     artifactThreePointTimingEnabled: isFeatureEnabled(
       FeatureSwitchKey.ArtifactThreePointTiming,
       context,

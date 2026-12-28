@@ -343,9 +343,6 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
-      "released",
-    );
   });
 });
 

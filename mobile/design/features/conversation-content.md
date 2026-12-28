@@ -265,16 +265,14 @@ with the fence language label and a `copy` button switching to `check` for
 `1.5s`, `85%` Geist Mono with `1.45` line height, `12` padding, syntax
 highlighting, and original indentation/line endings/LTR whitespace preserved).
 
-- **Static HTML preview (`html-preview`):** When HTML preview is enabled for
-  the workspace, reserve a `96`-unit placeholder for open streaming fences
-  without rendering partial HTML. Once closed and visible on the active screen,
-  prepare previews lazily inside a sandboxed renderer (author scripts,
-  navigation, and arbitrary network loads disallowed; forbidden interactive,
-  script, frame, and media tags/attributes stripped; only embedded `data:` and
-  authorized inline images render; vertical scroll stays owned by the
-  conversation). Fall back immediately to an ordinary code card for regular
-  `html` blocks, unclosed fences, disabled previews, or unavailable/failed
-  rendering.
+- **Static HTML preview (`html-preview`):** Reserve a `96`-unit placeholder for
+  open streaming fences without rendering partial HTML. Once closed and visible
+  on the active screen, prepare previews lazily inside a sandboxed renderer
+  (author scripts, navigation, and arbitrary network loads disallowed; forbidden
+  interactive, script, frame, and media tags/attributes stripped; only embedded
+  `data:` and authorized inline images render; vertical scroll stays owned by
+  the conversation). Fall back immediately to an ordinary code card for regular
+  `html` blocks, unclosed fences, or unavailable/failed rendering.
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local
   rendering succeeds. Display as a figure rather than code: a `Diagram` header
   with `workflow` glyph and copy-source action, a `4:3` aspect-fit frame

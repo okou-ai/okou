@@ -24,7 +24,6 @@ struct ConversationRowProjection {
       showsReplyAvatars: showsReplyAvatars)
     var result: [ConversationCollectionRow] = []
     var previousImage: ChatMessage?
-    let previews = models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true
     let galleries = models?.snapshot.switches?.isEnabled("chatMediaGallery") == true
     for var row in rows {
       if case .footer = row.content, window.readEventID == history.readBoundary?.eventID {
@@ -32,7 +31,6 @@ struct ConversationRowProjection {
       }
       if let message = row.message, message.role == .assistant {
         row.isStreaming = transcript.streamed.contains { $0.eventID == message.id }
-        row.htmlPreviewEnabled = previews && message.text.contains("html-preview")
         row.mediaGalleryEnabled = galleries
         row.separatesQuestions =
           transcript.chatFormsEnabled && message.text.contains("/elicitation/")

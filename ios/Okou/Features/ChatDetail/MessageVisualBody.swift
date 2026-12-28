@@ -16,7 +16,7 @@ enum MessageVisualBody {
     for run in content.runs {
       guard let component = run.presentationIntent?.components.first,
         case .codeBlock(let language) = component.kind,
-        language == "mermaid" || (language == "html-preview" && action?.htmlPreviewEnabled == true),
+        language == "mermaid" || (language == "html-preview" && action != nil),
         component.identity != previousID,
         let position = run.markdownSourcePosition, let sourceRange = Range(position, in: source)
       else { continue }

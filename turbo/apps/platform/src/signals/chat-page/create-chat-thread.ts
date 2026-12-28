@@ -1175,8 +1175,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
       hasChatFormContent(event, content) ||
       mayContainMedia(event, content) ||
       content.includes("#gmail-trigger?") ||
-      content.includes("#gmail-attachment") ||
-      (event.eventType === "output.message" && content.includes("html-preview"))
+      content.includes("#gmail-attachment")
     )
   ) {
     return false;
@@ -1249,7 +1248,6 @@ function eventBodyIdentity(
     gmailActionsEnabled:
       !streaming && allowsGmailAction(threadId, event, features, content),
     htmlPreview:
-      features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
       event.eventType === "output.message" &&
       content.includes("html-preview") &&
       (streaming ? "streaming" : "chat"),
