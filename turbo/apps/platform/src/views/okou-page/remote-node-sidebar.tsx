@@ -2,7 +2,6 @@ import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { agentPanel } from "../../signals/remote-agent.ts";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
@@ -260,7 +259,7 @@ function useNode(connectionId: string) {
 }
 function usePopout(tab: NodeTab, connectionId: string) {
   const session = useGet(nodePanel.terminal.terminalView$).id;
-  const agent = useGet(agentPanel.view$);
+  const agent = useGet(nodePanel.agent.view$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
@@ -355,7 +354,6 @@ function NodeControls({
 function NodePanel({ connectionId, onClose }: SidebarProps) {
   const node = useNode(connectionId);
   const { title, terminal, desktop, agent, device, kind, native } = node;
-  const cwd = useGet(nodePanel.cwd$);
   const requested = useGet(nodePanel.tab$);
   const agentOpen = useGet(nodePanel.agentOpen$);
   const select = useSet(nodePanel.select$);
@@ -415,7 +413,7 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
         </TabsContent>
         {agent && agentOpen && (
           <TabsContent value="agent" className="min-h-0 flex-1">
-            <AgentPanel cwd={cwd} connectionId={connectionId} />
+            <AgentPanel panel={nodePanel.agent} connectionId={connectionId} />
           </TabsContent>
         )}
         {terminal && terminalOpen && (

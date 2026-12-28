@@ -5,6 +5,7 @@ import {
 } from "./chat-clipboard-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import {
   artifactReferencesContract,
   artifactReferencePath,
@@ -392,10 +393,8 @@ test("a link to this Mac's desktop cannot open a viewer", async () => {
 
 test("a link to this Mac's terminal requires a click before opening the native viewer", async () => {
   const { open } = thisMacWindow();
-  const verify = vi.fn<() => void>();
   context.mocks.api(orgContract.reverification, ({ respond }) => {
-    verify();
-    return respond(200, { enabled: false, required: false });
+    return respond(200, { enabled: true, required: true });
   });
   await setupPage({ context, path: `/computers?terminal=${localId}` });
   const button = await findFastControl("button", "Open Terminal");
@@ -403,7 +402,7 @@ test("a link to this Mac's terminal requires a click before opening the native v
   click(button);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", localId);
   await screen.findByRole("heading", { name: "Remote devices" });
-  expect(verify).not.toHaveBeenCalled();
+  expect(verifySession).not.toHaveBeenCalled();
 });
 
 test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out", async () => {
@@ -432,22 +431,20 @@ test.each([
   "Mac %s panel links wait for confirmation before connecting inline",
   async (type, label, title) => {
     const { open } = computerWindow();
-    const verify = vi.fn<() => void>();
     context.mocks.api(orgContract.reverification, ({ respond }) => {
-      verify();
-      return respond(200, { enabled: false, required: false });
+      return respond(200, { enabled: true, required: true });
     });
     await setupPage({
       context,
       path: `/computers?scope=remote-control&pnl_type=${type}&pnl_connectionId=${deviceId}`,
     });
     const button = await findFastControl("button", label);
-    expect(verify).not.toHaveBeenCalled();
+    expect(verifySession).not.toHaveBeenCalled();
     click(button);
     const panel = await screen.findByRole("region", { name: "Build Mac" });
     await within(panel).findByRole("region", { name: title });
     await waitFor(() => {
-      expect(verify).toHaveBeenCalledTimes(1);
+      expect(verifySession).toHaveBeenCalledWith();
     });
     expect(open).not.toHaveBeenCalled();
   },

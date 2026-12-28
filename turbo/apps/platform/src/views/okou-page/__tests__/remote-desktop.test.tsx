@@ -3,6 +3,8 @@ import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
 
+import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   findFastControl,
@@ -28,6 +30,7 @@ import { expect, test, vi } from "vitest";
 import { FitAddon } from "ghostty-web";
 import {
   click,
+  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
@@ -133,6 +136,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   agent?: boolean;
+  fs?: Parameters<typeof serveNodeFs>[1];
   onStream?: (publish: (event: unknown) => Promise<void>) => void;
   beforeAttach?: () => Promise<"snapshot" | "unavailable">;
   exitOnAttach?: boolean;
@@ -360,6 +364,9 @@ function arrangeDesktop(
         };
       },
       async open(stream, header) {
+        if (header.operation === "fs" && terminal?.fs) {
+          return serveNodeFs(stream, terminal.fs);
+        }
         expect(header).toMatchObject({
           target: "svc:control",
           operation: terminal ? "terminal" : "desktop",
@@ -1801,6 +1808,119 @@ test("the Agent tab takes input on attach and switches sessions from the active 
       agent: "codex",
       name: "bug-fix",
       cwd: "~",
+    });
+  });
+});
+
+test("a new session browses the current computer and uses the selected folder name when blank", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.fullscreen();
+  const requests: unknown[] = [];
+  const homePath = "/Users/dev";
+  const workspace = homePath + "/workspace";
+  const repo = { name: "okou", path: workspace + "/okou" };
+  const local = { ...project("Build"), connectionId, path: workspace };
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [local],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
+  arrangeDesktop({
+    ids: [],
+    requests,
+    agent: true,
+    fs({ path, query }) {
+      const cwd = query.get("path");
+      if (path !== "/v1/fs/list" || (cwd !== workspace && cwd !== repo.path)) {
+        throw new Error("Unexpected folder request");
+      }
+      return {
+        status: 200,
+        body: {
+          path: cwd,
+          homePath,
+          parentPath: cwd === workspace ? homePath : workspace,
+          directories: cwd === workspace ? [repo] : [],
+          truncated: false,
+        },
+      };
+    },
+  });
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_projectId=${local.id}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  const active = await findFastControl("tab", /Agent.*one/);
+  const panel = screen.getByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "Toggle full screen", panel));
+  click(active);
+  click(await findFastControl("menuitem", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const name = within(dialog).getByLabelText(/Session name/);
+  const folder = within(dialog).getByLabelText("Working folder");
+  expect(folder).toHaveValue(workspace);
+  expect(name).toHaveAttribute("placeholder", "workspace");
+  click(await findFastControl("button", "Select folder", dialog));
+  const picker = await screen.findByRole("dialog", { name: "Select folder" });
+  expect(document.fullscreenElement).toContainElement(picker);
+  click(await findFastControl("button", "okou", picker));
+  click(await findFastControl("button", "Select “okou”", picker));
+  expect(folder).toHaveValue(repo.path);
+  expect(name).toHaveValue("");
+  expect(name).toHaveAttribute("placeholder", "okou");
+  click(await findFastControl("button", "Select folder", dialog));
+  const reopened = await screen.findByRole("dialog", { name: "Select folder" });
+  click(await findFastControl("button", "workspace", reopened));
+  await findFastControl("button", "okou", reopened);
+  click(await findFastControl("button", "Cancel", reopened));
+  expect(folder).toHaveValue(repo.path);
+  click(within(dialog).getByText("Start session"));
+  await findFastControl("tab", /Agent.*okou/);
+  expect(requests).toContainEqual({
+    type: "start",
+    agent: "codex",
+    name: "okou",
+    cwd: repo.path,
+  });
+});
+
+test("the standalone session name follows the working folder until the user supplies one", async () => {
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&localAgent=${connectionId}`,
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+  });
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const name = within(dialog).getByLabelText(/Session name/);
+  const folder = within(dialog).getByLabelText("Working folder");
+  expect(name).toHaveAttribute("placeholder", "home");
+  await fill(folder, "~/My Project/");
+  expect(name).toHaveAttribute("placeholder", "my-project");
+  await fill(folder, "~/t1");
+  expect(name).toHaveAttribute("placeholder", "session-t1");
+  await fill(name, "review");
+  await fill(folder, "~/review-branch");
+  expect(name).toHaveValue("review");
+  click(within(dialog).getByText("Start session"));
+  await waitFor(() => {
+    expect(requests).toContainEqual({
+      type: "start",
+      agent: "codex",
+      name: "review",
+      cwd: "~/review-branch",
     });
   });
 });

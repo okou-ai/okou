@@ -10,7 +10,7 @@ import { projects$ } from "./projects/projects.ts";
 import { uuid } from "zod";
 import { createResourceMonitor } from "./node-resources.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
-import { agentPanel } from "./remote-agent.ts";
+import { createAgentPanel } from "./remote-agent.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
@@ -135,7 +135,7 @@ function createNodePanel() {
     terminal,
     desktop,
     select$,
-    cwd$,
+    agent: createAgentPanel("sidebar", cwd$),
     tab$,
     agentOpen$: computed((get) => {
       return get(tab$) === "agent" && !get(panelCollapsed$);
@@ -181,9 +181,9 @@ export const syncNodePanel$ = command(
       return;
     }
     if (get(nodePanel.agentOpen$)) {
-      set(agentPanel.sync$, target.connectionId, selectionChanged, signal);
+      set(nodePanel.agent.sync$, target.connectionId, selectionChanged, signal);
     } else {
-      set(agentPanel.close$);
+      set(nodePanel.agent.close$);
     }
     if (
       target.type === "terminal" &&
