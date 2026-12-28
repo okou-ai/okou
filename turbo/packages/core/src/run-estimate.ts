@@ -142,9 +142,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const RUN_ESTIMATE_HISTORY_DAYS = 28;
 const MINIMUM_TRAINING_RUNS = 30;
 
+interface PresentationTimingSample extends Pick<
+  RunEstimateSample,
+  "pages" | "completedAt" | "actualSeconds"
+> {
+  readonly kind: string;
+}
+
 /** Use the same requested (or default) slide count available at prediction time. */
 export function weeklyPresentationTiming(
-  samples: readonly RunEstimateSample[],
+  samples: readonly PresentationTimingSample[],
   end: number,
 ) {
   const start = end - 7 * DAY_MS;
