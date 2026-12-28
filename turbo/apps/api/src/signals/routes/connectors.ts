@@ -35,10 +35,9 @@ import {
 import type { PublicConnectorCatalogDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import {
-  gmailFilterScopeEnabled,
-  oauthRequestMethod,
-} from "../services/connector-oauth-request.service";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { oauthRequestMethod } from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { insertConnectorOAuthState$ } from "../services/connector-oauth-state.service";
 
@@ -52,7 +51,7 @@ import {
   notFound,
   providerUnavailable,
 } from "../../lib/error";
-import { env, optionalEnv } from "../../lib/env";
+import { env } from "../../lib/env";
 import { db$ } from "../external/db";
 import { logger } from "../../lib/log";
 import {
@@ -87,6 +86,7 @@ import {
 } from "../services/connector-native-return";
 import {
   buildBuiltinConnectorAuthCodeAuthUrlWithMethod,
+  type BuiltinAuthorizationMethod,
   prepareBuiltinConnectorAuthCodeStartWithMethod,
 } from "./connector-auth-code-start";
 import {
@@ -387,10 +387,6 @@ const connectNoAuthBuiltinConnectorInner$ = command(
 
 const accountMutationLog = logger("api:connector-account-mutation");
 
-const gmailFilterScopeEnabled$ = gmailFilterScopeEnabled(
-  organizationAuthContext$,
-);
-
 // The pinned iOS release launches supported native apps whenever their
 // metadata is present. Select browser parameters before building the URL.
 function confirmationRequest(
@@ -405,10 +401,7 @@ function confirmationRequest(
 
 async function prepareAuthorization(
   request: Request,
-  resolved: Pick<
-    ResolvedConnectorActionMethod,
-    "connectorSlug" | "authMethodId" | "method"
-  >,
+  resolved: BuiltinAuthorizationMethod,
   body: zInfer<typeof builtinConnectorOauthStartContract.start.body>,
   expectedGrantKind: BuiltinGrantKind,
   signal: AbortSignal,
@@ -457,11 +450,16 @@ async function prepareAuthorization(
     callbackTarget: body.callbackTarget,
   });
   const prepared = prepareBuiltinConnectorAuthCodeStartWithMethod({
-    method,
+    resolved,
     redirectUri,
-    readEnv: optionalEnv,
   });
   if (!prepared.ok) {
+    if (
+      resolved.connectorSlug === "gmail" &&
+      prepared.reason === "auth_client_not_configured"
+    ) {
+      return connectorUnavailable(resolved.connectorSlug);
+    }
     return internalServerError(
       `${resolved.connectorSlug} auth client not configured`,
     );
@@ -499,6 +497,7 @@ async function prepareAuthorization(
       state: authResult.state ?? state,
       redirectUri: authResult.redirectUri ?? prepared.redirectUri,
       authorizationUrl: browser.url,
+      oauthClientId: prepared.oauthClientId,
       codeVerifier: browser.codeVerifier,
       oauthContext: authResult.oauthContext,
     },
@@ -597,9 +596,13 @@ function startBuiltinConnectorAuthorization(
         missingGrantWhenAbsent: true,
       });
     }
+    const features = isGmailConnector(connectorSlug)
+      ? await get(connectorFeatures$)
+      : undefined;
     const method = oauthRequestMethod(
       resolved.runtimeMethod,
-      isGmailConnector(connectorSlug) && (await get(gmailFilterScopeEnabled$)),
+      features !== undefined &&
+        isFeatureEnabled(FeatureSwitchKey.GmailFilterScope, features),
     );
     signal.throwIfAborted();
     const { completion } = bodyResult.data;
@@ -619,7 +622,7 @@ function startBuiltinConnectorAuthorization(
     }
     const attempt = await prepareAuthorization(
       get(request$).raw,
-      { connectorSlug, authMethodId: resolved.authMethodId, method },
+      { connectorSlug, authMethodId: resolved.authMethodId, method, features },
       completion ? bodyResult.data : confirmationRequest(bodyResult.data),
       expectedGrantKind,
       signal,

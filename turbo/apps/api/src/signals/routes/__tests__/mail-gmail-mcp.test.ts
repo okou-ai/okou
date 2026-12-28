@@ -67,6 +67,20 @@ async function mcpMember(
   return { actor, threadId, mcp, linkFrom };
 }
 
+async function connectLegacyGmail(
+  actor: Parameters<typeof connectGmail>[0],
+  options?: Parameters<typeof connectGmail>[1],
+) {
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+  });
+  const legacy = await connectGmail(actor, options);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  return legacy;
+}
+
 function mockGmailMcp(requireApproval = false) {
   const calls: { token: string | null; tool: string; args: unknown }[] = [];
   server.use(
@@ -135,7 +149,11 @@ function mockGmailMcp(requireApproval = false) {
 
 test("a staff member uses Gmail MCP review by default and can opt out on the same draft", async () => {
   const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+  });
   const gmail = await connectGmail(actor);
+  await connectors.deleteFeatureSwitches(actor);
   const thread = await chats.createThread(actor, { model: null });
   mockGmailMcp();
   const { mailDraftId } = await linked(actor, thread.id, draftId);
@@ -158,6 +176,43 @@ test("a staff member uses Gmail MCP review by default and can opt out on the sam
     subject: "Updated after opt-out",
     detailAvailable: true,
   });
+});
+
+test("keeps the Gmail user client out of MCP even for the same mailbox", async () => {
+  const { actor, mcp, linkFrom } = await mcpMember();
+  const user = await connectGmail(actor);
+  const calls = mockGmailMcp();
+  await accept(linkFrom(user.connectionId), [409]);
+  expect(calls).toStrictEqual([]);
+  await accept(linkFrom(mcp.connectionId), [200]);
+  expect(calls).toStrictEqual([
+    {
+      token: "Bearer " + mcp.token,
+      tool: "get_draft",
+      args: { draftId, messageFormat: "MINIMAL" },
+    },
+  ]);
+});
+
+test("does not pass a reconnected Gmail user grant to MCP for an existing draft", async () => {
+  const { actor, linkFrom } = await mcpMember();
+  const legacy = await connectLegacyGmail(actor);
+  const calls = mockGmailMcp();
+  const { mailDraftId } = (await accept(linkFrom(legacy.connectionId), [200]))
+    .body;
+  const user = await connectGmail(actor, { reconnectId: legacy.connectionId });
+  expect(user.connectionId).toBe(legacy.connectionId);
+  await accept(linkFrom(user.connectionId), [409]);
+  const review = {
+    headers: as(actor),
+    params: { mailDraftId },
+    body: { messageId },
+  };
+  await accept(mail.readReviewedDraft(review), [400]);
+  await accept(mail.sendReviewedDraft(review), [400]);
+  await accept(mail.trashReviewedDraft(review), [400]);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.token).toBe("Bearer " + legacy.token);
 });
 
 test("links from a Run with only Gmail MCP, then reads and sends the same reviewed revision after the Chat account changes", async () => {
@@ -704,7 +759,7 @@ test("bounce setup asks to reconnect an insufficient Gmail grant and never bypas
 
 test("requires the exact Chat connection when Gmail IDs collide across accounts and never probes another grant", async () => {
   const { actor, threadId, mcp, linkFrom } = await mcpMember();
-  const legacy = await connectGmail(actor, {
+  const legacy = await connectLegacyGmail(actor, {
     subject: "legacy-" + actor.userId,
     email: "legacy@example.com",
   });
@@ -763,7 +818,7 @@ test.each(["send_message", "trash_message"] as const)(
         ? mail.sendReviewedDraft
         : mail.trashReviewedDraft;
     const { actor, mcp, linkFrom } = await mcpMember();
-    const legacy = await connectGmail(actor, {
+    const legacy = await connectLegacyGmail(actor, {
       subject: "legacy-" + actor.userId,
       email: "legacy@example.com",
     });
@@ -870,7 +925,7 @@ test.each(["new link", "relink"])(
     await connectors.updateFeatureSwitches(actor, {
       _googleOAuthRemediation: true,
     });
-    const legacy = await connectGmail(actor);
+    const legacy = await connectLegacyGmail(actor);
     const { id: threadId } = await chats.createThread(actor, { model: null });
     const calls = mockGmailMcp();
     const original =

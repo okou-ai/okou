@@ -11,7 +11,7 @@ import {
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
 import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
-import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
+import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
@@ -31,7 +31,6 @@ import { array, int, literal, object, string, union } from "zod";
 import { connectorOAuthSettings } from "../../lib/connector-oauth-settings";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgTextDecoder } from "../../lib/db-structured-result";
-import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { command } from "ccstate";
@@ -66,6 +65,7 @@ export interface BuiltinConnectorCredentialConnection {
   readonly externalEmail: string | null;
   readonly externalId: string | null;
   readonly needsReconnect: boolean;
+  readonly oauthClientId: string | null;
   readonly oauthScopes: readonly string[] | null;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly stateRevision: string;
@@ -175,6 +175,7 @@ export function builtinConnectorCredentialConnectionColumns() {
     externalEmail: connectors.externalEmail,
     externalId: connectors.externalId,
     needsReconnect: connectors.needsReconnect,
+    oauthClientId: connectors.oauthClientId,
     oauthScopes: connectors.oauthScopes,
     oauthGrantedScopes: connectors.oauthGrantedScopes,
     stateRevision: sql`${connectors.updatedAt}::text`.mapWith(pgTextDecoder),
@@ -217,6 +218,7 @@ export function builtinConnectorCredentialConnectionFromRow(
         | "externalEmail"
         | "externalId"
         | "needsReconnect"
+        | "oauthClientId"
         | "oauthScopes"
         | "oauthGrantedScopes"
         | "storageVersion"
@@ -252,6 +254,7 @@ export function builtinConnectorCredentialConnectionFromRow(
       externalEmail: row.externalEmail,
       externalId: row.externalId,
       needsReconnect: row.needsReconnect,
+      oauthClientId: row.oauthClientId,
       oauthScopes: parseOauthScopes(row.oauthGrantedScopes),
       runtimeMethod: access.runtimeMethod,
       stateRevision: row.stateRevision,
@@ -292,11 +295,15 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
   if (secretNames.length === 0 && variableNames.length === 0) {
     return null;
   }
+  // Gmail can change clients during reconnect. Keep the token and the
+  // client selected by the caller on the same account revision.
+  const connectorUpdatedAt =
+    args.connection.connectorSlug === "gmail"
+      ? args.connection.stateRevision
+      : args.connectorUpdatedAt;
   const readGroup = {
     access: args.connection.access,
-    ...(args.connectorUpdatedAt === undefined
-      ? {}
-      : { connectorUpdatedAt: args.connectorUpdatedAt }),
+    ...(connectorUpdatedAt === undefined ? {} : { connectorUpdatedAt }),
   };
   return {
     secretColumns: {
@@ -910,12 +917,10 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
     if (access.kind !== "refresh-token") {
       return { kind: "not-refreshable" };
     }
-    const authClient = args.connection.runtimeMethod.method.client
-      ? resolveConnectorAuthClient(
-          args.connection.runtimeMethod.method.client,
-          optionalEnv,
-        )
-      : undefined;
+    const authClient = resolveConnectorOAuthClient(
+      args.connection.runtimeMethod,
+      { oauthClientId: args.connection.oauthClientId },
+    );
     if (args.connection.runtimeMethod.method.client && !authClient) {
       return { kind: "configuration-unavailable" };
     }

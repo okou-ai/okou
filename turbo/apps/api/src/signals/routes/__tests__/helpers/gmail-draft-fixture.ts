@@ -135,6 +135,7 @@ export function createGmailDraftFixture(context: TestContext) {
     actor: ApiTestUser,
     options: {
       readonly connectorSlug?: "gmail" | "google-gmail-mcp";
+      readonly reconnectId?: string;
       readonly subject?: string;
       readonly email?: string;
       readonly grantedScope?: string;
@@ -188,7 +189,14 @@ export function createGmailDraftFixture(context: TestContext) {
       );
     }
     const connectorSlug = options.connectorSlug ?? "gmail";
-    const started = await connectors.startOauth(actor, connectorSlug, "oauth");
+    const started = await connectors.startOauth(
+      actor,
+      connectorSlug,
+      "oauth",
+      options.reconnectId
+        ? { intent: "reconnect", connectionId: options.reconnectId }
+        : undefined,
+    );
     const callback = await connectors.completeOauthCallbackResult(
       connectorSlug,
       {

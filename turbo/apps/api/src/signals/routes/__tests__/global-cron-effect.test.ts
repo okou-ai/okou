@@ -2591,6 +2591,25 @@ describe("Connector tool catalog promotion", () => {
         [200, 404],
       );
       expect(result.status).toBe(workspace === allowed ? 200 : 404);
+      if (workspace === allowed) {
+        // This catalog still exposes MCP on the legacy gmail slug. The Run
+        // must lose that access when the same account moves to the user client.
+        const { actor } = workspace;
+        const reconnected = await createGmailDraftFixture(context).connectGmail(
+          actor,
+          {
+            reconnectId: run.invoke.connectionId,
+            subject: actor.userId,
+            email: actor.userId + "@example.test",
+          },
+        );
+        expect(reconnected.connectionId).toBe(run.invoke.connectionId);
+        const list = await accept(run.api.list({ headers: run.agent }), [200]);
+        expect(list.body.connectors).not.toContainEqual(
+          expect.objectContaining({ slug: "gmail" }),
+        );
+        await run.firewallGmail(undefined, [403]);
+      }
     }
     expect(calls).toHaveLength(1);
     await checkGmailForwarding(context);

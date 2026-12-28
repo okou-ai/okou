@@ -419,6 +419,25 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     },
   );
 
+  it("selects the user client for Android Gmail only", async () => {
+    mockGoogleEnv();
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user-client");
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", "user-secret");
+    const member = newMember();
+    await updateFeatureSwitchesForUser(context, member, {
+      _googleOAuthRemediation: true,
+    });
+    const gmail = await startAndroidGoogleOAuth(member, "gmail");
+    expect(requireGoogleNativeAuthorization(gmail).serverClientId).toBe(
+      "user-client",
+    );
+    expect(JSON.stringify(gmail)).not.toContain("user-secret");
+    const sheets = await startAndroidGoogleOAuth(member, "google-sheets");
+    expect(requireGoogleNativeAuthorization(sheets).serverClientId).toBe(
+      GOOGLE_CLIENT_ID,
+    );
+  });
+
   it("omits google nativeAppAuthorization for non-Google connectors and non-Android callers", async () => {
     mockGoogleEnv();
     mockOptionalEnv("NOTION_OAUTH_CLIENT_ID", "notion-client-id");

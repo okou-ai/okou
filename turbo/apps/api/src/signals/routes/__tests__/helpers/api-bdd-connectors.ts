@@ -1245,6 +1245,11 @@ export function mockGmailConnectorOAuth(
 ): void {
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "google-user-client-id");
+  mockOptionalEnv(
+    "GOOGLE_USER_OAUTH_CLIENT_SECRET",
+    "google-user-client-secret",
+  );
 
   server.use(
     http.post(GOOGLE_OAUTH_TOKEN_URL, async ({ request }) => {

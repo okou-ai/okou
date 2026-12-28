@@ -1,9 +1,92 @@
 import { computed, type Computed } from "ccstate";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { ConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
+import { workspaceMcpOnly } from "./google-workspace-access";
+import { optionalEnv } from "../../lib/env";
+
+const googleUserClient = {
+  clientRegistration: "static",
+  clientType: "confidential",
+  clientIdEnv: "GOOGLE_USER_OAUTH_CLIENT_ID",
+  clientSecretEnv: "GOOGLE_USER_OAUTH_CLIENT_SECRET",
+} as const;
+
+type OAuthMethod = Pick<
+  ConnectorRuntimeMethod,
+  "connectorSlug" | "authMethodId" | "method"
+>;
+
+// Grants and attempts created before client binding used the catalog client.
+export function isOriginalGmailOAuthClient(clientId: string | null) {
+  return (
+    clientId === null || clientId === optionalEnv("GOOGLE_OAUTH_CLIENT_ID")
+  );
+}
+
+// Only new consent selects by rollout. Keep the catalog contract intact,
+// including the dedicated Gmail MCP connector and all other Google services.
+export function startConnectorOAuthClient(
+  runtime: OAuthMethod,
+  features: FeatureSwitchContext | undefined,
+) {
+  const client = runtime.method.client;
+  if (!client) {
+    return undefined;
+  }
+  const gmail =
+    runtime.connectorSlug === "gmail" && runtime.authMethodId === "oauth";
+  const useUserClient = gmail && features && workspaceMcpOnly(features);
+  const authClient = resolveConnectorAuthClient(
+    useUserClient ? googleUserClient : client,
+    optionalEnv,
+  );
+  if (!authClient) {
+    return undefined;
+  }
+  const oauthClientId =
+    gmail && authClient.clientRegistration === "static"
+      ? authClient.clientId
+      : null;
+  if (useUserClient && isOriginalGmailOAuthClient(oauthClientId)) {
+    return undefined;
+  }
+  return { authClient, oauthClientId };
+}
+
+// Both code exchange and refresh must match the issuing client's public ID.
+// A removed or replaced client cannot be substituted by another grant.
+export function resolveConnectorOAuthClient(
+  runtime: OAuthMethod,
+  { oauthClientId }: { readonly oauthClientId: string | null },
+) {
+  const client = runtime.method.client;
+  if (!client) {
+    return undefined;
+  }
+  const useUserClient =
+    runtime.connectorSlug === "gmail" &&
+    runtime.authMethodId === "oauth" &&
+    !isOriginalGmailOAuthClient(oauthClientId);
+  const resolved = resolveConnectorAuthClient(
+    useUserClient ? googleUserClient : client,
+    optionalEnv,
+  );
+  if (
+    oauthClientId !== null &&
+    (resolved?.clientRegistration !== "static" ||
+      resolved.clientId !== oauthClientId)
+  ) {
+    return undefined;
+  }
+  return resolved;
+}
 
 const GMAIL_FILTER_SCOPE =
   "https://www.googleapis.com/auth/gmail.settings.filters";

@@ -29,6 +29,8 @@ export function connectorColumns() {
     externalIssuer: text("external_issuer").notNull().default(""),
     externalUsername: varchar("external_username", { length: 255 }),
     externalEmail: varchar("external_email", { length: 255 }),
+    // Public client ID bound to the grant. Older grants use the catalog client.
+    oauthClientId: text("oauth_client_id"),
     oauthScopes: text("oauth_scopes"), // Custom grants; legacy built-in fact and requested mirror for new built-in writes
     oauthGrantedScopes: text("oauth_granted_scopes"), // JSON array of effective built-in OAuth grants
     tokenExpiresAt: timestamp("token_expires_at"), // null = unknown; refreshable OAuth connectors auto-refresh on next use to backfill

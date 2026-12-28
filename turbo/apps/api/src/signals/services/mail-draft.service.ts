@@ -84,6 +84,7 @@ import {
 import { delay } from "signal-timers";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
 import {
   pgBooleanDecoder,
   pgTextDecoder,
@@ -250,6 +251,16 @@ interface MailConnection extends BuiltinConnectorCredentialConnection {
   readonly externalIssuer: string;
   readonly chatAllowed: boolean;
   readonly scopesReady: boolean;
+}
+
+// A legacy Gmail grant may still own a reviewed draft. Reconnecting the
+// same account with the user client must not pass its new token to MCP.
+function canUseGmailMcp(connection: MailConnection) {
+  return (
+    connection.connectorSlug === "google-gmail-mcp" ||
+    (connection.connectorSlug === "gmail" &&
+      isOriginalGmailOAuthClient(connection.oauthClientId))
+  );
 }
 
 interface MailDraftResult {
@@ -535,6 +546,7 @@ const loadMailConnections$ = command(
         externalIssuer: connectors.externalIssuer,
         chatAllowed: memberConnectorAccountAllowedSql(),
         needsReconnect: connectors.needsReconnect,
+        oauthClientId: connectors.oauthClientId,
         oauthGrantedScopes: connectors.oauthGrantedScopes,
         stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
           pgTextDecoder,
@@ -595,6 +607,7 @@ const loadMailConnections$ = command(
           externalIssuer: row.externalIssuer,
           chatAllowed: row.chatAllowed,
           needsReconnect: row.needsReconnect,
+          oauthClientId: row.oauthClientId,
           oauthScopes,
           stateRevision: row.stateRevision,
           storageVersion: access.storageVersion,
@@ -1122,7 +1135,7 @@ export const gmailForwardAccess$ = command(
       snapshot,
     });
     signal.throwIfAborted();
-    if (!connection) {
+    if (!connection || !canUseGmailMcp(connection)) {
       return null;
     }
     const access = await set(
@@ -2133,6 +2146,22 @@ interface MailLinkTarget {
   readonly boundConnectorSlug: MailDraftRow["boundConnectorSlug"];
 }
 
+function mailLinkTarget(
+  args: MailLinkSource,
+  connection: MailConnection,
+): MailLinkTarget {
+  return {
+    threadId: args.threadId,
+    provider: args.provider,
+    connection,
+    boundConnectorSlug:
+      connection.connectorSlug === "google-gmail-mcp" ||
+      (connection.connectorSlug === "gmail" && args.connectionId)
+        ? connection.connectorSlug
+        : null,
+  };
+}
+
 const existingMailLink$ = command(
   async (
     { set },
@@ -2826,6 +2855,7 @@ const loadMcpDetails$ = command(
     if (
       !target ||
       !row.connectorId ||
+      !canUseGmailMcp(access.connection) ||
       row.connectorId !== access.connection.connectorId ||
       (args.review && args.review.messageId !== row.messageId)
     ) {
@@ -3645,30 +3675,27 @@ export const linkMailDraft$ = command(
     signal: AbortSignal,
   ): Promise<MailDraftLinkMutationResult> => {
     const { provider, draftId } = args;
-    const policy =
-      provider === "gmail" ? await set(gmailReviewPolicy$, args, signal) : null;
+    const useGmailMcp =
+      provider === "gmail" &&
+      (await set(gmailReviewPolicy$, args, signal)).reviewed;
     const snapshot = await set(loadMailCatalog$, provider);
     signal.throwIfAborted();
     const selection = await set(
       resolveMailLinkConnection$,
-      { ...args, linkMcpAccount: policy?.reviewed === true, snapshot },
+      { ...args, linkMcpAccount: useGmailMcp, snapshot },
       signal,
     );
     if (selection.kind !== "ok") {
       return selection;
     }
     const connection = selection.connection;
+    if (useGmailMcp && !canUseGmailMcp(connection)) {
+      return gmailLinkConflict(
+        "This Gmail connection cannot review drafts in Okou.",
+      );
+    }
     const providerName = MAIL_PROVIDER_CONFIG[provider].name;
-    const target: MailLinkTarget = {
-      threadId: args.threadId,
-      provider,
-      connection,
-      boundConnectorSlug:
-        connection.connectorSlug === "google-gmail-mcp" ||
-        (connection.connectorSlug === "gmail" && args.connectionId)
-          ? connection.connectorSlug
-          : null,
-    };
+    const target = mailLinkTarget(args, connection);
     const existing = await set(
       existingMailLink$,
       { ...target, draftId },
@@ -3689,7 +3716,6 @@ export const linkMailDraft$ = command(
     if (access.kind !== "ok") {
       return { kind: "conflict", message: access.message };
     }
-    const useGmailMcp = policy?.reviewed === true;
     const settled = await settle(
       mailGetProviderDraft(
         {
@@ -4048,6 +4074,7 @@ export const reviewGmailDraft$ = command(
     if (
       row.provider !== "gmail" ||
       !row.connectorId ||
+      !canUseGmailMcp(access.connection) ||
       access.connection.connectorId !== row.connectorId ||
       row.messageId !== args.review.messageId ||
       unavailableForReview(row.status) ||
@@ -4123,6 +4150,7 @@ export const sendReviewedMailDraft$ = command(
     if (
       row.provider !== "gmail" ||
       !row.connectorId ||
+      !canUseGmailMcp(access.connection) ||
       row.messageId !== args.review.messageId ||
       !(await set(gmailReviewPolicy$, args, signal)).reviewed
     ) {

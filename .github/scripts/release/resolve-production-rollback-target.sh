@@ -183,6 +183,7 @@ readonly SESSION_CONVERSATION_RUNTIME_PATH=.github/rollback-floors/session-conve
 readonly WECHAT_WORKFLOWS_ONLY_PATH=.github/rollback-floors/wechat-workflows-only
 readonly CONNECTOR_RESOURCE_SPLIT_PATH=.github/rollback-floors/connector-resource-split
 readonly VERCEL_OAUTH_V2_API_PATH=.github/rollback-floors/vercel-oauth-v2-api
+readonly GMAIL_OAUTH_CLIENT_API_PATH=.github/rollback-floors/gmail-oauth-client-api
 readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-issuance
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
@@ -1329,6 +1330,17 @@ if [[ ! "$vercel_oauth_v2_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$vercel_oauth_v2_api_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates Vercel OAuth v2 support: ${vercel_oauth_v2_api_commit}."
+fi
+
+# Turning off remediation stops new user grants. Existing grants still need
+# their issuing client for refresh and must stay isolated from Gmail MCP.
+gmail_oauth_client_api_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$GMAIL_OAUTH_CLIENT_API_PATH" | sed -n '1p')
+if [[ ! "$gmail_oauth_client_api_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the Gmail OAuth client API rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$gmail_oauth_client_api_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates Gmail OAuth client binding: ${gmail_oauth_client_api_commit}."
 fi
 
 # Current CLI diagnostics require canonical targets for environment and URL

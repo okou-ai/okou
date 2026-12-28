@@ -528,6 +528,91 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     },
   );
 
+  it.each([
+    { slug: "gmail", enabled: true, atCallback: false, client: "user" },
+    { slug: "gmail", enabled: false, atCallback: true, client: "agent" },
+    {
+      slug: "google-gmail-mcp",
+      enabled: true,
+      atCallback: true,
+      client: "agent",
+    },
+  ])(
+    "uses the $client client for $slug through code exchange (remediation $enabled to $atCallback)",
+    async ({ slug, enabled, atCallback, client }) => {
+      configureClient("GOOGLE", "agent");
+      configureClient("GOOGLE_USER", "user");
+      mockEnv("ENV", "production");
+      const requests = mockTokenEndpoint(
+        "https://oauth2.googleapis.com/token",
+        {
+          ...tokens,
+          scope: "https://www.googleapis.com/auth/gmail.modify",
+        },
+      );
+      mockJson("get", "https://openidconnect.googleapis.com/v1/userinfo", {
+        sub: "gmail-member",
+        email: "member@example.test",
+        name: "Member",
+      });
+      const member = signIn();
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: enabled,
+      });
+      const started = await start(slug);
+      expect(started.url.searchParams.get("client_id")).toBe(client);
+      expect(started.url.searchParams.get("redirect_uri")).toBe(
+        appCallback(slug),
+      );
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: atCallback,
+      });
+      const result = await callback(slug, {
+        code: "authorized",
+        state: started.state,
+      });
+      expect(result.status).toBe("success");
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.body.get("client_id")).toBe(client);
+      expect(requests[0]?.body.get("client_secret")).toBe(`${client}-secret`);
+    },
+  );
+
+  it("does not start Gmail with the agent client when user credentials are incomplete", async () => {
+    configureClient("GOOGLE", "agent");
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user");
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", undefined);
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
+    const response = await requestStart("gmail", {}, [403]);
+    expect(response.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
+  it("rejects a Gmail user client configured with the agent client ID", async () => {
+    configureClient("GOOGLE", "agent");
+    configureClient("GOOGLE_USER", "agent");
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
+    const response = await requestStart("gmail", {}, [403]);
+    expect(response.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
+  it("never exchanges a Gmail code with a replacement user client", async () => {
+    configureClient("GOOGLE", "agent");
+    configureClient("GOOGLE_USER", "user");
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
+    const started = await start("gmail");
+    const requests = mockTokenEndpoint(
+      "https://oauth2.googleapis.com/token",
+      tokens,
+    );
+    configureClient("GOOGLE_USER", "replacement");
+    const result = await callback("gmail", {
+      code: "authorized",
+      state: started.state,
+    });
+    expect(result.status).toBe("error");
+    expect(requests).toStrictEqual([]);
+  });
+
   it("connectors-oauth-start-014 reuses the direct Okou redirect URI for a Google token exchange", async () => {
     configureClient("GOOGLE", "google-test-client-id");
     mockEnv("ENV", "production");

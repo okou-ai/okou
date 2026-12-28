@@ -5321,6 +5321,13 @@
       "when": 1798347684645,
       "tag": "1838_connector_oauth_completion_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 1839,
+      "version": "7",
+      "when": 1798446205049,
+      "tag": "1839_pin_gmail_oauth_client",
+      "breakpoints": true
     }
   ]
 }
