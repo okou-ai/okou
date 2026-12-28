@@ -176,8 +176,9 @@ Keep saved profile names with their computer as one selection in synced drafts.
 On Android with profiles enabled, show one `Chrome profiles` row (`monitor`)
 per computer occurrence in reading order, numbering repeats across text and
 quotes. List compatible profiles under existing Computer Control access.
-Distinguish identical names by ID. Check saved profiles and allow removal of
-unavailable ones. `Apply` changes only that occurrence. Back discards edits.
+Distinguish identical names by ID. Preselect saved profiles. At `32` selections
+per occurrence, disable unchecked rows. Allow deselection even for unavailable
+profiles. `Apply` changes only that occurrence. Back discards edits.
 
 For missing profiles or load failure show `Check Computer Control and connect
 a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show

@@ -322,8 +322,10 @@ Only explicit approval starts Gmail connection for the indicated account.
 Closing, refusing sign-in, expiry or a different account cannot resume the
 chat. Create one input in the original chat without adding a composer message.
 Keep `Files submitted for one run.` or `This request is closed.` in place on
-return. Explain limits such as `25 MB` total. On an uncertain or unavailable
-result offer `Check status` and never repeat submission without confirmation.
+return. Explain limits such as `25 MB` total. For uncertain or unavailable
+results, replace approval with `Check status`. Checking never resubmits files.
+On Android, reopening or resyncing the chat keeps an unconfirmed submission
+pending until an explicit check or a recorded outcome.
 
 In Android history show a wrapping filename and muted `This run only` as
 static text. Exclude it from thumbnails, paging and file actions without

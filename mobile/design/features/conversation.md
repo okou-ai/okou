@@ -98,9 +98,9 @@ paths, skills and unbound lookalikes as text. Return from a linked item to
 the same position and draft.
 
 - Android distinguishes `Chat` (`message-square`), `Project` (`folder`),
-  `Computer` (`monitor` with selected profiles in order), `Artifact` and `File`
-  (`file-text`), `Folder` (`folder-open`), `Template` (`presentation`) and
-  `Skill` (`puzzle`). Show the full Project-relative path or slash name.
+  `Computer` (`monitor`), `Artifact` and `File` (`file-text`), `Folder`
+  (`folder-open`), `Template` (`presentation`) and `Skill` (`puzzle`). Show the
+  full Project-relative path or slash name.
   Use muted `bodySmall` placeholders for unsupported content.
 - Keep the submitted [template](composer-tools.md#templates) title visible
   through retries and catalog changes without exposing settings or preview

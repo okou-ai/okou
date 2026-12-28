@@ -94,7 +94,8 @@ In [composer text](../features/composer-tools.md#at-sign-mention-suggestions)
 and [user messages](../features/conversation.md#structured-feedback-and-inline-references),
 inline references stay inline on the surrounding paragraph baseline without
 breaking selection or Find, and never trigger network calls or navigation until
-tapped.
+tapped. In drafts on both platforms and sent messages on Android, join the
+computer name and saved Chrome profile names with `" · "` in selection order.
 
 - **Android (composer and sent messages):** Keep the localized type and name on
   the surrounding baseline in Medium weight, using consistent single-paragraph
@@ -126,13 +127,12 @@ tapped.
 - **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
   thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
   `folder`, `file`, `terminal`, or `package`) and title only (no localized type
-  label or vertical rule), preserving saved Chrome profiles joined by `" · "`
-  and rendering workspace files/folders by path without a leading `@`. Sent user
-  messages and quote notes render iconless Medium-weight text over a `muted`
-  fill (no icon, localized type label, or vertical rule; prefixing workspace
-  files and computers with `@` and skills with `/`, without Chrome profiles in
-  sent messages), where taps open `http`/`https` links, chats, and projects by
-  their bound identity while displaying other saved snapshots inline.
+  label or vertical rule). Show workspace files and folders by path without
+  a leading `@`. In sent messages and quote notes, use Medium text on a
+  `muted` fill without an icon, type label, vertical rule or Chrome profiles.
+  Prefix workspace files and computers with `@` and skills with `/`. Taps open
+  `http`/`https` links, chats and projects by their bound identity. Display
+  other saved snapshots inline.
 
 ### Registered typography exceptions
 
