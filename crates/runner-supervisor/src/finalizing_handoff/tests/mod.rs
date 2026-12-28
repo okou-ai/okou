@@ -180,11 +180,12 @@ async fn released_predecessor_selects_fresh_capacity_without_double_ownership() 
 }
 
 #[tokio::test]
-async fn pending_handoff_honors_intake_and_limits_unconfirmed_producers() {
+async fn pending_handoff_caps_the_wait_by_completion_evidence_and_intake_deadline() {
     let source = RunId::new_v4();
     assert_pending_fallback(source, None, 30_000, 600).await;
     assert_pending_fallback(source, Some(RunId::new_v4()), 30_000, 600).await;
     assert_pending_fallback(source, None, 80, 80).await;
+    assert_pending_fallback(source, Some(source), 30_000, 3_000).await;
     assert_pending_fallback(source, Some(source), 2_000, 2_000).await;
     assert_pending_fallback(source, Some(source), 0, 0).await;
 }

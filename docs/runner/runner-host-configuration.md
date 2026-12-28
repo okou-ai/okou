@@ -184,13 +184,13 @@ idle inventory. Cancelled or rejected transfers retain their full resource lease
 through destruction. This policy also applies after an activated blank completes its
 first run; the initial tenant-free blank preparation still skips reclamation.
 
-Before host finalization starts, a direct successor waits up to 600 ms for
-its local predecessor, bounded by the dispatch deadline. The API sends
-`completedPredecessorRunId` only to the process that owned the terminal Run.
-If it matches the local predecessor, the successor can wait until the original
-dispatch deadline for host cleanup to start. Cancellation still interrupts the
-wait. This hint grants no Home or Sandbox access. A replacement process on the
-same host uses the separate `preferredHomeCheckout` hint for disk reuse.
+The API sends `completedPredecessorRunId` only to the process that owned the
+terminal Run. A direct successor waits up to 3 seconds for host finalization
+to start if that ID matches its local predecessor, or 600 ms if the ID is
+missing or mismatched. Both waits end earlier on cancellation or at the
+original dispatch deadline. This hint grants no Home or Sandbox access.
+A replacement process on the same host uses the separate
+`preferredHomeCheckout` hint for disk reuse.
 
 The handoff acceptance grace remains 1.5 seconds, starting from the later of
 predecessor finalization and successor wait initiation so late demand gets an

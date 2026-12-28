@@ -45,8 +45,10 @@ use runner_lifecycle::status::StatusTracker;
 use runner_provider::RunCancellationRegistration;
 use runner_types::ids::RunId;
 
-// Without API terminal evidence Pending can still mean active execution.
-const PENDING_HANDOFF_GRACE: Duration = Duration::from_millis(600);
+// Pending can still mean active execution. Only a matching completion report
+// gives the Guest extra time to finish the callback and exit.
+const UNCONFIRMED_PREDECESSOR_GRACE: Duration = Duration::from_millis(600);
+const COMPLETED_PREDECESSOR_GRACE: Duration = Duration::from_secs(3);
 
 /// Grace for an in-progress predecessor to accept a successor's handoff request.
 pub const FINALIZING_HANDOFF_ACCEPTANCE_GRACE: Duration = Duration::from_millis(
@@ -418,18 +420,16 @@ async fn wait_for_finalizing_resource(
                 FinalizingHandoffOutcome::NotAcceptedBeforeDeadline,
             ),
             ActiveRunReuseState::Pending => {
-                // A Guest can report completion while still flushing its final output.
-                // Wait for that exact producer, at most until the original intake deadline.
-                let intake = tokio::time::Instant::from_std(handoff_context.deadline);
-                let deadline = if handoff_context.completed_predecessor_run_id
+                let grace = if handoff_context.completed_predecessor_run_id
                     == Some(handoff_context.source_run_id)
                 {
-                    intake
+                    COMPLETED_PREDECESSOR_GRACE
                 } else {
-                    intake.min(wait_started_at + PENDING_HANDOFF_GRACE)
+                    UNCONFIRMED_PREDECESSOR_GRACE
                 };
                 (
-                    deadline,
+                    tokio::time::Instant::from_std(handoff_context.deadline)
+                        .min(wait_started_at + grace),
                     FinalizingHandoffReason::PreFinalizationDeadline,
                     FinalizingHandoffOutcome::PreFinalizationDeadline,
                 )
