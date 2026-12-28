@@ -66,7 +66,7 @@ function integrationNoteLines(
         ...(args.markdownHtmlPreviewEnabled
           ? [
               "- Choose visuals proactively when they make the answer clearer. Use Markdown tables for exact values and lookups, Mermaid for flows, sequences and dependencies, and inline `html-preview` for compact charts, trends and spatial comparisons. Create a standalone interactive HTML artifact when the user needs to filter data, adjust inputs or explore scenarios.",
-              "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
+              "- Use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Previews render inline in the message column (up to ~900px wide on desktop, ~360px on mobile), not a full webpage. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Keep scripts, controls and external resources out of previews. Use `html` fences for source examples.",
             ]
           : []),
       ];

@@ -906,6 +906,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         expect(runContext).toContain("Markdown tables for exact values");
         expect(runContext).toContain("Mermaid for flows");
         expect(runContext).toContain("responsive, self-contained static HTML");
+        expect(runContext).toContain(
+          "up to ~900px wide on desktop, ~360px on mobile",
+        );
         expect(runContext).toContain("standalone interactive HTML artifact");
       }
     },
