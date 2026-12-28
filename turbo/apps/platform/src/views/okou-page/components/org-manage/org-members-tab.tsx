@@ -1679,9 +1679,9 @@ function MembershipRequestRow({
           })}
         </Badge>
       </div>
-      <div className="flex justify-end gap-1">
+      <div className="flex justify-end gap-1 pointer-coarse:gap-2">
         <button
-          className="relative flex h-7 w-7 items-center justify-center rounded-md text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-2"
+          className="relative flex h-7 w-7 items-center justify-center rounded-md text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 transition-colors disabled:opacity-50 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
           onClick={() => {
             detach(doAccept(request.id, pageSignal), Reason.DomCallback);
           }}
@@ -1693,7 +1693,7 @@ function MembershipRequestRow({
           <Check size={15} />
         </button>
         <button
-          className="relative flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50 pointer-coarse:before:absolute pointer-coarse:before:-inset-2"
+          className="relative flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
           onClick={() => {
             detach(doReject(request.id, pageSignal), Reason.DomCallback);
           }}

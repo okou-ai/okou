@@ -306,7 +306,7 @@ describe("Button", () => {
     });
   });
 
-  it("expands compact buttons and IconButton on coarse pointers via ::before", () => {
+  it("expands compact buttons and IconButton vertically on coarse pointers via ::before", () => {
     render(
       <>
         <Button size="icon-2xs" aria-label="Compact icon">
@@ -321,7 +321,8 @@ describe("Button", () => {
     expect(icon2xs).toHaveClass(
       "relative",
       "pointer-coarse:before:absolute",
-      "pointer-coarse:before:-inset-2.5",
+      "pointer-coarse:before:inset-x-0",
+      "pointer-coarse:before:-inset-y-2.5",
     );
 
     const compactLabel = screen.getByRole("button", { name: "Compact label" });
@@ -336,7 +337,8 @@ describe("Button", () => {
     expect(standalone).toHaveClass(
       "relative",
       "pointer-coarse:before:absolute",
-      "pointer-coarse:before:-inset-1",
+      "pointer-coarse:before:inset-x-0",
+      "pointer-coarse:before:-inset-y-1",
     );
   });
 });
