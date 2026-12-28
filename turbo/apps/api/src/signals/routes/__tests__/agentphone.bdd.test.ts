@@ -2486,12 +2486,19 @@ describe("AgentPhone linked Run outcomes", () => {
   );
 
   it(
-    "agentphone.bdd-074 keeps the same Run session and includes the preceding message in a follow-up",
+    "agentphone.bdd-074 reopens the same archived iMessage chat with its prior context and no Web push",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const phone = await setupLinkedPhoneRun({ push: true });
       const first = await phone.sendPrompt("start session");
       await phone.complete(first.execution);
+      const threadId = requiredPiSession(first.execution);
+      await phoneChat.requestSetThreadArchived(
+        phone.actor,
+        threadId,
+        true,
+        [204],
+      );
       const second = await phone.sendPrompt("follow up");
       expect(second.execution.appendSystemPrompt).toBe(
         first.execution.appendSystemPrompt,
@@ -2505,6 +2512,9 @@ describe("AgentPhone linked Run outcomes", () => {
       expect(second.execution.prompt).toContain("SENDER: {id: BOT}");
       await phone.complete(second.execution);
       expect(second.execution.continueSession).toBeTruthy();
+      await expect(
+        phoneChat.readThreadMetadata(phone.actor, threadId),
+      ).resolves.toMatchObject({ archived: false });
 
       expect(phone.replies()).toMatchObject([
         { body: completionReply, replyToMessageId: first.messageId },
