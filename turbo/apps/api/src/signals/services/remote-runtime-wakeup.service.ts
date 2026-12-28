@@ -1,11 +1,14 @@
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
+import { monotonicNow } from "../../lib/time";
+import { getDatasetName, ingestToAxiom } from "../external/axiom";
+import { invalidateRunnerBrowsers } from "../external/runner-control";
 import { db$ } from "../external/db";
 import { publishBrowserInvalidationToRunnerGroup$ } from "../external/realtime";
-import { joinAll, settle } from "../utils";
+import { joinAll, safeSync, settle } from "../utils";
 
 const L = logger("RemoteRuntimeWakeup");
 const BATCH_SIZE = 16;
@@ -55,26 +58,31 @@ export const publishBrowserInvalidationsForRuns$ = command(
   },
 );
 
-interface BrowserInvalidationScope {
+type BrowserInvalidationScope = {
   readonly orgId: string;
   readonly userId: string;
-  readonly chatThreadId?: string;
   readonly instanceId: string;
-}
+} & (
+  | { readonly chatThreadId: string; readonly primaryWindowId: number }
+  | { readonly chatThreadId?: never; readonly primaryWindowId?: never }
+);
 
-/** Discover live Runs after the exact Browser binding or instance is retired. */
+/** Notify the original owners before release and return residual failures. */
 export const publishBrowserRunnerInvalidation$ = command(
   async (
-    { get, set },
+    { get },
     scope: BrowserInvalidationScope,
     signal: AbortSignal,
-  ) => {
+  ): Promise<number> => {
     signal.throwIfAborted();
+    const started = monotonicNow();
     const discovery = await settle(
       get(db$)
         .select({
           runId: activeAgentRuns.runId,
-          runnerGroup: activeAgentRuns.runnerGroup,
+          hostname: activeAgentRuns.runnerHostname,
+          runnerId: activeAgentRuns.runnerId,
+          heartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         })
         .from(activeAgentRuns)
         .where(
@@ -82,7 +90,7 @@ export const publishBrowserRunnerInvalidation$ = command(
             eq(activeAgentRuns.orgId, scope.orgId),
             eq(activeAgentRuns.userId, scope.userId),
             eq(activeAgentRuns.status, "running"),
-            isNotNull(activeAgentRuns.runnerGroup),
+            like(activeAgentRuns.runnerGroup, "vm0/%"),
             scope.chatThreadId === undefined
               ? undefined
               : eq(activeAgentRuns.chatThreadId, scope.chatThreadId),
@@ -90,18 +98,26 @@ export const publishBrowserRunnerInvalidation$ = command(
         ),
       signal,
     );
+    const action = "runs/browser/invalidate";
     if (!discovery.ok) {
       L.warn("Failed to discover Browser invalidation recipients", {
-        ...scope,
-        error: discovery.error,
+        action,
+        discoveryErrors: 1,
+        durationMs: monotonicNow() - started,
       });
-      return;
+      return 1;
     }
-    await set(
-      publishBrowserInvalidationsForRuns$,
+    const result = await invalidateRunnerBrowsers(
       discovery.value,
-      scope.instanceId,
+      { instanceId: scope.instanceId, primaryWindowId: scope.primaryWindowId },
       signal,
     );
+    const counts = { action, ...result, durationMs: monotonicNow() - started };
+    safeSync(() => {
+      return ingestToAxiom(getDatasetName("web-logs"), [
+        { type: "runner_control_delivery", source: "api", ...counts },
+      ]);
+    });
+    return result.unresolved;
   },
 );

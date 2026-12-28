@@ -11,8 +11,9 @@ and `runner start --help`.
 ## Execution transports
 
 Official remote Runners receive complete execution publications through direct
-HTTP dispatch. The API still publishes cancellation, active input, Browser
-invalidation and connector sync hints over Ably during the receiver rollout.
+HTTP dispatch. Browser reconciliation and restart send HTTP invalidations to
+the assigned Runner process. Chat deletion, membership revocation, cancellation,
+active input and connector sync hints still use the Ably group receiver.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -148,10 +149,17 @@ requires no retry. Cancellation and sync can finish later. Invalid batches
 fail before any effect. A 409 indicates a generation mismatch and a 503
 indicates unavailable admission.
 
-Before switching any publisher, record the deployed receiver build and verify
-support on all running and draining owners and every supported rollback build.
-Health alone cannot establish route support. Restore the Ably publishers before
-rolling back to a Runner that lacks these routes.
+Browser retirement sends the exact instance and primary window before release,
+including on closing retries. Whole-instance stops omit the window. The API
+groups identical scopes per process within one operation, sends up to two
+batches concurrently and allows one retry within a two-second HTTP budget.
+Residual failures count toward reconciliation errors without preventing
+provider cleanup. Persistent failure can leave a binding until reopen or teardown.
+
+Before switching a publisher, verify route support on all running and draining
+owners. Health alone cannot establish route support. Runner-first rollback
+enforces the [batched control minimum](../../.github/rollback-floors/runner-batched-control)
+even when the target API still publishes over Ably.
 
 ## Recover an incomplete mount in a retained Home
 
