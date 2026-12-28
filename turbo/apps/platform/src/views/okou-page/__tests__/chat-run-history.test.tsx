@@ -1447,9 +1447,15 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   });
 });
 
-test("background diagnostics wait for this Run's first output before dialing", async () => {
+test("background diagnostics wait for the first output and keep the current Run on stream loss", async () => {
+  const prior = crypto.randomUUID();
   const run = crypto.randomUUID();
-  const events = [input(run, 1, "Count the orders")];
+  const events = [
+    input(prior, 1, "Previous request"),
+    output(prior, 2, "Previous result"),
+    end(prior, 3),
+    input(run, 4, "Count the orders"),
+  ];
   const issued = context.mocks.deferred<void>();
   const node = mockLiveDiagnostics(
     () => {
@@ -1462,6 +1468,24 @@ test("background diagnostics wait for this Run's first output before dialing", a
     chatEvents: events,
     activeRunIds: [run],
   });
+  context.mocks.api(
+    chatThreadActivitySummaryContract.readActivity,
+    ({ respond }) => {
+      return respond(200, {
+        runId: prior,
+        completedAt: "2026-08-01T10:01:00Z",
+        activity: {
+          panel: {
+            connectors: [],
+            connections: [],
+            tasks: [
+              { id: "saved", label: "Previous plan", status: "completed" },
+            ],
+          },
+        },
+      });
+    },
+  );
   await setupPage({
     context,
     path: RUN_PATH,
@@ -1469,11 +1493,17 @@ test("background diagnostics wait for this Run's first output before dialing", a
     featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
   });
   await screen.findByText("Count the orders");
+  await screen.findByText("Previous plan");
   expect(issued.settled()).toBeFalsy();
-  events.push(output(run, 2, "Checking orders"));
+  events.push(output(run, 5, "Checking orders"));
   publishRunUpdate();
   await screen.findByRole("img", { name: "GitHub" });
   expect(node.activeConnections()).toBe(1);
+  node.crash();
+  await expect(
+    screen.findByText("Live updates paused"),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Previous plan")).toBeNull();
 });
 
 test("opening statistics before the first output still dials on demand", async () => {

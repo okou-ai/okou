@@ -237,7 +237,9 @@ function createActivityPanel(
 ) {
   const hasLiveActivity$ = computed((get) => {
     const frame = get(stream.frame$);
+    // The pause notice belongs to this Run even when its last live item is gone.
     return Boolean(
+      frame === null ||
       frame?.subagents?.length ||
       frame?.panel?.connectors.length ||
       frame?.panel?.connections.length,
