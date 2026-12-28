@@ -33,7 +33,7 @@ import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
 import { isUserInForeground$ } from "../external/realtime";
-import { joinAll, settle } from "../utils";
+import { awaitWithSignal, joinAll, settle } from "../utils";
 import { threadProjectJoin } from "./chat-thread-unread";
 import { generateChatNotificationSummary } from "./chat-title.service";
 import { openRouterKey$ } from "./openrouter-key";
@@ -819,26 +819,25 @@ const sendWebSubscription$ = command(
       title: args.notification.title ?? BRAND_PRESENTATION.assistantName,
       url: notificationUrl(args.notification.url),
     });
-    const result = await settle(
-      webpush.sendNotification(
-        {
-          endpoint: subscription.endpoint,
-          keys: {
-            p256dh: subscription.p256dh,
-            auth: subscription.auth,
-          },
+    // web-push has no AbortSignal option. An interrupted send is never replayed.
+    const sending = webpush.sendNotification(
+      {
+        endpoint: subscription.endpoint,
+        keys: {
+          p256dh: subscription.p256dh,
+          auth: subscription.auth,
         },
-        payload,
-        {
-          vapidDetails: {
-            subject: `mailto:${BRAND_PRESENTATION.contactEmail}`,
-            publicKey,
-            privateKey,
-          },
+      },
+      payload,
+      {
+        vapidDetails: {
+          subject: `mailto:${BRAND_PRESENTATION.contactEmail}`,
+          publicKey,
+          privateKey,
         },
-      ),
+      },
     );
-    signal.throwIfAborted();
+    const result = await settle(awaitWithSignal(sending, signal), signal);
     if (result.ok) {
       return;
     }

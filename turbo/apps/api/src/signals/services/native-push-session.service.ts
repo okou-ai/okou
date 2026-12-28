@@ -7,10 +7,22 @@ import {
   isClerkResourceNotFound,
 } from "../external/clerk";
 import { now } from "../../lib/time";
-import { settle } from "../utils";
+import { awaitWithSignal, settle } from "../utils";
 
 export function isClerkSessionCheckUnavailable(error: unknown): boolean {
   return clerkReadUnavailable(error) !== null || clerkRateLimit(error) !== null;
+}
+
+// Clerk checks cancellation between attempts. Bound the in-flight read too.
+async function readPushIdentity<T>(request: Promise<T>, signal: AbortSignal) {
+  const result = await settle(awaitWithSignal(request, signal), signal);
+  if (result.ok) {
+    return result.value;
+  }
+  if (isClerkResourceNotFound(result.error)) {
+    return null;
+  }
+  throw result.error;
 }
 
 export const isActiveNativePushSession$ = command(
@@ -23,7 +35,7 @@ export const isActiveNativePushSession$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const result = await settle(
+    const session = await readPushIdentity(
       get(clerk$).sessions.getSession(
         identity.sessionId,
         createClerkReadContext(),
@@ -31,17 +43,12 @@ export const isActiveNativePushSession$ = command(
       ),
       signal,
     );
-    if (!result.ok) {
-      if (isClerkResourceNotFound(result.error)) {
-        return false;
-      }
-      throw result.error;
-    }
     const active =
-      result.value.id === identity.sessionId &&
-      result.value.userId === identity.userId &&
-      result.value.status === "active" &&
-      result.value.expireAt > now();
+      session !== null &&
+      session.id === identity.sessionId &&
+      session.userId === identity.userId &&
+      session.status === "active" &&
+      session.expireAt > now();
     if (!active || !identity.orgId) {
       return active;
     }
@@ -59,7 +66,7 @@ export const isPushOrgMember$ = command(
     identity: { readonly userId: string; readonly orgId: string },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const memberships = await settle(
+    const memberships = await readPushIdentity(
       get(clerk$).organizations.getOrganizationMembershipList(
         { organizationId: identity.orgId, userId: [identity.userId], limit: 1 },
         createClerkReadContext(),
@@ -67,14 +74,11 @@ export const isPushOrgMember$ = command(
       ),
       signal,
     );
-    if (!memberships.ok) {
-      if (isClerkResourceNotFound(memberships.error)) {
-        return false;
-      }
-      throw memberships.error;
-    }
-    return memberships.value.data.some((membership) => {
-      return membership.publicUserData?.userId === identity.userId;
-    });
+    return (
+      memberships !== null &&
+      memberships.data.some((membership) => {
+        return membership.publicUserData?.userId === identity.userId;
+      })
+    );
   },
 );

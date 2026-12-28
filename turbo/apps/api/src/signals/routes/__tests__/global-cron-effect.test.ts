@@ -196,6 +196,7 @@ import {
   type Member,
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import {
   configureDataReceipts,
   dataReceiptClient,
@@ -561,12 +562,9 @@ describe("usage compaction", () => {
         if (!orgId) {
           throw new Error("Expected a workspace member");
         }
-        await memberships.set(
-          seedOrgMembership$,
-          { userId, orgId },
-          context.signal,
-        );
-        return { ...turn, actor: owner.actor, endpoint };
+        const identity = { userId, orgId };
+        await memberships.set(seedOrgMembership$, identity, context.signal);
+        return { ...turn, actor: owner.actor, identity, endpoint };
       };
       const readTurnUsage = async (turn: {
         readonly actor: ApiTestUser;
@@ -654,6 +652,48 @@ describe("usage compaction", () => {
           expect.any(Object),
         );
       }
+
+      // At the deadline the Web push may have been accepted while iOS is
+      // still checking the session. Neither should hold the cron or retry.
+      const { identity } = await settleUnpricedTurn("Cron deadline");
+      const apns = createApnsFixture(context);
+      await registerIosPush(context, identity);
+      const deadline = new AbortController();
+      const bounded = setupApp({
+        context,
+        routes: cronProcessBackgroundJobsRoutes,
+        signal: AbortSignal.any([context.signal, deadline.signal]),
+        rethrowErrors: true,
+      })(cronProcessBackgroundJobsContract);
+      const sending = createDeferredPromise<void>(context.signal);
+      const checking = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      send.mockImplementationOnce(() => {
+        sending.resolve();
+        return release.promise;
+      });
+      context.mocks.clerk.sessions.getSession.mockImplementationOnce(
+        async (id) => {
+          checking.resolve();
+          await release.promise;
+          return {
+            id,
+            userId: identity.userId,
+            status: "active",
+            expireAt: now() + 60_000,
+          };
+        },
+      );
+      const pending = bounded.process({ headers: cronHeaders, query: {} });
+      await Promise.all([sending.promise, checking.promise]);
+      const timeout = new DOMException("Cron budget expired", "TimeoutError");
+      deadline.abort(timeout);
+      await expect(pending).rejects.toBe(timeout);
+      release.resolve();
+      await host.tail([trace]);
+      expect((await recover()).body.processed).toBe(0);
+      expect(send).toHaveBeenCalledTimes(3);
+      expect(apns.requests).toHaveLength(0);
     },
   );
 });
