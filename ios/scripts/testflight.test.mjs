@@ -74,12 +74,22 @@ function setup({ url }) {
   if (url.pathname === "/v1/builds")
     return {
       body: {
-        data: [{ attributes: { version: "7" } }],
+        data: [
+          { attributes: { version: "2" } },
+          { attributes: { version: "4" } },
+        ],
         links: { next: "/page2" },
       },
     };
   if (url.pathname === "/page2")
-    return { body: { data: [{ attributes: { version: "2" } }] } };
+    return {
+      body: {
+        data: [
+          { attributes: { version: "7" } },
+          { attributes: { version: "3" } },
+        ],
+      },
+    };
   throw new Error(`Unexpected request ${url}`);
 }
 
