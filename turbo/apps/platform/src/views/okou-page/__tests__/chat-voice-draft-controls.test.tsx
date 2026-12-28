@@ -1480,9 +1480,9 @@ test.each([nextChat, "Workflows"])(
       within(chooser).findByRole("article", { name: "Team plan" }),
     ).resolves.toBeInTheDocument();
     await waitFor(() => {
-      expect(new URLSearchParams(location.search).get("settings")).toBe(
-        "billing",
-      );
+      const params = new URLSearchParams(location.search);
+      expect(params.get("settings")).toBe("billing");
+      expect(params.get("billingView")).toBe("plans");
     });
 
     window.history.back();
