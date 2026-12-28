@@ -205,15 +205,25 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val dark = mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark.value) {
-                CustomConnectorMark("", "Alpha", iconDataUrl = null, size = 40.dp)
+                // Keep the corners outside the circle distinct from either letter color.
+                CustomConnectorMark(
+                    "",
+                    "Alpha",
+                    iconDataUrl = null,
+                    size = 40.dp,
+                    modifier = Modifier.background(Color.Gray),
+                )
             }
         }
         val monogram = tag("custom-connector-icon-monogram").assertIsDisplayed()
         val light = monogram.pixels()
         assertTrue(OkouCategoricalPalette.light.any { light.containsColor(it) })
+        assertTrue(light.containsColor(Color.White, tolerance = 0.04f))
         compose.runOnIdle { dark.value = true }
         val night = monogram.pixels()
         assertTrue(OkouCategoricalPalette.dark.any { night.containsColor(it) })
+        val darkSurface = resolvePalette(OkouColorPalette.DEFAULT, dark = true).surface
+        assertTrue(night.containsColor(darkSurface, tolerance = 0.04f))
     }
 
     @Test

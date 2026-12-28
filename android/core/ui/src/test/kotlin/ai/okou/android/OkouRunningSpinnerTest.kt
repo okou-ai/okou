@@ -29,14 +29,17 @@ internal class OkouRunningSpinnerTest : CoreUiActivityFixture() {
         }
 
         compose.withManualClock {
-            stepSnapshot { maxState = Lifecycle.State.STARTED }
-            clock.assertSubscribers(2)
-            compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            assertNotEquals(0L, clock.frameMillisState.longValue)
-            stepSnapshot { maxState = Lifecycle.State.CREATED }
-            clock.assertSubscribers(0)
-            compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            assertEquals(0L, clock.frameMillisState.longValue)
+            // Predictive back reveals the paused destination at STARTED.
+            for (visible in listOf(Lifecycle.State.RESUMED, Lifecycle.State.STARTED)) {
+                stepSnapshot { maxState = visible }
+                clock.assertSubscribers(2)
+                compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+                assertNotEquals(0L, clock.frameMillisState.longValue)
+                stepSnapshot { maxState = Lifecycle.State.CREATED }
+                clock.assertSubscribers(0)
+                compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+                assertEquals(0L, clock.frameMillisState.longValue)
+            }
         }
         compose.waitForIdle()
     }

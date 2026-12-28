@@ -587,18 +587,24 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         val header = showProject(animationScale) { indicators }
         val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
 
-        // The badge may still be painted after its accessibility state has changed.
-        fun hasBadge(): Boolean {
-            val image = header.pixels()
-            val color = okouColors(false).running
-            return (0 until image.height).any { y ->
-                (0 until image.width).any { x -> isColorClose(image[x, y], color, 0.02f) }
-            }
+        val badgeColor = okouColors(false).running
+        fun assertBadgeVisible() {
+            assertTrue(header.pixels().buffer.any { isColorClose(Color(it), badgeColor, 0.02f) })
+        }
+
+        fun assertBadgeHidden() {
+            // A fading badge can still tint the neutral folder after its unread tag is gone.
+            assertFalse(
+                header.pixels().buffer.any {
+                    val pixel = Color(it)
+                    pixel.blue - pixel.red > 0.08f
+                },
+            )
         }
 
         header.assert(stateDesc("Unread 1"))
         unreadBadge.assertIsDisplayed()
-        assertTrue(hasBadge())
+        assertBadgeVisible()
         assertMissing("Project chat")
         compose.runWithManualClock {
             updateProjectFrame { indicators = running }
@@ -613,24 +619,24 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             advanceAndSettle(1_000)
             unreadBadge.assertDoesNotExist()
             header.assert(noStateDesc)
-            assertFalse(hasBadge())
+            assertBadgeHidden()
             text("Project chat").assertIsDisplayed()
 
             updateProjectFrame { indicators = running }
             header.toggle(expand = false)
             advanceAndSettle(32)
-            assertFalse(hasBadge())
+            assertBadgeHidden()
             advanceAndSettle(1_000)
-            assertTrue(hasBadge())
+            assertBadgeVisible()
 
             header.toggle(expand = true)
             advanceAndSettle(1_000)
             updateProjectFrame { indicators = EmptyIndicators }
             header.toggle(expand = false)
             advanceAndSettle(160)
-            assertFalse(hasBadge())
+            assertBadgeHidden()
             advanceAndSettle(1_000)
-            assertFalse(hasBadge())
+            assertBadgeHidden()
             unreadBadge.assertDoesNotExist()
             header.assert(noStateDesc)
             assertMissing("Project chat")
@@ -640,12 +646,15 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 indicators = unread
             }
             unreadBadge.assertIsDisplayed()
+            assertBadgeVisible()
             header.assert(stateDesc("Unread 1"))
             header.toggle(expand = true)
             unreadBadge.assertDoesNotExist()
+            assertBadgeHidden()
             text("Project chat").assertIsDisplayed()
             header.toggle(expand = false)
             unreadBadge.assertIsDisplayed()
+            assertBadgeVisible()
             header.assert(stateDesc("Unread 1"))
             assertMissing("Project chat")
         }
