@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1382.1](https://github.com/okou-ai/okou/compare/app-v0.1382.0...app-v0.1382.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **desktop:** integrate mac window controls into the chat sidebar ([#60732](https://github.com/okou-ai/okou/issues/60732)) ([35cd676](https://github.com/okou-ai/okou/commit/35cd676d3949a474d1c46bdf09c7be4e395e2e55))
+
 ## [0.1382.0](https://github.com/okou-ai/okou/compare/app-v0.1381.0...app-v0.1382.0) (2026-12-28)
 
 
