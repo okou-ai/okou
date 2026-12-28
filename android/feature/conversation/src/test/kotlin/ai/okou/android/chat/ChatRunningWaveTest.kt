@@ -35,8 +35,15 @@ class ChatRunningWaveTest {
         val rest = renderRipple(0L)
         val pulse = renderRipple(1_440_000_000L)
         val still = renderRipple(STATIC_RUNNING_FRAME)
+        assertTrue(rest[32, 32].alpha > 0f)
         assertTrue(pulse[32, 32].alpha > rest[32, 32].alpha)
-        fun hasRing(frame: PixelMap) = (50 until frame.width).any { frame[it, 32].alpha > 0f }
+        fun hasRing(frame: PixelMap): Boolean {
+            val y = frame.height / 2
+            val gap =
+                (frame.width / 2 until frame.width).firstOrNull { frame[it, y].alpha == 0f }
+                    ?: return false
+            return (gap + 1 until frame.width).any { frame[it, y].alpha > 0f }
+        }
         assertFalse(hasRing(rest))
         assertTrue(hasRing(pulse))
         assertTrue(still[32, 32].alpha > 0f)

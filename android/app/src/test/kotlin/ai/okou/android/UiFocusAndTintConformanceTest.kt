@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.*
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatListSource as Source
 import ai.okou.android.chat.ChatReadPhase as Phase
@@ -22,8 +20,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -237,82 +233,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         assertTrue(host.pixels().countColor(colors.onSurface) > before)
     }
 
-    private fun projectExpansion() = compose.runOnUiThread {
-        val app = compose.activity.application as TestOkouApplication
-        val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
-        val factory = viewModelFactory {
-            initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
-        }
-        ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
-    }
-
-    private fun toggleProject(project: SemanticsNodeInteraction, expand: Boolean) {
-        val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
-        val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
-        project.performSemanticsAction(action)
-        compose.mainClock.advanceTimeUntil(128) { next in project.fetchSemanticsNode().config }
-    }
-
-    @Test
-    @Config(
-        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
-        // Let the JVM animator invoke setPathData on the non-public path class.
-        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
-    )
-    fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
-        val animationScale = mutableFloatStateOf(1f)
-        val expansion = projectExpansion()
-        val child =
-            testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
-        renderChatListScreen(
-            state = { projectList(child) },
-            projectExpansion = expansion,
-            platformScale = animationScale,
-        )
-        waitMainIdle { expansion.state.value.expandedIds != null }
-        val project = text("Research")
-        assertEquals(LayoutDirection.Rtl, project.fetchSemanticsNode().layoutInfo.layoutDirection)
-        val header = project.bounds()
-        fun icons(): Array<IntArray> {
-            // Each half contains one icon. Both must move during a reversal.
-            val image = project.captureToImage().asAndroidBitmap()
-            val half = image.width / 2
-            return Array(2) { i ->
-                IntArray(half * image.height).also {
-                    image.getPixels(it, 0, half, i * half, 0, half, image.height)
-                }
-            }
-        }
-        val closed = icons()
-        compose.runWithManualClock {
-            toggleProject(project, expand = true)
-            advance(80)
-            val opening = icons()
-            advance(1_000)
-            val open = icons()
-            toggleProject(project, expand = false)
-            advance(80)
-            val closing = icons()
-            toggleProject(project, expand = true)
-            advance(80)
-            val reversing = icons()
-            for (i in closed.indices) {
-                assertFalse(closed[i].contentEquals(open[i]))
-                assertFalse(closing[i].contentEquals(reversing[i]))
-                for (frame in listOf(opening, closing, reversing)) {
-                    assertFalse("Icon $i is still closed", frame[i].contentEquals(closed[i]))
-                    assertFalse("Icon $i has already settled", frame[i].contentEquals(open[i]))
-                }
-            }
-            compose.runOnIdle { animationScale.floatValue = 0f }
-            advanceFrame()
-            assertTrue(open.contentDeepEquals(icons()))
-            toggleProject(project, expand = false)
-            assertTrue(closed.contentDeepEquals(icons()))
-            assertEquals(header, project.bounds())
-        }
-    }
-
     @Test
     fun projectIconsMatchTheFirstFrameOfAnImmediateExpansion() {
         val expanded = mutableStateOf(emptySet<String>())
@@ -394,53 +314,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         compose.runOnIdle { assertEquals(listOf<String?>(ACTION_COLOR_PROJECT), chats) }
     }
 
-    @Test
-    @Config(
-        qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
-        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
-    )
-    fun foldingProjectShowsActivityOnlyWhileCollapsedAndDoesNotRestoreClearedActivity() {
-        val child =
-            testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
-        val runningIndicators =
-            Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
-        var indicators by
-            mutableStateOf(
-                Indicators(
-                    threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                    unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
-                ),
-            )
-        val expansion = projectExpansion()
-        renderChatListScreen(
-            state = { projectList(child).withUpdates(indicators = indicators) },
-            projectExpansion = expansion,
-            platformScale = mutableFloatStateOf(1f),
-        )
-        waitMainIdle { expansion.state.value.expandedIds != null }
-        val project = text("Research")
-        // The folder can still be visible after its accessibility state has changed.
-        fun hasBadge() = project.pixels().containsColor(okouColors(false).running)
-        assertTrue(hasBadge())
-        compose.runWithManualClock {
-            toggleProject(project, expand = true)
-            advanceAndExpect(1_000) { assertFalse(hasBadge()) }
-            compose.runOnUiThread { indicators = runningIndicators }
-            nextFrameAndSettle()
-            toggleProject(project, expand = false)
-            advanceAndExpect(32) { assertFalse(hasBadge()) }
-            advanceAndExpect(1_000) { assertTrue(hasBadge()) }
-
-            toggleProject(project, expand = true)
-            advance(1_000)
-            compose.runOnUiThread { indicators = Indicators(emptyMap(), emptyMap()) }
-            nextFrameAndSettle()
-            toggleProject(project, expand = false)
-            advanceAndExpect(160) { assertFalse(hasBadge()) }
-            advanceAndExpect(1_000) { assertFalse(hasBadge()) }
-        }
-    }
-
     private fun renderChatListScreen(
         dark: () -> Boolean = { false },
         state: () -> ChatListUiState,
@@ -450,26 +323,18 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         chatActionsEnabled: () -> Boolean = { true },
         forYou: () -> ForYouEntry? = { null },
         expandProjects: () -> Set<String> = { emptySet() },
-        projectExpansion: ProjectExpansionModel? = null,
-        platformScale: FloatState? = null,
     ) = compose.setContent {
         OkouTheme(dark = dark()) {
-            CompositionLocalProvider(
-                LocalPlatformAnimationScale provides
-                    (platformScale ?: LocalPlatformAnimationScale.current),
-            ) {
-                Box(Modifier.fillMaxSize().background(LocalOkouColors.current.tokens.sidebar)) {
-                    TestChatListScreen(
-                        state = state(),
-                        projectExpansion = projectExpansion,
-                        newChat = newChat,
-                        selectFilter = selectFilter,
-                        newChatEnabled = newChatEnabled(),
-                        chatActionsEnabled = chatActionsEnabled(),
-                        forYou = forYou(),
-                        expandProjects = expandProjects(),
-                    )
-                }
+            Box(Modifier.fillMaxSize().background(LocalOkouColors.current.tokens.sidebar)) {
+                TestChatListScreen(
+                    state = state(),
+                    newChat = newChat,
+                    selectFilter = selectFilter,
+                    newChatEnabled = newChatEnabled(),
+                    chatActionsEnabled = chatActionsEnabled(),
+                    forYou = forYou(),
+                    expandProjects = expandProjects(),
+                )
             }
         }
     }

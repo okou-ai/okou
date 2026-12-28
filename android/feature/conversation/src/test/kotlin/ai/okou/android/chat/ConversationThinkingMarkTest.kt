@@ -68,8 +68,19 @@ internal class ConversationThinkingMarkTest : ContentComposeFixture() {
         compose.setContent { TestMark(frame) }
         val before = capturePixels("mark")
         val swept = renderAt(frame, 1_400_000_000L)
-        assertFalse(before.buffer.contentEquals(swept.buffer))
-        assertMaskedCutoutAndCorners(swept)
+        val background = Color.Black.toArgb()
+        assertTrue(
+            "Sweep leaked outside the mark",
+            before.buffer.indices.all {
+                before.buffer[it] != background || swept.buffer[it] == background
+            },
+        )
+        assertTrue(
+            "Expected a visible highlight",
+            before.buffer.indices.any {
+                Color(swept.buffer[it]).blue > Color(before.buffer[it]).blue + 0.12f
+            },
+        )
     }
 
     private fun renderAt(frame: MutableLongState, nanos: Long): PixelMap {
