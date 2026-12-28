@@ -49,44 +49,6 @@ internal class ConversationHistoryReadStateTest {
         return reply
     }
 
-    private suspend fun TestScope.withReadSession(
-        service: ConversationHistoryService,
-        preceding: () -> Job?,
-        vararg gates: CompletableDeferred<Unit>,
-        block: suspend (ConversationReadSession, HistoryConfirmation) -> Unit,
-    ) {
-        val expected =
-            HistoryConfirmation(
-                1,
-                1,
-                Cursor(HISTORY_LAST_EVENT, 37),
-                HistoryReadBoundary(HISTORY_LAST_EVENT, 37, CHAT_DATE),
-            )
-        val visit =
-            ConversationReadSession(
-                CHAT_PERSONAL,
-                service,
-                backgroundScope,
-                { true },
-                { expected },
-                {},
-                {},
-                preceding,
-                markRead = { id, confirmation ->
-                    service.markRead(id, checkNotNull(confirmation.readBoundary).eventId)
-                    true
-                },
-            )
-        try {
-            block(visit, expected)
-        } finally {
-            gates.forEach {
-                val _ = it.complete(Unit)
-            }
-            visit.close()
-        }
-    }
-
     @Test
     fun delayedCacheAdoptionKeepsTheAgeAtTheStartOfTheHistoryRead() = runTest {
         val confirmedAt = 1_000_000L
@@ -424,8 +386,13 @@ internal class ConversationHistoryReadStateTest {
         val service = readService {
             throw ApiFailure.Network(ConnectException("Read acknowledgement did not connect"))
         }
-        withReadSession(service, { preceding }, explicit) { visit, expected ->
-            runStep { visit.confirmDisplayed(expected) }
+        withHistoryModel(
+            service,
+            precedingReadWrite = { preceding },
+            gates = listOf(explicit),
+        ) { model ->
+            val visit = model.openReadyVisit()
+            runStep { visit.confirmCurrent(model) }
             assertEquals(1, service.markCount)
             assertNull(visit.pendingAutomaticRead)
             expectAfter(2_999) { assertEquals(1, service.markCount) }
