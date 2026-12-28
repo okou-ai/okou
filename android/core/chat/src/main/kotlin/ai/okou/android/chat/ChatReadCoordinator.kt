@@ -37,15 +37,15 @@ class ChatReadCoordinator : AutoCloseable {
 
     fun stopPending(threadId: String) {
         val queue = queues[threadId] ?: return
-        queue.active?.stop()
         queue.replaceNext(null)
+        queue.active?.stop()
     }
 
     fun observeHistory(threadId: String, boundary: HistoryReadBoundary?) {
         val queue = queues[threadId] ?: return
         if (boundary == null) return
-        queue.active?.observe(boundary)
         queue.next?.observe(boundary)
+        queue.active?.observe(boundary)
     }
 
     fun receiptOverlapsNewerEvent(threadId: String): Boolean =
@@ -73,7 +73,7 @@ class ChatReadCoordinator : AutoCloseable {
             // An unchanged terminal in this visit keeps its projection and retry budget.
             if (
                 outstanding != null &&
-                    !outstanding.stopped &&
+                    !outstanding.stopped.isCompleted &&
                     outstanding.visit === this &&
                     outstanding.boundary == boundary
             )
@@ -117,8 +117,8 @@ class ChatReadCoordinator : AutoCloseable {
         display.precedingWrite?.join()
         val marked =
             try {
-                ChatWriteRetries().run {
-                    if (display.stopped || queue.next != null || threadId in manual)
+                ChatWriteRetries().run(awaitRetired = display.stopped::await) {
+                    if (display.stopped.isCompleted || queue.next != null || threadId in manual)
                         return@run false
                     val submission = CompletableDeferred<Unit>()
                     queue.submission = submission
@@ -130,7 +130,9 @@ class ChatReadCoordinator : AutoCloseable {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                // A retired retry must release the queue for a reopened visit.
+                if (!display.stopped.isCompleted) throw cancelled
+                false
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 display.onFailure(error)
@@ -171,22 +173,22 @@ class ChatReadCoordinator : AutoCloseable {
         val onResult: (Boolean) -> Unit,
         val onFailure: (Exception) -> Unit,
     ) {
-        var stopped = false
+        val stopped = CompletableDeferred<Unit>()
         var overlapsNewerEvent = false
 
         fun stop() {
-            stopped = true
             discard()
+            stopped.complete(Unit)
         }
 
         fun observe(latest: HistoryReadBoundary) {
             if (latest.seqId <= boundary.seqId) return
-            stopped = true
             // A timestamp alone can no longer distinguish the displayed prefix.
             if (latest.watermark <= boundary.watermark) {
                 overlapsNewerEvent = true
                 discard()
             }
+            stopped.complete(Unit)
         }
 
         fun discard() {

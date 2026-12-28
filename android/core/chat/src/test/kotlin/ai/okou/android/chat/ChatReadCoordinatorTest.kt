@@ -59,8 +59,11 @@ internal class ChatReadCoordinatorTest {
         runCurrent()
         assertEquals(listOf("first", "unread"), writes)
         visit.display(second) { writes += "old visit" }
+        reads.beginVisit("chat", this).display(second) { writes += "reopened" }
+        runCurrent()
+        assertEquals(listOf("first", "unread", "reopened"), writes)
         advanceUntilIdle()
-        assertEquals(listOf("first", "unread"), writes)
+        assertEquals(listOf("first", "unread", "reopened"), writes)
     }
 
     @Test
