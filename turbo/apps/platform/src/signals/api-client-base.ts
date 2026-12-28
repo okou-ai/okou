@@ -1,4 +1,5 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/client/chat-threads";
+import { prefillsContract } from "@okouai/api-contracts/client/prefills";
 import {
   initClient,
   trpcRestFetchApi,
@@ -191,7 +192,11 @@ export function createAuthedContractClient<T extends ClientRouter>(
           if (cancelled) {
             signal.throwIfAborted();
           }
-          if (args.route.method === "GET" || isCatchUp) {
+          if (
+            args.route.method === "GET" ||
+            isCatchUp ||
+            args.route === prefillsContract.resolve
+          ) {
             markReadFailure(
               error,
               { resource: "api", route: args.route },
