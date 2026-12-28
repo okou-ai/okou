@@ -382,7 +382,7 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   );
   const connector = publicStatusItem({
     connectorSlug,
-    label: "Gmail MCP",
+    label: "Gmail",
     authMethods: [browserAuthMethod()],
     singleAuthCodeAuthMethodId: "oauth",
   });
@@ -620,6 +620,49 @@ test("Gmail draft attachments load only on request and the chosen part opens loc
   ]);
 });
 
+test("Gmail drops the old preview when a connector refresh replaces the message with a matching MIME part", async () => {
+  const file = { filename: "plan.pdf", partId: "1" };
+  const draft = gmailDraft({
+    gmailReview: "ready",
+    gmailAttachmentMetadata: [file],
+  });
+  const server = mockDraft(draft);
+  const requests: unknown[] = [];
+  context.mocks.api(
+    mailContract.getReviewedGmailAttachment,
+    ({ params, body, respond }) => {
+      if (params.mailDraftId !== DRAFT_ID) {
+        return respond(404, {
+          error: { code: "NOT_FOUND", message: "Mail draft not found" },
+        });
+      }
+      requests.push(body);
+      return respond(200, new Blob(["PDF"], { type: "application/pdf" }));
+    },
+  );
+
+  await openReviewedPage();
+  click(await findEnabledButton(file.filename));
+  await pdfButton(file.filename);
+  server.draft = gmailDraft({
+    gmailReview: "ready",
+    gmailMessageId: "revised-message",
+    body: "This version has a different attachment.",
+    gmailAttachmentMetadata: [file],
+  });
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  await screen.findByText("This version has a different attachment.");
+  expect(screen.queryByLabelText("Open pdf preview for plan.pdf")).toBeNull();
+  expect(requests).toStrictEqual([{ messageId: "message-budget", file }]);
+
+  click(await findEnabledButton(file.filename));
+  await pdfButton(file.filename);
+  expect(requests).toStrictEqual([
+    { messageId: "message-budget", file },
+    { messageId: "revised-message", file },
+  ]);
+});
+
 test("a temporary attachment list failure allows retry without asking for OAuth", async () => {
   mockDraft(
     gmailDraft({
@@ -647,6 +690,64 @@ test("a temporary attachment list failure allows retry without asking for OAuth"
   click(await findEnabledButton("Load attachments"));
   await expect(screen.findByText("No attachments")).resolves.toBeVisible();
   expect(button("Load attachments")).toBeUndefined();
+});
+
+test("a revised Gmail message requires a fresh preview even for the same attachment name and part", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  const file = { filename: "plan.png", partId: "1" };
+  const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond }) => {
+      return respond(200, {
+        attachments: [
+          { ...file, contentType: "image/png", size: 3 },
+          {
+            filename: "removed.pdf",
+            partId: "2",
+            contentType: "application/pdf",
+            size: 3,
+          },
+        ],
+      });
+    },
+  );
+  const requests: unknown[] = [];
+  context.mocks.http.post(
+    /\/gmail-attachments\/content$/u,
+    async ({ request }) => {
+      requests.push(await request.json());
+      return new HttpResponse(
+        new Blob([requests.length === 1 ? "old" : "new"]),
+        {
+          headers: { "Content-Type": "image/png" },
+        },
+      );
+    },
+  );
+  await openReviewedPage();
+  click(await findEnabledButton("Load attachments"));
+  await screen.findByText("removed.pdf");
+  click(await findEnabledButton(file.filename));
+  const original = await screen.findByAltText<HTMLImageElement>(file.filename);
+  const originalUrl = original.src;
+
+  server.draft = gmailDraft({
+    gmailReview: "ready",
+    gmailMessageId: "revised-budget",
+    body: "See the new plan.",
+    gmailAttachmentMetadata: [file],
+  });
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  await screen.findByText("See the new plan.");
+  expect(screen.queryByText("removed.pdf")).not.toBeInTheDocument();
+  expect(screen.queryByAltText(file.filename)).not.toBeInTheDocument();
+  expect(browser.revokedUrls).toContain(originalUrl);
+  expect(requests).toStrictEqual([{ messageId: "message-budget", file }]);
+  click(await findEnabledButton(file.filename));
+  const revised = await screen.findByAltText<HTMLImageElement>(file.filename);
+  await expect(browser.blobForUrl(revised.src)?.text()).resolves.toBe("new");
+  expect(requests.at(-1)).toStrictEqual({ messageId: "revised-budget", file });
 });
 
 test.each(["add", "reconnect", "cancel"] as const)(

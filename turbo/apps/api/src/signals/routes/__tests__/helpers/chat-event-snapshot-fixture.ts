@@ -16,9 +16,12 @@ export async function downloadSnapshotRows(url: string) {
   if (download.status !== 200) {
     throw new Error(`Snapshot download failed with ${download.status}`);
   }
-  return gunzipSync(await download.arrayBuffer())
-    .toString("utf8")
-    .trimEnd()
+  const body = gunzipSync(await download.arrayBuffer()).toString("utf8");
+  if (!body.endsWith("\n")) {
+    throw new Error("Expected newline-terminated snapshot rows");
+  }
+  return body
+    .slice(0, -1)
     .split("\n")
     .map((line) => {
       return chatEventRowSchema.parse(JSON.parse(line));

@@ -49,7 +49,7 @@ internal class GmailReviewedSend(
     private val read: suspend (String) -> MailDraft,
     private val submit: suspend (String, String, GmailAnswer?, GmailAction) -> GmailSendResult,
 ) {
-    private class Operation(val batchId: String?) {
+    private class Operation(val batchId: String?, val action: GmailAction) {
         var closed = false
         val changes = Channel<Unit>(Channel.CONFLATED)
         var answer = CompletableDeferred<GmailAnswer?>()
@@ -61,6 +61,8 @@ internal class GmailReviewedSend(
 
     fun changed(changes: ChatChanges) {
         for ((id, op) in operations.toList()) {
+            // Only writes suspend the normal detail reader. It handles read approvals itself.
+            if (op.action == GmailAction.Read) continue
             if (
                 changes.resync ||
                     id in changes.mailDraftIds ||
@@ -119,7 +121,7 @@ internal class GmailReviewedSend(
         val messageId =
             draft.gmailMessageId?.takeIf { it.isNotBlank() }
                 ?: throw ApiFailure.IncompatibleResponse()
-        val op = Operation(batchId)
+        val op = Operation(batchId, action)
         check(id !in operations)
         operations[id] = op
         try {
@@ -144,9 +146,10 @@ internal class GmailReviewedSend(
                             if (op.closed) return null
                             val fresh = read(id)
                             if (op.closed) return null
+                            if (fresh == draft) continue
                             if (fresh.status == MailDraftStatus.SENT)
                                 return fresh.withReviewedParts(draft)
-                            if (fresh != draft) return fresh
+                            return fresh
                         }
                         answer = op.answer.await() ?: return null
                     }

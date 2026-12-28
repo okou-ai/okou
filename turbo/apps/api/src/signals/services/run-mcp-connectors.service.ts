@@ -1,5 +1,5 @@
 import {
-  DRIVE_SLIDES_MCP,
+  workspaceMcpService,
   workspaceMcpOnly,
   canForwardGmail,
 } from "./google-workspace-access";
@@ -21,7 +21,6 @@ import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import {
   allowedMcpTools,
-  isGmailConnector,
   needsGmailAttachmentCheck,
 } from "./connector-tool-policy";
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
@@ -166,21 +165,18 @@ function builtinMcpConnectors(
     });
     const remediation =
       restricted.some((slug) => {
-        return isGmailConnector(slug) || slug === DRIVE_SLIDES_MCP;
+        return slug === "gmail" || workspaceMcpService(slug) !== undefined;
       }) && workspaceMcpOnly(await get(features$));
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),
       restricted,
     );
-    const forwardFeatures =
-      remediation || restricted.includes("google-gmail-mcp")
-        ? await get(features$)
-        : undefined;
+    const forwardFeatures = remediation ? await get(features$) : undefined;
     // An admitted account whose connector left the catalog is omitted below,
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
-      if (row.slug === DRIVE_SLIDES_MCP && !remediation) {
+      if (workspaceMcpService(row.slug) && !remediation) {
         return [];
       }
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);

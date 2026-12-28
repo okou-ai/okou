@@ -1,31 +1,54 @@
 import type { ConnectorCheckDiagnosticResult } from "@okouai/api-contracts/contracts/connector-check";
-import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
+import {
+  GMAIL_MCP_ENDPOINT,
+  isGmailConnector,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  type ConnectorDiagnosticRequest,
+  listRunMcpConnectors,
+} from "../../lib/api/domains/connectors";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { workspaceMcpOnly } from "../../lib/okou-env";
 import { connectorActionCallbackAvailable } from "./action-url";
 import type { RunConnectorAccountLookup } from "./run-account-context";
 
-export type WorkspaceMcpSlug = "google-gmail-mcp" | "google-drive-slides-mcp";
+const workspaceServices = {
+  "google-gmail-mcp": { name: "Gmail", endpoint: GMAIL_MCP_ENDPOINT },
+  "google-workspace-drive-mcp": {
+    name: "Google Drive",
+    endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+  },
+  "google-workspace-slides-mcp": {
+    name: "Google Slides",
+    endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
+  },
+};
+
+type WorkspaceMcpSlug = keyof typeof workspaceServices;
+
+export function isWorkspaceService(slug: string): slug is WorkspaceMcpSlug {
+  return Object.hasOwn(workspaceServices, slug);
+}
 
 export function workspaceRequirement(slug: string) {
   if (!workspaceMcpOnly()) return undefined;
   const official = isGmailConnector(slug)
     ? "google-gmail-mcp"
-    : slug === "google-drive" || slug === "google-drive-slides-mcp"
-      ? "google-drive-slides-mcp"
-      : undefined;
-  if (!official) return undefined;
-  const name = official === "google-gmail-mcp" ? "Gmail" : "Drive and Slides";
+    : slug === "google-drive"
+      ? "google-workspace-drive-mcp"
+      : slug;
+  if (!isWorkspaceService(official)) return undefined;
+  const { name } = workspaceServices[official];
   const command = `okou connector search ${official} --json`;
   return {
     command,
-    message: `${name} agent tasks require the official MCP tools. Check access with ${command}. Stop if access is denied or unavailable.`,
+    message: `Use the official ${name} tools for agent tasks. Check access with ${command}. Stop if access is denied or unavailable.`,
   };
 }
 
 export function diagnosticRequirement(
   diagnostic: ConnectorCheckDiagnosticResult,
+  request: ConnectorDiagnosticRequest,
 ) {
   const target =
     "connector" in diagnostic
@@ -33,9 +56,17 @@ export function diagnosticRequirement(
       : diagnostic.outcome === "target-unavailable"
         ? diagnostic.target
         : undefined;
-  return target?.kind === "builtin"
-    ? workspaceRequirement(target.connectorSlug)
-    : undefined;
+  if (target?.kind !== "builtin") return undefined;
+  // Legacy Drive also carries Slides routes. An unavailable diagnostic
+  // includes only the target, so keep the original request for routing.
+  if (
+    target.connectorSlug === "google-drive" &&
+    request.mode === "url" &&
+    URL.parse(request.url)?.origin === "https://slides.googleapis.com"
+  ) {
+    return workspaceRequirement("google-workspace-slides-mcp");
+  }
+  return workspaceRequirement(target.connectorSlug);
 }
 
 // Published bundles are member-scoped. A generated skill needs the exact
@@ -47,14 +78,14 @@ export async function workspaceMcpGuidance(
   status: "ready" | "setup" | "unavailable";
   guidance: string;
 }> {
-  const service = slug === "google-gmail-mcp" ? "Gmail" : "Drive and Slides";
+  const { name: service, endpoint } = workspaceServices[slug];
   if (
     account?.state === "context-unavailable" ||
     account?.state === "metadata-unavailable"
   ) {
     return {
       status: "setup",
-      guidance: `${service} MCP account information is unavailable. Review account access before starting a new Run.`,
+      guidance: `${service} account information is unavailable. Review account access before starting a new Run.`,
     };
   }
   if (account?.state !== "available") {
@@ -70,7 +101,7 @@ export async function workspaceMcpGuidance(
   if (account.metadata.connectionStatus !== "connected") {
     return {
       status: "setup",
-      guidance: `Reconnect the selected ${slug} account. After sign-in, verify access with okou mcp list --json in a new Run.`,
+      guidance: `Reconnect the selected ${service} account. After sign-in, verify access with okou mcp list --json in a new Run.`,
     };
   }
   // The generated guide selects by slug. Multiple servers must all resolve
@@ -86,6 +117,7 @@ export async function workspaceMcpGuidance(
       return (
         route.target.kind === "builtin" &&
         route.target.connectorSlug === slug &&
+        route.endpoint === endpoint &&
         route.connectionId === account.connectionId &&
         route.connectionStatus === "connected"
       );
@@ -93,11 +125,11 @@ export async function workspaceMcpGuidance(
   if (!available) {
     return {
       status: "unavailable",
-      guidance: `${service} MCP is unavailable for this Run account. Stop and verify the selected connection with okou mcp list --json.`,
+      guidance: `${service} is unavailable for this Run account. Stop and verify the selected connection with okou mcp list --json.`,
     };
   }
   return {
     status: "ready",
-    guidance: `Use only the official ${service} MCP tools. Inspect permissions with okou mcp list-tools ${slug} --json. If approval is required, share the exact approval link and wait. Stop on denial or missing access.`,
+    guidance: `Use only the official ${service} tools. Inspect permissions with okou mcp list-tools ${slug} --json. If approval is required, share the exact approval link and wait. Stop on denial or missing access.`,
   };
 }

@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -214,7 +215,16 @@ class MessageArtifactCoversTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun revokingClearsActiveInactiveAndMetadataOnlyCardsAcrossChatsFragmentsAndSizes() =
+    fun revokingClearsActiveInactiveAndMetadataOnlyCardsAcrossChatsFragmentsAndSizes() {
+        checkRevocation(403, MessageCoverStatus.Denied)
+        checkRevocation(404, MessageCoverStatus.Unavailable)
+    }
+
+    private suspend fun Flow<MessageArtifactCover>.awaitResult() = first {
+        it.status != MessageCoverStatus.Loading
+    }
+
+    private fun checkRevocation(httpCode: Int, expectedStatus: MessageCoverStatus) =
         withApi { api ->
             val pdfRef = "revokepdf1.pdf"
             val csvRef = "revokecsv1.csv"
@@ -226,17 +236,14 @@ class MessageArtifactCoversTest {
             val rejectStatus = AtomicInteger(0)
             val pdfLookups = AtomicInteger(0)
             val csvLookups = AtomicInteger(0)
-            val recheckPdfHit = AtomicReference<CompletableDeferred<Unit>?>(null)
 
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/artifact-references/$pdfRef" -> {
                         pdfLookups.incrementAndGet()
                         val code = rejectStatus.get()
-                        if (code != 0) {
-                            recheckPdfHit.get()?.complete(Unit)
-                            MockResponse().setResponseCode(code)
-                        } else
+                        if (code != 0) MockResponse().setResponseCode(code)
+                        else
                             fileRefJson(
                                     fileUrl,
                                     "brief.pdf",
@@ -280,140 +287,112 @@ class MessageArtifactCoversTest {
                 }
             }
 
-            for ((httpCode, expectedStatus) in
-                listOf(403 to MessageCoverStatus.Denied, 404 to MessageCoverStatus.Unavailable)) {
-                rejectStatus.set(0)
-                pdfLookups.set(0)
-                csvLookups.set(0)
-                val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
-                val covers = images.covers
+            val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
+            val covers = images.covers
 
-                val activePdfA = MessageCoverRequest("chat-a", "/artifacts/$pdfRef", maxWidth = 640)
-                val inactivePdfA =
-                    MessageCoverRequest("chat-a", "/artifacts/$pdfRef#page=2", maxWidth = 800)
-                val docScope = artifactDocumentImageScope("doc-1")
-                val docPdf = MessageCoverRequest(docScope, "/artifacts/$pdfRef", maxWidth = 640)
-                val csvA =
-                    MessageCoverRequest(
-                        "chat-a",
-                        "/artifacts/$csvRef",
-                        hasPicture = false,
-                        maxWidth = 0,
-                    )
-                val unrelatedA =
-                    MessageCoverRequest("chat-a", "/artifacts/$otherRef", maxWidth = 640)
-
-                val observedPdf =
-                    covers
-                        .observe(activePdfA)
-                        .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(activePdfA))
-                val observedDocPdf =
-                    covers
-                        .observe(docPdf)
-                        .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(docPdf))
-                val pausedPdf =
-                    covers
-                        .observeCached(inactivePdfA)
-                        .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(inactivePdfA))
-
-                val readyPdf = observedPdf.first { it.status == MessageCoverStatus.Ready }
-                assertEquals("brief.pdf", readyPdf.filename)
-                assertEquals(245_760L, readyPdf.sizeBytes)
-                assertNotNull(readyPdf.bitmap)
-                assertNotNull(observedDocPdf.first { it.status == MessageCoverStatus.Ready }.bitmap)
-
-                val readyInactive =
-                    covers.observe(inactivePdfA).first { it.status == MessageCoverStatus.Ready }
-                assertNotNull(readyInactive.bitmap)
-                assertEquals(
-                    MessageCoverStatus.Ready,
-                    pausedPdf.first { it.status == MessageCoverStatus.Ready }.status,
+            val activePdfA = MessageCoverRequest("chat-a", "/artifacts/$pdfRef", maxWidth = 640)
+            val inactivePdfA =
+                MessageCoverRequest("chat-a", "/artifacts/$pdfRef#page=2", maxWidth = 800)
+            val docScope = artifactDocumentImageScope("doc-1")
+            val docPdf = MessageCoverRequest(docScope, "/artifacts/$pdfRef", maxWidth = 640)
+            val csvA =
+                MessageCoverRequest(
+                    "chat-a",
+                    "/artifacts/$csvRef",
+                    hasPicture = false,
+                    maxWidth = 0,
                 )
+            val unrelatedA = MessageCoverRequest("chat-a", "/artifacts/$otherRef", maxWidth = 640)
 
-                val readyCsv =
-                    covers.observe(csvA).first { it.status == MessageCoverStatus.Missing }
-                assertEquals("ledger.csv", readyCsv.filename)
-                assertEquals(245_760L, readyCsv.sizeBytes)
+            val observedPdf =
+                covers
+                    .observe(activePdfA)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(activePdfA))
+            val readyPdf = observedPdf.awaitResult()
+            assertEquals(MessageCoverStatus.Ready, readyPdf.status)
+            assertEquals("brief.pdf", readyPdf.filename)
+            assertEquals(245_760L, readyPdf.sizeBytes)
+            assertNotNull(readyPdf.bitmap)
 
-                val readyOther =
-                    covers.observe(unrelatedA).first { it.status == MessageCoverStatus.Ready }
-                assertNotNull(readyOther.bitmap)
+            val observedDocPdf =
+                covers
+                    .observe(docPdf)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(docPdf))
+            val pausedPdf =
+                covers
+                    .observeCached(inactivePdfA)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(inactivePdfA))
 
-                val pdfBefore = pdfLookups.get()
-                val csvBefore = csvLookups.get()
-                rejectStatus.set(httpCode)
-                images.revoke("/artifacts/$pdfRef")
-                images.revoke("/artifacts/$csvRef")
-                images.invalidate(setOf(docScope))
+            val readyDoc = observedDocPdf.awaitResult()
+            assertEquals(MessageCoverStatus.Ready, readyDoc.status)
+            assertNotNull(readyDoc.bitmap)
+            val readyInactive = covers.observe(inactivePdfA).awaitResult()
+            assertEquals(MessageCoverStatus.Ready, readyInactive.status)
+            assertNotNull(readyInactive.bitmap)
+            testScheduler.runCurrent()
+            assertEquals(MessageCoverStatus.Ready, pausedPdf.value.status)
+            assertNotNull(pausedPdf.value.bitmap)
 
-                val clearedActive = observedPdf.first {
-                    it.status == MessageCoverStatus.Unavailable
-                }
-                assertNull(clearedActive.bitmap)
-                assertNull(clearedActive.filename)
-                assertNull(clearedActive.contentType)
-                assertNull(clearedActive.sizeBytes)
-                assertEquals(
-                    MessageCoverStatus.Unavailable,
-                    observedDocPdf.first { it.status == MessageCoverStatus.Unavailable }.status,
+            val readyCsv = covers.observe(csvA).awaitResult()
+            assertEquals(MessageCoverStatus.Missing, readyCsv.status)
+            assertEquals("ledger.csv", readyCsv.filename)
+            assertEquals(245_760L, readyCsv.sizeBytes)
+
+            val readyOther = covers.observe(unrelatedA).awaitResult()
+            assertEquals(MessageCoverStatus.Ready, readyOther.status)
+            assertNotNull(readyOther.bitmap)
+
+            val pdfBefore = pdfLookups.get()
+            val csvBefore = csvLookups.get()
+            rejectStatus.set(httpCode)
+            images.revoke("/artifacts/$pdfRef")
+            images.revoke("/artifacts/$csvRef")
+            images.invalidate(setOf(docScope))
+
+            testScheduler.runCurrent()
+            val cleared = MessageArtifactCover(MessageCoverStatus.Unavailable)
+            assertEquals(cleared, observedPdf.value)
+            assertEquals(cleared, observedDocPdf.value)
+            assertEquals(cleared, pausedPdf.value)
+            assertEquals(cleared, covers.get(csvA))
+            assertEquals(pdfBefore, pdfLookups.get())
+            assertEquals(csvBefore, csvLookups.get())
+
+            images.revisit("chat-a")
+            // Revocation and 404 both yield Unavailable. Watch the new read without starting one.
+            assertEquals(MessageCoverStatus.Loading, covers.get(activePdfA).status)
+            val rejected = MessageArtifactCover(expectedStatus)
+            assertEquals(rejected, covers.observeCached(activePdfA).awaitResult())
+            testScheduler.runCurrent()
+            assertEquals(rejected, observedPdf.value)
+            assertTrue(pdfLookups.get() > pdfBefore)
+
+            assertEquals(rejected, covers.observe(csvA).awaitResult())
+            assertTrue(csvLookups.get() > csvBefore)
+
+            // A lookup without the CSV extension would also get the server's default 404.
+            val requestsAfterRecheck = api.server.requestCount
+            val chatBPdf =
+                MessageCoverRequest(
+                    "chat-b",
+                    "https://app.okou.ai/artifacts/$pdfRef#page=3",
+                    maxWidth = 448,
                 )
-                testScheduler.advanceUntilIdle()
-                assertEquals(pdfBefore, pdfLookups.get())
+            val chatBCsv =
+                MessageCoverRequest(
+                    "chat-b",
+                    "/artifacts/${csvRef.substringBefore('.')}",
+                    hasPicture = false,
+                    maxWidth = 0,
+                )
+            assertEquals(rejected, covers.observe(chatBPdf).awaitResult())
+            assertEquals(rejected, covers.observe(chatBCsv).awaitResult())
+            assertEquals(requestsAfterRecheck, api.server.requestCount)
 
-                val clearedPaused = pausedPdf.first { it.status == MessageCoverStatus.Unavailable }
-                assertNull(clearedPaused.bitmap)
-                assertNull(clearedPaused.filename)
-                assertNull(clearedPaused.sizeBytes)
-                assertEquals(MessageCoverStatus.Unavailable, covers.get(csvA).status)
-                assertNull(covers.get(csvA).filename)
-                assertNull(covers.get(csvA).sizeBytes)
-
-                val pdfRecheck = CompletableDeferred<Unit>()
-                recheckPdfHit.set(pdfRecheck)
-                images.revisit("chat-a")
-                pdfRecheck.await()
-                val recheckedPdf = observedPdf.first { it.status == expectedStatus }
-                assertNull(recheckedPdf.bitmap)
-                assertNull(recheckedPdf.filename)
-                assertNull(recheckedPdf.sizeBytes)
-                assertTrue(pdfLookups.get() > pdfBefore)
-                recheckPdfHit.set(null)
-
-                val recheckedCsv = covers.observe(csvA).first { it.status == expectedStatus }
-                assertNull(recheckedCsv.filename)
-                assertNull(recheckedCsv.sizeBytes)
-                assertTrue(csvLookups.get() > csvBefore)
-
-                val pdfAfterRecheck = pdfLookups.get()
-                val csvAfterRecheck = csvLookups.get()
-                val chatBPdf =
-                    MessageCoverRequest(
-                        "chat-b",
-                        "https://app.okou.ai/artifacts/$pdfRef#page=3",
-                        maxWidth = 448,
-                    )
-                val chatBCsv =
-                    MessageCoverRequest(
-                        "chat-b",
-                        "/artifacts/${csvRef.substringBefore('.')}",
-                        hasPicture = false,
-                        maxWidth = 0,
-                    )
-                val deniedB = covers.observe(chatBPdf).first { it.status == expectedStatus }
-                assertNull(deniedB.bitmap)
-                assertNull(deniedB.filename)
-                assertNull(deniedB.sizeBytes)
-                val deniedCsvB = covers.observe(chatBCsv).first { it.status == expectedStatus }
-                assertNull(deniedCsvB.filename)
-                assertNull(deniedCsvB.sizeBytes)
-                assertEquals(pdfAfterRecheck, pdfLookups.get())
-                assertEquals(csvAfterRecheck, csvLookups.get())
-
-                val kept = covers.get(unrelatedA)
-                assertEquals(MessageCoverStatus.Ready, kept.status)
-                assertEquals("unrelated.pdf", kept.filename)
-                assertNotNull(kept.bitmap)
-            }
+            val kept = covers.get(unrelatedA)
+            assertEquals(MessageCoverStatus.Ready, kept.status)
+            assertEquals("unrelated.pdf", kept.filename)
+            assertNotNull(kept.bitmap)
         }
 
     @Test

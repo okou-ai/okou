@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.60.1](https://github.com/okou-ai/okou/compare/desktop-v1.60.0...desktop-v1.60.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.60.0](https://github.com/okou-ai/okou/compare/desktop-v1.59.1...desktop-v1.60.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **release:** build pinned agent tools and finish testflight publication on upload ([#60467](https://github.com/okou-ai/okou/issues/60467)) ([8bef5cc](https://github.com/okou-ai/okou/commit/8bef5ccac66ef97ce9f888d5eb0315150beed72e))
+
 ## [1.59.1](https://github.com/okou-ai/okou/compare/desktop-v1.59.0...desktop-v1.59.1) (2026-12-28)
 
 ### Release Dependencies

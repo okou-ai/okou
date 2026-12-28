@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
-import { createBddApi } from "./helpers/api-bdd";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
@@ -14,7 +14,8 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
-const slug = "google-drive-slides-mcp";
+const slug = "google-workspace-drive-mcp";
+const slides = "google-workspace-slides-mcp";
 const connectors = createConnectorBddApi(context);
 const mcp = setupApp({ context, routes: mcpConnectorsRoutes })(
   mcpConnectorsContract,
@@ -25,22 +26,7 @@ async function driveAccount() {
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
   });
-  mockGoogleDriveConnectorOAuth();
-  const started = await connectors.startOauth(actor, slug, "oauth");
-  const state = new URL(started.authorizationUrl).searchParams.get("state");
-  if (!state) {
-    throw new Error("Expected Drive OAuth state");
-  }
-  const callback = await connectors.completeOauthCallbackResult(slug, {
-    code: "slides-test",
-    state,
-  });
-  expect(callback.body.status).toBe("success");
-  const [account] = await connectors.listBuiltinConnectorAccounts(actor, slug);
-  if (!account) {
-    throw new Error("Missing Drive MCP account");
-  }
-  const connectionId = account.id;
+  const connectionId = await connectFiles(actor, slug);
   const { id: threadId } = await createChatFilesBddApi(context).createThread(
     actor,
     { model: null },
@@ -48,8 +34,40 @@ async function driveAccount() {
   return { actor, connectionId, threadId };
 }
 
-test("one Drive MCP connection routes both servers, honors grants and stops an active Run on rollback", async () => {
+async function connectFiles(
+  actor: ApiTestUser,
+  connector: typeof slug | typeof slides,
+) {
+  const presentation = connector === slides;
+  mockGoogleDriveConnectorOAuth({
+    grantedScope: presentation
+      ? "https://www.googleapis.com/auth/presentations https://www.googleapis.com/auth/userinfo.email"
+      : undefined,
+  });
+  const started = await connectors.startOauth(actor, connector, "oauth");
+  const state = new URL(started.authorizationUrl).searchParams.get("state");
+  if (!state) {
+    throw new Error("Expected Google OAuth state");
+  }
+  const callback = await connectors.completeOauthCallbackResult(connector, {
+    code: presentation ? "slides" : "drive",
+    state,
+  });
+  expect(callback.body.status).toBe("success");
+  const [account] = await connectors.listBuiltinConnectorAccounts(
+    actor,
+    connector,
+  );
+  if (!account) {
+    throw new Error("Missing connected account");
+  }
+  return account.id;
+}
+
+test("drive and Slides isolate same-user credentials, permissions and endpoints and stop an active Run on rollback", async () => {
   const { actor, connectionId, threadId } = await driveAccount();
+  const slidesId = await connectFiles(actor, slides);
+  expect(slidesId).not.toBe(connectionId);
   await createRunConnectorSelectionHelper(context).withThreadRun(
     actor,
     threadId,
@@ -57,54 +75,63 @@ test("one Drive MCP connection routes both servers, honors grants and stops an a
       const routes = async () => {
         const list = await accept(mcp.list({ headers }), [200]);
         return list.body.connectors.filter((entry) => {
-          return entry.slug === slug;
+          return entry.slug === slug || entry.slug === slides;
         });
       };
       const endpoints = await routes();
       expect(endpoints).toHaveLength(2);
       const firewall = createFirewallApi(context);
       const host = { authorization: "Bearer " + execution.firewallToken };
-      const access = (index: number, endpoint: string) => {
+      const access = (server: "drive" | "slides", endpoint: string) => {
+        const name = server === "drive" ? slug : slides;
+        const token =
+          server === "drive"
+            ? "GOOGLE_DRIVE_MCP_TOKEN"
+            : "GOOGLE_SLIDES_MCP_TOKEN";
         return {
-          authHeaders: {
-            Authorization:
-              "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
-          },
+          authHeaders: { Authorization: "Bearer " + secretTemplate(token) },
           matchedFirewall: {
-            name: slug,
-            connectorSlug: slug,
-            sourceId: connectionId,
-            apiId: slug + ":" + index,
+            name,
+            connectorSlug: name,
+            sourceId: server === "drive" ? connectionId : slidesId,
+            apiId: name + ":0",
             base: endpoint,
             routingVariables: {},
           },
           mcpRequest: { endpoint },
         };
       };
-      for (const [index, server, toolName] of [
-        [0, "drive", "search_files"],
-        [1, "slides", "read_presentation"],
+      for (const [server, name, id, toolName] of [
+        ["drive", slug, connectionId, "search_files"],
+        ["slides", slides, slidesId, "read_presentation"],
       ] as const) {
         const endpoint = "https://" + server + "mcp.googleapis.com/mcp/v1";
         expect(endpoints).toContainEqual(
           expect.objectContaining({
-            connectionId,
+            slug: name,
+            connectionId: id,
             server,
             endpoint,
             toolPermissions: expect.objectContaining({ allowed: [toolName] }),
           }),
         );
-        expect(
-          execution.networkPolicies?.[slug]?.mcpTools?.[endpoint],
-        ).toStrictEqual([toolName]);
+        expect(execution.networkPolicies?.[name]?.mcpTools).toStrictEqual({
+          [endpoint]: [toolName],
+        });
         const grant = await firewall.requestFirewallAuth(
           host,
-          access(index, endpoint),
+          access(server, endpoint),
           [200],
         );
         expect(grant.body).toMatchObject({
-          headers: { Authorization: "Bearer drive-access-slides-test" },
+          headers: { Authorization: "Bearer drive-access-" + server },
         });
+        const other = server === "drive" ? "slides" : "drive";
+        await firewall.requestFirewallAuth(
+          host,
+          access(other, endpoint),
+          [424],
+        );
       }
       const write = {
         headers,
@@ -123,14 +150,47 @@ test("one Drive MCP connection routes both servers, honors grants and stops an a
       };
       const pending = await accept(mcp.tools(write), [200]);
       expect(pending.body).toMatchObject({ kind: "approval", source: "okou" });
+      if (pending.body.kind !== "approval") {
+        throw new Error("Missing share approval");
+      }
+      const member = { authorization: "Bearer clerk-session" };
+      createRouteMocks(context).clerk.session(
+        actor.userId,
+        actor.orgId,
+        actor.orgRole,
+      );
+      const query = { requestId: pending.body.requestId, threadId };
+      const form = await accept(
+        mcp.toolForm({ headers: member, query }),
+        [200],
+      );
+      if (!("token" in form.body)) {
+        throw new Error("Expected pending share grant");
+      }
+      expect(form.body.payload.message).toContain(
+        "Allow Google Drive to use share_file",
+      );
       await connectors.updateFeatureSwitches(actor, {
         _googleOAuthRemediation: false,
       });
+      await accept(mcp.toolForm({ headers: member, query }), [404]);
+      await accept(
+        mcp.answerToolForm({
+          headers: member,
+          body: {
+            ...query,
+            token: form.body.token,
+            grant: { slug, toolName: "share_file" },
+            answer: { action: "accept", content: { duration: "1h" } },
+          },
+        }),
+        [404],
+      );
       await expect(routes()).resolves.toStrictEqual([]);
       await accept(mcp.tools(write), [404]);
       await firewall.requestFirewallAuth(
         host,
-        access(0, "https://drivemcp.googleapis.com/mcp/v1"),
+        access("drive", "https://drivemcp.googleapis.com/mcp/v1"),
         [424],
       );
     },
@@ -254,7 +314,7 @@ test("a Drive upload keeps both approvals bound to the same bytes and consumes t
           {
             authHeaders: {
               Authorization:
-                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+                "Bearer " + secretTemplate("GOOGLE_DRIVE_MCP_TOKEN"),
             },
             matchedFirewall: {
               name: slug,

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Chalkboard static export</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      .stage {
+        width: 1600px;
+        height: 900px;
+        box-sizing: border-box;
+        background: #163e36;
+        color: white;
+        font:
+          48px/1.4 Arial,
+          sans-serif;
+        padding: 100px;
+      }
+      p {
+        margin: 0 0 48px;
+      }
+      .waiting,
+      .hidden {
+        opacity: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="deck"></div>
+    <script>
+      const all = new URLSearchParams(location.search).get("view") === "all";
+      for (let page = 1; page <= 8; page++) {
+        const slide = document.createElement("section");
+        slide.className = "slide";
+        slide.dataset.currentBeat = all ? "2" : "0";
+        slide.innerHTML = `<div class="stage">
+    <p>Question ${page}</p>
+    <p data-beat="1">First answer ${page}</p>
+    <p data-beat="2">Second answer ${page}</p>
+    ${page < 8 ? `<p data-beat="2">Explanation ${page}</p>` : ""}
+    <svg width="500" height="100" viewBox="0 0 500 100">
+      <g data-beat="1"><circle cx="50" cy="50" r="40" fill="#f7c94a" /></g>
+      <path data-beat="2" d="M130 10H210V90H130Z" fill="#6fc7e4" />
+    </svg>
+    <div class="hidden">Private note</div>
+    <div class="waiting" aria-hidden="true" data-beat="0">Zero</div>
+    <div class="waiting" aria-hidden="true" data-beat="x">Invalid</div>
+    <div class="waiting" data-beat="1">Unmarked</div>
+  </div>`;
+        if (!all) {
+          for (const node of slide.querySelectorAll(
+            '[data-beat="1"]:not(.waiting), [data-beat="2"]',
+          )) {
+            node.classList.add("waiting");
+            node.setAttribute("aria-hidden", "true");
+          }
+        }
+        document.querySelector(".deck").append(slide);
+      }
+    </script>
+  </body>
+</html>

@@ -1,5 +1,8 @@
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { DRIVE_SLIDES_MCP, workspaceMcpOnly } from "./google-workspace-access";
+import {
+  workspaceMcpService,
+  workspaceMcpOnly,
+} from "./google-workspace-access";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { array, string } from "zod";
 import type { CatalogMcp } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
@@ -96,7 +99,7 @@ export const runningToolAccount$ = command(
     signal: AbortSignal,
   ) => {
     if (
-      owner.slug === DRIVE_SLIDES_MCP &&
+      workspaceMcpService(owner.slug) &&
       !workspaceMcpOnly(
         await set(
           loadUserFeatureSwitchContext$,

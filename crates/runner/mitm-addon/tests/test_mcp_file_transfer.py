@@ -9,7 +9,7 @@ import pytest
 import mcp_firewall
 
 _ENDPOINT = "https://drivemcp.googleapis.com/mcp/v1"
-_CONNECTOR = "google-drive-slides-mcp"
+_CONNECTOR = "google-workspace-drive-mcp"
 _TOOLS = frozenset(("create_file", "upload_file_revision"))
 _FILE_HEADER = "X-Okou-Mcp-File"
 

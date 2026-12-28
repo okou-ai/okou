@@ -842,7 +842,6 @@ describe("confirmed Gmail trigger accounts", () => {
     const actor = fixture.bdd.user();
     await fixture.connectors.updateFeatureSwitches(actor, {
       _googleOAuthRemediation: true,
-      _gmailMcpConnector: true,
     });
     const authenticate = () => {
       return fixture.as(actor);
@@ -921,7 +920,6 @@ describe("confirmed Gmail trigger accounts", () => {
       const { actor } = await chat.entitledNativeChatActor();
       await fixture.connectors.updateFeatureSwitches(actor, {
         _googleOAuthRemediation: true,
-        _gmailMcpConnector: true,
       });
       const mcp = await fixture.connectGmail(actor, {
         connectorSlug: "google-gmail-mcp",

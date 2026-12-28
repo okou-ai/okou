@@ -51,7 +51,6 @@ async function mcpMember(
 ) {
   const actor = bdd.user();
   await connectors.updateFeatureSwitches(actor, {
-    _gmailMcpConnector: true,
     _googleOAuthRemediation: true,
   });
   const mcp = await connectGmail(actor, {
@@ -346,7 +345,6 @@ test("a clicked Gmail attachment can resume only with the displayed mailbox and 
   ]);
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: false,
-    _gmailMcpConnector: true,
   });
   await accept(read(), [404]);
   await accept(list(), [404]);
@@ -531,7 +529,6 @@ test("a previously linked draft uses its bound grant for attachment reads only w
   for (const enabled of [false, true]) {
     await connectors.updateFeatureSwitches(actor, {
       _googleOAuthRemediation: enabled,
-      _gmailMcpConnector: true,
     });
     const preview = await draftOf(actor, mailDraftId);
     if (enabled) {
@@ -634,7 +631,6 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
   mockNow(start + 10 * 60_000);
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: false,
-    _gmailMcpConnector: true,
   });
   await accept(grant(), [404]);
   await expect(check()).resolves.toStrictEqual(checked({ due: 1, checked: 1 }));
@@ -642,7 +638,6 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
   mockNow(start + 60 * 60_000);
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: true,
-    _gmailMcpConnector: false,
   });
   const refreshed = "gmail-oauth-refresh-" + randomUUID();
   const oauth = await connectGmail(actor, { expiringRefreshTo: refreshed });
@@ -836,35 +831,6 @@ test("rejects an insufficient MCP grant before reading a draft even when legacy 
   expect(calls).toStrictEqual([]);
 });
 
-test("keeps a linked review on its original account when new Gmail MCP connections are disabled", async () => {
-  const { actor, threadId, mcp, linkFrom } = await mcpMember();
-  const calls = mockGmailMcp();
-  const { mailDraftId } = await linked(actor, threadId, draftId);
-  await connectors.updateFeatureSwitches(actor, {
-    _googleOAuthRemediation: true,
-    _gmailMcpConnector: false,
-  });
-  await accept(linkFrom(mcp.connectionId), [409]);
-  const legacy = await connectGmail(actor);
-  expect((await link(actor, threadId, draftId)).status).toBe(409);
-
-  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
-    connectorSlug: target.connectorSlug,
-    detailAvailable: true,
-  });
-  const second = await accept(linkFrom(legacy.connectionId), [200]);
-  expect(second.body.mailDraftId).not.toBe(mailDraftId);
-  expect(
-    calls.map((call) => {
-      return call.token;
-    }),
-  ).toStrictEqual([
-    "Bearer " + mcp.token,
-    "Bearer " + mcp.token,
-    "Bearer " + legacy.token,
-  ]);
-});
-
 test("does not substitute legacy credentials after the Gmail MCP grant for the same address is disconnected", async () => {
   const { actor, threadId, mcp, linkFrom } = await mcpMember();
   const legacy = await connectGmail(actor);
@@ -902,7 +868,6 @@ test.each(["new link", "relink"])(
   async (mode) => {
     const actor = bdd.user();
     await connectors.updateFeatureSwitches(actor, {
-      _gmailMcpConnector: true,
       _googleOAuthRemediation: true,
     });
     const legacy = await connectGmail(actor);
@@ -964,7 +929,6 @@ test("keeps the legacy flow when remediation is off without sending a previously
   const legacy = await connectGmail(actor);
   await connectors.updateFeatureSwitches(actor, {
     _googleOAuthRemediation: false,
-    _gmailMcpConnector: true,
   });
   mockGmail(legacy.token, { [draftId]: gmailJson(draftId) });
   await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({

@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  composerImageCategories$,
+  composerWebsiteCategories$,
+  presentationTemplatePage$,
+} from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -34,11 +37,7 @@ export function isCreateTask(selected: string | null): selected is CreateTask {
 }
 
 export function useTemplatePages() {
-  return (
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.PresentationTemplatePage
-    ] === true
-  );
+  return useGet(presentationTemplatePage$);
 }
 
 /**
@@ -72,7 +71,8 @@ export function CreateTemplatePage({
   readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
-  const switches = useLastResolved(featureSwitches$);
+  const imageCategories = useGet(composerImageCategories$);
+  const websiteCategories = useGet(composerWebsiteCategories$);
   const tabbed = useGet(signals.taskChips.home.kindTabs$);
   const open = useSet(signals.taskChips.home.openCreation$);
   const query = useGet(signals.taskChips.home.templateQuery$);
@@ -89,10 +89,6 @@ export function CreateTemplatePage({
     closeButton,
     query,
   };
-  const imageCategories =
-    switches?.[FeatureSwitchKey.ComposerImageCategories] === true;
-  const websiteCategories =
-    switches?.[FeatureSwitchKey.ComposerWebsiteCategories] === true;
   const body =
     selected === "presentation" ? (
       <ComposerPresentationRecommendations signals={signals} page={page} />

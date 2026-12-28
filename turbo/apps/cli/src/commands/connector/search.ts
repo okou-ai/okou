@@ -9,7 +9,7 @@ import { workspaceMcpOnly } from "../../lib/okou-env";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
-import { workspaceMcpGuidance } from "./workspace-guidance";
+import { isWorkspaceService, workspaceMcpGuidance } from "./workspace-guidance";
 import {
   connectorHasSavedAccounts,
   connectorDiscoveryJson,
@@ -77,8 +77,7 @@ function renderRunAvailabilityCell(lookup: RunConnectorAccountLookup): string {
 
 interface SearchMatches {
   readonly total: number;
-  readonly gmailMcpOnly: boolean;
-  readonly driveMcpOnly: boolean;
+  readonly googleOAuthRemediation: boolean;
   readonly results: readonly {
     readonly connector: ConnectorDiscoveryDefinition;
     readonly score: number;
@@ -91,15 +90,16 @@ function legacyWorkspaceGuidance(
   matches: SearchMatches,
   gmailMcp: boolean,
 ) {
-  if (matches.driveMcpOnly && slug === "google-drive") {
-    return "Keep google-drive for workflow triggers and user-initiated file actions. For agent tasks use google-drive-slides-mcp. Stop if MCP access is unavailable.";
+  if (!matches.googleOAuthRemediation) return undefined;
+  if (slug === "google-drive") {
+    return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
   }
-  if (matches.gmailMcpOnly && slug === "gmail") {
+  if (slug === "gmail") {
     return (
-      "The gmail connector supports workflow triggers and user-approved attachment access. " +
+      "Existing Gmail workflow triggers keep their original connection. " +
       (gmailMcp
         ? "Use google-gmail-mcp for agent tasks."
-        : "The official google-gmail-mcp connector is unavailable in these results. Stop if MCP access is missing.")
+        : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")
     );
   }
   return undefined;
@@ -112,7 +112,7 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total, gmailMcpOnly, driveMcpOnly } =
+  const { connectors, total, gmailMcpOnly, googleOAuthRemediation } =
     await searchConnectors(keyword, limit);
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
@@ -131,8 +131,8 @@ async function searchDefinitions(
   return {
     results,
     total,
-    gmailMcpOnly: gmailMcpOnly || workspaceMcpOnly(),
-    driveMcpOnly: driveMcpOnly || workspaceMcpOnly(),
+    googleOAuthRemediation:
+      googleOAuthRemediation || gmailMcpOnly || workspaceMcpOnly(),
   };
 }
 
@@ -142,7 +142,6 @@ async function workspaceGuides(
     connector: ConnectorDiscoveryDefinition,
   ) => RunConnectorAccountLookup,
 ) {
-  const { gmailMcpOnly, driveMcpOnly } = matches;
   const guides = new Map<
     string,
     Awaited<ReturnType<typeof workspaceMcpGuidance>>
@@ -150,10 +149,7 @@ async function workspaceGuides(
   for (const { connector } of matches.results) {
     if (connector.kind !== "catalog") continue;
     const slug = connector.slug;
-    if (
-      (gmailMcpOnly && slug === "google-gmail-mcp") ||
-      (driveMcpOnly && slug === "google-drive-slides-mcp")
-    ) {
+    if (matches.googleOAuthRemediation && isWorkspaceService(slug)) {
       guides.set(
         slug,
         await workspaceMcpGuidance(slug, runAccount?.(connector)),
@@ -272,7 +268,7 @@ async function printSearchResults(args: {
   const connectorSlugHeader = "SLUG";
   const availabilityCells = results.map((result) => {
     return result.unavailable
-      ? chalk.dim("no (MCP unavailable)")
+      ? chalk.dim("no (connection unavailable)")
       : args.renderAvailability(result.connector);
   });
   const accountCells = results.map((result) => {

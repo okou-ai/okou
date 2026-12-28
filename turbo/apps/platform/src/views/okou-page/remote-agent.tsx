@@ -330,7 +330,7 @@ function SessionDialog({ cwd }: { readonly cwd?: string }) {
   const { agents, name } = useGet(agentPanel.view$);
   const send = useSet(agentPanel.action$);
   const show = useSet(agentPanel.showDialog$);
-  const ending = dialog === "end";
+  const ending = dialog?.kind === "end";
   const title = ending
     ? t(($) => {
         return $.localAgent.end;
@@ -347,7 +347,7 @@ function SessionDialog({ cwd }: { readonly cwd?: string }) {
         }
       }}
     >
-      <DialogContent maxWidth="sm">
+      <DialogContent maxWidth="sm" portalContainer={dialog?.container}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {ending && (
@@ -410,10 +410,7 @@ export function AgentPanel({
   readonly connectionId: string;
 }) {
   const { t } = useTranslation();
-  const { phase, name, agents, sessions } = useGet(agentPanel.view$);
-  const current = sessions.find((s) => {
-    return s.name === name;
-  });
+  const { phase, agents } = useGet(agentPanel.view$);
   const mount = useSet(agentPanel.mount$);
   const signal = useViewSignal();
   const show = useSet(agentPanel.showDialog$);
@@ -445,27 +442,6 @@ export function AgentPanel({
             });
   return (
     <section className="flex h-full min-h-0 flex-col">
-      {phase === "ready" && current && (
-        <div className="flex items-center gap-2 px-4 py-2 text-sm">
-          <AgentIcon agent={current.agent} />
-          <span className="sr-only @2xl:not-sr-only @2xl:font-medium">
-            {providers[current.agent]}
-          </span>
-          <span className="max-w-[45%] truncate font-medium @2xl:hidden">
-            {current.name}
-          </span>
-          <span aria-hidden="true" className="text-muted-foreground">
-            /
-          </span>
-          <span
-            className="flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={current.cwd}
-          >
-            {current.cwd}
-          </span>
-          <Status session={current} />
-        </div>
-      )}
       <div
         ref={mount}
         className={cn(

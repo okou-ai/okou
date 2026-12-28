@@ -83,10 +83,19 @@ it.each([
     "/files",
     "GOOGLE_DRIVE_TOKEN",
     "files.list",
-    "google-drive-slides-mcp",
+    "google-workspace-drive-mcp",
+  ],
+  [
+    "google-drive",
+    "Drive",
+    "https://slides.googleapis.com",
+    "/v1/presentations/abc",
+    "GOOGLE_DRIVE_TOKEN",
+    "presentations.read",
+    "google-workspace-slides-mcp",
   ],
 ] as const)(
-  "directs %s HTTP diagnostics and grant requests to MCP approval in an MCP-only Run",
+  "directs %s (%s) diagnostics and grant requests for %s to the matching service",
   async (slug, label, base, path, token, permission, official) => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
     await admitted(cli, { slug });
@@ -130,6 +139,27 @@ it.each([
     expect(grant.stderr).toContain(search);
   },
 );
+
+it("routes an unavailable Slides URL on a legacy Drive account to Slides", async () => {
+  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  diagnose(cli, {
+    outcome: "target-unavailable",
+    target: { kind: "builtin", connectorSlug: "google-drive" },
+    reason: "not-admitted",
+  });
+  const url = "https://slides.googleapis.com/v1/presentations/abc";
+  const result = await check("--url", url, "--json");
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    actions: [
+      { kind: "guidance" },
+      {
+        kind: "command",
+        command: "okou connector search google-workspace-slides-mcp --json",
+      },
+    ],
+  });
+});
 
 it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", async () => {
   vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");

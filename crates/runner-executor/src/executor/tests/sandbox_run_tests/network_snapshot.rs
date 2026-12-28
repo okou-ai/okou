@@ -7,6 +7,7 @@ use tokio::net::UnixListener;
 
 use super::*;
 use crate::executor::{ExecuteOutcome, ExecutorConfig};
+use crate::telemetry::JobTelemetry;
 
 /// Serve the private control boundary during an actual executor run. Ineligible
 /// failures must never ask the addon for a decision.
@@ -15,6 +16,18 @@ pub(super) async fn run_with_network_snapshot(
     context: &ExecutionContext,
     config: &ExecutorConfig,
     snapshot: Option<Value>,
+) -> ExecuteOutcome {
+    let mut telemetry = test_telemetry(config, context);
+    run_with_network_snapshot_and_telemetry(factory, context, config, snapshot, &mut telemetry)
+        .await
+}
+
+pub(super) async fn run_with_network_snapshot_and_telemetry(
+    factory: &MockSandboxFactory,
+    context: &ExecutionContext,
+    config: &ExecutorConfig,
+    snapshot: Option<Value>,
+    telemetry: &mut JobTelemetry,
 ) -> ExecuteOutcome {
     let directory = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -54,7 +67,18 @@ pub(super) async fn run_with_network_snapshot(
     };
     let params = default_params();
     let outcome = tokio::select! {
-        result = run_new_sandbox_outcome(factory, context, config, &params) => result.unwrap(),
+        result = execute_new_sandbox(
+            factory,
+            context,
+            NewSandboxDispatch {
+                id: SandboxId::new_v4(),
+                reuse_result: SandboxReuseResult::PoolMiss,
+            },
+            config,
+            &params,
+            telemetry,
+            tokio_util::sync::CancellationToken::new(),
+        ) => result.unwrap(),
         () = serve => panic!("network snapshot server stopped before the executor finished"),
     };
     assert_eq!(requested, snapshot.is_some());

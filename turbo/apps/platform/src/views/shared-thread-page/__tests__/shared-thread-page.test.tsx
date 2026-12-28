@@ -1,14 +1,22 @@
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import {
   sharedThreadsContract,
   type SharedMessage,
 } from "@okouai/api-contracts/contracts/shared-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import {
   okouMessageAvatarAnimated,
@@ -31,6 +39,7 @@ import {
 } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
 import { entryHtml } from "../../okou-page/__tests__/hosted-download-boundaries.ts";
 import { serveGrantedPublication } from "../../okou-page/__tests__/hosted-download-grant-boundaries.ts";
+import previewStyles from "../../shared-artifact-page/__tests__/artifact-preview-fixture.css?inline";
 import {
   promptFiles,
   publicConversation,
@@ -476,6 +485,31 @@ test("shared-thread-presentation-001 lets the signed-out reader return to a miss
   expect(getLinkByName("Sign in", recovery)).toHaveAttribute("href", back.href);
   back.pathname = "/sign-up";
   expect(getLinkByName("Sign up", header)).toHaveAttribute("href", back.href);
+});
+
+test("a signed-in reader keeps the shared conversation URL across workspaces", async () => {
+  await visitSharedThread(true, true);
+  const address = location.href;
+  click(await findFastControl("button", "Switch account"));
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRedirectUrl: address }),
+    );
+  });
+  const reload = vi.spyOn(window.location, "reload");
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "recipient", fullName: "Jamie Chen" },
+      { id: "new", token: "new-token" },
+    );
+    clerk.organization({
+      activeOrg: { id: "recipient-org", name: "Editorial" },
+    });
+    clerk.stateChanged();
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(location.href).toBe(address);
 });
 
 test("shared-thread-presentation-002 reads the published heading hierarchy and emphasis in dark mode", async () => {
@@ -1072,3 +1106,47 @@ test("shared-thread-artifact-lightbox-015 Escape unwinds the diagram then fullsc
     return expect(panel).not.toBeInTheDocument();
   });
 });
+
+test.each([false, true])(
+  "preview dialog PPTX fills edge-to-edge when fullBleedPresentationPreview enabled=%s",
+  async (enabled) => {
+    const styles = document.createElement("style");
+    styles.textContent = previewStyles;
+    document.head.append(styles);
+    context.signal.addEventListener(
+      "abort",
+      () => {
+        styles.remove();
+      },
+      { once: true },
+    );
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: enabled ? [FeatureSwitchKey.FullBleedPresentationPreview] : [],
+      });
+    });
+    const f = sharedFile(
+      "briefing01.pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
+    await publicConversation(
+      context,
+      [f],
+      [sharedBody("[Quarterly deck](" + f.original + ")")],
+      true,
+    );
+    click(await findAction("link", "Quarterly deck"));
+    const panel = await findPublicLightbox();
+    const frame = await within(panel).findByTitle("briefing01.pptx preview");
+    const stage = within(panel).getByTestId("artifact-dialog-stage");
+    const content = stage.firstElementChild;
+    expect.assert(content);
+    expect(content).toContainElement(frame);
+    await waitFor(() => {
+      expect(getComputedStyle(content).maxWidth).toBe(
+        enabled ? "none" : "900px",
+      );
+      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
+    });
+  },
+);

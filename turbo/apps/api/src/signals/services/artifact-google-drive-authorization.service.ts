@@ -39,7 +39,7 @@ export const driveArtifactRestriction$ = computed(async (get) => {
   return httpError(
     403,
     "FORBIDDEN",
-    "Use google-drive-slides-mcp for Drive agent tasks.",
+    "Use google-workspace-drive-mcp for Drive agent tasks.",
   );
 });
 

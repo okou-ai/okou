@@ -112,18 +112,25 @@ export const resolveVoiceClips$ = command(
   },
 );
 
+export const loadVoiceClipBytes$ = command(
+  async ({ set }, clip: ResolvedVoiceClip, signal: AbortSignal) => {
+    const bytes = await set(
+      downloadS3BufferWithMaxBytes$,
+      { ...clip, maxBytes: clip.size },
+      signal,
+    );
+    if (bytes.length !== clip.size) {
+      throw new Error("Private audio size changed");
+    }
+    return bytes;
+  },
+);
+
 export const loadVoiceClipAudio$ = command(
   async ({ set }, clips: readonly ResolvedVoiceClip[], signal: AbortSignal) => {
     const audio = [];
     for (const clip of clips) {
-      const bytes = await set(
-        downloadS3BufferWithMaxBytes$,
-        { ...clip, maxBytes: clip.size },
-        signal,
-      );
-      if (bytes.length !== clip.size) {
-        throw new Error("Private audio size changed");
-      }
+      const bytes = await set(loadVoiceClipBytes$, clip, signal);
       audio.push({ data: bytes.toString("base64"), mimeType: clip.mimeType });
     }
     signal.throwIfAborted();

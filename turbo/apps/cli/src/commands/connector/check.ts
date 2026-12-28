@@ -753,7 +753,7 @@ Permission recovery:
         );
         return;
       }
-      const required = diagnosticRequirement(diagnostic);
+      const required = diagnosticRequirement(diagnostic, request);
       if (required) {
         if (diagnostic.outcome !== "resolved")
           throw new Error(required.message);

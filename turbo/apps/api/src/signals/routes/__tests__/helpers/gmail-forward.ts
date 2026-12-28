@@ -20,7 +20,7 @@ import { createRunConnectorSelectionHelper } from "./run-connector-selection";
 const slug = "google-gmail-mcp";
 const target = { kind: "builtin", connectorSlug: slug } as const;
 const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
-async function setup(context: TestContext, enabled = true) {
+async function setup(context: TestContext) {
   const { bdd, connectors, chats, connectGmail, as, mail, linked } =
     createGmailDraftFixture(context);
   const runs = createRunConnectorSelectionHelper(context);
@@ -55,8 +55,7 @@ async function setup(context: TestContext, enabled = true) {
   choice.enumNames.splice(1, 0, "Always allow for these recipients");
   const actor = bdd.user();
   await connectors.updateFeatureSwitches(actor, {
-    _gmailMcpConnector: true,
-    _googleOAuthRemediation: enabled,
+    _googleOAuthRemediation: true,
   });
   const { connectionId, token } = await connectGmail(actor, {
     connectorSlug: slug,
@@ -446,20 +445,15 @@ async function checkRequestBoundary(context: TestContext) {
 }
 
 async function checkDisabledForward(context: TestContext) {
-  const { api, runs, actor, threadId, body, calls } = await setup(
-    context,
-    false,
-  );
+  const { api, runs, actor, threadId, body, calls, connectors } =
+    await setup(context);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+  });
   await runs.withThreadRun(actor, threadId, async ({ headers, execution }) => {
     const list = await accept(api.list({ headers }), [200]);
-    expect(list.body.connectors).toContainEqual(
-      expect.objectContaining({
-        slug,
-        toolPermissions: {
-          presets: ["create_draft", "get_draft"],
-          allowed: ["get_draft"],
-        },
-      }),
+    expect(list.body.connectors).not.toContainEqual(
+      expect.objectContaining({ slug }),
     );
     expect(execution.appendSystemPrompt).toContain("Web email is draft-only");
     await accept(api.tools({ headers, body }), [404]);

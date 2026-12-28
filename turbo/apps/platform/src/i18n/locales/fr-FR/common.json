@@ -42,6 +42,8 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
+    "liveStatsUnavailable": "Les statistiques en temps réel sont indisponibles.",
+    "liveUpdatesPaused": "Mises à jour en direct suspendues",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "plan": {
@@ -140,6 +142,7 @@
   },
   "artifacts": {
     "access": {
+      "accessGranted": "Vous avez déjà accès au site ?",
       "backToBrand": "Retour à {{brandName}}",
       "continue": "Continuer",
       "description": "Il est peut-être privé ou n’est plus disponible.",
@@ -149,10 +152,15 @@
       "signedInAs": "Connecté en tant que {{email}}",
       "signedInDescription": "Il n’existe peut-être pas, ou il est partagé avec un autre compte ou une autre organisation.",
       "signIn": "Se connecter",
+      "signInAnotherAccount": "Se connecter avec un autre compte",
       "signInFailed": "Impossible d’ouvrir la connexion.",
       "switchAccount": "Changer de compte",
-      "switchAccountFailed": "Impossible d’ouvrir le sélecteur de compte.",
+      "switchAccountFailed": "Impossible de changer de compte. Réessayez.",
+      "switchAction": "Changer",
+      "switchingAccount": "Changement de compte…",
       "title": "Vous ne pouvez pas consulter cet artefact",
+      "tryAnotherAccount": "Essayez un autre compte",
+      "websiteAccessDenied": "n’a pas accès à ce site.",
       "websiteAuthenticationDescription": "Connectez-vous avec un compte autorisé à accéder à ce site web.",
       "websiteAuthenticationSignedInDescription": "Continuez pour vérifier l’accès avec votre compte actuel.",
       "websiteAuthenticationTitle": "Vérifier l’accès à ce site web",
@@ -1713,6 +1721,7 @@
       "presentationFormat": {
         "html": "Diapositives web",
         "htmlDescription": "Création rapide et flexible de diapos.",
+        "htmlOnlyHint": "Ce modèle prend uniquement en charge les Diapositives web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Des diapositives natives que votre équipe peut modifier et réutiliser."
       },
@@ -2041,7 +2050,7 @@
       "open": "Ouvrir le site",
       "reference": "Crée un site inspiré de {{title}} ({{url}}).",
       "request": "Votre demande",
-      "summary": "Cartes et sites de Noël",
+      "summary": "Cartes et sites de fêtes",
       "tinsel": {
         "description": "Orientez les miroirs pour allumer les lanternes.",
         "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
@@ -4132,6 +4141,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "La requête a échoué"
+    },
+    "sessionChanged": {
+      "description": "Actualisez cette page pour continuer avec votre compte actuel.",
+      "refresh": "Actualiser",
+      "title": "La session a changé"
     }
   },
   "ideation": {
@@ -6056,12 +6070,18 @@
     },
     "paidTools": {
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
+      "descriptionWithNativeFallback": "Ces outils consomment automatiquement des crédits intégrés si nécessaire. Désactivez-en un pour ne plus utiliser l'outil d'Okou ; les abonnements compatibles peuvent toujours utiliser le leur.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
+      "imageGenerationDescription": "Générez des images avec des crédits Okou. Une fois désactivé, les abonnements compatibles utilisent leur propre outil d'image.",
       "imageModel": {
         "flux": "Photos de produits et textures détaillées",
         "gptImage": "Compositions complexes et consignes précises",
         "label": "Modèle",
+        "modelNative": "Natif du modèle",
+        "modelNativeDescription": "Utilise l'outil d'image de votre abonnement",
         "nanoBanana": "Images de référence et retouches ciblées",
+        "off": "Désactivé",
+        "offDescription": "Désactive la génération d'images d'Okou",
         "qwen": "Texte chinois, affiches et visuels",
         "recraft": "Icônes et illustrations SVG modifiables",
         "saveError": "Votre modèle d’image n’a pas été enregistré.",

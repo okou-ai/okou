@@ -168,12 +168,12 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     .unwrap();
     let path = format!("/tmp/okou-context-{run}.sock");
     let context = UnixListener::bind(&path).unwrap();
-    let _context = publish(&Registration {
+    let context_registration = Registration {
         ports: vec![],
         agent_port: None,
         context: true,
-    })
-    .unwrap();
+    };
+    let context_owner = publish(&context_registration).unwrap();
 
     let claims = |scope: &str| {
         let iat = now_unix();
@@ -325,6 +325,24 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     .unwrap();
     assert!(dial(&custom).await.is_err());
     let _new_agent = dial(&signed(&pair, &claims("svc:agent"))).await.unwrap();
+    // An Agent publication also rotates the Context epoch on this endpoint.
+    let web = async |ticket: &str| IrohSession::connect(&client, addr.clone(), ticket, "web").await;
+    let rejected = async |ticket: &str, code: &str| {
+        let error = web(ticket).await.err().unwrap();
+        assert!(error.contains(code), "{error}");
+    };
+    rejected(&readonly, "publication_stale").await;
+    let pending = signed(&pair, &claims("svc:agent:context"));
+    drop(context_owner);
+    rejected(&pending, "publication_unavailable").await;
+    let mut wrong_run = claims("svc:agent:context");
+    wrong_run["runId"] = json!(Uuid::new_v4());
+    rejected(&signed(&pair, &wrong_run), "ticket_invalid").await;
+    let _next_context = publish(&context_registration).unwrap();
+    rejected(&pending, "publication_stale").await;
+    let _resumed = web(&signed(&pair, &claims("svc:agent:context")))
+        .await
+        .unwrap();
     assert!(fresh.open_target(&tcp_open(port)).await.is_ok());
     ctx.shutdown();
     timeout(Duration::from_secs(3), fresh.connection().closed())

@@ -1862,7 +1862,12 @@ describe("FW-6: Test OAuth token resolution", () => {
     const sheets = await accept(directAuth("google-sheets"), [200]);
     expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
     await accept(directAuth("google-drive"), [424]);
-    expect(execution.appendSystemPrompt).toContain("google-drive-slides-mcp");
+    expect(execution.appendSystemPrompt).toContain(
+      "google-workspace-drive-mcp",
+    );
+    expect(execution.appendSystemPrompt).toContain(
+      "google-workspace-slides-mcp",
+    );
     await accept(directAuth("gmail"), [424]);
     expect(execution.appendSystemPrompt).toContain(
       "Never use direct REST, scripts or bearer tokens for Gmail data.",

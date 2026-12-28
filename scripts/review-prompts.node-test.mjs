@@ -109,6 +109,46 @@ function platformReviews(names) {
   );
 }
 
+test("Popup review finds focus changes and local hosts without flagging ordinary triggers or tests", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(platformReviews(["popup-interactions"]));
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/input.ts": [
+      "input?.focus({ preventScroll: true });",
+      "input.blur();",
+      "const active = document.activeElement;",
+    ].join("\n"),
+    "turbo/apps/platform/src/views/menu.tsx": [
+      "<DropdownMenuTrigger render={<Button />} />",
+      "<DropdownMenuContent localPortal />",
+      "<DialogContent portalContainer={panel} />",
+      "<PopoverContent finalFocus={false} />",
+    ].join("\n"),
+    "turbo/packages/ui/src/popup.tsx": [
+      '<div ref={host} className="absolute">',
+      '<div className="contents" ref={portalHostRef}>',
+      "<div ref={contentRef}>",
+    ].join("\n"),
+    "turbo/packages/ui/src/__tests__/menu.tsx": "trigger.focus();",
+  });
+  const result = repository.run(base, head);
+  assert.equal(result.status, 0, result.stderr);
+  const prompt = readFileSync(result.stdout.trim(), "utf8");
+  const lines = prompt.matchAll(/^    \S+\/([^/]+:\d+): /gm);
+  assert.deepEqual(
+    Array.from(lines, (match) => match[1]),
+    [
+      "input.ts:1",
+      "input.ts:2",
+      "menu.tsx:2",
+      "menu.tsx:3",
+      "menu.tsx:4",
+      "popup.tsx:1",
+      "popup.tsx:2",
+    ],
+  );
+});
+
 test("Platform reviews catch generic refs and direct promise state without matching ordinary reads", (t) => {
   const repository = createRepository(t);
   const base = repository.commit(

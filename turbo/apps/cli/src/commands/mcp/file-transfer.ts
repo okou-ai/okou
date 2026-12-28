@@ -27,7 +27,7 @@ export function checkFileRoute(
   const supported = routes.some((route) => {
     return (
       route.target.kind === "builtin" &&
-      route.target.connectorSlug === "google-drive-slides-mcp" &&
+      route.target.connectorSlug === "google-workspace-drive-mcp" &&
       route.slug === route.target.connectorSlug &&
       route.server === "drive" &&
       route.endpoint === "https://drivemcp.googleapis.com/mcp/v1" &&

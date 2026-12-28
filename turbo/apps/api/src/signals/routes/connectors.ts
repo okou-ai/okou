@@ -1,5 +1,5 @@
 import {
-  DRIVE_SLIDES_MCP,
+  workspaceMcpService,
   workspaceMcpOnly,
 } from "../services/google-workspace-access";
 import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
@@ -567,12 +567,10 @@ function startBuiltinConnectorAuthorization(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    if (
-      connectorSlug === DRIVE_SLIDES_MCP &&
-      !workspaceMcpOnly(await get(connectorFeatures$))
-    ) {
+    const workspace = workspaceMcpService(connectorSlug);
+    if (workspace && !workspaceMcpOnly(await get(connectorFeatures$))) {
       return badRequestMessage(
-        "Google Drive and Slides MCP is unavailable for this account",
+        `${workspace.label} is unavailable for this account`,
       );
     }
     const auth = get(organizationAuthContext$);

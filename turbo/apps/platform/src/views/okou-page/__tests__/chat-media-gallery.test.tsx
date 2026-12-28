@@ -57,7 +57,7 @@ test("nine numbered references stay inline, even when the gallery is enabled", a
   expect(queryAction("button", "1 / 9 · 1")).toBeNull();
   click(getAction("link", "8"));
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "9 / 9 · 9.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -375,7 +375,7 @@ test("a wide cover and eight squares stay together in message and viewer order",
   ).toBeNull();
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "2 / 9 · Island.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -439,7 +439,7 @@ test("explicit images open in message order", async () => {
 
   click(train);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "2 / 2 · book", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
@@ -473,7 +473,7 @@ test("sized previews separate consecutive heights before load and keep viewer or
   expect(beach.closest("a")).toHaveAttribute("href", prefix + "beach.png");
   click(beach);
   const viewer = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Next image artifact", viewer));
+  click(await findAction("button", "3 / 5 · book.png", viewer));
   await waitFor(() => {
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",

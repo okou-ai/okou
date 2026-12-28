@@ -1387,9 +1387,7 @@ function useWorkspaceChoices(form: ElicitationFormSignals | null | undefined) {
     return;
   }
   const { payload } = form;
-  return (remediation || payload.source === "google-gmail-mcp") &&
-    payload.source &&
-    WORKSPACE_SOURCE.test(payload.source)
+  return remediation && payload.source && WORKSPACE_SOURCE.test(payload.source)
     ? form.workspaceApproval
     : undefined;
 }

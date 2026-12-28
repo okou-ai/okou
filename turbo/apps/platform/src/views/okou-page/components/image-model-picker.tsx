@@ -1,5 +1,5 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
-import { Check, ChevronDown, PowerOff } from "lucide-react";
+import { Check, ChevronDown, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, PopoverItem } from "@okouai/ui";
 import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
@@ -214,9 +214,37 @@ function useImageModelUpgrade(
   };
 }
 
+function ImageModelOffContent({
+  label,
+  description,
+  nativeFallback,
+}: {
+  readonly label: string;
+  readonly description: string;
+  readonly nativeFallback: boolean;
+}) {
+  const Icon = nativeFallback ? Sparkles : PowerOff;
+  return (
+    <span className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
+      <Icon
+        className="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <span className="min-w-0">
+        <span className="block whitespace-normal font-medium">{label}</span>
+        <span className="mt-1 block whitespace-normal text-xs text-muted-foreground">
+          {description}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function ImageModelDrawer({
   label,
   offLabel,
+  offDescription,
+  nativeFallback,
   options,
   current,
   off,
@@ -226,6 +254,8 @@ function ImageModelDrawer({
 }: {
   readonly label: string;
   readonly offLabel: string;
+  readonly offDescription?: string;
+  readonly nativeFallback: boolean;
   readonly options: ReturnType<typeof useImageModelOptions>;
   readonly current: ImageModel | null;
   readonly off: boolean;
@@ -291,9 +321,22 @@ function ImageModelDrawer({
               onSelect("off");
             }}
           >
-            <PowerOff aria-hidden />
-            {offLabel}
-            {off && <Check aria-hidden className="ml-auto" />}
+            {offDescription ? (
+              <>
+                <ImageModelOffContent
+                  label={offLabel}
+                  description={offDescription}
+                  nativeFallback={nativeFallback}
+                />
+                <Check aria-hidden className={cn(!off && "invisible")} />
+              </>
+            ) : (
+              <>
+                <PowerOff aria-hidden />
+                {offLabel}
+                {off && <Check aria-hidden className="ml-auto" />}
+              </>
+            )}
           </DrawerPrimitive.Close>
         </div>
       </div>
@@ -305,6 +348,7 @@ interface ImageModelPickerProps {
   readonly composer?: {
     readonly mobile: boolean;
     readonly off: boolean;
+    readonly nativeFallback?: boolean;
     readonly onTurnOff: () => void;
   };
   readonly preferred: ImageModel | null;
@@ -363,24 +407,184 @@ function useImageModelSelection({
   return { current, unavailable, isRestricted, handleChange, setUpgrading };
 }
 
+function useImageModelOffCopy(
+  showNativeCopy: boolean,
+  nativeFallback: boolean,
+) {
+  const { t } = useTranslation();
+  if (!showNativeCopy) {
+    return {
+      label: t(($) => {
+        return $.remoteDevices.off;
+      }),
+      description: undefined,
+    };
+  }
+  if (nativeFallback) {
+    return {
+      label: t(($) => {
+        return $.settings.paidTools.imageModel.modelNative;
+      }),
+      description: t(($) => {
+        return $.settings.paidTools.imageModel.modelNativeDescription;
+      }),
+    };
+  }
+  return {
+    label: t(($) => {
+      return $.settings.paidTools.imageModel.off;
+    }),
+    description: t(($) => {
+      return $.settings.paidTools.imageModel.offDescription;
+    }),
+  };
+}
+
+function ImageModelOffSelectItem({
+  label,
+  description,
+  nativeFallback,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly nativeFallback: boolean;
+}) {
+  if (!description) {
+    return <SelectItem value="off">{label}</SelectItem>;
+  }
+  return (
+    <>
+      <div className="my-1 border-t border-divider" />
+      <SelectItem value="off" className="*:min-w-0 *:flex-1">
+        <ImageModelOffContent
+          label={label}
+          description={description}
+          nativeFallback={nativeFallback}
+        />
+      </SelectItem>
+    </>
+  );
+}
+
+function ImageModelSelect({
+  composer,
+  label,
+  offCopy,
+  nativeFallback,
+  options,
+  current,
+  unavailable,
+  upgrading,
+  wideMenu,
+  isRestricted,
+  onSelect,
+}: {
+  readonly composer?: NonNullable<ImageModelPickerProps["composer"]>;
+  readonly label: string;
+  readonly offCopy: { readonly label: string; readonly description?: string };
+  readonly nativeFallback: boolean;
+  readonly options: ReturnType<typeof useImageModelOptions>;
+  readonly current: ImageModel | null;
+  readonly unavailable: boolean;
+  readonly upgrading: boolean;
+  readonly wideMenu: boolean;
+  readonly isRestricted: (model: ImageModel) => boolean;
+  readonly onSelect: (
+    value: string | null,
+    details?: SelectPrimitive.Root.ChangeEventDetails,
+  ) => void;
+}) {
+  const valueLabel = composer?.off
+    ? offCopy.label
+    : current && imageModelLabel(current);
+  return (
+    <Select
+      items={
+        composer
+          ? [...options, { value: "off", label: offCopy.label }]
+          : options
+      }
+      value={composer?.off ? "off" : current}
+      disabled={unavailable}
+      onValueChange={onSelect}
+    >
+      <SelectTrigger
+        aria-label={label}
+        variant={composer ? "default" : "neutral"}
+        className={
+          // A narrow composer gives the task's line to its parameters, so the
+          // name truncates only when that line runs out; inline at the width
+          // rule it keeps its 160px cap.
+          composer
+            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
+            : undefined
+        }
+      >
+        <SelectValue>
+          {composer ? (
+            // Give long names their own ellipsis in the narrow footer.
+            <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
+              {valueLabel}
+            </span>
+          ) : (
+            valueLabel
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      {/* Select keeps hidden options for typeahead. Unmount the list while
+          Dialog owns the interaction so an option cannot become its return target. */}
+      {!upgrading && (
+        <SelectContent
+          className={cn(
+            "w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]",
+            wideMenu &&
+              "max-h-[min(28rem,var(--available-height))] sm:min-w-[max(22rem,var(--anchor-width))]",
+          )}
+          side={composer ? "top" : "bottom"}
+          align={composer ? "start" : "center"}
+        >
+          {options.map((option) => {
+            return (
+              <ImageModelOption
+                key={option.value}
+                option={option}
+                restricted={isRestricted(option.value)}
+              />
+            );
+          })}
+          {composer && (
+            <ImageModelOffSelectItem
+              label={offCopy.label}
+              description={offCopy.description}
+              nativeFallback={nativeFallback}
+            />
+          )}
+        </SelectContent>
+      )}
+    </Select>
+  );
+}
+
 export function ImageModelPicker(props: ImageModelPickerProps) {
   const { composer, label, upgrade } = props;
   const { current, unavailable, isRestricted, handleChange, setUpgrading } =
     useImageModelSelection(props);
-  const { t } = useTranslation();
-  const offLabel = t(($) => {
-    return $.remoteDevices.off;
-  });
   const upgrading = useGet(upgrade.open$);
   const features = useLastResolved(featureSwitches$);
   const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
+  const showNativeCopy =
+    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
+  const nativeFallback = composer?.nativeFallback === true;
+  const offCopy = useImageModelOffCopy(showNativeCopy, nativeFallback);
   const options = useImageModelOptions(current, showGuidance);
-  if (composer?.mobile) {
-    return (
-      <>
+  return (
+    <>
+      {composer?.mobile ? (
         <ImageModelDrawer
           label={label}
-          offLabel={offLabel}
+          offLabel={offCopy.label}
+          offDescription={offCopy.description}
+          nativeFallback={nativeFallback}
           options={options}
           current={current}
           off={composer.off}
@@ -388,71 +592,21 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           isRestricted={isRestricted}
           onSelect={handleChange}
         />
-        <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
-      </>
-    );
-  }
-  const valueLabel = composer?.off
-    ? offLabel
-    : current && imageModelLabel(current);
-  return (
-    <>
-      <Select
-        items={
-          composer ? [...options, { value: "off", label: offLabel }] : options
-        }
-        value={composer?.off ? "off" : current}
-        disabled={unavailable}
-        onValueChange={handleChange}
-      >
-        <SelectTrigger
-          aria-label={label}
-          variant={composer ? "default" : "neutral"}
-          className={
-            // A narrow composer gives the task's line to its parameters, so the
-            // name truncates only when that line runs out; inline at the width
-            // rule it keeps its 160px cap.
-            composer
-              ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
-              : undefined
-          }
-        >
-          <SelectValue>
-            {composer ? (
-              // Give long names their own ellipsis in the narrow footer.
-              <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-                {valueLabel}
-              </span>
-            ) : (
-              valueLabel
-            )}
-          </SelectValue>
-        </SelectTrigger>
-        {/* Select keeps hidden options for typeahead. Unmount the list while
-            Dialog owns the interaction so an option cannot become its return target. */}
-        {!upgrading && (
-          <SelectContent
-            className={cn(
-              "w-max min-w-[max(18rem,var(--anchor-width))] max-w-[min(24rem,calc(100vw-2rem))]",
-              showGuidance &&
-                "max-h-[min(28rem,var(--available-height))] sm:min-w-[max(22rem,var(--anchor-width))]",
-            )}
-            side={composer ? "top" : "bottom"}
-            align={composer ? "start" : "center"}
-          >
-            {options.map((option) => {
-              return (
-                <ImageModelOption
-                  key={option.value}
-                  option={option}
-                  restricted={isRestricted(option.value)}
-                />
-              );
-            })}
-            {composer && <SelectItem value="off">{offLabel}</SelectItem>}
-          </SelectContent>
-        )}
-      </Select>
+      ) : (
+        <ImageModelSelect
+          composer={composer}
+          label={label}
+          offCopy={offCopy}
+          nativeFallback={nativeFallback}
+          options={options}
+          current={current}
+          unavailable={unavailable}
+          upgrading={upgrading}
+          wideMenu={showGuidance || (Boolean(composer) && showNativeCopy)}
+          isRestricted={isRestricted}
+          onSelect={handleChange}
+        />
+      )}
       <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
     </>
   );

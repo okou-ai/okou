@@ -855,7 +855,12 @@ describe("chat event snapshots", () => {
     const missing = await accept(snapshot(), [404]);
     expect(missing.body.error.code).toBe("CHAT_EVENT_SNAPSHOT_NOT_FOUND");
 
-    await sendAuto(owner, { threadId, prompt: "New message", model: null });
+    // A single multiline message spans several decompressor blocks.
+    await sendAuto(owner, {
+      threadId,
+      prompt: "New message\n🎾東京".repeat(6500),
+      model: null,
+    });
     const { first, rows } = await coldStartRows(owner, threadId);
     expect(first.seqId).toBeGreaterThan(1);
     await archive();
@@ -892,6 +897,49 @@ describe("chat event snapshots", () => {
       published.body,
     );
     expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
+
+    // Retention has freed the original input ID. A client can now reuse it,
+    // but the archived revoker must still address the original occurrence.
+    await sendAuto(owner, {
+      ...input,
+      threadId: source.threadId,
+      prompt: "Reused ID after retention",
+    });
+    await archive();
+    const refreshed = await sourceSnapshot();
+    const replay = await downloadSnapshotRows(refreshed.body.url);
+    const original = history.rows.find((row) => {
+      return row.id === input.clientEventId;
+    });
+    const previous = replay.find((row) => {
+      return row.seqId === original?.seqId;
+    });
+    expect(previous).toMatchObject({
+      eventType: "input.prompt",
+      payload: original?.payload,
+    });
+    expect(
+      replay.find((row) => {
+        return row.id === revoker.id;
+      })?.revokesEventId,
+    ).toBe(previous?.id);
+    const reused = replay.filter((row) => {
+      return row.id === input.clientEventId;
+    });
+    expect(reused).toMatchObject([
+      {
+        eventType: "input.prompt",
+        payload: expect.objectContaining({ userMessage: expect.anything() }),
+      },
+    ]);
+    expect(reused[0]?.seqId).toBeGreaterThan(advanced.body.lastSeqId);
+
+    const extended = await accept(snapshot(), [200]);
+    expect(extended.body.lastEventId).toBe(tail.at(-1)?.id);
+    expect(extended.body.lastSeqId).toBe(tail.at(-1)?.seqId);
+    await expect(
+      downloadSnapshotRows(extended.body.url),
+    ).resolves.toStrictEqual([...rows, ...tail]);
 
     await expectThreadReplay(owner, threadId, async () => {
       const result = await accept(
@@ -4175,7 +4223,6 @@ describe("mail bounce checks", () => {
     const access = createChatConnectorAccessApi(context);
     const setRemediation = (enabled: boolean) => {
       return connectors.updateFeatureSwitches(actor, {
-        _gmailMcpConnector: true,
         _googleOAuthRemediation: enabled,
       });
     };

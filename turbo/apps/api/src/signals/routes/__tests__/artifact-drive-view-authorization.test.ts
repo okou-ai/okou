@@ -477,7 +477,9 @@ test(
           }),
           [403],
         );
-        expect(denied.body.error.message).toContain("google-drive-slides-mcp");
+        expect(denied.body.error.message).toContain(
+          "google-workspace-drive-mcp",
+        );
       },
     );
     expect(uploadMock.folderAuthorizationHeaders).toStrictEqual([]);

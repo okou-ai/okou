@@ -76,6 +76,22 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
+export const presentationColorThemeSync$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.PresentationColorThemeSync
+  ];
+});
+export const presentationTemplatePage$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];
+});
+export const composerImageCategories$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
+});
+export const composerWebsiteCategories$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[
+    FeatureSwitchKey.ComposerWebsiteCategories
+  ];
+});
 
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {

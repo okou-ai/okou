@@ -10,13 +10,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Owns read transactions and their receipts. The list model schedules and publishes indicators. */
 internal class ChatReadMutationOwner(
     private val service: ChatReadMutationService,
-    private val mutable: MutableStateFlow<ChatListUiState>,
+    private val mutable: ChatListStatePublisher,
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val requireCurrent: suspend () -> Unit,
@@ -38,11 +37,11 @@ internal class ChatReadMutationOwner(
     class ReadConfirmation(
         val intent: ChatReadIntent,
         val receiptCoversIntent: Boolean,
-        val projectedIntent: ChatReadIntent? = null,
         val rejected: Boolean = false,
         val alreadySatisfied: Boolean = false,
         var unconfirmedInverse: ChatReadIntent? = null,
     ) {
+        var restorableIntent: ChatReadIntent? = intent
         var confirmedByReadback = false
 
         val confirmed: Boolean
@@ -103,8 +102,6 @@ internal class ChatReadMutationOwner(
 
     fun precedingWrite(threadId: String): Job? = readWrites[threadId]
 
-    fun undoStillApplicable(undo: ChatRowUndo): Boolean = mutable.value.undoTarget(undo) != null
-
     fun nextUndo(threadId: String, action: ChatRowAction, fromConversation: Boolean): ChatRowUndo =
         ChatRowUndo(threadId, action, ++undoSequence, fromConversation = fromConversation)
 
@@ -127,7 +124,6 @@ internal class ChatReadMutationOwner(
         val acknowledgement =
             if (action == ChatRowAction.MarkUnread) automaticReadSubmission(threadId) else null
         val intent = ChatReadIntent(action, state.displayUnreadAt?.get(threadId), undoRequest)
-        val priorProjection = state.readIntents[threadId]
         val write = beginReadBarrier(threadId)
         val pending =
             state.copy(
@@ -142,32 +138,29 @@ internal class ChatReadMutationOwner(
         if (action == ChatRowAction.MarkUnread && undoRequest == null) stopAutomaticRead(threadId)
         scope.launch {
             try {
-                val confirmation =
-                    try {
-                        acknowledgement?.join()
-                        requireCurrent()
-                        if (undoRequest != null) {
-                            val latest = mutable.value
-                            val earlier =
-                                readConfirmations[threadId]?.projectedIntent?.takeIf {
-                                    it === priorProjection
-                                }
-                            val beforeInverse = latest.discardReadIntent(threadId, intent, earlier)
-                            if (beforeInverse.undoTarget(undoRequest) == null) {
-                                if (beforeInverse !== latest) mutable.value = beforeInverse
-                                if (beforeInverse.hasConfirmedUnread(threadId))
-                                    dismissRowUndo(undoRequest)
-                                else failRowUndo(undoRequest)
-                                return@launch
-                            }
-                            // Undo is conditional on its target still being valid.
-                            stopAutomaticRead(threadId)
+                var confirmation: ReadConfirmation? = null
+                try {
+                    acknowledgement?.join()
+                    requireCurrent()
+                    if (undoRequest != null) {
+                        val latest = mutable.value
+                        val earlier = readConfirmations[threadId]?.restorableIntent
+                        val beforeInverse = latest.discardReadIntent(threadId, intent, earlier)
+                        if (!beforeInverse.undoApplies(undoRequest)) {
+                            if (beforeInverse !== latest) mutable.value = beforeInverse
+                            if (beforeInverse.hasConfirmedUnread(threadId))
+                                dismissRowUndo(undoRequest)
+                            else failRowUndo(undoRequest)
+                            return@launch
                         }
-                        writeReadIntent(threadId, intent, conversationId, priorProjection)
-                    } finally {
-                        finishReadBarrier(threadId, write)
-                        if (undoRequest == null && current()) releasePending(threadId)
+                        // Undo is conditional on its target still being valid.
+                        stopAutomaticRead(threadId)
                     }
+                    confirmation = writeReadIntent(threadId, intent, conversationId)
+                } finally {
+                    finishReadBarrier(threadId, write)
+                    if (undoRequest == null && current()) releasePending(threadId, confirmation)
+                }
                 requireCurrent()
                 if (
                     undoRequest != null &&
@@ -183,13 +176,16 @@ internal class ChatReadMutationOwner(
                     return@launch
                 }
                 if (
-                    undoRequest == null &&
-                        !confirmation.alreadySatisfied &&
-                        confirmation.receiptCoversIntent
+                    undo != null &&
+                        confirmation.receiptCoversIntent &&
+                        !confirmation.alreadySatisfied
                 )
-                    recordConfirmedUndo(threadId, undo)
+                    offerUndo(undo)
                 readIndicatorsAfterWrite { it == threadId && !confirmation.receiptCoversIntent }
                 requireCurrent()
+                // Keep tracking a lost response for late confirmation. A later rejection
+                // must not restore this projection after verification failed.
+                if (!confirmation.confirmed) confirmation.restorableIntent = null
                 val unconfirmed =
                     !confirmation.confirmed &&
                         !confirmation.rejected &&
@@ -214,16 +210,20 @@ internal class ChatReadMutationOwner(
         }
     }
 
-    private fun releasePending(threadId: String) {
-        val state = mutable.value
-        mutable.value = state.copy(pendingRowActions = state.pendingRowActions - threadId)
+    private fun releasePending(threadId: String, confirmation: ReadConfirmation? = null) {
+        val confirmedUnread =
+            confirmation?.receiptCoversIntent == true &&
+                confirmation.intent.action == ChatRowAction.MarkUnread
+        mutable.publish(
+            mutable.value.releasePendingRowAction(threadId),
+            if (confirmedUnread) setOf(threadId) else emptySet(),
+        )
     }
 
     private suspend fun writeReadIntent(
         threadId: String,
         intent: ChatReadIntent,
         conversationId: String? = null,
-        priorProjection: ChatReadIntent? = null,
     ): ReadConfirmation {
         val reportFailure = intent.undoRequest == null
         var alreadySatisfied = false
@@ -259,10 +259,7 @@ internal class ChatReadMutationOwner(
                 val connectionFailed = error is ApiFailure.Network && error.connectionFailed
                 if (error.writeDidNotExecute()) {
                     val state = mutable.value
-                    val earlier =
-                        readConfirmations[threadId]?.projectedIntent?.takeIf {
-                            it === priorProjection
-                        }
+                    val earlier = readConfirmations[threadId]?.restorableIntent
                     val rolledBack = state.discardReadIntent(threadId, intent, earlier)
                     mutable.value =
                         if (reportFailure)
@@ -286,14 +283,19 @@ internal class ChatReadMutationOwner(
         if (received && intent.action == ChatRowAction.MarkRead) {
             onNotificationsMayBeRead?.invoke(0L)
         }
-        // A write awaiting confirmation can leave an earlier projection visible until readback.
-        val projectedIntent = mutable.value.readIntents[threadId]
         val unconfirmedInverse =
             if (!received) readConfirmations[threadId].unconfirmedInverseOf(intent) else null
+        // Both responses were lost. The newer read changes the dot, but it cannot
+        // settle the earlier unread write or enable its previous Undo.
+        val projected =
+            if (unconfirmedInverse?.action == ChatRowAction.MarkUnread) {
+                ChatReadIntent(intent.action, intent.through, verifyingUnread = true).also {
+                    mutable.value = mutable.value.discardReadIntent(threadId, intent, it)
+                }
+            } else intent
         return ReadConfirmation(
-                intent,
+                projected,
                 received,
-                projectedIntent,
                 alreadySatisfied = alreadySatisfied,
                 unconfirmedInverse = unconfirmedInverse,
             )
@@ -333,10 +335,10 @@ internal class ChatReadMutationOwner(
             !current() ||
                 state.activeUndo(undo.fromConversation) !== undo ||
                 undo.phase != ChatUndoPhase.Offered ||
-                undo.threadId in state.pendingRowActions
+                state.isUndoBlocked(undo)
         )
             return false
-        if (state.undoTarget(undo) == null || !submit(undo)) failRowUndo(undo)
+        if (!submit(undo)) failRowUndo(undo)
         return true
     }
 
@@ -369,23 +371,20 @@ internal class ChatReadMutationOwner(
         mutable.value.rowUndo?.let(::dismissRowUndo)
     }
 
-    fun recordConfirmedUndo(threadId: String, candidate: ChatRowUndo?) {
+    fun offerUndo(candidate: ChatRowUndo) {
         if (!current()) return
-        val previous = mutable.value
-        val state = previous.pruneInvalidUndo { it.threadId == threadId }
+        val state = mutable.value
         val latestOfferedUndo =
-            if (candidate?.fromConversation == true) latestOfferedConversationUndo
-            else latestOfferedListUndo
+            if (candidate.fromConversation) latestOfferedConversationUndo else latestOfferedListUndo
         if (
-            candidate != null &&
-                candidate.sequence > latestOfferedUndo &&
+            candidate.sequence > latestOfferedUndo &&
                 (candidate.fromConversation || candidate.sequence > listUndoClearedThrough) &&
-                state.undoTarget(candidate) != null
+                state.undoApplies(candidate)
         ) {
             if (candidate.fromConversation) latestOfferedConversationUndo = candidate.sequence
             else latestOfferedListUndo = candidate.sequence
             mutable.value = state.withUndo(candidate.fromConversation, candidate)
-        } else if (state !== previous) mutable.value = state
+        }
     }
 
     fun projectAutomaticRead(
@@ -517,19 +516,28 @@ internal class ChatReadMutationOwner(
         return checkedCursors
     }
 
-    data class ReconciledIndicators(val indicators: Indicators, val settledVisible: Set<String>)
+    data class ReconciledIndicators(
+        val indicators: Indicators,
+        val settled: Set<String>,
+        val confirmedUnread: Set<String>,
+    )
 
     fun reconcileIndicators(
         eligible: Map<String, ReadConfirmation>,
         result: Indicators,
         checkedCursors: Map<String, ThreadDetail>?,
-        state: ChatListUiState,
     ): ReconciledIndicators {
         var reconciled =
             indicatorReadReceipts.entries.fold(result) { status, (id, watermark) ->
                 status.acknowledgeUnread(id, watermark)
             }
-        val settledVisible = mutableSetOf<String>()
+        val settled = mutableSetOf<String>()
+        val confirmedUnread = mutableSetOf<String>()
+        val visible = mutable.value.readIntents
+        fun confirm(id: String, intent: ChatReadIntent) {
+            if (visible[id] === intent) settled.add(id)
+            if (intent.action == ChatRowAction.MarkUnread) confirmedUnread.add(id)
+        }
         for ((id, confirmation) in eligible) {
             if (readConfirmations[id] !== confirmation) continue
             val inverse = confirmation.unconfirmedInverse
@@ -549,8 +557,10 @@ internal class ChatReadMutationOwner(
                             reconciled = reconciled.acknowledgeUnread(id, chatTimestamp(cursor))
                         matches
                     } else {
-                        if (inverse.matchesReadCursor(cursor))
+                        if (inverse.matchesReadCursor(cursor)) {
+                            confirm(id, inverse)
                             confirmation.unconfirmedInverse = null
+                        }
                         false
                     }
                 } == true
@@ -564,23 +574,12 @@ internal class ChatReadMutationOwner(
                         } == true)
             confirmation.confirmedByReadback = confirmed && !confirmation.receiptCoversIntent
             if (!confirmed) continue
-            val projectedIntent = confirmation.projectedIntent
-            if (projectedIntent != null && state.readIntents[id] === projectedIntent) {
-                settledVisible.add(id)
-            }
+            confirm(id, confirmation.intent)
             readConfirmations.remove(id)
         }
-        return ReconciledIndicators(reconciled, settledVisible)
+        return ReconciledIndicators(reconciled, settled, confirmedUnread)
     }
 }
-
-private fun ChatListUiState.activeUndo(fromConversation: Boolean): ChatRowUndo? =
-    if (fromConversation) conversationUndo else rowUndo
-
-internal fun ChatListUiState.withUndo(
-    fromConversation: Boolean,
-    undo: ChatRowUndo?,
-): ChatListUiState = if (fromConversation) copy(conversationUndo = undo) else copy(rowUndo = undo)
 
 private fun ChatListUiState.discardReadIntent(
     threadId: String,
@@ -594,32 +593,7 @@ private fun ChatListUiState.discardReadIntent(
     )
 }
 
-private fun ChatListUiState.undoTarget(undo: ChatRowUndo): ConfirmedChat? =
-    threads
-        .firstOrNull { it.id == undo.threadId && it.hidden != true }
-        ?.takeIf { thread ->
-            when (undo.action) {
-                ChatRowAction.Archive -> thread.archived
-                ChatRowAction.Unarchive -> !thread.archived
-                ChatRowAction.MarkRead -> !isUnread(thread.id) && thread.muted != true
-                else -> error("Chat action cannot be undone")
-            }
-        }
-
 private fun ChatListUiState.hasConfirmedUnread(threadId: String): Boolean =
     displayUnreadAt?.containsKey(threadId) == true &&
         isUnread(threadId) &&
         threads.any { it.id == threadId && it.hidden != true && it.muted != true }
-
-internal fun ChatListUiState.pruneInvalidUndo(
-    shouldValidate: (ChatRowUndo) -> Boolean,
-): ChatListUiState {
-    val list = rowUndo?.takeUnless {
-        it.phase == ChatUndoPhase.Offered && shouldValidate(it) && undoTarget(it) == null
-    }
-    val conversation = conversationUndo?.takeUnless {
-        it.phase == ChatUndoPhase.Offered && shouldValidate(it) && undoTarget(it) == null
-    }
-    return if (list === rowUndo && conversation === conversationUndo) this
-    else copy(rowUndo = list, conversationUndo = conversation)
-}

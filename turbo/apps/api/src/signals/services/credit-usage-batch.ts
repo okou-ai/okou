@@ -5,6 +5,8 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 export class UsageSettlementSnapshotConflict extends Error {}
 
+// Compaction replaces processed events with hourly totals that have no idempotency keys.
+export const RAW_USAGE_RETENTION_DAYS = 4;
 export const USAGE_SETTLEMENT_BATCH_SIZE = 100;
 export interface PendingUsageSnapshot {
   readonly event: typeof usageEvent.$inferSelect;

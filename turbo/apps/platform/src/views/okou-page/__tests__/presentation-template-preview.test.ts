@@ -21,7 +21,7 @@ test("switching themes keeps the current reveal and revisiting the slide starts 
   );
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Preview template " + deck.title));
+  click(await findAction("button", deck.title));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("1 / 2");
   const stage = within(dialog).getByRole("group", {

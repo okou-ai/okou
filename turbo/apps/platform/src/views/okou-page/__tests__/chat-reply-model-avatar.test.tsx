@@ -120,14 +120,10 @@ async function openChatForSend(hideAvatar: boolean) {
 }
 
 test("An optimistic reply keeps the Okou portrait before acknowledgement", async () => {
-  const { gate } = await openChatForSend(false);
-  try {
-    await sendText("Check totals");
-    const avatar = await replyAvatar("Thinking...");
-    expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
-  } finally {
-    gate.resolve();
-  }
+  await openChatForSend(false);
+  await sendText("Check totals");
+  const avatar = await replyAvatar("Thinking...");
+  expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
 });
 
 function expectNoReplyAvatar(content: HTMLElement) {

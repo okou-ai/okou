@@ -91,7 +91,7 @@ function missingSkill() {
 
 it.each([
   ["gmail", "google-gmail-mcp"],
-  ["google-drive", "google-drive-slides-mcp"],
+  ["google-drive", "google-workspace-drive-mcp"],
 ])(
   "redirects an ordinary %s skill request to official discovery in an MCP-only Run",
   async (slug, official) => {

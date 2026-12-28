@@ -281,10 +281,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val model = buildModel(DirectoryStub(listOf(device)))
         compose.setContent { ComputersHub(model, selected = device.id) }
         val menu = tag("computer-manage")
-        menu.performClick()
+        menu.focus().assertIsFocused().performClick()
+        assertMissing("Rename computer", "Delete computer")
         text("System usage").performClick()
+        val close = text("Close").assertDisplayedAndEnabled()
         menu.assertIsNotFocused()
-        text("Close").performClick()
+        // The async resource check can add Try again and move Close between lookup and tap.
+        close.performSemanticsAction(SemanticsActions.OnClick)
+        close.assertDoesNotExist()
         menu.assertIsFocused()
     }
 

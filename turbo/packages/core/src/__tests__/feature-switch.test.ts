@@ -25,14 +25,12 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
-    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
-    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -44,10 +42,13 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.ImageGenerationNativeCopy,
     FeatureSwitchKey.PresentationColorSwatches,
+    FeatureSwitchKey.PresentationColorThemeSync,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
+    FeatureSwitchKey.FullBleedPresentationPreview,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
@@ -73,6 +74,8 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
     [FeatureSwitchKey.WorkspaceComputers, "released"],
     [FeatureSwitchKey.ProjectGitStatus, "released"],
+    [FeatureSwitchKey.PresentationTemplatePage, "released"],
+    [FeatureSwitchKey.ImagePanelThumbnails, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [

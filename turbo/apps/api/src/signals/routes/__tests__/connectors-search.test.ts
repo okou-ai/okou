@@ -70,57 +70,77 @@ describe("GET /api/connectors/search", () => {
     );
   });
 
-  it("exposes Drive and Slides MCP only to the opted-in member", async () => {
-    const member = newMember();
-    const other = { ...newMember(), orgId: member.orgId };
-    const slug = "google-drive-slides-mcp";
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
-    });
-    await updateFeatureSwitchesForUser(context, other, {
-      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
-    });
-    expect(authMethodsOf(await search(member, "Slides"), slug)).toStrictEqual([
-      "oauth",
-    ]);
-    const matches = await search(member, "google-drive");
-    const client = setupApp({ context, routes: builtinConnectorsRoutes })(
-      builtinConnectorsSearchContract,
-    );
-    const first = await accept(
-      client.search({
-        headers: { authorization: "Bearer clerk-session" },
-        query: { keyword: "google-drive", limit: 1, includeCustom: "true" },
-      }),
-      [200],
-    );
-    expect(first.body).toMatchObject({
-      driveMcpOnly: true,
-      total: matches.length,
-      connectors: [{ slug }],
-    });
-    expect(first.body).not.toHaveProperty("gmailMcpOnly");
-    const ordinary = await search(other, "drive");
-    expect(authMethodsOf(ordinary, slug)).toBeUndefined();
-    expect(authMethodsOf(ordinary, "google-drive")).toStrictEqual(["oauth"]);
-  });
+  it.each([
+    ["Drive", "google-workspace-drive-mcp"],
+    ["Slides", "google-workspace-slides-mcp"],
+  ])(
+    "exposes the independent Google %s connection only to the opted-in member",
+    async (name, slug) => {
+      const member = newMember();
+      const other = { ...newMember(), orgId: member.orgId };
+      await updateFeatureSwitchesForUser(context, member, {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      });
+      await updateFeatureSwitchesForUser(context, other, {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+      });
+      const results = await search(member, name);
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          slug,
+          label: "Google " + name,
+          authMethods: ["oauth"],
+        }),
+      );
+      const keyword = name === "Drive" ? "google-drive" : "Slides";
+      const matches = await search(member, keyword);
+      const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+        builtinConnectorsSearchContract,
+      );
+      const first = await accept(
+        client.search({
+          headers: { authorization: "Bearer clerk-session" },
+          query: { keyword, limit: 1, includeCustom: "true" },
+        }),
+        [200],
+      );
+      expect(first.body).toMatchObject({
+        googleOAuthRemediation: true,
+        total: matches.length,
+        connectors: [{ slug }],
+      });
+      expect(first.body).not.toHaveProperty("gmailMcpOnly");
+      if (name === "Drive") {
+        expect(results).toContainEqual(
+          expect.objectContaining({
+            slug: "google-drive",
+            label: "Google Drive (Legacy)",
+          }),
+        );
+      }
+      expect(authMethodsOf(await search(other, name), slug)).toBeUndefined();
+      expect(
+        authMethodsOf(await search(other, "drive"), "google-drive"),
+      ).toStrictEqual(["oauth"]);
+    },
+  );
 
   it("prefers visible Gmail MCP before limiting results for the opted-in member only", async () => {
     const member = newMember();
     const other = { ...newMember(), orgId: member.orgId };
     await updateFeatureSwitchesForUser(context, member, {
       [FeatureSwitchKey.GoogleOAuthRemediation]: true,
-      [FeatureSwitchKey.GmailMcpConnector]: true,
     });
     await updateFeatureSwitchesForUser(context, other, {
       [FeatureSwitchKey.GoogleOAuthRemediation]: false,
-      [FeatureSwitchKey.GmailMcpConnector]: true,
     });
-    expect((await search(other, "gmail"))[0]?.slug).toBe("gmail");
+    await expect(search(other, "gmail")).resolves.toMatchObject([
+      { slug: "gmail", label: "Gmail", authMethods: ["oauth"] },
+    ]);
     const matches = await search(member, "Gmail");
     expect(matches).toMatchObject([
-      { slug: "google-gmail-mcp", score: 100 },
-      { slug: "gmail", authMethods: ["oauth"] },
+      { slug: "google-gmail-mcp", label: "Gmail", score: 100 },
+      { slug: "gmail", label: "Gmail (Legacy)", authMethods: ["oauth"] },
     ]);
     const client = setupApp({ context, routes: builtinConnectorsRoutes })(
       builtinConnectorsSearchContract,
@@ -137,14 +157,6 @@ describe("GET /api/connectors/search", () => {
       total: matches.length,
       connectors: [matches[0]],
     });
-
-    await updateFeatureSwitchesForUser(context, member, {
-      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
-      [FeatureSwitchKey.GmailMcpConnector]: false,
-    });
-    await expect(search(member, "gmail")).resolves.toMatchObject([
-      { slug: "gmail", authMethods: ["oauth"] },
-    ]);
   });
 
   it.each(["GH_TOKEN", "GH_API_KEY"])(

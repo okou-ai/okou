@@ -335,7 +335,7 @@ async function unresolvedGuidance(
   runBound: boolean,
   retry: CheckAction,
 ) {
-  const required = diagnosticRequirement(diagnostic);
+  const required = diagnosticRequirement(diagnostic, request);
   if (required)
     return {
       message: required.message,
@@ -386,7 +386,7 @@ export async function printConnectorCheckJson(
     requireUrlRequest(request);
   }
   const target = diagnostic.connector.target;
-  const required = diagnosticRequirement(diagnostic);
+  const required = diagnosticRequirement(diagnostic, request);
   const incompleteUnknown =
     awsContextIncomplete &&
     diagnostic.mode === "url" &&

@@ -24,6 +24,10 @@ const WINDOW = 16;
 const CHUNK = 64 * 1024;
 const MAX_BUFFERED = WINDOW * CHUNK;
 
+export class LocalBridgeResponseError extends NodeTunnelError {
+  override name = "LocalBridgeResponseError";
+}
+
 function validFrame(data: unknown): data is string | ArrayBuffer {
   if (typeof data === "string") return data.length <= CHUNK;
   return data instanceof ArrayBuffer && data.byteLength <= CHUNK;
@@ -119,9 +123,27 @@ async function socket(signal: AbortSignal) {
     command,
     async exchange(message: unknown): Promise<unknown> {
       command(message);
-      const { value } = await reader.read();
-      if (typeof value !== "string")
-        throw new Error("Invalid local bridge response");
+      const { done, value } = await reader.read();
+      if (done) {
+        signal.throwIfAborted();
+        if (deadline.aborted) {
+          throw new LocalBridgeResponseError(
+            "timeout",
+            "Local bridge handshake timed out",
+          );
+        }
+        throw new LocalBridgeResponseError(
+          "internal",
+          "Local bridge closed before replying",
+        );
+      }
+      if (typeof value !== "string") {
+        disconnect();
+        throw new LocalBridgeResponseError(
+          "protocol_error",
+          "Local bridge sent a binary reply",
+        );
+      }
       return JSON.parse(value);
     },
     async write(bytes: Uint8Array) {
@@ -209,12 +231,21 @@ function localLink(
   const { session, key } = ready;
   let sample = ready.network;
   let sampling = false;
-  const { closed: lifetime } = control;
+  // A pending stream handshake must distinguish losing the bridge from
+  // the caller closing the link. Only the latter is a cancellation.
+  const link = new AbortController();
+  const { signal: lifetime } = link;
   let streams = 0;
   return {
     closed: new Promise((resolve) => {
       control.onClose(() => {
-        resolve(control.disconnected ? "Bridge disconnected" : "Bridge closed");
+        const reason = control.disconnected
+          ? "Bridge disconnected"
+          : "Bridge closed";
+        if (!lifetime.aborted) {
+          link.abort(new LocalBridgeResponseError("internal", reason));
+        }
+        resolve(reason);
       });
     }),
     // Return the latest complete sample and refresh only while the UI asks.
@@ -236,14 +267,24 @@ function localLink(
         pathRelay: sample.pathRelay ?? undefined,
       };
     },
-    close: control.close,
+    close() {
+      link.abort();
+      control.close();
+    },
     get streamCount() {
       return streams;
+    },
+    get openFailure() {
+      // The resource monitor uses the bridge error to stop automatic redials.
+      return lifetime.reason instanceof NodeTunnelError
+        ? lifetime.reason
+        : undefined;
     },
     async open() {
       streams++;
       const ws = await socket(lifetime).catch((error: unknown) => {
         streams--;
+        lifetime.throwIfAborted();
         throw error;
       });
       ws.onClose(() => {

@@ -96,7 +96,7 @@ def request_limit(
     """Only a granted Drive upload may reserve a larger buffer at header admission."""
     tool = flow.request.headers.get(_FILE_HEADER)
     if (
-        connector == "google-drive-slides-mcp"
+        connector == "google-workspace-drive-mcp"
         and endpoint == "https://drivemcp.googleapis.com/mcp/v1"
         and flow.request.method == "POST"
         and flow.request.headers.get("Mcp-Method") == "tools/call"

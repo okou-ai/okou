@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { probeLoopback } from "../loopback";
+import { connectNodeTunnelV3 } from "../client";
+import { LocalBridgeResponseError, probeLoopback } from "../loopback";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -7,7 +8,7 @@ afterEach(() => {
 
 const uploadLimit = 1024 * 1024;
 
-async function openStream() {
+function installBridge() {
   const key = crypto.randomUUID();
   const id = crypto.randomUUID();
   const nonce = crypto.randomUUID();
@@ -22,7 +23,11 @@ async function openStream() {
 
   class Socket {
     static OPEN = 1;
+    static control: Socket;
     static data: Socket;
+    static onStream?: () => void;
+    replyToDial = true;
+    tickets: unknown[] = [];
     readyState = 1;
     bufferedAmount = 0;
     frames: Uint8Array[] = [];
@@ -52,11 +57,18 @@ async function openStream() {
       const message: unknown = JSON.parse(value);
       if (typeof message === "string") commands.push(message);
       else if (message && typeof message === "object") {
-        if ("challenge" in message) this.receive(JSON.stringify(proof));
-        if ("ticket" in message) this.receive(JSON.stringify(ready));
+        if ("challenge" in message) {
+          Socket.control = this;
+          this.receive(JSON.stringify(proof));
+        }
+        if ("ticket" in message) {
+          this.tickets.push(message.ticket);
+          if (this.replyToDial) this.receive(JSON.stringify(ready));
+        }
         if ("session" in message && message.session === ready.session) {
           Socket.data = this;
-          this.receive(JSON.stringify({ key, id }));
+          if (Socket.onStream) Socket.onStream();
+          else this.receive(JSON.stringify({ key, id }));
         }
       }
     }
@@ -67,9 +79,7 @@ async function openStream() {
   }
   vi.stubGlobal("location", { origin: "https://app.okou.ai" });
   vi.stubGlobal("WebSocket", Socket);
-  const probe = await probeLoopback(new AbortController().signal);
-  if (!probe) throw new Error("Bridge unavailable");
-  const link = await probe.dial({
+  const grant = {
     bridgeNonce: nonce,
     ticket: "test",
     ticketExp: 123,
@@ -79,10 +89,144 @@ async function openStream() {
       directAddrs: [],
       relayUrls: [],
     },
-  });
+  };
+  return { Socket, grant, id, commands };
+}
+
+async function probeBridge(signal = new AbortController().signal) {
+  const probe = await probeLoopback(signal);
+  if (!probe) throw new Error("Bridge unavailable");
+  return probe;
+}
+
+async function openStream() {
+  const { Socket, grant, id, commands } = installBridge();
+  using probe = await probeBridge();
+  const link = await probe.dial(grant);
   const stream = (await link.open()).body();
   return { stream, link, data: Socket.data, id, commands };
 }
+
+it.each([
+  ["EOF", "Local bridge closed before replying"],
+  ["binary", "Local bridge sent a binary reply"],
+] as const)(
+  "discards the socket after %s and accepts a fresh ticket",
+  async (kind, message) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    const broken = Socket.control;
+    broken.replyToDial = false;
+    const pending = probe.dial(grant);
+    if (kind === "EOF") broken.onerror?.();
+    else broken.receive(new ArrayBuffer(1));
+    await expect(pending).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    await expect(pending).rejects.toMatchObject({ message });
+    expect(broken.readyState).toBe(3);
+
+    using next = await probeBridge();
+    const link = await next.dial({ ...grant, ticket: "fresh" });
+    expect(Socket.control.tickets).toEqual(["fresh"]);
+    expect(broken.tickets).toEqual(["test"]);
+    link.close("done");
+  },
+);
+
+it.each(["bridge", "caller"])(
+  "distinguishes the %s closing the link before a stream acknowledgement",
+  async (source) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    const link = await probe.dial(grant);
+    Socket.onStream = () => {
+      if (source === "bridge") Socket.control.onerror?.();
+      else link.close("cancelled");
+    };
+    const opened = link.open();
+    if (source === "bridge") {
+      await expect(opened).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    } else {
+      await expect(opened).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(link.streamCount).toBe(0);
+    expect(Socket.control.readyState).toBe(3);
+    expect(Socket.data.readyState).toBe(3);
+  },
+);
+
+it.each(["bridge", "caller"])(
+  "reports who interrupted session startup before the control stream acknowledgement (%s)",
+  async (source) => {
+    const { Socket, grant } = installBridge();
+    const owner = new AbortController();
+    using loopback = await probeBridge(owner.signal);
+    const requested = new Promise<void>((resolve) => {
+      Socket.onStream = resolve;
+    });
+    const connecting = connectNodeTunnelV3({
+      connect: grant,
+      client: { kind: "web", version: "test" },
+      signal: owner.signal,
+      loopback,
+      pureBrowserDialer() {
+        throw new Error("Unexpected browser dial");
+      },
+    });
+
+    await requested;
+    if (source === "bridge") {
+      Socket.control.onerror?.();
+      await expect(connecting).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    } else {
+      owner.abort();
+      await expect(connecting).rejects.toBe(owner.signal.reason);
+    }
+    expect(Socket.control.readyState).toBe(3);
+    expect(Socket.data.readyState).toBe(3);
+  },
+);
+
+it("distinguishes the handshake deadline from caller cancellation", async () => {
+  const { Socket, grant } = installBridge();
+  const deadline = new AbortController();
+  using _timeout = vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValueOnce(deadline.signal);
+  using probe = await probeBridge();
+  Socket.control.replyToDial = false;
+  const pending = probe.dial(grant);
+  deadline.abort();
+  await expect(pending).rejects.toMatchObject({
+    code: "timeout",
+    message: "Local bridge handshake timed out",
+  });
+});
+
+it("preserves caller cancellation while waiting for a bridge reply", async () => {
+  const { Socket, grant } = installBridge();
+  const owner = new AbortController();
+  using probe = await probeBridge(owner.signal);
+  Socket.control.replyToDial = false;
+  const pending = probe.dial(grant);
+  owner.abort();
+  await expect(pending).rejects.toBe(owner.signal.reason);
+});
+
+it("requires the app origin and matching proof before sending a ticket", async () => {
+  const { Socket, grant } = installBridge();
+  vi.stubGlobal("location", { origin: "https://other.example" });
+  await expect(
+    probeLoopback(new AbortController().signal),
+  ).resolves.toBeUndefined();
+  vi.stubGlobal("location", { origin: "https://app.okou.ai" });
+  using probe = await probeBridge();
+  await expect(
+    probe.dial({ ...grant, bridgeNonce: crypto.randomUUID() }),
+  ).rejects.toMatchObject({
+    code: "unauthorized",
+  });
+  expect(Socket.control.tickets).toEqual([]);
+});
 
 it("returns download credit while reading the response after an upload FIN", async () => {
   const { stream, data, id, commands } = await openStream();

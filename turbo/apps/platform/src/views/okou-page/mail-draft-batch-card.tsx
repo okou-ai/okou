@@ -30,10 +30,9 @@ export function MailDraftBatchCard({
   readonly children: ReactNode;
 }) {
   const summary = useLastLoadable(signals.cardSummary$);
-  const cached = useGet(signals.cachedPreview$);
   const resolved = summary.state === "hasData" && summary.data !== null;
   const preview =
-    summary.state === "hasData" ? (summary.data ?? undefined) : cached;
+    summary.state === "hasData" ? (summary.data ?? undefined) : undefined;
   const unavailable =
     summary.state === "hasError" ||
     (summary.state === "hasData" && summary.data === null);

@@ -151,7 +151,10 @@ function nativeConnectionFailure(error: unknown) {
 }
 
 /** Never pass provider messages, validation input or SQL to the logger. */
-function browserWindowFailure(error: unknown) {
+export function browserWindowFailure(error: unknown) {
+  if (error instanceof ZodError) {
+    return { errorKind: "validation" as const, errorClass: "ZodError" };
+  }
   if (error instanceof BrowserUseWindowHealthError) {
     return {
       errorKind:
@@ -208,7 +211,7 @@ function browserWindowFailure(error: unknown) {
 
 type BrowserWindowFailure = ReturnType<typeof browserWindowFailure>;
 type SharedProbePhase = "find-provider" | "check-native-window";
-interface SharedProbeFailure {
+export interface SharedProbeFailure {
   readonly phase: SharedProbePhase;
   readonly primaryWindowId: number;
   readonly failure: BrowserWindowFailure;

@@ -3651,7 +3651,7 @@ export const linkMailDraft$ = command(
     signal.throwIfAborted();
     const selection = await set(
       resolveMailLinkConnection$,
-      { ...args, linkMcpAccount: policy?.linkMcpAccount === true, snapshot },
+      { ...args, linkMcpAccount: policy?.reviewed === true, snapshot },
       signal,
     );
     if (selection.kind !== "ok") {
@@ -3708,8 +3708,8 @@ export const linkMailDraft$ = command(
       if (useGmailMcp) {
         return gmailLinkConflict(
           settled.error instanceof HttpStatusError
-            ? `Gmail MCP returned HTTP ${settled.error.status} while reading this draft.`
-            : "Gmail MCP could not verify this draft.",
+            ? `Gmail returned HTTP ${settled.error.status} while reading this draft.`
+            : "Gmail could not verify this draft.",
         );
       }
       if (

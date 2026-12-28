@@ -44,8 +44,9 @@ const search$ = computed(async (get) => {
   return { status: 200 as const, body: { artifacts: matches } };
 });
 
-// Installed clients still request this endpoint. Preserve Chat access checks
-// and return an empty menu without resolving any Project or artifact.
+// Installed web and iOS clients still request this endpoint. Preserve Chat
+// access checks and return an empty menu until web floor >= 0.1372.0 and
+// iOS floor >= 0.139.0 exclude them (#60508).
 const list$ = computed(async (get) => {
   const { orgId, userId } = get(organizationAuthContext$);
   const { id } = get(pathParamsOf(artifactMentionCandidatesContract.list));

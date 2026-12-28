@@ -1,5 +1,6 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { logger } from "../../lib/log";
+import { deadlineAfter } from "../../lib/time";
 import {
   onRejection,
   readBoundedResponseText,
@@ -44,6 +45,8 @@ interface OpenRouterVoiceDiagnostics {
   readonly cachedContentTokens?: number;
   readonly totalTokens?: number;
   readonly candidateCharacters?: number;
+  readonly finishReason?: string;
+  readonly maxOutputTokens?: number;
   readonly providerModelVersion?: string;
 }
 
@@ -92,6 +95,12 @@ export function openRouterVoiceDiagnosticFields(error: OpenRouterVoiceError) {
     ...(diagnostics.candidateCharacters === undefined
       ? {}
       : { candidate_chars: diagnostics.candidateCharacters }),
+    ...(diagnostics.finishReason === undefined
+      ? {}
+      : { finish_reason: diagnostics.finishReason }),
+    ...(diagnostics.maxOutputTokens === undefined
+      ? {}
+      : { max_output_tokens: diagnostics.maxOutputTokens }),
     ...(diagnostics.providerModelVersion === undefined
       ? {}
       : { provider_model_version: diagnostics.providerModelVersion }),
@@ -159,6 +168,15 @@ function parseVoiceResponse<T>(
     ),
     totalTokens: safeTokenCount(property(usage, "total_tokens")),
     candidateCharacters: text?.length,
+    finishReason: [
+      "stop",
+      "length",
+      "content_filter",
+      "tool_calls",
+      "error",
+    ].includes(finish)
+      ? finish
+      : "other",
     providerModelVersion: safeModelVersion(response.model),
   };
   if (response.refused) {
@@ -189,12 +207,17 @@ export async function generateOpenRouterVoice<T>(
     readonly model: AuxiliaryModel;
     /** Bounds generation time as well as size; a looping model runs to this cap. */
     readonly maxOutputTokens: number;
+    readonly timeoutMs?: number;
     readonly diagnosticOwner?: OpenRouterVoiceDiagnosticOwner;
   },
   parseResponse: (content: string, usage: unknown) => T,
-  signal: AbortSignal,
+  parentSignal: AbortSignal,
 ): Promise<T> {
-  signal.throwIfAborted();
+  parentSignal.throwIfAborted();
+  const signal =
+    args.timeoutMs === undefined
+      ? parentSignal
+      : AbortSignal.any([parentSignal, deadlineAfter(args.timeoutMs)]);
   const content =
     typeof args.content === "string"
       ? args.content
@@ -261,14 +284,18 @@ export async function generateOpenRouterVoice<T>(
       }
       return parseVoiceResponse(result.text, parseResponse);
     })(),
-    (error) => {
-      signal.throwIfAborted();
+    (cause) => {
+      parentSignal.throwIfAborted();
+      const error = signal.aborted
+        ? new OpenRouterVoiceError(503, "upstream_timeout")
+        : cause;
       if (error instanceof OpenRouterVoiceError) {
         const ownedError = new OpenRouterVoiceError(
           error.status,
           error.reason,
           {
             ...error.diagnostics,
+            maxOutputTokens: args.maxOutputTokens,
             operation: args.jsonSchema?.name ?? "plain_text_polish",
           },
           args.diagnosticOwner ?? "provider",

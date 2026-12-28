@@ -399,35 +399,61 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
   });
 
-  it("starts Drive and Slides MCP on its own callback only during remediation", async () => {
-    configureClient("GOOGLE", "drive-client");
-    const slug = "google-drive-slides-mcp";
-    const member = signIn();
-    await updateFeatureSwitchesForUser(context, member, {
-      _googleOAuthRemediation: false,
-    });
-    await requestStart(slug, { callbackTarget: "app" }, [400]);
-    await updateFeatureSwitchesForUser(context, member, {
-      _googleOAuthRemediation: true,
-    });
-    const { url, state } = await start(slug);
-    expect(url.origin).toBe("https://accounts.google.com");
-    expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
-    expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual([
-      "https://www.googleapis.com/auth/drive",
-      "https://www.googleapis.com/auth/userinfo.email",
-    ]);
-    expect(url.searchParams.get("access_type")).toBe("offline");
-    await updateFeatureSwitchesForUser(context, member, {
-      _googleOAuthRemediation: false,
-    });
-    await expect(
-      callback(slug, { code: "stale-grant", state }),
-    ).resolves.toMatchObject({
-      status: "error",
-      message: "Google Drive and Slides MCP is unavailable for this account",
-    });
-  });
+  it.each([
+    [
+      "google-workspace-drive-mcp",
+      "Google Drive",
+      [
+        "https://www.googleapis.com/auth/drive",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
+      "google-workspace-slides-mcp",
+      "Google Slides",
+      [
+        "https://www.googleapis.com/auth/presentations",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
+      "google-gmail-mcp",
+      "Gmail",
+      [
+        "https://www.googleapis.com/auth/gmail.modify",
+        "openid",
+        "email",
+        "profile",
+      ],
+    ],
+  ] as const)(
+    "starts %s on its own callback only during remediation",
+    async (slug, label, scopes) => {
+      configureClient("GOOGLE", "google-client-id");
+      const member = signIn();
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: false,
+      });
+      await requestStart(slug, { callbackTarget: "app" }, [400]);
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: true,
+      });
+      const { url, state } = await start(slug);
+      expect(url.origin).toBe("https://accounts.google.com");
+      expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
+      expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
+      expect(url.searchParams.get("access_type")).toBe("offline");
+      await updateFeatureSwitchesForUser(context, member, {
+        _googleOAuthRemediation: false,
+      });
+      await expect(
+        callback(slug, { code: "stale-grant", state }),
+      ).resolves.toMatchObject({
+        status: "error",
+        message: `${label} is unavailable for this account`,
+      });
+    },
+  );
 
   it.each(["gmail", "google-gmail-mcp"])(
     "requests filter consent on %s only for members with the filter switch",
@@ -438,7 +464,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       const member = signIn();
       if (slug === "google-gmail-mcp") {
         await updateFeatureSwitchesForUser(context, member, {
-          _gmailMcpConnector: true,
+          _googleOAuthRemediation: true,
         });
       }
       const baseline = [
@@ -470,7 +496,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       const other = { userId: `user_${randomUUID()}`, orgId: member.orgId };
       if (slug === "google-gmail-mcp") {
         await updateFeatureSwitchesForUser(context, other, {
-          _gmailMcpConnector: true,
+          _googleOAuthRemediation: true,
         });
       }
       mocks.clerk.session(other.userId, other.orgId, "org:member");

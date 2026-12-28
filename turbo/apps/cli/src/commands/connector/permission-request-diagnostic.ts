@@ -103,7 +103,7 @@ export async function diagnosePermissionRequest(
       });
     },
   );
-  const required = diagnosticRequirement(diagnostic);
+  const required = diagnosticRequirement(diagnostic, request);
   if (required) {
     throw new Error(required.message);
   }

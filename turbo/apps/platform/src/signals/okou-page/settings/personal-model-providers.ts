@@ -1,4 +1,6 @@
 import { command, computed, state } from "ccstate";
+import { delay } from "signal-timers";
+import { resetSignal, setLoop } from "../../utils.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -94,9 +96,12 @@ export const personalConfiguredProviders$ = computed(async (get) => {
 // intact for account selection, rate-limit recovery and reset controls.
 type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
 
-export const settingsProviders$ = computed(async (get) => {
+const resetClock$ = state(0);
+const settingsUsage$ = computed(async (get) => {
+  get(resetClock$);
   const accounts = await get(personalConfiguredProviders$);
   const time = now();
+  let nextReset = Infinity;
   function project<T extends Usage["fiveHour"]>(window: T): T {
     if (
       !window?.resetAt ||
@@ -104,12 +109,17 @@ export const settingsProviders$ = computed(async (get) => {
     ) {
       return window;
     }
-    return Date.parse(window.resetAt) <= time
-      ? { ...window, usedPercent: 0, remainingPercent: 100 }
-      : window;
+    const reset = Date.parse(window.resetAt);
+    if (reset <= time) {
+      return { ...window, usedPercent: 0, remainingPercent: 100 };
+    }
+    if (reset < nextReset) {
+      nextReset = reset;
+    }
+    return window;
   }
 
-  return accounts.map((account) => {
+  const providers = accounts.map((account) => {
     const previous = account.subscriptionUsageBeforeReset;
     const usage = previous ?? account.subscriptionUsage;
     if (!usage || account.needsReconnect) {
@@ -126,7 +136,54 @@ export const settingsProviders$ = computed(async (get) => {
       },
     };
   });
+  return { providers, nextReset };
 });
+
+export const settingsProviders$ = computed(async (get) => {
+  return (await get(settingsUsage$)).providers;
+});
+
+// Sleep until the earliest visible reset. A new report replaces the wait,
+// and leaving Models cancels it. Ticks never invalidate the API response.
+const replaceDeadline$ = resetSignal();
+const MAX_TIMEOUT_MS = 2_147_483_647;
+export const scheduleUsageResets$ = command(
+  ({ get, set }, owner: AbortSignal) => {
+    const signal = set(replaceDeadline$, owner);
+    set(resetClock$, (tick) => {
+      return tick + 1;
+    });
+    let previous: Promise<unknown> | undefined;
+    setLoop(
+      async () => {
+        const snapshot = get(settingsUsage$);
+        // A failed read belongs to the table's loadable. Wait for invalidation.
+        if (snapshot === previous) {
+          return true;
+        }
+        previous = snapshot;
+        const { nextReset } = await snapshot;
+        signal.throwIfAborted();
+        if (!Number.isFinite(nextReset)) {
+          return true;
+        }
+        await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, nextReset - now())), {
+          signal,
+        });
+        signal.throwIfAborted();
+        previous = undefined;
+        if (now() >= nextReset) {
+          set(resetClock$, (tick) => {
+            return tick + 1;
+          });
+        }
+        return false;
+      },
+      0,
+      signal,
+    );
+  },
+);
 
 export const activatePersonalOAuthCredentialAccount$ = command(
   async ({ set }, id: string, signal: AbortSignal) => {

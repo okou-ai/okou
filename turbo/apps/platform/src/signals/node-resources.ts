@@ -1,9 +1,11 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
-import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
+import { openResourceStream } from "@okouai/core/node-tunnel/resources";
 import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
 import { captureNodeResourceStartup } from "../lib/posthog.ts";
+import { captureSentryLogError } from "../lib/sentry.ts";
 import { monotonicNow } from "../lib/time.ts";
 
 import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
@@ -41,7 +43,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
 type ResourceViewer = ResourceSample | null | undefined;
 
 // The node emits one JSON data line per event. A frame can span network chunks.
-async function* samples(body: ReadableStream<Uint8Array>) {
+async function* samples(body: AsyncIterable<Uint8Array>) {
   const decoder = new TextDecoder();
   let pending = "";
   let last: Infer<typeof snapshot> | undefined;
@@ -64,6 +66,12 @@ async function* samples(body: ReadableStream<Uint8Array>) {
   }
 }
 
+function stopAfterBridgeFailure(error: LocalBridgeResponseError) {
+  // Opening or revealing the dashboard starts a fresh attempt.
+  captureSentryLogError("NodeResources", [error]);
+  return true;
+}
+
 const readResources$ = command(
   async (
     { set },
@@ -75,24 +83,25 @@ const readResources$ = command(
     const control = await set(tryAcquireControl$, id, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
+      if (control.error instanceof LocalBridgeResponseError) {
+        return stopAfterBridgeFailure(control.error);
+      }
       return control.error instanceof ControlRefused;
     }
     const authenticatedMs = Math.round(monotonicNow() - started);
     const { session, release } = control.lease;
     const consume = async () => {
       signal.throwIfAborted();
-      const result = await nodeTunnelFetch(session, "svc:resources", {
-        method: "GET",
-        path: "/v1/resources",
-        headers: { Accept: "text/event-stream" },
-        signal,
-      });
+      const stream = await openResourceStream(session, signal);
       signal.throwIfAborted();
-      if (result.status !== 200) {
+      if (stream instanceof LocalBridgeResponseError) {
+        return stopAfterBridgeFailure(stream);
+      }
+      if (!stream) {
         return true;
       }
       let traffic: readonly Traffic[] = [];
-      for await (const value of samples(result.body)) {
+      for await (const value of samples(stream)) {
         signal.throwIfAborted();
         const at = monotonicNow();
         if (traffic.length === 0) {
@@ -147,8 +156,9 @@ export function createResourceMonitor(location: "sidebar" | "standalone") {
         setLoop(
           () => {
             return set(readResources$, id, viewer$, signal).finally(() => {
-              signal.throwIfAborted();
-              set(viewer$, null);
+              if (!signal.aborted) {
+                set(viewer$, null);
+              }
             });
           },
           5000,
