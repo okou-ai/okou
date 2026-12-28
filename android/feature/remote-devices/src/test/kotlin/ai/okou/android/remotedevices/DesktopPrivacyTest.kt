@@ -136,12 +136,17 @@ internal class DesktopPrivacyTest {
         val resumed = connect("mac")
         assertEquals(PrivacyStyle.Peek, resumed.state.value.privacy?.pending)
         assertFalse(checkNotNull(resumed.state.value.privacy).covered)
+        resumed.receivePrivacy(PrivacyStyle.Off, PrivacyEvent.Unavailable)
+        val retry = checkNotNull(resumed.state.value.privacy)
+        assertFalse(retry.covered)
+        assertEquals(PrivacyStyle.Peek, retry.last)
+        resumed.setPrivacy(retry.last)
         resumed.receivePrivacy(PrivacyStyle.Peek, PrivacyEvent.Applied)
         resumed.setPrivacy(PrivacyStyle.Off)
         resumed.receivePrivacy(PrivacyStyle.Off, PrivacyEvent.Applied)
         assertNull(connect("mac").state.value.privacy?.pending)
-        repeat(4) { sender.writeNext(wire) }
-        assertArrayEquals(byteArrayOf(8, 2, 8, 3, 8, 3, 8, 0), wire.sent)
+        repeat(5) { sender.writeNext(wire) }
+        assertArrayEquals(byteArrayOf(8, 2, 8, 3, 8, 3, 8, 3, 8, 0), wire.sent)
     }
 
     @Test

@@ -20,8 +20,8 @@ internal enum class PrivacyEvent {
 }
 
 internal data class DesktopPrivacy(
+    val last: PrivacyStyle,
     val current: PrivacyStyle = PrivacyStyle.Off,
-    val last: PrivacyStyle = PrivacyStyle.Work,
     val pending: PrivacyStyle? = null,
     val event: PrivacyEvent? = null,
 ) {
@@ -58,9 +58,10 @@ internal class DesktopTargets(private val preferences: DesktopPreferences) {
 
     @Synchronized
     fun enablePrivacy() {
-        val saved = preferences.privacy.style
-        current.value = current.value.copy(privacy = DesktopPrivacy())
-        if (saved != PrivacyStyle.Off) setPrivacy(saved)
+        val saved = preferences.privacy.style.takeUnless { it == PrivacyStyle.Off }
+        val privacy = DesktopPrivacy(last = saved ?: PrivacyStyle.Work)
+        current.value = current.value.copy(privacy = privacy)
+        if (saved != null) setPrivacy(saved)
     }
 
     @Synchronized
