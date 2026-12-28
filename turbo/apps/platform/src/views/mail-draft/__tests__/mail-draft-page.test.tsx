@@ -382,7 +382,7 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   );
   const connector = publicStatusItem({
     connectorSlug,
-    label: "Gmail MCP",
+    label: "Gmail",
     authMethods: [browserAuthMethod()],
     singleAuthCodeAuthMethodId: "oauth",
   });

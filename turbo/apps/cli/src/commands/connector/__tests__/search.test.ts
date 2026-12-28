@@ -867,7 +867,7 @@ describe("okou connector search command", () => {
 
   describe("Gmail agent guidance", () => {
     const gmail = { ...builtin("gmail", "Gmail"), skillAvailable: true };
-    const mcp = builtin("google-gmail-mcp", "Gmail MCP");
+    const mcp = builtin("google-gmail-mcp", "Gmail");
     const target = { kind: "builtin", connectorSlug: mcp.slug } as const;
     const route = runMcpConnector({
       target,

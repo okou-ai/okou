@@ -736,7 +736,12 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
     contract: googleOAuthContract,
   },
   {
-    connectorSlug: "google-drive-slides-mcp",
+    connectorSlug: "google-workspace-drive-mcp",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
+    connectorSlug: "google-workspace-slides-mcp",
     authMethodId: "oauth",
     contract: googleOAuthContract,
   },

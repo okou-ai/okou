@@ -1225,7 +1225,7 @@ const connectors = [
   }),
   connector({
     connectorSlug: "google-gmail-mcp",
-    label: "Gmail MCP",
+    label: "Gmail",
     authMethods: [
       standardOauthMethod({
         connectorSlug: "google-gmail-mcp",
@@ -1245,7 +1245,7 @@ const connectors = [
               Authorization: `Bearer ${secretTemplate("GOOGLE_GMAIL_MCP_TOKEN")}`,
             },
           },
-          description: "Google Gmail MCP",
+          description: "Gmail",
           permissions: [
             { name: "get_draft", defaultPolicy: "allow" },
             { name: "create_draft", defaultPolicy: "deny" },
@@ -1349,13 +1349,13 @@ const connectors = [
     ]),
   }),
   connector({
-    connectorSlug: "google-drive-slides-mcp",
-    label: "Google Drive and Slides MCP",
+    connectorSlug: "google-workspace-drive-mcp",
+    label: "Google Drive",
     authMethods: [
       standardOauthMethod({
-        connectorSlug: "google-drive-slides-mcp",
-        prefix: "GOOGLE_DRIVE_SLIDES_MCP",
-        tokenEnvironmentNames: ["GOOGLE_DRIVE_SLIDES_MCP_TOKEN"],
+        connectorSlug: "google-workspace-drive-mcp",
+        prefix: "GOOGLE_DRIVE_MCP",
+        tokenEnvironmentNames: ["GOOGLE_DRIVE_MCP_TOKEN"],
         scopes: [
           "https://www.googleapis.com/auth/drive",
           "https://www.googleapis.com/auth/userinfo.email",
@@ -1371,7 +1371,7 @@ const connectors = [
           auth: {
             headers: {
               Authorization:
-                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+                "Bearer " + secretTemplate("GOOGLE_DRIVE_MCP_TOKEN"),
             },
           },
           permissions: [
@@ -1380,6 +1380,25 @@ const connectors = [
             { name: "create_file", defaultPolicy: "deny" },
           ],
         },
+      ],
+    },
+  }),
+  connector({
+    connectorSlug: "google-workspace-slides-mcp",
+    label: "Google Slides",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "google-workspace-slides-mcp",
+        prefix: "GOOGLE_SLIDES_MCP",
+        tokenEnvironmentNames: ["GOOGLE_SLIDES_MCP_TOKEN"],
+        scopes: [
+          "https://www.googleapis.com/auth/presentations",
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: {
+      servers: [
         {
           id: "slides",
           transport: "streamable-http",
@@ -1387,7 +1406,7 @@ const connectors = [
           auth: {
             headers: {
               Authorization:
-                "Bearer " + secretTemplate("GOOGLE_DRIVE_SLIDES_MCP_TOKEN"),
+                "Bearer " + secretTemplate("GOOGLE_SLIDES_MCP_TOKEN"),
             },
           },
           permissions: [

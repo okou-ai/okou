@@ -40,7 +40,6 @@ export enum FeatureSwitchKey {
   Banking = "banking",
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
-  GmailMcpConnector = "_gmailMcpConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
   ZoomConnector = "zoomConnector",

@@ -10,13 +10,29 @@ import {
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-export const DRIVE_SLIDES_MCP = "google-drive-slides-mcp";
+export const DRIVE_MCP = "google-workspace-drive-mcp";
 
-export function permitsDriveEndpoint(endpoint: string | undefined) {
-  return (
-    endpoint === "https://drivemcp.googleapis.com/mcp/v1" ||
-    endpoint === "https://slidesmcp.googleapis.com/mcp/v1"
-  );
+export function workspaceMcpService(slug: string) {
+  switch (slug) {
+    case "google-gmail-mcp": {
+      return { label: "Gmail", endpoint: GMAIL_MCP_ENDPOINT };
+    }
+    case DRIVE_MCP: {
+      return {
+        label: "Google Drive",
+        endpoint: "https://drivemcp.googleapis.com/mcp/v1",
+      };
+    }
+    case "google-workspace-slides-mcp": {
+      return {
+        label: "Google Slides",
+        endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
+      };
+    }
+    default: {
+      return undefined;
+    }
+  }
 }
 
 export function workspaceMcpOnly(context: FeatureSwitchContext) {
@@ -44,8 +60,6 @@ export function canForwardGmail(
   return (
     isGmailConnector(slug) &&
     features !== undefined &&
-    (slug === "gmail" ||
-      isFeatureEnabled(FeatureSwitchKey.GmailMcpConnector, features)) &&
     productAllowsTool(slug, "forward", {
       enabled: workspaceMcpOnly(features),
       endpoint: server.endpoint,

@@ -623,7 +623,7 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
 async def test_drive_upload_buffers_only_file_bytes_and_sends_a_reference_for_auth(
     tmp_path, real_flow, mitm_ctx
 ):
-    slug = "google-drive-slides-mcp"
+    slug = "google-workspace-drive-mcp"
     base = "https://drivemcp.googleapis.com/mcp/v1"
     registry_path = tmp_path / "registry.json"
     cache_path = tmp_path / "catalog.json"

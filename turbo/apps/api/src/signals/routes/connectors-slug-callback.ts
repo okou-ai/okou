@@ -1,5 +1,5 @@
 import {
-  DRIVE_SLIDES_MCP,
+  workspaceMcpService,
   workspaceMcpOnly,
 } from "../services/google-workspace-access";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
@@ -568,8 +568,9 @@ const completeClaimedConnectorCallback$ = command(
     const { callback } = args;
     const { stored, grantKind } = callback;
     const { connectorSlug } = stored;
+    const workspace = workspaceMcpService(connectorSlug);
     if (
-      connectorSlug === DRIVE_SLIDES_MCP &&
+      workspace &&
       !workspaceMcpOnly(
         await set(
           loadUserFeatureSwitchContext$,
@@ -580,7 +581,7 @@ const completeClaimedConnectorCallback$ = command(
       )
     ) {
       return callbackFailure(
-        "Google Drive and Slides MCP is unavailable for this account",
+        `${workspace.label} is unavailable for this account`,
       );
     }
     const resolver = get(connectorActionResolverForSnapshot(args.snapshot));

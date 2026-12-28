@@ -2653,7 +2653,7 @@ describe("Active chat Run Gmail drafts", () => {
     },
   );
 
-  it("links only an exact Gmail MCP draft revision under remediation and never falls back to REST", async () => {
+  it("links only an exact Gmail draft revision under remediation and never falls back to REST", async () => {
     const { actor, gmail, thread } = await gmailMember();
     await createConnectorBddApi(context).updateFeatureSwitches(actor, {
       _googleOAuthRemediation: true,
@@ -2726,13 +2726,10 @@ describe("Active chat Run Gmail drafts", () => {
     const guidance =
       "Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.";
     for (const [draftId, reason] of [
-      [
-        "r-mismatch",
-        "Gmail MCP returned incomplete or mismatched draft metadata.",
-      ],
+      ["r-mismatch", "Gmail returned incomplete or mismatched draft metadata."],
       ["r-prompt", "Gmail requires approval to read this draft."],
-      ["r-http", "Gmail MCP returned HTTP 400 while reading this draft."],
-      ["r-error", "Gmail MCP reported an error while reading this draft."],
+      ["r-http", "Gmail returned HTTP 400 while reading this draft."],
+      ["r-error", "Gmail reported an error while reading this draft."],
     ] as const) {
       await expect(link(actor, thread.id, draftId)).resolves.toMatchObject({
         status: 409,
@@ -3518,7 +3515,7 @@ test("restores Gmail read and send challenges separately and never sends on a re
   ]);
 });
 
-test("binds Gmail MCP approval to the reviewed draft and consumes the Google state once", async () => {
+test("binds Gmail approval to the reviewed draft and consumes the Google state once", async () => {
   const { actor, gmail, thread } = await gmailMember();
   const recorder = mockGmail(gmail.token, {
     "r-review": gmailJson("r-review"),
@@ -3625,7 +3622,7 @@ test("binds Gmail MCP approval to the reviewed draft and consumes the Google sta
   expect(recorder.sends).toHaveLength(0);
 });
 
-test("does not retry or switch to REST after an ambiguous Gmail MCP send", async () => {
+test("does not retry or switch to REST after an ambiguous Gmail send", async () => {
   const { actor, gmail, thread } = await gmailMember();
   const recorder = mockGmail(gmail.token, { "r-lost": gmailJson("r-lost") });
   const { mailDraftId } = await linked(actor, thread.id, "r-lost");

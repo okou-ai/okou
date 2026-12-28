@@ -39,8 +39,8 @@ final class WorkspaceApprovalTextTests: XCTestCase {
   }
 
   func testDriveAndSlidesActionsUseTheVerifiedSourceAndAccount() throws {
-    let source = "google-drive-slides-mcp"
     for (tool, server) in [("share_file", "drive"), ("update_presentation", "slides")] {
+      let source = "google-workspace-\(server)-mcp"
       let context = "\(source) · \(tool) · \(server) · user@example.com"
       let action = try XCTUnwrap(WorkspaceApprovalAction(source: source, context: context))
       XCTAssertEqual(action.account, "user@example.com")

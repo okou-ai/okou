@@ -414,22 +414,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the test-oauth connector, a synthetic OAuth 2.0 provider used only for automated tests. Off in prod.",
     enabled: false,
   },
-  [FeatureSwitchKey.GmailMcpConnector]: {
-    maintainer: "yuma@okou.ai",
-    description: "Connect Gmail through Google's official MCP server.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.GmailFilterScope]: {
     maintainer: "yuma@okou.ai",
-    description:
-      "Request filter access when connecting or reconnecting Gmail or Gmail MCP.",
+    description: "Request filter access when connecting or reconnecting Gmail.",
     enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description:
-      "Require Google's official MCP tools for Gmail agent actions only.",
+    description: "Use the new Google connections for Gmail, Drive and Slides.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

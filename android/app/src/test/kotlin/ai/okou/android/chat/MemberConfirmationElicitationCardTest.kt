@@ -99,6 +99,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     private fun gmailForm(tool: String, account: String, message: String, fields: String) {
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         backend.onRead = { _, _ ->
             pendingMemberForm(
                 memberPayload(
@@ -498,8 +499,8 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
     fun driveMcpSharesOnlyAfterTheSelectedProviderDecision() {
         val payload =
             memberPayload(
-                source = "google-drive-slides-mcp",
-                toolContext = "google-drive-slides-mcp · share_file · drive · user@example.com",
+                source = "google-workspace-drive-mcp",
+                toolContext = "google-workspace-drive-mcp · share_file · drive · user@example.com",
             )
         backend.onRead = { _, _ -> pendingMemberForm(payload) }
         switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))

@@ -981,8 +981,8 @@ Examples:
   Select by display name:        okou mcp list-tools "Acme MCP" --json
   Call a tool:                   okou mcp call _acme-mcp search --input '{"query":"okou"}' --json
   Pipe tool input:               printf '{"query":"okou"}' | okou mcp call _acme-mcp search
-  Upload a Drive file:           okou mcp call google-drive-slides-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
-  Download a Drive file:         okou mcp call google-drive-slides-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
+  Upload a Drive file:           okou mcp call google-workspace-drive-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
+  Download a Drive file:         okou mcp call google-workspace-drive-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
   Resume an elicitation:         okou mcp call _acme-mcp search --elicitation-id <uuid> --elicitation-action accept --elicitation-content '{"choice":"ALLOW_ONCE"}' --json
   Build a form card URL:         okou mcp elicitation-url --source gmail --message "Allow search?" --schema '{"type":"object","properties":{"choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["choice"]}'
 

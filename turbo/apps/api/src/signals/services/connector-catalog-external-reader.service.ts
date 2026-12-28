@@ -83,7 +83,8 @@ const CONNECTOR_CATALOG_ICON_BASE_URL = "https://static.vm0.io/";
 type CompatibleCatalogConnector = Pick<
   CatalogEntry,
   "slug" | "authMethods" | "mcp"
->;
+> &
+  Partial<Pick<CatalogEntry, "label">>;
 
 type CatalogPermissionConnector = Pick<
   CatalogEntry,
@@ -452,7 +453,7 @@ function effectiveConnectors<
   readonly catalog: ConnectorCatalogSlugSource<Connector>;
   readonly featureStates: ConnectorFeatureStates;
 }): readonly EffectiveConnector<Connector>[] {
-  return args.catalog.connectors.flatMap((connector) => {
+  const visible = args.catalog.connectors.flatMap((connector) => {
     const authMethods = connector.authMethods.filter((method) => {
       if (
         args.catalog.filteredMethodKeys.has(
@@ -479,6 +480,33 @@ function effectiveConnectors<
       return [];
     }
     return [{ connector, authMethods }];
+  });
+  if (!args.featureStates?.[FeatureSwitchKey.GoogleOAuthRemediation]) {
+    return visible;
+  }
+  // Keep existing accounts manageable without showing two identical choices.
+  return visible.map((entry) => {
+    const { connector } = entry;
+    if (
+      !connector.label ||
+      (connector.slug !== "gmail" && connector.slug !== "google-drive")
+    ) {
+      return entry;
+    }
+    const replacement =
+      connector.slug === "gmail"
+        ? "google-gmail-mcp"
+        : "google-workspace-drive-mcp";
+    const duplicate = visible.some(({ connector: other }) => {
+      return other.slug === replacement && other.label === connector.label;
+    });
+    if (!duplicate) {
+      return entry;
+    }
+    return {
+      ...entry,
+      connector: { ...connector, label: connector.label + " (Legacy)" },
+    };
   });
 }
 

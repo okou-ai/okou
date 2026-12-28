@@ -727,7 +727,7 @@ describe("okou mcp command", () => {
     expect(bodies).toHaveLength(1);
   });
 
-  const drive = "google-drive-slides-mcp";
+  const drive = "google-workspace-drive-mcp";
   const driveUrl = "https://drivemcp.googleapis.com/mcp/v1";
 
   it("binds Drive upload approval to a file, keeping bytes out of both confirmations", async () => {

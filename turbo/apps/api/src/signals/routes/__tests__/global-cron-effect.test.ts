@@ -4223,7 +4223,6 @@ describe("mail bounce checks", () => {
     const access = createChatConnectorAccessApi(context);
     const setRemediation = (enabled: boolean) => {
       return connectors.updateFeatureSwitches(actor, {
-        _gmailMcpConnector: true,
         _googleOAuthRemediation: enabled,
       });
     };

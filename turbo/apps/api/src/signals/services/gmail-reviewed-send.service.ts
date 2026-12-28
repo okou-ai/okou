@@ -19,8 +19,7 @@ import {
 } from "./gmail-error";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { workspaceMcpOnly } from "./google-workspace-access";
 import type { ReviewedSend } from "@okouai/api-contracts/contracts/mail";
 import {
   mcpElicitationPayloadSchema,
@@ -60,16 +59,7 @@ export const gmailReviewPolicy$ = command(
       owner.userId,
       signal,
     );
-    const reviewed = isFeatureEnabled(
-      FeatureSwitchKey.GoogleOAuthRemediation,
-      features,
-    );
-    return {
-      reviewed,
-      linkMcpAccount:
-        reviewed &&
-        isFeatureEnabled(FeatureSwitchKey.GmailMcpConnector, features),
-    };
+    return { reviewed: workspaceMcpOnly(features) };
   },
 );
 
@@ -193,7 +183,7 @@ export async function readGmailLinkMetadata(
   }
   if (result.isError === true) {
     return gmailLinkConflict(
-      "Gmail MCP reported an error while reading this draft.",
+      "Gmail reported an error while reading this draft.",
     );
   }
   const draft = object({
@@ -206,7 +196,7 @@ export async function readGmailLinkMetadata(
   return draft.success
     ? draft.data
     : gmailLinkConflict(
-        "Gmail MCP returned incomplete or mismatched draft metadata.",
+        "Gmail returned incomplete or mismatched draft metadata.",
       );
 }
 
