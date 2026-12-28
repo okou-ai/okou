@@ -652,6 +652,38 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         }
 
     @Test
+    fun disconnectBlocksConfirmationAfterZeroUntilTheOpenDialogRecovers() =
+        compose.withConnectorHub { fixture, model ->
+            val inConfirm = hasAnyAncestor(isDialog()) and !inTag(sheetTag)
+            val confirm = hasText("Disconnect account") and inConfirm
+            val error = "Couldn’t check where this account is used."
+            fixture.impactCount = 0
+            openCalendarAccount()
+            awaitAnyMatch(hasText("Disconnect account") and isEnabled()).performClick()
+            waitAny(confirm and isEnabled())
+            assertMissing("0 chats have explicitly selected this account.")
+
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            fixture.failImpactReads = true
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitText(error)
+            node(hasText(error) and inConfirm).assertIsDisplayed()
+            node(confirm).assertIsNotEnabled()
+            node(hasText("Cancel") and inConfirm).assertIsEnabled()
+
+            fixture.failImpactReads = false
+            fixture.impactCount = 3
+            compose.runOnIdle {
+                model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+            }
+            val count = "3 chats have explicitly selected this account."
+            compose.waitText(count)
+            node(hasText(count) and inConfirm).assertIsDisplayed()
+            assertMissing(error)
+            node(confirm).assertIsEnabled()
+        }
+
+    @Test
     fun cancellingDisconnectDoesNotReplayAccountRefreshFeedback() =
         compose.withConnectorHub { fixture, model ->
             openCalendarAccount()

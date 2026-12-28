@@ -337,6 +337,34 @@ internal class CustomConnectorDirectoryModelTest : CustomConnectorModelTestFixtu
         }
 
     @Test
+    fun rejectedCustomDisconnectRechecksUsageBeforeAnotherAttempt() =
+        withCustomModel(httpConnector(), configure = { it.addHttpAccount() }) { fixture, model ->
+            model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
+            fixture.impactCount = 0
+            model.prepareDisconnect(CUSTOM_HTTP_ACCOUNT)
+            val zero = model.awaitImpact()
+            assertEquals(0L, zero.count)
+
+            fixture.disconnectStatus = 400
+            fixture.impactCount = 1
+            withLatch({ gate -> fixture.onImpactReply = { gate.await() } }) {
+                model.disconnect(zero)
+                val rejected = model.awaitProblem(ConnectorProblem.Failed)
+                assertEquals(ConnectorImpact.Checking(CUSTOM_HTTP_ACCOUNT), rejected.impact)
+            }
+            val updated = model.awaitImpact()
+            assertEquals(1L, updated.count)
+            assertEquals(1, fixture.disconnectRequests.get())
+
+            fixture.disconnectStatus = null
+            model.disconnect(zero)
+            assertEquals(ConnectorProblem.Failed, model.uiState.value.action?.problem)
+            model.disconnect(updated)
+            model.await { it.action?.result == ConnectorResult.Disconnected }
+            assertEquals(2, fixture.disconnectRequests.get())
+        }
+
+    @Test
     fun realtimeInvalidationRefreshesCustomConnectorCatalogAndSelectedDetail() {
         val realtime = MutableSharedFlow<ConnectorRealtimeInvalidation>()
         withCustomModel(realtimeInvalidations = realtime) { fixture, model ->

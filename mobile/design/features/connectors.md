@@ -173,9 +173,18 @@ connectors).
     required: `Update permissions` or `Reconnect`),
     [Access policy row](#access-policy-row), proactive `Reconnect` for healthy
     `Connected` accounts when supported, `Rename` (trimmed nonblank `<= 255`
-    chars), and `Disconnect account` (shared destructive confirmation
-    identifying the connection that chats and automations will lose, with the
-    explicit chat selection count when positive).
+    chars), and `Disconnect account`.
+  - **Disconnect confirmation:** Identify the connection that chats and
+    automations will lose. Check usage when the dialog opens, on foreground
+    return and on a realtime refresh affecting that account. Replace the
+    previous count with `Checking account usage…` during each check. On
+    failure, show `Couldn’t check where this account is used.` or the network
+    error in the dialog. Keep Cancel available and `Disconnect account`
+    disabled until the check succeeds for that account. A confirmed zero
+    allows disconnect without a count line. Show positive counts before
+    accepting confirmation. If a chat selection changes during a custom
+    account disconnect and the service rejects it, check usage again before
+    allowing another attempt. Only the user can retry the disconnect.
   - **Optimistic policy writes:** Selecting a policy displays immediately
     (projecting remaining duration for timed grants until server confirmation)
     and saves silently in the background without locking Rename, Disconnect,
@@ -446,6 +455,9 @@ closing and reopening a modal:
   access policies (`Allow for 1 hour`, `24 hours`, `7 days`, `Allow always`,
   `Deny`), and all authorization methods (receipt verification, secret clearing,
   inline errors, native provider app fallback to browser).
+- On Android, verify that a failed usage check after a confirmed zero blocks
+  disconnect, the open dialog recovers with the updated count, and changing
+  accounts never transfers confirmation.
 - On Android: verify `Connected`, unconnected `Custom`, and deduplicated
   `Recommended` ordering, scope/category filter interactions, direct workflow
   round-trip, catalog cards (`44dp` tile, `8dp` gaps, `16dp` edge, attention

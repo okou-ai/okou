@@ -540,35 +540,26 @@ class ConnectorModel(
             isAccessDenied = Exception::isConnectorUnavailable,
         )
 
-    private val impactRead =
-        CoalescedRead<Long>(
+    private val impactRead: CoalescedRead<ConnectorImpact.Confirmed> =
+        CoalescedRead(
             scope = viewModelScope,
             canRead = {
                 canLoad() && mutableState.value.target != null && mutableState.value.impact != null
             },
             read = {
                 val state = mutableState.value
-                val target = state.target
-                val id = state.impact?.accountId
-                if (target == null || id == null) null else service.impact(target, id)
+                val target = state.target ?: return@CoalescedRead null
+                val id = state.impact?.accountId ?: return@CoalescedRead null
+                ConnectorImpact.Confirmed(id, service.impact(target, id))
             },
-            onSuccess = { count ->
-                mutableState.update { state ->
-                    val current = state.impact ?: return@update state
-                    state.copy(impact = ConnectorImpact(current.accountId, ConnectorRead(count)))
-                }
+            onSuccess = { impact ->
+                if (!impactRead.pending) mutableState.update { it.copy(impact = impact) }
             },
             onFailure = { error, _ ->
                 val failure = error.toConnectorReadFailure()
                 mutableState.update { state ->
-                    val current = state.impact ?: return@update state
-                    state.copy(
-                        impact =
-                            ConnectorImpact(
-                                current.accountId,
-                                ConnectorRead<Long>(failure = failure).retaining(current.read),
-                            ),
-                    )
+                    val id = state.impact?.accountId ?: return@update state
+                    state.copy(impact = ConnectorImpact.Failed(id, failure))
                 }
             },
             onSessionFailure = ::reportSessionFailure,
@@ -763,7 +754,7 @@ class ConnectorModel(
         refreshMatches()
         refreshDetail()
         if (permissions.requested) permissions.refresh()
-        if (mutableState.value.impact != null) impactRead.join()
+        refreshImpact()
         authorization.refreshPendingVerification()
         customAuthorization.resume()
     }
@@ -970,8 +961,13 @@ class ConnectorModel(
     fun prepareDisconnect(id: String) {
         if (!canStartAction() || mutableState.value.currentAccount(id) == null) return
         impactRead.cancel()
-        mutableState.update { it.copy(impact = ConnectorImpact(id, ConnectorRead())) }
-        impactRead.join()
+        refreshImpact(id)
+    }
+
+    private fun refreshImpact(id: String? = mutableState.value.impact?.accountId) {
+        if (id == null) return
+        mutableState.update { it.copy(impact = ConnectorImpact.Checking(id)) }
+        impactRead.refresh()
     }
 
     fun clearImpact() {
@@ -1058,13 +1054,23 @@ class ConnectorModel(
         memberPolicies.savePolicy(target.target, id, choice, account.policy)
     }
 
-    fun disconnect(id: String) {
+    fun disconnect(reviewed: ConnectorImpact.Confirmed) {
         if (!canStartAction()) return
-        val target = mutableState.value.currentAccount(id) ?: return
-        val impact = mutableState.value.impact ?: return
-        if (impact.accountId != id || impact.read.data == null) return
+        val state = mutableState.value
+        if (state.impact != reviewed) return
+        val id = reviewed.accountId
+        val target = state.currentAccount(id) ?: return
         authorization.change(target, ConnectorResult.Disconnected) {
-            service.disconnect(target.target, id)
+            try {
+                service.disconnect(target.target, id)
+            } catch (error: ApiFailure.Http) {
+                // A concurrent chat selection can reject a custom disconnect with HTTP 400.
+                if (target.target is ConnectorTarget.Custom && error.status == 400) {
+                    currentCoroutineContext().ensureActive()
+                    refreshImpact()
+                }
+                throw error
+            }
             replaceAccount(target, id) { null }
         }
     }
@@ -2011,6 +2017,7 @@ class ConnectorModel(
             if (resync || selectedTarget is ConnectorTarget.Custom) detailRead.refresh()
             else detailRead.join()
             refreshAccounts(selectedTarget, invalidate = true)
+            refreshImpact()
         }
     }
 
@@ -2191,7 +2198,7 @@ class ConnectorModel(
                 permissionDraft = ConnectorFirewallDraft(),
                 permissionSave = ConnectorPermissionSave.Idle,
                 permissionsOpen = false,
-                impact = state.impact?.copy(read = ConnectorRead()),
+                impact = state.impact?.let { ConnectorImpact.Checking(it.accountId) },
                 action = state.action.takeIf { keepCallerAction },
                 customEditor = null,
                 createdCustomConnector = null,

@@ -296,6 +296,10 @@ class ConnectorApiFixture(
     @Volatile var loseDisconnectReply = false
     @Volatile var rejectRename = false
     @Volatile var renameReplyGate: CountDownLatch? = null
+    @Volatile var impactCount = 2L
+    @Volatile var failImpactReads = false
+    @Volatile var onImpactReply: (() -> Unit)? = null
+    @Volatile var disconnectStatus: Int? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
     val oauthStartRequests = AtomicInteger()
@@ -590,6 +594,7 @@ class ConnectorApiFixture(
                     }
                     if (request.method == "PATCH" && parts.getOrNull(1) == "connector-accounts")
                         renameReplyGate?.await()
+                    if (parts.last() == "deletion-impact") onImpactReply?.invoke()
                     if (request.method == "DELETE" && parts.getOrNull(1) == "connector-accounts")
                         disconnectReplyGate?.await()
                     if (
@@ -1472,7 +1477,8 @@ class ConnectorApiFixture(
                     "GET" -> {
                         if (!matchesTarget(account)) return rejected(404)
                         if (parts.last() == "deletion-impact") {
-                            """{"connectionId":"$id","explicitSelectionCount":2,"hasSibling":true}"""
+                            if (failImpactReads) return rejected(500).setHeader("Retry-After", 0)
+                            """{"connectionId":"$id","explicitSelectionCount":$impactCount,"hasSibling":true}"""
                                 .toJsonResponse()
                         } else {
                             val exact =
@@ -1493,9 +1499,12 @@ class ConnectorApiFixture(
                     "DELETE" -> {
                         if (body(request)["target"] != account.targetJson()) return rejected(400)
                         disconnectRequests.incrementAndGet()
+                        disconnectStatus?.let {
+                            return rejected(it)
+                        }
                         accounts.remove(id)
                         if (loseDisconnectReply) return rejected(503)
-                        """{"deletedConnectionId":"$id","resolvedSelectionCount":2,"promotedDefaultConnectionId":null}"""
+                        """{"deletedConnectionId":"$id","resolvedSelectionCount":$impactCount,"promotedDefaultConnectionId":null}"""
                             .toJsonResponse()
                     }
                     else -> rejected(405)
