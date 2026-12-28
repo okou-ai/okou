@@ -11,8 +11,8 @@ and `runner start --help`.
 ## Execution transports
 
 Official remote Runners receive complete execution publications through direct
-HTTP dispatch. Ably carries cancellation, active input, connector sync and
-SSH/VNC control messages.
+HTTP dispatch. The API still publishes cancellation, active input, Browser
+invalidation and connector sync hints over Ably during the receiver rollout.
 
 Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
@@ -113,6 +113,33 @@ timeout against the pinned owner. A new process or generation cannot settle the
 previous process's custody: generation mismatch, expired history, connection loss
 or a missing route never authorizes blind reassignment.
 Caller disconnect and Caddy restart do not cancel accepted execution.
+
+## Batched Run control
+
+Send an uncompressed JSON POST to `/runners/<runnerId>/control/runs/<action>`
+with the same canonical host and service credential as dispatch. Set
+`x-okou-runner-heartbeat-generation` to the assigned process generation.
+The [wire schemas](../../turbo/packages/api-contracts/src/contracts/runner-control.ts)
+require 1–128 distinct canonical UUIDs in `runIds`, even for one Run. The
+entire body must fit in 64 KiB.
+
+| Action | Additional fields | Local effect |
+| --- | --- | --- |
+| `cancel` | `mode` of `cooperative` or `hard` | Retain the strongest intent for each captured registration. |
+| `active-input` | None | Wake the input readers. |
+| `browser/invalidate` | Required `instanceId`, optional `primaryWindowId` | Revoke matching bindings or record the scope during pending lookup. An explicit null instance selects all bindings for the listed Runs. Only a concrete instance can include a window. |
+| `connector-runtime/wake` | 1–256 unique `targets`, up to 1,024 Run and target pairs | Schedule registered targets through the existing sync worker. |
+
+A 200 response reports local admission in `{"unresolvedRunIds":[]}`.
+Retry only the listed IDs when that array is nonempty. Missing local work
+requires no retry. Cancellation and sync can finish later. Invalid batches
+fail before any effect. A 409 indicates a generation mismatch and a 503
+indicates unavailable admission.
+
+Before switching any publisher, record the deployed receiver build and verify
+support on all running and draining owners and every supported rollback build.
+Health alone cannot establish route support. Restore the Ably publishers before
+rolling back to a Runner that lacks these routes.
 
 ## Recover an incomplete mount in a retained Home
 

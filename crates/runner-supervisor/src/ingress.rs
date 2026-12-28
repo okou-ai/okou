@@ -1,7 +1,6 @@
 //! Host ingress with startup-only public reachability validation.
 //! Caddy's runtime availability never acquires or cancels Run ownership.
-//! Health, dispatch, activity, Memory warm, and WebSocket ticket issuance use
-//! service authentication. Sandbox routes use scoped credentials. Caddy
+//! All control routes use service authentication. Sandbox routes use scoped credentials. Caddy
 //! terminates TLS and preserves the original URI.
 
 pub(crate) mod dispatch;
@@ -10,6 +9,7 @@ mod framing;
 mod memory_warm;
 mod route;
 mod run_activity;
+mod run_control;
 mod run_wss;
 
 use std::convert::Infallible;
@@ -62,6 +62,7 @@ struct IngressHandler {
     dispatch: OnceLock<dispatch::DispatchIntake>,
     dispatch_telemetry: OnceLock<tokio::sync::mpsc::Sender<dispatch_telemetry::Operation>>,
     memory_warm: OnceLock<memory_warm::MemoryWarm>,
+    run_control: OnceLock<runner_provider::RunControl>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
 }
@@ -82,6 +83,7 @@ impl IngressHandler {
             dispatch: OnceLock::new(),
             dispatch_telemetry: OnceLock::new(),
             memory_warm: OnceLock::new(),
+            run_control: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
         }
@@ -165,6 +167,7 @@ impl IngressHandler {
                 response(StatusCode::OK, "ok")
             }
             ControlRoute::MemoryWarm => self.handle_memory_warm(request).await,
+            ControlRoute::Batch(route) => self.handle_run_control(request, route).await,
             ControlRoute::Activity(run_id) => self.handle_run_activity(request, run_id).await,
             ControlRoute::WssTicket(run_id) => self.handle_run_wss_ticket(request, run_id).await,
             ControlRoute::Dispatch(run_id) => {
@@ -459,6 +462,13 @@ impl IngressRuntime {
                 .set(memory_warm::MemoryWarm::new(config))
                 .is_ok(),
             "memory warm configured once"
+        );
+    }
+
+    pub(crate) fn enable_run_control(&self, control: runner_provider::RunControl) {
+        assert!(
+            self.handler.run_control.set(control).is_ok(),
+            "run control configured once"
         );
     }
 
