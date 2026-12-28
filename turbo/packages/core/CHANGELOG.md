@@ -17,6 +17,91 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1047.0](https://github.com/okou-ai/okou/compare/core-v8.1046.0...core-v8.1047.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Bug Fixes
+
+* **platform:** distinguish node subscription loss from deliberate teardown ([#60478](https://github.com/okou-ai/okou/issues/60478)) ([fd376ec](https://github.com/okou-ai/okou/commit/fd376ec3b287d90c28f6050c45b44f3b48f80d2f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+
+## [8.1046.0](https://github.com/okou-ai/okou/compare/core-v8.1045.0...core-v8.1046.0) (2026-12-28)
+
+
+### Features
+
+* **core:** enable presentation template page for everyone ([#60526](https://github.com/okou-ai/okou/issues/60526)) ([8e90059](https://github.com/okou-ai/okou/commit/8e9005948f71d0cb3ce39034ad38b156c98ed485))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+
+## [8.1045.0](https://github.com/okou-ai/okou/compare/core-v8.1044.0...core-v8.1045.0) (2026-12-28)
+
+
+### Features
+
+* **app:** clarify native fallback and off copy for image generation ([#60520](https://github.com/okou-ai/okou/issues/60520)) ([5f678ca](https://github.com/okou-ai/okou/commit/5f678ca4c40464327748716a49e872dad2ddc4a3))
+* **app:** fill presentation preview area behind staff feature switch ([#59716](https://github.com/okou-ai/okou/issues/59716)) ([4811662](https://github.com/okou-ai/okou/commit/4811662ce13ccc05fe1e35679a31dac3f5abb089))
+
+
+### Bug Fixes
+
+* **platform:** stop automatic redials after a bad local bridge reply ([#60476](https://github.com/okou-ai/okou/issues/60476)) ([d282363](https://github.com/okou-ai/okou/commit/d282363bbd2dba7178f8f62d86cb70f45a647e40))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+
+## [8.1044.0](https://github.com/okou-ai/okou/compare/core-v8.1043.0...core-v8.1044.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **core:** preserve cancellation during node tunnel handshakes ([#60487](https://github.com/okou-ai/okou/issues/60487)) ([dc6ba9a](https://github.com/okou-ai/okou/commit/dc6ba9afb3dcb829c537e0cfc5a576c4bfe7186d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+
+## [8.1043.0](https://github.com/okou-ai/okou/compare/core-v8.1042.0...core-v8.1043.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
+
+### Bug Fixes
+
+* **wechat:** retain provider error messages for delivery diagnostics ([#60460](https://github.com/okou-ai/okou/issues/60460)) ([127b20c](https://github.com/okou-ai/okou/commit/127b20c47a900fc51c67e7f9efc8c76a097a01ff))
+
 ## [8.1042.0](https://github.com/okou-ai/okou/compare/core-v8.1041.1...core-v8.1042.0) (2026-12-28)
 
 

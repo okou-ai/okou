@@ -170,7 +170,7 @@ export function GmailSendReview({
   if (compact) {
     return (
       <div
-        className="@container w-full min-w-0 shrink-0 space-y-2 border-t border-border/60 px-4 py-3 text-sm wrap-anywhere"
+        className="@container w-full min-w-0 shrink-0 space-y-2 border-t border-border/60 px-4 py-3 text-sm wrap-anywhere pointer-coarse:space-y-3"
         key={approval.requestId}
       >
         {title && <p className="font-medium">{title}</p>}

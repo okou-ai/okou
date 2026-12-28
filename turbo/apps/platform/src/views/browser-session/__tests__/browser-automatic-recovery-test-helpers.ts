@@ -64,6 +64,7 @@ function clock(context: TestContext) {
 export async function online(
   context: TestContext,
   targets: readonly BrowserTarget[] = [primary, sibling, foreign],
+  env?: Record<string, string>,
 ) {
   const time = clock(context);
   const errors = context.mocks.sentry();
@@ -72,7 +73,7 @@ export async function online(
     { targets, endpointAliases: [endpoint] },
     19,
   );
-  await session.openPage();
+  await session.openPage(context, env);
   await expectStreamingAt(primary.url);
   return { ...session, errors, time };
 }

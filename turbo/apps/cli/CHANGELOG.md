@@ -1,5 +1,70 @@
 # Changelog
 
+## [11.66.0](https://github.com/okou-ai/okou/compare/cli-v11.65.2...cli-v11.66.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/pi-agent-runtime bumped to 1.59.78
+
+## [11.65.2](https://github.com/okou-ai/okou/compare/cli-v11.65.1...cli-v11.65.2) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/pi-agent-runtime bumped to 1.59.77
+
+## [11.65.1](https://github.com/okou-ai/okou/compare/cli-v11.65.0...cli-v11.65.1) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.114.2
+    * @okouai/core bumped to 8.1045.0
+    * @okouai/pi-agent-runtime bumped to 1.59.76
+
+## [11.65.0](https://github.com/okou-ai/okou/compare/cli-v11.64.8...cli-v11.65.0) (2026-12-28)
+
+
+### Features
+
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/connectors bumped to 3.38.4
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/pi-agent-runtime bumped to 1.59.75
+
+## [11.64.8](https://github.com/okou-ai/okou/compare/cli-v11.64.7...cli-v11.64.8) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1043.0
+    * @okouai/pi-agent-runtime bumped to 1.59.74
+
 ## [11.64.7](https://github.com/okou-ai/okou/compare/cli-v11.64.6...cli-v11.64.7) (2026-12-28)
 
 

@@ -119,7 +119,7 @@ test.each([
     const styles = within(
       await within(picker).findByRole("tabpanel", { name: category }),
     );
-    const card = styles.getByLabelText(`Preview template ${title}`);
+    const card = styles.getByLabelText(title);
     expect(card.querySelector("img")?.src).toContain(
       `template-card-illustration-${slug}-512.jpg`,
     );

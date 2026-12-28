@@ -387,12 +387,12 @@ test.each([
   [
     "integrations-discord-008",
     "pr-37968-app.omby.ai",
-    "https://okou-api-preview-pr-37968.vm0.workers.dev",
+    "https://pr-37968-api.omby.ai",
   ],
   [
     "integrations-discord-009",
     "pr-37968-app-okou-app-preview.vm0.workers.dev",
-    "https://okou-api-preview-pr-37968.vm0.workers.dev",
+    "https://pr-37968-api.omby.ai",
   ],
 ] as const)(
   "%s sends OAuth to the canonical service and delivers its provider URL intact",

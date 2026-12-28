@@ -30,7 +30,8 @@ pub(crate) fn standard_request_deadline(
     started: Instant,
     transport_deadline: Instant,
 ) -> Option<Instant> {
-    let remaining_ms = remaining_ms.filter(|&ms| ms > 1_000)?;
+    let remaining_ms =
+        remaining_ms.filter(|&ms| ms > runner_rpc_proto::STANDARD_TERMINAL_RESERVE_MS)?;
     Some(transport_deadline.min(started + Duration::from_millis(remaining_ms.min(60_000))))
 }
 
@@ -66,6 +67,14 @@ pub struct Runtime {
     pub telemetry: Option<crate::telemetry::Sink>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
+}
+
+impl runner_provider::BrowserControl for Runtime {
+    fn invalidate(&self, run_id: RunId, scope: runner_provider::BrowserInvalidation) -> bool {
+        self.browser
+            .as_ref()
+            .is_none_or(|runtime| runtime.invalidate(run_id, scope))
+    }
 }
 
 impl runner_provider::AblySideMessageHandler for Runtime {

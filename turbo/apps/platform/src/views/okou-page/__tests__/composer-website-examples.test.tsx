@@ -20,12 +20,13 @@ import {
 const context = testContext();
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function setupWebsitePage() {
+async function setupWebsitePage(templatePage = true) {
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
       [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+      [FeatureSwitchKey.PresentationTemplatePage]: templatePage,
     },
   });
 }
@@ -80,7 +81,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
       });
     }),
   );
-  const search = within(gallery).getByLabelText("Search examples");
+  const search = screen.getByLabelText("Search examples");
   click(await findAction("tab", "Booking", gallery));
   expect(
     within(gallery).queryByText("Enterprise software demo"),
@@ -89,15 +90,14 @@ test("the purpose filters use the catalog's covers, full previews and template I
   await expect(
     within(gallery).findByText("No matching examples"),
   ).resolves.toBeInTheDocument();
-  click(getNamedButton("Show all examples", gallery));
+  await fill(search, "");
+  click(await findAction("tab", "All", gallery));
   expect(search).toHaveValue("");
   expect(
     within(gallery).getByText("Enterprise software demo"),
   ).toBeInTheDocument();
   await fill(search, "Blueprint Grid");
-  click(
-    await within(gallery).findByLabelText(`Preview template ${court.title}`),
-  );
+  click(await findAction("button", "Court and lesson booking", gallery));
   const modal = await screen.findByRole("dialog");
   const preview = within(modal).getByTitle(
     `${court.title} website full preview`,
@@ -126,10 +126,20 @@ test("switching examples updates the suggested template and brief while retainin
   await setupWebsitePage();
   const editor = await findComposerEditor();
   await fill(editor, "My own brief.");
-  click(await findAction("button", "Shop a collection", await openWebsite()));
+  click(
+    await findAction(
+      "button",
+      "Use template Shop a collection",
+      await openWebsite(),
+    ),
+  );
   await expectInlineTemplate("Gallery Wall");
   click(
-    await findAction("button", "Brand studio consulting", await openWebsite()),
+    await findAction(
+      "button",
+      "Use template Brand studio consulting",
+      await openWebsite(),
+    ),
   );
   await expectInlineTemplate("Dot Matrix");
   expect(editor).toHaveTextContent("book a call");
@@ -200,7 +210,7 @@ test("Create reopens on Website among its type tabs after Research", async () =>
 
 test("Website from the Create card shows only its examples under its own title and closes from that line", async () => {
   mockTemplateChat();
-  await setupWebsitePage();
+  await setupWebsitePage(false);
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Website", create));
   await screen.findByRole("region", { name: "Website examples" });

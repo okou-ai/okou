@@ -1,3 +1,5 @@
+import { MacActions, MacCard, MacMenuItems } from "./this-mac.tsx";
+import type { DesktopComputer } from "../../lib/desktop-chat.ts";
 import { workspaceComputers$ } from "../../signals/external/feature-switch.ts";
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
 import {
@@ -8,7 +10,8 @@ import { openAuditHistory$ } from "../../signals/okou-page/settings/settings-dia
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { ComputerVersion } from "./computer-version.tsx";
-import { NodeActions } from "./remote-node-actions.tsx";
+import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
+import { NodeActions, getNodeCapabilities } from "./remote-node-actions.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
@@ -622,7 +625,33 @@ function useDeviceHistoryItem(device: RemoteDirectoryDevice) {
   );
 }
 
-function DeviceOptions({ device, row }: DeviceOptionsProps) {
+function LocalDeviceActions({
+  device,
+  row,
+  mac,
+}: DeviceOptionsProps & { readonly mac: DesktopComputer }) {
+  return (
+    <>
+      <DeviceChatButton device={device} />
+      {device.services && (
+        <ServicePermissionButton
+          device={device}
+          summary={row.summary}
+          size="icon-sm"
+        />
+      )}
+      <MacActions mac={mac}>
+        <DeviceMenuTrigger device={device} />
+      </MacActions>
+    </>
+  );
+}
+
+function DeviceOptions({
+  device,
+  row,
+  mac,
+}: DeviceOptionsProps & { readonly mac?: DesktopComputer }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const policy = useDevicePolicy(device);
@@ -644,11 +673,21 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       }}
     >
       <DropdownMenu>
-        <DeviceCardContent device={device} row={row} />
+        {mac ? (
+          <LocalDeviceActions device={device} row={row} mac={mac} />
+        ) : (
+          <DeviceCardContent device={device} row={row} />
+        )}
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
         >
+          {mac && (
+            <>
+              <MacMenuItems mac={mac} />
+              <DropdownMenuSeparator />
+            </>
+          )}
           {history}
           {hasActions && <DropdownMenuSeparator />}
           {!device.services && (
@@ -889,6 +928,25 @@ function DeviceLink({
   readonly target: { terminal: string } | { desktop: string };
   readonly label: string;
 }) {
+  const mac = useGet(thisMac$);
+  const openViewer = useSet(openMacViewer$);
+  if (mac !== undefined) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          if ("desktop" in target) {
+            openViewer("desktop", target.desktop);
+          } else {
+            openViewer("terminal", target.terminal);
+          }
+        }}
+      >
+        {label}
+      </Button>
+    );
+  }
   const options = {
     searchParams: new URLSearchParams({
       ...directoryParams,
@@ -914,8 +972,9 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
   const terminal = device.connections.find((item) => {
     return item.supportsTerminal;
   });
+  const mac = useGet(thisMac$);
   const desktopLink = desktop &&
-    (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
+    getNodeCapabilities(device, desktop, now(), mac).desktop && (
       <DeviceLink
         target={{ desktop: desktop.id }}
         label={t(($) => {
@@ -923,14 +982,15 @@ function useDeviceLinks(device: RemoteDirectoryDevice) {
         })}
       />
     );
-  const terminalLink = terminal && (
-    <DeviceLink
-      target={{ terminal: terminal.id }}
-      label={t(($) => {
-        return $.webTerminal.title;
-      })}
-    />
-  );
+  const terminalLink = terminal &&
+    getNodeCapabilities(device, terminal, now(), mac).terminal && (
+      <DeviceLink
+        target={{ terminal: terminal.id }}
+        label={t(($) => {
+          return $.webTerminal.title;
+        })}
+      />
+    );
   if (!desktopLink && !terminalLink) {
     return null;
   }
@@ -1384,6 +1444,8 @@ function ComputerRowActions({
   readonly keywords: string;
 }) {
   const separate = useGet(workspaceComputers$);
+  const native = useGet(thisMac$) !== undefined;
+  const openViewer = useSet(openMacViewer$);
   return (
     <>
       {(paired || device.services) && (
@@ -1400,6 +1462,27 @@ function ComputerRowActions({
             {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
+                  if (native) {
+                    return (
+                      <Button
+                        key={tab}
+                        showTooltip
+                        variant="quiet"
+                        size="icon-sm"
+                        aria-label={label}
+                        className={
+                          tab === "desktop"
+                            ? "@xl:col-start-2"
+                            : "@xl:col-start-1"
+                        }
+                        onClick={() => {
+                          openViewer(tab, paired.id);
+                        }}
+                      >
+                        <Icon size={16} aria-hidden />
+                      </Button>
+                    );
+                  }
                   return (
                     <TooltipProvider key={tab} delay={200}>
                       <Tooltip>
@@ -1458,9 +1541,11 @@ function ComputerRowActions({
 function DeviceEntry({
   device,
   time,
+  mac,
 }: {
   readonly device: RemoteDirectoryDevice;
   readonly time: number;
+  readonly mac?: DesktopComputer;
 }) {
   const { t } = useTranslation();
   const allowed = deviceAccessAllowed(device, time);
@@ -1475,6 +1560,15 @@ function DeviceEntry({
       : t(($) => {
           return $.remoteDevices.off;
         });
+  if (mac) {
+    return (
+      <DeviceOptions
+        device={device}
+        row={{ allowed, summary, time }}
+        mac={mac}
+      />
+    );
+  }
   return (
     <div
       className={cn(
@@ -1549,7 +1643,8 @@ function DeviceGroupList({
 
 export function DeviceDirectoryActions() {
   const catalog = useLastLoadable(computerCatalog$);
-  if (catalog.state === "hasData" && !catalog.data.length) {
+  const mac = useGet(thisMac$);
+  if (!mac && catalog.state === "hasData" && !catalog.data.length) {
     return null;
   }
   return <DeviceActions />;
@@ -1567,13 +1662,20 @@ function DeviceActions() {
 function DeviceGroupHint({ received }: { readonly received: boolean }) {
   const { t } = useTranslation();
   const allowance = useLastResolved(computerAllowance$);
+  const mac = useGet(thisMac$);
+  const showHint = received || !mac;
+  if (!showHint && !allowance) {
+    return null;
+  }
   return (
     <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
-      <p>
-        {t(($) => {
-          return received ? $.computers.teamHint : $.computers.myHint;
-        })}
-      </p>
+      {showHint && (
+        <p>
+          {t(($) => {
+            return received ? $.computers.teamHint : $.computers.myHint;
+          })}
+        </p>
+      )}
       {!received && allowance && (
         <span className="text-xs tabular-nums">
           {t(
@@ -1601,6 +1703,7 @@ export function ComputerGroups({
 }) {
   const allowance = useLastResolved(computerAllowance$);
   const separate = useGet(workspaceComputers$) && add;
+  const mac = useGet(thisMac$);
   const { t } = useTranslation();
   const mine = devices.filter((device) => {
     return !device.sharedWithMe;
@@ -1613,7 +1716,7 @@ export function ComputerGroups({
       value: "mine",
       items: mine,
       title: t(($) => {
-        return $.computers.mine;
+        return mac && add ? $.thisMac.others : $.computers.mine;
       }),
     },
     {
@@ -1684,7 +1787,7 @@ export function ComputerGroups({
             );
           })}
         </TabsList>
-        {!separate && <DeviceActions />}
+        {!separate && !mac && <DeviceActions />}
         {separate && allowance && !searching && mine.length > 0 && (
           <span className="hidden text-xs text-muted-foreground tabular-nums sm:group-has-[[data-ownership=mine][data-active]]/tabs:block">
             {t(
@@ -1743,6 +1846,34 @@ function ConnectFirstDevice() {
   );
 }
 
+function isThisMac(
+  device: RemoteDirectoryDevice,
+  mac: DesktopComputer | undefined | null,
+) {
+  return (
+    !!mac?.connectionId &&
+    device.connections.some((connection) => {
+      return connection.id === mac.connectionId;
+    })
+  );
+}
+
+export function LocalComputer({ mac }: { readonly mac: DesktopComputer }) {
+  const devices = useLastResolved(computerCatalog$);
+  const device = devices?.find((item) => {
+    return isThisMac(item, mac);
+  });
+  return (
+    <MacCard name={device?.displayName ?? mac.name} mac={mac}>
+      {device ? (
+        <DeviceEntry device={device} time={now()} mac={mac} />
+      ) : (
+        <MacActions mac={mac} />
+      )}
+    </MacCard>
+  );
+}
+
 export function RemoteDeviceDirectory() {
   const separate = useGet(workspaceComputers$);
   const { t } = useTranslation();
@@ -1750,8 +1881,9 @@ export function RemoteDeviceDirectory() {
   const devices = useLastResolved(computerCatalog$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
+  const mac = useGet(thisMac$);
   const visible = devices?.filter((d) => {
-    return matchesRemoteDevice(d, term);
+    return !isThisMac(d, mac) && matchesRemoteDevice(d, term);
   });
   const time = now();
   const loading = load.state === "loading" && !devices;
@@ -1767,7 +1899,7 @@ export function RemoteDeviceDirectory() {
         <Skeleton className="w-full h-40 rounded-surface" />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
-      ) : separate && devices?.length === 0 ? (
+      ) : !mac && separate && devices?.length === 0 ? (
         <ConnectFirstDevice />
       ) : visible && (visible.length || !term) ? (
         <ComputerGroups devices={visible} add searching={!!term}>

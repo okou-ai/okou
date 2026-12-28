@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.225.0](https://github.com/okou-ai/okou/compare/android-v0.224.3...android-v0.225.0) (2026-12-28)
+
+
+### Features
+
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+## [0.224.3](https://github.com/okou-ai/okou/compare/android-v0.224.2...android-v0.224.3) (2026-12-28)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.224.2](https://github.com/okou-ai/okou/compare/android-v0.224.1...android-v0.224.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** honor history retry delays across visits and queued updates ([#60389](https://github.com/okou-ai/okou/issues/60389)) ([915ef79](https://github.com/okou-ai/okou/commit/915ef795d96ff2056c9ebdc8d7bda10477063679))
+* **android:** retire acknowledged chat edits after snapshot compaction ([#60385](https://github.com/okou-ai/okou/issues/60385)) ([fe8f0f9](https://github.com/okou-ai/okou/commit/fe8f0f9f45e1d6ccd89fe921e0965accee148873))
+
+## [0.224.1](https://github.com/okou-ai/okou/compare/android-v0.224.0...android-v0.224.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** recheck conflicting mail batch summaries after viewing a draft ([#60310](https://github.com/okou-ai/okou/issues/60310)) ([0e438e7](https://github.com/okou-ai/okou/commit/0e438e7d1a56ac5b43940d65203eb319f10cbfa8))
+
+
+### Performance Improvements
+
+* **android:** share api 32 clipboard setup across jvm tests ([#60472](https://github.com/okou-ai/okou/issues/60472)) ([d3688ff](https://github.com/okou-ai/okou/commit/d3688ff1e4186d90a54af3db139716775529d5d1))
+
+## [0.224.0](https://github.com/okou-ai/okou/compare/android-v0.223.1...android-v0.224.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
+
+### Bug Fixes
+
+* **android:** keep newer connector accounts when a directory response arrives late ([#60388](https://github.com/okou-ai/okou/issues/60388)) ([af6c3b0](https://github.com/okou-ai/okou/commit/af6c3b06615f48b807571da63fb62d71b19b1e2c))
+* **android:** keep text colors stable during selection ([#60392](https://github.com/okou-ai/okou/issues/60392)) ([04d2c52](https://github.com/okou-ai/okou/commit/04d2c52385046ef345fd4997d3551b7946c37066))
+* **android:** refresh workflow connections without resetting retry delays ([#60379](https://github.com/okou-ai/okou/issues/60379)) ([3d4b849](https://github.com/okou-ai/okou/commit/3d4b849d2add63179c7020e11de5093707f7e742))
+* **android:** revoke stale web sessions and stop push work on required updates ([#60341](https://github.com/okou-ai/okou/issues/60341)) ([207a46f](https://github.com/okou-ai/okou/commit/207a46f77f0658360b6d3ac01c08a65cc7d7eea5))
+
+
+### Performance Improvements
+
+* **android:** allocate voice recording buffers one second at a time ([#60380](https://github.com/okou-ai/okou/issues/60380)) ([fa600e0](https://github.com/okou-ai/okou/commit/fa600e02df393f8d3be1d7a55b567d1560037da2))
+* **android:** count bounded sqlite overview rows in a single step ([#60381](https://github.com/okou-ai/okou/issues/60381)) ([8f8a386](https://github.com/okou-ai/okou/commit/8f8a38608f33b8342b56ac8da871ea9a006074ca))
+* **android:** index tab expansion once for document source jumps ([#60382](https://github.com/okou-ai/okou/issues/60382)) ([685b981](https://github.com/okou-ai/okou/commit/685b981dec14603a6a16e0a9b42d5c356b02db0a))
+* **android:** reuse parsed prefixes and oauth scopes in the connector editor ([#60393](https://github.com/okou-ai/okou/issues/60393)) ([7a69022](https://github.com/okou-ai/okou/commit/7a690225bda89333ac32ca84101cbd423aa215de))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.223.1](https://github.com/okou-ai/okou/compare/android-v0.223.0...android-v0.223.1) (2026-12-28)
 
 

@@ -24,6 +24,7 @@ while IFS= read -r -d '' path; do
     # URL corpus also exercises runner-provider's catalog cache.
     turbo/packages/pi-agent-runtime/src/test/fixtures/*.json | \
     turbo/packages/api-contracts/src/contracts/__tests__/fixtures/storage-content-hash.json | \
+    turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-control.json | \
     turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-execution-context.json | \
     turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-home-startup-telemetry.json | \
     turbo/packages/connectors/src/__tests__/firewall-base-url-validation-contract.json | \

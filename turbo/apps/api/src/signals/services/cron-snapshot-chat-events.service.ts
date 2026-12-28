@@ -9,11 +9,9 @@ import {
   snapshotCandidateSelection,
 } from "./chat-event-row-read.service";
 import { createHash, randomUUID } from "node:crypto";
-import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
-
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
-import { command, computed, type Computed } from "ccstate";
+import type { SnapshotDownloadFailureClass } from "@okouai/api-contracts/contracts/cron";
+import { command } from "ccstate";
 import {
   and,
   asc,
@@ -67,38 +65,22 @@ import {
 } from "../utils";
 import {
   NO_DUPLICATE_EVENT_ID_NORMALIZATION,
-  prepareChatEventArchiveWithNormalizedIds,
   type DuplicateEventIdNormalizationStats,
 } from "./chat-event-snapshot-duplicate-id-normalization";
 import {
-  ChatEventSnapshotProjectionError,
-  decodeChatEventSnapshotBody,
-  type ChatEventSnapshotProjectionSubstage,
-  type ChatEventSnapshotProjectionVariant,
-  validateChatEventSnapshotRows,
-} from "./chat-event-snapshot-body.service";
+  createChatEventArchive,
+  SnapshotDecodeFailure,
+} from "./chat-event-snapshot-archive";
 
 const log = logger("api:cron:snapshot-chat-events");
 
-interface ChatEventSnapshotStats {
-  readonly snapshots: number;
-  readonly archivedEvents: number;
+interface ChatEventSnapshotStats extends SnapshotCandidateOutcomeStats {
   readonly selectedCandidates: number;
   readonly processedCandidates: number;
   readonly deferredCandidates: number;
-  readonly unreadableParents: number;
-  readonly skippedUnreadableHeads: number;
-  readonly skippedUndecodableHeads: number;
-  readonly skippedIncompleteHeads: number;
-  readonly skippedFailedHeads: number;
-  readonly skippedTimedOutHeads: number;
   readonly oldestCandidateAgeMs: number;
   readonly scanCursorAdvanced: boolean;
   readonly scanWrapped: boolean;
-  readonly duplicateEventIdConflictThreads: number;
-  readonly duplicateEventIdConflicts: number;
-  readonly duplicateEventIdsRemapped: number;
-  readonly duplicateEventReferencesRemapped: number;
   readonly r2ObjectsScanned: number;
   readonly r2ObjectsMeasured: number;
   readonly r2ObjectsDeleted: number;
@@ -125,15 +107,8 @@ interface SnapshotCandidate {
   readonly headArchiveSchemaVersion: number | null;
 }
 
-/**
- * Version of the Chat Event row contract stored in Snapshot NDJSON. Bump it
- * whenever the row schema changes; object encoding remains gzip NDJSON.
- */
 const ARCHIVE_CONTENT_TYPE = "application/x-ndjson";
 const ARCHIVE_CONTENT_ENCODING = "gzip";
-/** Object-key revision for snapshots validated after Phase B. */
-const gzipAsync = promisify(gzip);
-const gunzipAsync = promisify(gunzip);
 /**
  * At the 10-minute cron cadence this cap permits 144k changed threads per day.
  * Normal traffic re-archives roughly 700 active threads per day, so the cap
@@ -150,7 +125,8 @@ const SNAPSHOT_THREAD_TIMEOUT_MS = 30 * 1000;
  */
 const SNAPSHOT_THREAD_START_BUDGET_MS = 2 * 60 * 1000;
 const GLOBAL_SNAPSHOT_SCAN_SCOPE = "global";
-const EVENT_PAGE_SIZE = 1000;
+// Keep just one page of new event payloads live while the encoder drains.
+const EVENT_PAGE_SIZE = 256;
 const R2_GC_GRACE_HOURS = 24 * 7;
 const R2_GC_SHARDS_PER_RUN = 16;
 const R2_GC_SHARD_COUNT = 16 ** 3;
@@ -158,22 +134,6 @@ const R2_GC_PAGE_SIZE = 1000;
 const R2_GC_SLOT_MS = 10 * 60 * 1000;
 const R2_GC_WORK_BUDGET_MS = 30 * 1000;
 const SNAPSHOT_GC_DELETE_QUOTA = 1000;
-type ArchiveEventRow = Pick<
-  typeof chatEvents.$inferSelect,
-  | "id"
-  | "chatThreadId"
-  | "runId"
-  | "revokesEventId"
-  | "eventType"
-  | "payload"
-  | "failureReason"
-  | "contextType"
-  | "contextId"
-  | "runEventSequenceNumber"
-  | "runEventId"
-  | "seqId"
-  | "createdAt"
->;
 
 function chatEventSnapshotThreadBatchSize(): number {
   const raw = optionalEnv("CHAT_EVENT_SNAPSHOT_BATCH_SIZE");
@@ -193,14 +153,6 @@ function hoursBefore(now: Date, hours: number): Date {
   return new Date(now.getTime() - hours * 60 * 60 * 1000);
 }
 
-function encodeArchiveLine(row: ArchiveEventRow): Buffer {
-  return Buffer.from(`${JSON.stringify(rawChatEventRowFromDbRow(row))}\n`);
-}
-
-function sha256Hex(buffer: Buffer): string {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-
 function chatEventSnapshotObjectKey(
   chatThreadId: string,
   lastSeqId: number,
@@ -208,55 +160,6 @@ function chatEventSnapshotObjectKey(
 ): string {
   return `chat-events/${chatThreadId}/${lastSeqId}-r${ARCHIVE_ROW_CONTRACT_REVISION.toString()}-${contentSha256}.ndjson.gz`;
 }
-
-interface CanonicalEventArchive {
-  readonly lines: readonly Buffer[];
-  readonly count: number;
-  readonly lastEventId: string | null;
-  readonly lastSeqId: number | null;
-}
-
-const readCanonicalEvents$ = command(
-  async (
-    { get },
-    candidate: SnapshotCandidate,
-    fromSeqId: number,
-  ): Promise<CanonicalEventArchive> => {
-    const db = get(db$);
-    const lines: Buffer[] = [];
-    let cursor = fromSeqId;
-    let count = 0;
-    let lastEventId: string | null = null;
-    let lastSeqId: number | null = null;
-    for (;;) {
-      const plan = snapshotArchivePageReadPlan({
-        threadId: candidate.chatThreadId,
-        afterSeqId: cursor,
-        throughSeqId: candidate.indexedSeqId,
-        limit: EVENT_PAGE_SIZE,
-      });
-      const rows = await db
-        .select(plan.columns)
-        .from(chatEvents)
-        .where(plan.condition)
-        .orderBy(plan.order)
-        .limit(plan.limit);
-      for (const row of rows) {
-        lines.push(encodeArchiveLine(row));
-      }
-      count += rows.length;
-      const lastRow = rows.at(-1);
-      if (lastRow !== undefined) {
-        cursor = lastRow.seqId;
-        lastEventId = lastRow.id;
-        lastSeqId = lastRow.seqId;
-      }
-      if (rows.length < EVENT_PAGE_SIZE) {
-        return { lines, count, lastEventId, lastSeqId };
-      }
-    }
-  },
-);
 
 interface SnapshotSource {
   readonly id: string;
@@ -268,48 +171,18 @@ interface SnapshotSource {
   readonly schemaVersion: number;
 }
 
-type SnapshotSkipReason = "unreadable" | "undecodable" | "incomplete";
-type SnapshotDecodeFailureClass =
-  "checksum" | "gzip" | "raw_row" | "projection" | "prefix" | "terminal";
-
-type SnapshotDownloadFailureClass =
-  | "not_found"
-  | "access_denied"
-  | "throttled"
-  | "upstream"
-  | "timeout"
-  | "transport"
-  | "local_resource"
-  | "body"
-  | "unknown";
-
 type SnapshotLocalResourceErrorCode = "EBUSY" | "EMFILE";
 
 interface SnapshotDownloadFailure {
   readonly failureClass: SnapshotDownloadFailureClass;
-  readonly failureCode?: SnapshotLocalResourceErrorCode;
+  readonly failureCode?:
+    SnapshotLocalResourceErrorCode | keyof typeof R2_GET_FAILURE_CLASSES;
+  readonly downloadBackend?: S3DownloadFailureDiagnostics["backend"];
   readonly downloadStage?: S3DownloadFailureDiagnostics["stage"];
   readonly providerStatus?: number;
   /** SDK attempts include the initial request; retries exclude it. */
   readonly providerAttempts?: number;
   readonly providerRetries?: number;
-}
-
-class SnapshotDecodeFailure extends Error {
-  readonly failureClass: SnapshotDecodeFailureClass;
-  readonly projectionSubstage: ChatEventSnapshotProjectionSubstage | undefined;
-  readonly projectionVariant: ChatEventSnapshotProjectionVariant | undefined;
-
-  constructor(
-    failureClass: SnapshotDecodeFailureClass,
-    projectionFailure?: ChatEventSnapshotProjectionError,
-  ) {
-    super("Chat Event Snapshot decode failed");
-    this.name = "SnapshotDecodeFailure";
-    this.failureClass = failureClass;
-    this.projectionSubstage = projectionFailure?.projectionSubstage;
-    this.projectionVariant = projectionFailure?.projectionVariant;
-  }
 }
 
 type SnapshotSkippedResolution =
@@ -325,9 +198,7 @@ type SnapshotSkippedResolution =
   | {
       readonly kind: "skipped";
       readonly reason: "undecodable";
-      readonly failureClass: SnapshotDecodeFailureClass;
-      readonly projectionSubstage?: ChatEventSnapshotProjectionSubstage;
-      readonly projectionVariant?: ChatEventSnapshotProjectionVariant;
+      readonly failure: SnapshotDecodeFailure;
     };
 
 type SnapshotSourceResolution =
@@ -381,94 +252,46 @@ function candidateHeadResolution(
   };
 }
 
-type SnapshotPrefixResolution =
-  | {
-      readonly kind: "reusable";
-      readonly body: Buffer;
-      readonly terminalSeqId: number;
-      readonly terminalEventId: string | null;
-    }
-  | SnapshotSkippedResolution;
+// Workers return null for a missing key. Other R2 failures can be plain
+// Errors ending in a v4 code (https://developers.cloudflare.com/r2/api/error-codes/).
+const R2_GET_FAILURE_CLASSES = {
+  "10001": "upstream",
+  "10002": "access_denied",
+  "10003": "access_denied",
+  "10006": "bucket_not_found",
+  "10020": "invalid_key",
+  "10042": "access_denied",
+  "10043": "upstream",
+  "10054": "transport",
+  "10058": "throttled",
+} as const satisfies Record<string, SnapshotDownloadFailureClass>;
 
-interface SnapshotPrefixArgs {
-  readonly bucket: string;
-  readonly chatThreadId: string;
-  readonly source: SnapshotSource;
+function isR2GetFailureCode(
+  code: string,
+): code is keyof typeof R2_GET_FAILURE_CLASSES {
+  return Object.hasOwn(R2_GET_FAILURE_CLASSES, code);
 }
 
-async function decodeSnapshotStage<T>(
-  failureClass: SnapshotDecodeFailureClass,
-  decode: () => T | Promise<T>,
-): Promise<T> {
-  const decoded = await settle(
-    (async () => {
-      return await decode();
-    })(),
-  );
-  if (!decoded.ok) {
-    throw new SnapshotDecodeFailure(
-      failureClass,
-      decoded.error instanceof ChatEventSnapshotProjectionError
-        ? decoded.error
-        : undefined,
-    );
+function nativeR2GetFailure(
+  error: unknown,
+): SnapshotDownloadFailure | undefined {
+  if (!(error instanceof Error) || typeof error.message !== "string") {
+    return undefined;
   }
-  return decoded.value;
-}
-
-async function decodeSnapshotPrefix(
-  compressed: Buffer,
-  args: SnapshotPrefixArgs,
-): Promise<{
-  readonly body: Buffer;
-  readonly terminalSeqId: number;
-  readonly terminalEventId: string | null;
-}> {
-  const digest = /-([0-9a-f]{64})\.ndjson\.gz$/u.exec(
-    args.source.objectKey,
-  )?.[1];
-  if (digest === undefined || sha256Hex(compressed) !== digest) {
-    throw new SnapshotDecodeFailure("checksum");
+  if (
+    error.message === "Network connection lost." ||
+    error.message === "Network connection lost"
+  ) {
+    return { failureClass: "transport" };
   }
-  const decompressed = await decodeSnapshotStage("gzip", async () => {
-    return await gunzipAsync(compressed);
-  });
-  const decodedRows = await decodeSnapshotStage("raw_row", () => {
-    return decodeChatEventSnapshotBody(decompressed);
-  });
-  await decodeSnapshotStage("projection", () => {
-    validateChatEventSnapshotRows(decodedRows);
-  });
-  await decodeSnapshotStage("prefix", () => {
-    for (const [index, row] of decodedRows.entries()) {
-      if (
-        row.chatThreadId !== args.chatThreadId ||
-        row.seqId > args.source.lastSeqId ||
-        (index > 0 && row.seqId <= (decodedRows[index - 1]?.seqId ?? 0))
-      ) {
-        throw new Error("Chat Event Snapshot body violates prefix ordering");
-      }
-    }
-  });
-  const terminal = decodedRows.at(-1);
-  const terminalSeqId = terminal?.seqId ?? 0;
-  const terminalEventId = terminal?.id ?? null;
-  await decodeSnapshotStage("terminal", () => {
-    if (
-      args.source.terminalSeqId !== terminalSeqId ||
-      args.source.terminalEventId !== terminalEventId
-    ) {
-      throw new Error(
-        "Chat Event Snapshot body does not match its terminal cursor",
-      );
-    }
-  });
-  return {
-    // Preserve stored bytes; terminal presentation belongs to the read projection.
-    body: decompressed,
-    terminalSeqId,
-    terminalEventId,
-  };
+  if (!error.message.startsWith("get: ")) {
+    return undefined;
+  }
+  const code = / \((\d{5})\)$/u.exec(error.message.slice(-8))?.[1];
+  if (code !== undefined && isR2GetFailureCode(code)) {
+    return { failureClass: R2_GET_FAILURE_CLASSES[code], failureCode: code };
+  }
+  return undefined;
 }
 
 const DOWNLOAD_ERROR_NAME_CLASSES: Readonly<
@@ -545,6 +368,12 @@ function snapshotDownloadFailureClass(
   const statusClass = providerStatusFailureClass(providerStatus);
   const name = errorStringProperty(error, "name");
   const code = errorStringProperty(error, "code");
+  if (
+    name === "NoSuchBucket" &&
+    (providerStatus === 404 || providerStatus === undefined)
+  ) {
+    return "bucket_not_found";
+  }
   const nameClass =
     name !== undefined && Object.hasOwn(DOWNLOAD_ERROR_NAME_CLASSES, name)
       ? DOWNLOAD_ERROR_NAME_CLASSES[name]
@@ -608,27 +437,50 @@ function snapshotLocalResourceErrorCode(
   return undefined;
 }
 
+function boundedProviderInteger(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  return value !== undefined &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+    ? value
+    : undefined;
+}
+
 function snapshotDownloadFailure(
   error: unknown,
   diagnostics: S3DownloadFailureDiagnostics | undefined,
 ): SnapshotDownloadFailure {
-  const status = diagnostics?.providerStatus;
-  const attempts = diagnostics?.providerAttempts;
-  const providerStatus =
-    status !== undefined &&
-    Number.isInteger(status) &&
-    status >= 100 &&
-    status <= 599
-      ? status
-      : undefined;
+  const source =
+    diagnostics === undefined
+      ? {}
+      : {
+          downloadBackend: diagnostics.backend,
+          downloadStage: diagnostics.stage,
+        };
+  if (
+    diagnostics?.backend === "native_r2" &&
+    diagnostics.stage === "get_object"
+  ) {
+    const nativeFailure = nativeR2GetFailure(error);
+    if (nativeFailure) {
+      return { ...source, ...nativeFailure };
+    }
+  }
+  const providerStatus = boundedProviderInteger(
+    diagnostics?.providerStatus,
+    100,
+    599,
+  );
   // Bound diagnostic cardinality without inventing an exact count for outliers.
-  const providerAttempts =
-    attempts !== undefined &&
-    Number.isInteger(attempts) &&
-    attempts >= 1 &&
-    attempts <= 100
-      ? attempts
-      : undefined;
+  const providerAttempts = boundedProviderInteger(
+    diagnostics?.providerAttempts,
+    1,
+    100,
+  );
   const failureClass = snapshotDownloadFailureClass(
     error,
     diagnostics?.stage,
@@ -641,64 +493,12 @@ function snapshotDownloadFailure(
   return {
     failureClass: failureCode === undefined ? failureClass : "local_resource",
     ...(failureCode === undefined ? {} : { failureCode }),
-    ...(diagnostics === undefined ? {} : { downloadStage: diagnostics.stage }),
+    ...source,
     ...(providerStatus === undefined ? {} : { providerStatus }),
     ...(providerAttempts === undefined
       ? {}
       : { providerAttempts, providerRetries: providerAttempts - 1 }),
   };
-}
-
-function readSnapshotPrefix(
-  args: SnapshotPrefixArgs,
-  signal: AbortSignal,
-): Computed<Promise<SnapshotPrefixResolution>> {
-  return computed(async (get): Promise<SnapshotPrefixResolution> => {
-    let failureDiagnostics: S3DownloadFailureDiagnostics | undefined;
-    const downloaded = await settle(
-      get(
-        downloadS3Buffer(args.bucket, args.source.objectKey, {
-          signal,
-          onFailure: (diagnostics) => {
-            failureDiagnostics = diagnostics;
-          },
-        }),
-      ),
-      signal,
-    );
-    if (!downloaded.ok) {
-      return {
-        kind: "skipped",
-        reason: "unreadable",
-        downloadFailure: snapshotDownloadFailure(
-          downloaded.error,
-          failureDiagnostics,
-        ),
-      };
-    }
-    const decoded = await settle(
-      decodeSnapshotPrefix(downloaded.value, args),
-      signal,
-    );
-    if (decoded.ok) {
-      return { kind: "reusable", ...decoded.value };
-    }
-    if (!(decoded.error instanceof SnapshotDecodeFailure)) {
-      throw decoded.error;
-    }
-    return {
-      kind: "skipped",
-      reason: "undecodable",
-      failureClass: decoded.error.failureClass,
-      ...(decoded.error.projectionSubstage === undefined ||
-      decoded.error.projectionVariant === undefined
-        ? {}
-        : {
-            projectionSubstage: decoded.error.projectionSubstage,
-            projectionVariant: decoded.error.projectionVariant,
-          }),
-    };
-  });
 }
 
 function exactSnapshotPointer(source: SnapshotSource) {
@@ -762,7 +562,7 @@ const publishSnapshotVersion$ = command(async function publishSnapshotVersion(
 
 interface ArchivedThread {
   readonly archivedEvents: number | null;
-  readonly skippedHead: SnapshotSkipReason | null;
+  readonly skippedHead: SnapshotSkippedResolution | null;
   readonly normalization: DuplicateEventIdNormalizationStats;
 }
 
@@ -781,122 +581,18 @@ function skippedArchivedThread(
     ...(resolution.reason === "unreadable" ? resolution.downloadFailure : {}),
     ...(resolution.reason === "undecodable"
       ? {
-          failureClass: resolution.failureClass,
-          ...(resolution.projectionSubstage === undefined ||
-          resolution.projectionVariant === undefined
-            ? {}
-            : {
-                projectionSubstage: resolution.projectionSubstage,
-                projectionVariant: resolution.projectionVariant,
-              }),
+          failureClass: resolution.failure.failureClass,
+          projectionSubstage:
+            resolution.failure.projectionFailure?.projectionSubstage,
+          projectionVariant:
+            resolution.failure.projectionFailure?.projectionVariant,
         }
       : {}),
   });
   return {
     archivedEvents: null,
-    skippedHead: resolution.reason,
+    skippedHead: resolution,
     normalization: NO_DUPLICATE_EVENT_ID_NORMALIZATION,
-  };
-}
-
-type ArchivePrefixResolution =
-  | {
-      readonly kind: "reusable";
-      readonly source: SnapshotSource | null;
-      readonly prefix: Buffer | null;
-      readonly terminalSeqId: number;
-      readonly terminalEventId: string | null;
-    }
-  | SnapshotSkippedResolution;
-
-function resolveArchivePrefix(
-  args: {
-    readonly bucket: string;
-    readonly candidate: SnapshotCandidate;
-  },
-  signal: AbortSignal,
-): Computed<Promise<ArchivePrefixResolution>> {
-  return computed(async (get): Promise<ArchivePrefixResolution> => {
-    const sourceResolution = candidateHeadResolution(args.candidate);
-    signal.throwIfAborted();
-    if (sourceResolution.kind === "skipped") {
-      return sourceResolution;
-    }
-    if (sourceResolution.kind === "initial") {
-      return {
-        kind: "reusable",
-        source: null,
-        prefix: null,
-        terminalSeqId: 0,
-        terminalEventId: null,
-      };
-    }
-    const prefixResolution = await get(
-      readSnapshotPrefix(
-        {
-          bucket: args.bucket,
-          chatThreadId: args.candidate.chatThreadId,
-          source: sourceResolution.source,
-        },
-        signal,
-      ),
-    );
-    if (prefixResolution.kind === "skipped") {
-      return prefixResolution;
-    }
-    return {
-      kind: "reusable",
-      source: sourceResolution.source,
-      prefix: prefixResolution.body,
-      terminalSeqId: prefixResolution.terminalSeqId,
-      terminalEventId: prefixResolution.terminalEventId,
-    };
-  });
-}
-
-function prepareSnapshotArchive(
-  candidate: SnapshotCandidate,
-  prefix: Buffer | null,
-  prefixTerminalSeqId: number,
-  archive: CanonicalEventArchive,
-): {
-  readonly body: Buffer;
-  readonly terminalSeqId: number;
-  readonly terminalEventId: string | null;
-  readonly normalization: DuplicateEventIdNormalizationStats;
-} {
-  const expectedTerminalSeqId = archive.lastSeqId ?? prefixTerminalSeqId;
-  const prepared =
-    prefix === null
-      ? {
-          body: Buffer.concat(archive.lines),
-          normalization: NO_DUPLICATE_EVENT_ID_NORMALIZATION,
-        }
-      : prepareChatEventArchiveWithNormalizedIds(
-          candidate.chatThreadId,
-          prefix,
-          archive.lines,
-        );
-  if (prepared.normalization.conflictingEventIds > 0) {
-    log.warn("Normalized duplicate chat event IDs in snapshot", {
-      type: "chat_event_snapshot_duplicate_ids_normalized",
-      chatThreadId: candidate.chatThreadId,
-      conflictingEventIdCount: prepared.normalization.conflictingEventIds,
-      remappedEventIdCount: prepared.normalization.remappedEventIds,
-      remappedReferenceCount: prepared.normalization.remappedEventReferences,
-    });
-  }
-  const preparedRows = decodeChatEventSnapshotBody(prepared.body);
-  validateChatEventSnapshotRows(preparedRows);
-  const preparedTerminal = preparedRows.at(-1);
-  const terminalSeqId = preparedTerminal?.seqId ?? 0;
-  if (terminalSeqId !== expectedTerminalSeqId) {
-    throw new Error("Chat Event Snapshot normalization changed event ordering");
-  }
-  return {
-    ...prepared,
-    terminalSeqId,
-    terminalEventId: preparedTerminal?.id ?? null,
   };
 }
 
@@ -935,34 +631,185 @@ interface SnapshotArchiveStageRecorder {
   stage: SnapshotArchiveStage;
 }
 
+interface ArchivePrefix {
+  readonly source: SnapshotSource;
+  readonly compressed: Buffer;
+}
+
+const downloadArchivePrefix$ = command(
+  async (
+    { get },
+    bucket: string,
+    candidate: SnapshotCandidate,
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "ready"; readonly prefix: ArchivePrefix | null }
+    | SnapshotSkippedResolution
+  > => {
+    const head = candidateHeadResolution(candidate);
+    signal.throwIfAborted();
+    if (head.kind === "skipped") {
+      return head;
+    }
+    if (head.kind === "initial") {
+      return { kind: "ready", prefix: null };
+    }
+    let diagnostics: S3DownloadFailureDiagnostics | undefined;
+    const downloaded = await settle(
+      get(
+        downloadS3Buffer(bucket, head.source.objectKey, {
+          signal,
+          onFailure: (failure) => {
+            diagnostics = failure;
+          },
+        }),
+      ),
+      signal,
+    );
+    if (!downloaded.ok) {
+      return {
+        kind: "skipped",
+        reason: "unreadable",
+        downloadFailure: snapshotDownloadFailure(downloaded.error, diagnostics),
+      };
+    }
+    return {
+      kind: "ready",
+      prefix: { source: head.source, compressed: downloaded.value },
+    };
+  },
+);
+
+const writeSnapshotArchive$ = command(
+  async (
+    { get },
+    args: {
+      readonly candidate: SnapshotCandidate;
+      readonly prefix: ArchivePrefix | null;
+      readonly archive: ReturnType<typeof createChatEventArchive>;
+      readonly recorder: SnapshotArchiveStageRecorder;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { candidate, prefix, archive, recorder } = args;
+    if (prefix) {
+      await archive.copyPrefix(prefix.compressed, prefix.source, signal);
+    }
+    recorder.stage = "read_events";
+    const db = get(db$);
+    let cursor = prefix?.source.lastSeqId ?? 0;
+    let count = 0;
+    let terminalSeqId = prefix?.source.terminalSeqId ?? 0;
+    let terminalEventId = prefix?.source.terminalEventId ?? null;
+    for (;;) {
+      signal.throwIfAborted();
+      const plan = snapshotArchivePageReadPlan({
+        threadId: candidate.chatThreadId,
+        afterSeqId: cursor,
+        throughSeqId: candidate.indexedSeqId,
+        limit: EVENT_PAGE_SIZE,
+      });
+      const rows = await db
+        .select(plan.columns)
+        .from(chatEvents)
+        .where(plan.condition)
+        .orderBy(plan.order)
+        .limit(plan.limit);
+      signal.throwIfAborted();
+      const lastRow = rows.at(-1);
+      if (lastRow) {
+        await archive.append(rows.map(rawChatEventRowFromDbRow), signal);
+        count += rows.length;
+        cursor = lastRow.seqId;
+        terminalSeqId = lastRow.seqId;
+        terminalEventId = lastRow.id;
+      }
+      if (rows.length < EVENT_PAGE_SIZE) {
+        recorder.stage = "compress";
+        return { count, terminalSeqId, terminalEventId };
+      }
+    }
+  },
+);
+
+interface ArchiveThreadArgs {
+  readonly bucket: string;
+  readonly candidate: SnapshotCandidate;
+  readonly recorder: SnapshotArchiveStageRecorder;
+}
+
+const prepareSnapshotArchive$ = command(
+  async ({ set }, args: ArchiveThreadArgs, signal: AbortSignal) => {
+    const resolved = await set(
+      downloadArchivePrefix$,
+      args.bucket,
+      args.candidate,
+      signal,
+    );
+    if (resolved.kind === "skipped") {
+      return resolved;
+    }
+    signal.throwIfAborted();
+    const { prefix } = resolved;
+    const { candidate, recorder } = args;
+    const source = prefix?.source ?? null;
+    const targetSeqId = Math.max(
+      candidate.indexedSeqId,
+      source?.lastSeqId ?? 0,
+    );
+    const writer = createChatEventArchive(candidate.chatThreadId);
+    const writing = set(
+      writeSnapshotArchive$,
+      {
+        candidate: { ...candidate, indexedSeqId: targetSeqId },
+        prefix,
+        archive: writer,
+        recorder,
+      },
+      signal,
+    );
+    const prepared = await settle(writer.finish(writing, signal), signal);
+    if (!prepared.ok) {
+      const failure = prepared.error;
+      if (failure instanceof SnapshotDecodeFailure) {
+        return { kind: "skipped", reason: "undecodable", failure } as const;
+      }
+      if (
+        recorder.stage === "resolve_prefix" &&
+        errorStringProperty(failure, "code")?.startsWith("Z_")
+      ) {
+        return {
+          kind: "skipped",
+          reason: "undecodable",
+          failure: new SnapshotDecodeFailure("gzip"),
+        } as const;
+      }
+      throw failure;
+    }
+    return { kind: "ready", source, targetSeqId, ...prepared.value } as const;
+  },
+);
+
 const archiveThread$ = command(async function archiveThread(
   { get, set },
-  args: {
-    readonly bucket: string;
-    readonly candidate: SnapshotCandidate;
-    readonly recorder: SnapshotArchiveStageRecorder;
-  },
+  args: ArchiveThreadArgs,
   signal: AbortSignal,
 ): Promise<ArchivedThread> {
   const { bucket, candidate, recorder } = args;
   const db = get(db$);
   recorder.stage = "resolve_prefix";
-  const resolved = await get(
-    resolveArchivePrefix({ bucket, candidate }, signal),
-  );
+  const prepared = await set(prepareSnapshotArchive$, args, signal);
   signal.throwIfAborted();
-  if (resolved.kind === "skipped") {
-    return skippedArchivedThread(resolved);
+  if (prepared.kind === "skipped") {
+    return skippedArchivedThread(prepared);
   }
-  const { source, prefix, terminalSeqId } = resolved;
-  const targetSeqId = Math.max(candidate.indexedSeqId, source?.lastSeqId ?? 0);
-  recorder.stage = "read_events";
-  const archive = await set(
-    readCanonicalEvents$,
-    { ...candidate, indexedSeqId: targetSeqId },
-    source?.lastSeqId ?? 0,
-  );
-  signal.throwIfAborted();
+  const {
+    source,
+    targetSeqId,
+    value: archive,
+    compressed,
+    normalization,
+  } = prepared;
   if (
     archive.count === 0 &&
     source?.schemaVersion === CURRENT_CHAT_EVENT_SCHEMA_VERSION &&
@@ -985,23 +832,24 @@ const archiveThread$ = command(async function archiveThread(
       `chat event snapshot rebuild for ${candidate.chatThreadId} contained no events through indexed seq ${candidate.indexedSeqId.toString()}`,
     );
   }
-  const lastEventId = archive.lastEventId ?? source?.lastEventId;
-  if (lastEventId === undefined) {
+  const lastEventId =
+    archive.count === 0 ? source?.lastEventId : archive.terminalEventId;
+  if (!lastEventId) {
     throw new Error("Chat Event Snapshot has no terminal event ID");
   }
-  const prepared = prepareSnapshotArchive(
-    candidate,
-    prefix,
-    terminalSeqId,
-    archive,
-  );
-  recorder.stage = "compress";
-  const compressed = await gzipAsync(prepared.body);
-  signal.throwIfAborted();
+  if (normalization.conflictingEventIds > 0) {
+    log.warn("Normalized duplicate chat event IDs in snapshot", {
+      type: "chat_event_snapshot_duplicate_ids_normalized",
+      chatThreadId: candidate.chatThreadId,
+      conflictingEventIdCount: normalization.conflictingEventIds,
+      remappedEventIdCount: normalization.remappedEventIds,
+      remappedReferenceCount: normalization.remappedEventReferences,
+    });
+  }
   const objectKey = chatEventSnapshotObjectKey(
     candidate.chatThreadId,
     targetSeqId,
-    sha256Hex(compressed),
+    createHash("sha256").update(compressed).digest("hex"),
   );
   recorder.stage = "put_object";
   const [existingObjectReference] = await db
@@ -1034,17 +882,13 @@ const archiveThread$ = command(async function archiveThread(
     set(publishSnapshotVersion$, candidate, source, {
       lastSeqId: targetSeqId,
       lastEventId,
-      terminalSeqId: prepared.terminalSeqId,
-      terminalEventId: prepared.terminalEventId,
+      terminalSeqId: archive.terminalSeqId,
+      terminalEventId: archive.terminalEventId,
       objectKey,
     }),
   );
   signal.throwIfAborted();
-  return archivedThreadFromPublication(
-    published,
-    archive.count,
-    prepared.normalization,
-  );
+  return archivedThreadFromPublication(published, archive.count, normalization);
 });
 
 /** Repair or extend one thread without running the global R2 garbage collector. */
@@ -1676,6 +1520,9 @@ interface SnapshotCandidateOutcomeStats {
   readonly archivedEvents: number;
   readonly unreadableParents: number;
   readonly skippedUnreadableHeads: number;
+  readonly downloadFailureCounts: Partial<
+    Record<SnapshotDownloadFailureClass, number>
+  >;
   readonly skippedUndecodableHeads: number;
   readonly skippedIncompleteHeads: number;
   readonly skippedFailedHeads: number;
@@ -1794,11 +1641,15 @@ async function processSnapshotCandidates(
 function summarizeSnapshotCandidateOutcomes(
   outcomes: readonly SnapshotCandidateOutcome[],
 ): SnapshotCandidateOutcomeStats {
+  const downloadFailureCounts: Partial<
+    Record<SnapshotDownloadFailureClass, number>
+  > = {};
   const stats = {
     snapshots: 0,
     archivedEvents: 0,
     unreadableParents: 0,
     skippedUnreadableHeads: 0,
+    downloadFailureCounts,
     skippedUndecodableHeads: 0,
     skippedIncompleteHeads: 0,
     skippedFailedHeads: 0,
@@ -1818,13 +1669,16 @@ function summarizeSnapshotCandidateOutcomes(
       continue;
     }
     const archived = outcome.archived;
-    if (archived.skippedHead === "unreadable") {
+    if (archived.skippedHead?.reason === "unreadable") {
+      const { failureClass } = archived.skippedHead.downloadFailure;
+      downloadFailureCounts[failureClass] =
+        (downloadFailureCounts[failureClass] ?? 0) + 1;
       stats.skippedUnreadableHeads += 1;
       stats.unreadableParents += 1;
-    } else if (archived.skippedHead === "undecodable") {
+    } else if (archived.skippedHead?.reason === "undecodable") {
       stats.skippedUndecodableHeads += 1;
       stats.unreadableParents += 1;
-    } else if (archived.skippedHead === "incomplete") {
+    } else if (archived.skippedHead?.reason === "incomplete") {
       stats.skippedIncompleteHeads += 1;
     }
     if (archived.archivedEvents !== null) {

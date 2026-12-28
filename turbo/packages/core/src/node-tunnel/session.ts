@@ -235,6 +235,35 @@ interface PendingControl {
   readonly reject: (error: Error) => void;
 }
 
+// QUIC display text can include peer-supplied details. Only retain the
+// indication of who closed the link, never the rest of the reason.
+function handshakeClosed(
+  peer: boolean,
+  stage:
+    | "while opening the control stream"
+    | "while awaiting welcome"
+    | "after welcome, before session handoff",
+) {
+  const event = peer ? "Peer aborted the tunnel" : "Tunnel link closed";
+  return new NodeTunnelError("handshake_closed", `${event} ${stage}`);
+}
+
+function controlOpenError(error: unknown) {
+  // Native adapters already throw Errors. WASM openBiStream rejects with
+  // display text and can finish before waitClosed resolves.
+  if (error instanceof Error) return error;
+  if (
+    typeof error === "string" &&
+    error.startsWith("iroh-wasm open_bi failed: aborted by peer: ")
+  ) {
+    return handshakeClosed(true, "while opening the control stream");
+  }
+  return new NodeTunnelError(
+    "internal",
+    "Could not open the tunnel control stream",
+  );
+}
+
 export interface StreamChannel {
   readControl(): Promise<Record<string, unknown> | null>;
   readHeader(): Promise<Record<string, unknown>>;
@@ -246,6 +275,8 @@ export interface StreamChannel {
 
 export interface NativeTunnelLink {
   readonly closed: Promise<string>;
+  /** The transport may already have failed open() when closed settles first. */
+  readonly openFailure?: NodeTunnelError | undefined;
   close(reason: string, mode?: "normal" | "abort"): void;
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
@@ -257,9 +288,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
+  private abortOpen?: (error: Error) => void;
   private pending?: PendingControl;
   private draining = false;
-  private closeReason: string | null = null;
+  private starting = true;
+  private shutdown?: { reason: string; error?: Error };
   private control!: StreamChannel;
 
   constructor(
@@ -274,7 +307,27 @@ class TunnelSessionImpl implements NodeTunnelSession {
     }
     void link.closed.then(
       (reason) => {
-        this.close(reason);
+        if (this.shutdown) return;
+        if (!this.starting) {
+          // Keep an interrupted renewal's error. A new stream can race the
+          // disconnect even before the caller resumes from connect().
+          this.close(
+            this.pending ? reason : "Tunnel link closed after startup",
+          );
+          return;
+        }
+        const openFailure = this.abortOpen && link.openFailure;
+        const stage = this.abortOpen
+          ? "while opening the control stream"
+          : this.pending
+            ? "while awaiting welcome"
+            : "after welcome, before session handoff";
+        this.close(
+          "handshake failed",
+          "abort",
+          openFailure ??
+            handshakeClosed(reason.startsWith("aborted by peer: "), stage),
+        );
       },
       () => {
         this.close("Tunnel link failed", "abort");
@@ -286,8 +339,25 @@ class TunnelSessionImpl implements NodeTunnelSession {
     return this.link.closed;
   }
 
+  private throwIfClosed() {
+    if (this.shutdown) {
+      throw (
+        this.shutdown.error ??
+        new NodeTunnelError("internal", this.shutdown.reason)
+      );
+    }
+  }
+
+  // The control reply can settle before the caller takes ownership.
+  handoff(signal: AbortSignal): NodeTunnelSession {
+    this.throwIfClosed();
+    signal.throwIfAborted();
+    this.starting = false;
+    return this;
+  }
+
   private async receiveControl(): Promise<void> {
-    while (this.closeReason === null) {
+    while (!this.shutdown) {
       const message = await this.control.readControl();
       if (!message) return this.close("Control stream closed");
       if (message.type === "goaway") this.draining = true;
@@ -307,8 +377,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
   }
 
   private request(value: unknown): Promise<Record<string, unknown>> {
-    if (this.closeReason !== null)
-      throw new NodeTunnelError("internal", this.closeReason);
+    this.throwIfClosed();
     if (this.pending)
       throw new NodeTunnelError(
         "protocol_error",
@@ -326,8 +395,33 @@ class TunnelSessionImpl implements NodeTunnelSession {
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
     expectedEndpointId: string,
+    signal: AbortSignal,
   ): Promise<void> {
-    this.control = await this.link.open();
+    // Closing the link can also reject open(). Keep the first failure.
+    const opening = this.link.open();
+    const cancelled = new Promise<never>((_, reject) => {
+      this.abortOpen = (error) => {
+        reject(error);
+        void opening.then(
+          (control) => {
+            control.abort(new Error("Handshake stopped"));
+          },
+          () => {
+            // The race already observes a failed open.
+          },
+        );
+      };
+    });
+    try {
+      this.control = await Promise.race([opening, cancelled]);
+    } catch (error) {
+      if (signal.aborted && error === signal.reason) throw error;
+      throw controlOpenError(error);
+    } finally {
+      this.abortOpen = undefined;
+    }
+    this.throwIfClosed();
+    signal.throwIfAborted();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
@@ -367,8 +461,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
     if (this.draining)
       throw new NodeTunnelError("going_away", "Tunnel session is draining");
-    if (this.closeReason !== null)
-      throw new NodeTunnelError("internal", this.closeReason);
+    this.throwIfClosed();
     const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
     if (this.link.streamCount > limit)
       throw new NodeTunnelError(
@@ -420,12 +513,18 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
   }
 
-  close(reason = "closed by client", mode?: "normal" | "abort"): void {
-    if (this.closeReason !== null) return;
-    this.closeReason = reason;
+  close(
+    reason = "closed by client",
+    mode?: "normal" | "abort",
+    error?: Error,
+  ): void {
+    if (this.shutdown) return;
+    this.shutdown = { reason, error };
+    this.abortOpen?.(error ?? new NodeTunnelError("internal", reason));
+    this.abortOpen = undefined;
     const pending = this.pending;
     this.pending = undefined;
-    pending?.reject(new NodeTunnelError("internal", reason));
+    pending?.reject(error ?? new NodeTunnelError("internal", reason));
     this.link.close(reason, pending ? "abort" : mode);
   }
 
@@ -465,7 +564,7 @@ export async function startTunnelSession(
     new Map(Object.entries(options.relayRegions ?? {})),
   );
   const onAbort = () => {
-    session.close("aborted", "abort");
+    session.close("aborted", "abort", options.signal.reason);
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -475,8 +574,9 @@ export async function startTunnelSession(
       options.client,
       options.expectedNodeId,
       options.expectedEndpointId,
+      options.signal,
     );
-    return session;
+    return session.handoff(options.signal);
   } catch (error) {
     session.close("handshake failed", "abort");
     throw error;

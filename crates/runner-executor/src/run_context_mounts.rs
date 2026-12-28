@@ -299,13 +299,9 @@ impl Sink {
     }
 
     pub fn start(url: String, token: String) -> Result<(Self, Guard), reqwest::Error> {
-        let ingest = AxiomIngest::new(
-            url,
-            token,
-            INGEST_BYTES,
-            INGEST_EVENTS,
-            report_ingest_failure,
-        )?;
+        let ingest = AxiomIngest::new(url, token, INGEST_BYTES, INGEST_EVENTS, |batch| {
+            report_ingest_failure(batch.failure)
+        })?;
         let (queue, guard) = ingest.spawn(QUEUE_CAPACITY, FLUSH_INTERVAL);
         Ok((
             Self {
@@ -354,6 +350,12 @@ fn report_ingest_failure(failure: IngestFailure) {
         IngestFailure::InvalidBatch => tracing::warn!("invalid Axiom batch"),
         IngestFailure::Rejected(status) => {
             tracing::warn!(status = %status, "run-context mounts Axiom ingest rejected");
+        }
+        IngestFailure::DeadlineExceeded => {
+            tracing::warn!("run-context mounts Axiom ingest timed out")
+        }
+        IngestFailure::Interrupted => {
+            tracing::warn!("run-context mounts Axiom ingest interrupted")
         }
         IngestFailure::Request { timeout } => {
             tracing::warn!(timeout, "run-context mounts Axiom ingest failed");

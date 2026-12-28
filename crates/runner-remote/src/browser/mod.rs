@@ -18,7 +18,7 @@ use runner_browser::{
     UpstreamConnector, WindowProxy,
 };
 use runner_host::runner_process_identity::RunnerProcessIdentity;
-use runner_provider::HttpClient;
+use runner_provider::{BrowserControl, BrowserInvalidation, HttpClient};
 use runner_types::ids::RunId;
 use sandbox::{GuestRpcAcceptor, LazyGuestRpcEndpoint};
 use serde::Serialize;
@@ -92,6 +92,35 @@ impl BrowserRuntime {
     }
 }
 
+// The legacy publisher has no retry response. Keep its fail-closed policy.
+enum FenceOverflow {
+    CancelAdmission,
+    Retry,
+}
+
+impl BrowserRuntime {
+    fn invalidate_run(
+        &self,
+        id: RunId,
+        scope: BrowserInvalidation,
+        overflow: FenceOverflow,
+    ) -> bool {
+        let owner = self
+            .runs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&id)
+            .and_then(Weak::upgrade);
+        owner.is_none_or(|owner| owner.invalidate(scope, overflow))
+    }
+}
+
+impl BrowserControl for BrowserRuntime {
+    fn invalidate(&self, id: RunId, scope: BrowserInvalidation) -> bool {
+        self.invalidate_run(id, scope, FenceOverflow::Retry)
+    }
+}
+
 impl runner_provider::AblySideMessageHandler for BrowserRuntime {
     fn handle(&self, message: &ably_subscriber::Message) -> bool {
         if message.name.as_deref() != Some("browser-authority-invalidated") {
@@ -100,15 +129,8 @@ impl runner_provider::AblySideMessageHandler for BrowserRuntime {
         if let Some((id, instance)) =
             authority_invalidation::parse_scope(&message.data, "instanceId")
         {
-            let owner = self
-                .runs
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get(&id)
-                .and_then(Weak::upgrade);
-            if let Some(owner) = owner {
-                owner.invalidate(instance);
-            }
+            let scope = instance.map_or(BrowserInvalidation::Run, BrowserInvalidation::Instance);
+            self.invalidate_run(id, scope, FenceOverflow::CancelAdmission);
         }
         true
     }
@@ -141,8 +163,8 @@ struct Listener {
 
 struct Pending {
     cancel: CancellationToken,
-    instance: Option<Uuid>,
-    invalidated: HashSet<Uuid>,
+    identity: Option<(Uuid, i64)>,
+    invalidated: HashSet<BrowserInvalidation>,
 }
 
 struct Active {
@@ -187,31 +209,34 @@ impl Run {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn invalidate(&self, instance: Option<Uuid>) {
+    fn invalidate(&self, scope: BrowserInvalidation, overflow: FenceOverflow) -> bool {
         let mut state = self.state();
-        if let Some(pending) = &mut state.pending {
-            match (instance, pending.instance) {
-                (None, _) => pending.cancel.cancel(),
-                (Some(instance), Some(bound)) if instance == bound => pending.cancel.cancel(),
-                (Some(instance), None) if !pending.cancel.is_cancelled() => {
-                    // The API has not returned the identity yet. Keep an exact
-                    // bounded fence so retiring an old instance does not kill a new one.
-                    if pending.invalidated.len() == MAX_UNBOUND_INVALIDATIONS
-                        && !pending.invalidated.contains(&instance)
-                    {
-                        pending.cancel.cancel();
-                    } else {
-                        pending.invalidated.insert(instance);
-                    }
-                }
-                _ => {}
-            }
-        }
         if let Some(active) = &state.active
-            && instance.is_none_or(|id| id == active.binding.instance_id)
+            && scope.matches(active.binding.instance_id, active.binding.primary_window_id)
         {
             active.cancel.cancel();
         }
+        let Some(pending) = &mut state.pending else {
+            return true;
+        };
+        if scope == BrowserInvalidation::Run {
+            pending.cancel.cancel();
+        } else if let Some((instance, window)) = pending.identity {
+            if scope.matches(instance, window) {
+                pending.cancel.cancel();
+            }
+        } else if !pending.cancel.is_cancelled() && !pending.invalidated.contains(&scope) {
+            // The authority lookup has not returned an identity yet.
+            if pending.invalidated.len() < MAX_UNBOUND_INVALIDATIONS {
+                pending.invalidated.insert(scope);
+            } else {
+                match overflow {
+                    FenceOverflow::CancelAdmission => pending.cancel.cancel(),
+                    FenceOverflow::Retry => return false,
+                }
+            }
+        }
+        true
     }
 
     async fn open(
@@ -242,7 +267,7 @@ impl Run {
                 return Err(error);
             }
         };
-        admission.bind(binding.instance_id)?;
+        admission.bind(binding.instance_id, binding.primary_window_id)?;
         {
             let mut state = self.state();
             admission.check(budget)?;
@@ -557,19 +582,24 @@ impl<'a> Admission<'a> {
         let cancel = CancellationToken::new();
         owner.state().pending = Some(Pending {
             cancel: cancel.clone(),
-            instance: None,
+            identity: None,
             invalidated: HashSet::new(),
         });
         Self { owner, cancel }
     }
 
-    fn bind(&self, instance: Uuid) -> Result<(), Failure> {
+    fn bind(&self, instance: Uuid, window: i64) -> Result<(), Failure> {
         let mut state = self.owner.state();
         let pending = state.pending.as_mut().ok_or(Failure::Cancelled)?;
-        if self.cancel.is_cancelled() || pending.invalidated.contains(&instance) {
+        if self.cancel.is_cancelled()
+            || pending
+                .invalidated
+                .iter()
+                .any(|scope| scope.matches(instance, window))
+        {
             return Err(invalidated());
         }
-        pending.instance = Some(instance);
+        pending.identity = Some((instance, window));
         Ok(())
     }
 

@@ -41,6 +41,8 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
+    "liveStatsUnavailable": "实时统计信息暂不可用。",
+    "liveUpdatesPaused": "实时更新已暂停",
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "plan": {
@@ -1694,6 +1696,7 @@
       "presentationFormat": {
         "html": "网页演示",
         "htmlDescription": "快速灵活地制作网页幻灯片。",
+        "htmlOnlyHint": "此模板仅支持网页演示。",
         "pptx": "PowerPoint",
         "pptxDescription": "原生幻灯片，方便团队改稿和复用。"
       },
@@ -2019,7 +2022,7 @@
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
-      "summary": "圣诞贺卡与网页",
+      "summary": "节日贺卡与网页",
       "tinsel": {
         "description": "转动镜子，让光线点亮所有灯笼。",
         "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
@@ -5971,12 +5974,18 @@
     },
     "paidTools": {
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
+      "descriptionWithNativeFallback": "这些工具会在需要时自动消耗内置积分。关闭后不再使用 Okou 托管工具；支持的个人订阅仍可使用其自带能力。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
+      "imageGenerationDescription": "使用 Okou 积分生成图片。关闭后，支持的个人订阅会改用自带生图工具。",
       "imageModel": {
         "flux": "产品摄影、材质细节与商业视觉",
         "gptImage": "复杂构图、精细排版与指令还原",
         "label": "模型",
+        "modelNative": "模型自带",
+        "modelNativeDescription": "使用订阅自带生图",
         "nanoBanana": "日常创作、多图参考与局部修改",
+        "off": "关闭",
+        "offDescription": "关闭 Okou 生图",
         "qwen": "中文文字、海报与图文设计",
         "recraft": "生成可编辑的 SVG 图标和矢量插画",
         "saveError": "图片模型没有保存成功。",
@@ -6458,6 +6467,32 @@
       "private": "私密",
       "privateState": "只有你可以查看和使用"
     }
+  },
+  "thisMac": {
+    "chrome": "Chrome 扩展程序",
+    "chromeHint": "在后台使用 Chrome",
+    "connected": "已连接",
+    "connecting": "正在连接…",
+    "description": "Okou 在云端运行任务。连接设备后，Okou 也能使用设备上的应用和文件。",
+    "disabled": "已停用",
+    "disconnecting": "正在断开…",
+    "error": "连接出错",
+    "goOffline": "离线",
+    "goOnline": "上线",
+    "granted": "两项权限均已授权",
+    "install": "安装…",
+    "logs": "日志",
+    "manage": "管理",
+    "needsSetup": "待设置",
+    "openDesktop": "打开远程桌面",
+    "openTerminal": "打开终端",
+    "others": "我的其他设备",
+    "permissionHint": "允许录屏和辅助功能",
+    "setUp": "设置",
+    "setUpChrome": "设置 Chrome",
+    "title": "这台 Mac",
+    "updates": "检查更新…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

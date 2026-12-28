@@ -28,6 +28,38 @@ type Params<M extends Method> =
       : never);
 type Result<M extends Method> = ProtocolMapping.Commands[M]["returnType"];
 
+export interface Termination {
+  readonly status?: string;
+  readonly errorCode?: number;
+}
+
+/** Chromium termination statuses. Unrecognized protocol text is never diagnostic data. */
+export function readTermination({
+  status,
+  errorCode,
+}: Record<string, unknown>): Termination | undefined {
+  const known =
+    typeof status === "string" &&
+    [
+      "normal",
+      "abnormal",
+      "killed",
+      "crashed",
+      "still running",
+      "oom killed",
+      "oom protected",
+      "failed to launch",
+      "oom",
+      "integrity failure",
+      "evicted for memory",
+    ].includes(status);
+  const integer =
+    typeof errorCode === "number" && Number.isSafeInteger(errorCode);
+  return known || integer
+    ? { ...(known && { status }), ...(integer && { errorCode }) }
+    : undefined;
+}
+
 export interface CdpEvent {
   method: string;
   params: Record<string, unknown>;
@@ -112,6 +144,8 @@ export interface CdpClient {
     params: Params<M>,
     sessionId?: string,
   ): void;
+  recheckCrash(sessionId: string, termination: Termination | undefined): void;
+  takeTermination(sessionId: string): Termination | undefined;
   onEvent(listener: (event: CdpEvent) => void): () => void;
   onDisconnected(listener: (error: CdpFault) => void): () => void;
   close(fault?: CdpFault): void;
@@ -124,6 +158,11 @@ interface Connection {
   readonly pending: Map<number, Pending>;
   readonly listeners: Set<(event: CdpEvent) => void>;
   readonly closeListeners: Set<(fault: CdpFault) => void>;
+  recheck: {
+    id: number;
+    sessionId: string;
+    termination: Termination | undefined;
+  } | null;
   nextId: number;
   failure: CdpFault | null;
 }
@@ -346,6 +385,30 @@ function createRequests(
   ): void {
     wire.send({ id: connection.nextId++, method, params, sessionId });
   }
+  function recheckCrash(
+    sessionId: string,
+    termination: Termination | undefined,
+  ) {
+    // Inspector re-announces a crashed session before replying to enable.
+    // Keep only this notification's receipt, without a new request deadline.
+    const id = connection.nextId++;
+    // Overlapping rechecks for the same attachment cannot identify one exit.
+    const ambiguous = connection.recheck?.sessionId === sessionId;
+    connection.recheck = {
+      id,
+      sessionId,
+      termination: ambiguous ? undefined : termination,
+    };
+    wire.send({ id, method: "Inspector.enable", sessionId });
+  }
+  function takeTermination(sessionId: string) {
+    if (connection.recheck?.sessionId !== sessionId) {
+      return undefined;
+    }
+    const { termination } = connection.recheck;
+    connection.recheck = null;
+    return termination;
+  }
   async function request<M extends Method>(
     method: M,
     params: Params<M>,
@@ -376,7 +439,15 @@ function createRequests(
       operation,
     )) as Result<M> | CdpFault;
   }
-  return { request, requestRaw, readRaw, notify, exchange };
+  return {
+    request,
+    requestRaw,
+    readRaw,
+    notify,
+    recheckCrash,
+    takeTermination,
+    exchange,
+  };
 }
 
 async function releaseLate(
@@ -458,6 +529,9 @@ function receiveResponse(
 }
 
 function endSession(connection: Connection, sessionId: string): void {
+  if (connection.recheck?.sessionId === sessionId) {
+    connection.recheck = null;
+  }
   for (const [id, entry] of connection.pending) {
     if (entry.sessionId !== sessionId) {
       continue;
@@ -504,6 +578,9 @@ function receiveMessage(
     return;
   }
   if (typeof value.id === "number") {
+    if (connection.recheck?.id === value.id) {
+      connection.recheck = null;
+    }
     receiveResponse(
       connection,
       wire,
@@ -715,6 +792,7 @@ export function createCdpClient(
     listeners: new Set(),
     closeListeners: new Set(),
     nextId: 1,
+    recheck: null,
     failure: null,
   };
   const wire = createWire(connection);

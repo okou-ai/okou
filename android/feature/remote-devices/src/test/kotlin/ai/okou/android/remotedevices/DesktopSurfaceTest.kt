@@ -26,6 +26,96 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+internal class DesktopSurfaceStateTest {
+    @Test
+    fun aLargerViewportClampsThePanWithoutResettingZoom() {
+        val zoom = DesktopZoom()
+        zoom.transform(IntSize(200, 100), 2f, pan = Offset(100f, 50f), factor = 2f)
+        assertEquals(Offset(100f, 50f), zoom.translation)
+        zoom.transform(IntSize(400, 100), 2f)
+        assertEquals(Offset(0f, 50f), zoom.translation)
+        assertEquals(2f, zoom.scale)
+        zoom.fit()
+        assertEquals(Offset.Zero, zoom.translation)
+        assertEquals(1f, zoom.scale)
+    }
+
+    @Test
+    fun zoomDoublesAroundThePointerAndThenFitsAgain() {
+        val zoom = DesktopZoom()
+        zoom.transform(IntSize(200, 100), 2f)
+        zoom.toggle(0.75f to 0.5f)
+        assertEquals(2f, zoom.scale)
+        // The pointer, a quarter of the width right of the centre, stays where it was.
+        assertEquals(Offset(-50f, 0f), zoom.translation)
+        zoom.toggle(0.5f to 0.5f)
+        assertEquals(1f, zoom.scale)
+        assertEquals(Offset.Zero, zoom.translation)
+    }
+
+    @Test
+    fun zoomToolOnlyInvalidatesWhenCrossingFit() {
+        val zoom = DesktopZoom()
+        val size = IntSize(200, 100)
+        val changes = mutableListOf<Boolean>()
+        val observer = SnapshotStateObserver { it() }
+        val onChange: (DesktopZoom) -> Unit = { changes.add(it.isZoomed) }
+        observer.start()
+        try {
+            // Apply each step separately so frame coalescing cannot hide a redundant update.
+            for (factor in listOf(2f, 2f, 0.5f, 0.5f)) {
+                observer.observeReads(zoom, onChange) { zoom.isZoomed }
+                Snapshot.withMutableSnapshot { zoom.transform(size, 2f, factor = factor) }
+            }
+            assertEquals(listOf(true, false), changes)
+        } finally {
+            observer.stop()
+        }
+    }
+
+    @Test
+    fun committedTextPrecedesReturnEvenWhenTheObserverHasNotRun() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val keys = DesktopKeys(input)
+        val wire = WireFixture()
+        keys.field.setTextAndPlaceCursorAtEnd("中")
+        keys.send(0xff0d)
+        keys.flush()
+        input.acknowledge()
+        repeat(3) { input.writeNext(wire) }
+        val expected =
+            byteArrayOf(2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45) +
+                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0)
+        assertArrayEquals(expected, wire.sent)
+    }
+
+    @Test
+    fun rejectedPasteClearsHiddenFieldSkipsTrailingKeyAndAllowsFollowUpInput() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val keys = DesktopKeys(input)
+        val wire = WireFixture()
+
+        keys.field.setTextAndPlaceCursorAtEnd("x".repeat(32_769))
+        keys.send(0xff0d)
+        assertEquals("\u200b", keys.field.text.toString())
+        input.acknowledge()
+        input.writeNext(wire)
+        assertArrayEquals(byteArrayOf(0), wire.sent)
+
+        keys.field.setTextAndPlaceCursorAtEnd("ok")
+        keys.send(0xff0d)
+        input.acknowledge()
+        repeat(3) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(0) +
+                byteArrayOf(2, 1, 0, 0, 0, 'o'.code.toByte(), 2, 0, 0, 0, 0, 'o'.code.toByte()) +
+                byteArrayOf(2, 1, 0, 0, 0, 'k'.code.toByte(), 2, 0, 0, 0, 0, 'k'.code.toByte()) +
+                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
+            wire.sent,
+        )
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class DesktopSurfaceTest {
@@ -102,52 +192,6 @@ internal class DesktopSurfaceTest {
     }
 
     @Test
-    fun aLargerViewportClampsThePanWithoutResettingZoom() {
-        val zoom = DesktopZoom()
-        zoom.transform(IntSize(200, 100), 2f, pan = Offset(100f, 50f), factor = 2f)
-        assertEquals(Offset(100f, 50f), zoom.translation)
-        zoom.transform(IntSize(400, 100), 2f)
-        assertEquals(Offset(0f, 50f), zoom.translation)
-        assertEquals(2f, zoom.scale)
-        zoom.fit()
-        assertEquals(Offset.Zero, zoom.translation)
-        assertEquals(1f, zoom.scale)
-    }
-
-    @Test
-    fun zoomDoublesAroundThePointerAndThenFitsAgain() {
-        val zoom = DesktopZoom()
-        zoom.transform(IntSize(200, 100), 2f)
-        zoom.toggle(0.75f to 0.5f)
-        assertEquals(2f, zoom.scale)
-        // The pointer, a quarter of the width right of the centre, stays where it was.
-        assertEquals(Offset(-50f, 0f), zoom.translation)
-        zoom.toggle(0.5f to 0.5f)
-        assertEquals(1f, zoom.scale)
-        assertEquals(Offset.Zero, zoom.translation)
-    }
-
-    @Test
-    fun zoomToolOnlyInvalidatesWhenCrossingFit() {
-        val zoom = DesktopZoom()
-        val size = IntSize(200, 100)
-        val changes = mutableListOf<Boolean>()
-        val observer = SnapshotStateObserver { it() }
-        val onChange: (DesktopZoom) -> Unit = { changes.add(it.isZoomed) }
-        observer.start()
-        try {
-            // Apply each step separately so frame coalescing cannot hide a redundant update.
-            for (factor in listOf(2f, 2f, 0.5f, 0.5f)) {
-                observer.observeReads(zoom, onChange) { zoom.isZoomed }
-                Snapshot.withMutableSnapshot { zoom.transform(size, 2f, factor = factor) }
-            }
-            assertEquals(listOf(true, false), changes)
-        } finally {
-            observer.stop()
-        }
-    }
-
-    @Test
     fun zoomToolKeepsFitAcrossFullscreenAndResetsForANewDisplay() {
         val session = DesktopSession()
         val targets = session.targets
@@ -180,22 +224,6 @@ internal class DesktopSurfaceTest {
         zoom.assertIsDisplayed().performClick()
         fit.assertIsDisplayed().performClick()
         zoom.assertIsDisplayed()
-    }
-
-    @Test
-    fun committedTextPrecedesReturnEvenWhenTheObserverHasNotRun() = runTest {
-        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
-        val keys = DesktopKeys(input)
-        val wire = WireFixture()
-        keys.field.setTextAndPlaceCursorAtEnd("中")
-        keys.send(0xff0d)
-        keys.flush()
-        input.acknowledge()
-        repeat(3) { input.writeNext(wire) }
-        val expected =
-            byteArrayOf(2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45) +
-                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0)
-        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
@@ -283,32 +311,6 @@ internal class DesktopSurfaceTest {
             input.writeNext(wire)
             assertArrayEquals(byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100), wire.sent)
         }
-    }
-
-    @Test
-    fun rejectedPasteClearsHiddenFieldSkipsTrailingKeyAndAllowsFollowUpInput() = runTest {
-        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
-        val keys = DesktopKeys(input)
-        val wire = WireFixture()
-
-        keys.field.setTextAndPlaceCursorAtEnd("x".repeat(32_769))
-        keys.send(0xff0d)
-        assertEquals("\u200b", keys.field.text.toString())
-        input.acknowledge()
-        input.writeNext(wire)
-        assertArrayEquals(byteArrayOf(0), wire.sent)
-
-        keys.field.setTextAndPlaceCursorAtEnd("ok")
-        keys.send(0xff0d)
-        input.acknowledge()
-        repeat(3) { input.writeNext(wire) }
-        assertArrayEquals(
-            byteArrayOf(0) +
-                byteArrayOf(2, 1, 0, 0, 0, 'o'.code.toByte(), 2, 0, 0, 0, 0, 'o'.code.toByte()) +
-                byteArrayOf(2, 1, 0, 0, 0, 'k'.code.toByte(), 2, 0, 0, 0, 0, 'k'.code.toByte()) +
-                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
-            wire.sent,
-        )
     }
 
     @Test

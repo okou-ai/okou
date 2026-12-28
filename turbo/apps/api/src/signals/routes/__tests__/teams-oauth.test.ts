@@ -301,6 +301,25 @@ describe("Teams OAuth API routes", () => {
     expect(location.searchParams.get("error")).toBe("access_denied");
   });
 
+  it.each([
+    "https://pr-59648-api.omby.ai",
+    "https://okou-api-preview-pr-59648.vm0.workers.dev",
+  ])("registers the configured preview callback under %s", async (origin) => {
+    setupEnv();
+    mockEnv("APP_URL", "https://pr-59648-app.omby.ai");
+    mockEnv("OKOU_API_BACKEND_URL", origin);
+    const fixture = teamsConnectFixture();
+    await seedMember(fixture.orgId, fixture.userId);
+    signIn(fixture.userId, fixture.orgId);
+    const response = await accept(
+      oauthClient().connect({ query: {}, extraHeaders: SESSION }),
+      [307],
+    );
+    expect(locationOf(response).searchParams.get("redirect_uri")).toBe(
+      `${origin}/api/integrations/teams/oauth/callback`,
+    );
+  });
+
   it("teams-oauth-010 exchanges the code with the redirect URI recorded at start", async () => {
     setupEnv();
     mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");

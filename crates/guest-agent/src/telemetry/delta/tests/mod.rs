@@ -41,7 +41,7 @@ impl DeltaFixture {
     }
 
     fn read_text(&self, mode: UploadMode) -> TextDelta {
-        read_file_delta(&self.file, &self.pos, mode)
+        read_file_delta(&self.file, read_position(&self.pos), mode)
     }
 
     fn read_text_parts(&self, mode: UploadMode) -> (String, u64) {
@@ -50,7 +50,7 @@ impl DeltaFixture {
     }
 
     fn read_jsonl(&self, mode: UploadMode) -> JsonlDelta {
-        read_jsonl_delta(&self.file, &self.pos, mode)
+        read_jsonl_delta(&self.file, read_position(&self.pos), mode)
     }
 
     fn read_jsonl_parts(&self, mode: UploadMode) -> (Vec<Value>, u64) {

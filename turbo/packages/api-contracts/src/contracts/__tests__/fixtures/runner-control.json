@@ -1,0 +1,216 @@
+{
+  "cancel": {
+    "valid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "mode": "cooperative"
+      },
+      {
+        "runIds": [
+          "d18b84fe-e4b1-4434-9453-dc5835d79bdd",
+          "5b729152-5b44-4c88-9171-8f81276715e3"
+        ],
+        "mode": "hard"
+      }
+    ],
+    "invalid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "mode": "soft"
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "mode": "hard",
+        "instanceId": null
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd", "bad"],
+        "mode": "hard"
+      }
+    ]
+  },
+  "active-input": {
+    "valid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"]
+      }
+    ],
+    "invalid": [
+      {
+        "runIds": []
+      },
+      {
+        "runIds": [
+          "d18b84fe-e4b1-4434-9453-dc5835d79bdd",
+          "d18b84fe-e4b1-4434-9453-dc5835d79bdd"
+        ]
+      },
+      {
+        "runIds": ["D18B84FE-E4B1-4434-9453-DC5835D79BDD"]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-0434-9453-dc5835d79bdd"]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-0453-dc5835d79bdd"]
+      },
+      [["d18b84fe-e4b1-4434-9453-dc5835d79bdd"]],
+      {
+        "runId": "d18b84fe-e4b1-4434-9453-dc5835d79bdd"
+      }
+    ]
+  },
+  "browser/invalidate": {
+    "valid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": null
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3"
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": 0
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": 9007199254740991
+      }
+    ],
+    "invalid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": null,
+        "primaryWindowId": 1
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": null
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": -1
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": 9007199254740992
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "5b729152-5b44-4c88-9171-8f81276715e3",
+        "primaryWindowId": 0.5
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "instanceId": "bad"
+      }
+    ]
+  },
+  "connector-runtime/wake": {
+    "valid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "google-drive"
+          },
+          {
+            "kind": "custom",
+            "customConnectorId": "5b729152-5b44-4c88-9171-8f81276715e3"
+          }
+        ]
+      }
+    ],
+    "invalid": [
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": []
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [["builtin", "slack"]]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "google-drive"
+          },
+          {
+            "kind": "builtin",
+            "connectorSlug": "google-drive"
+          }
+        ]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "custom",
+            "customConnectorId": "5b729152-5b44-4c88-9171-8f81276715e3"
+          },
+          {
+            "kind": "custom",
+            "customConnectorId": "5b729152-5b44-4c88-9171-8f81276715e3"
+          }
+        ]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "google-drive"
+          },
+          {
+            "kind": "custom",
+            "customConnectorId": "bad"
+          }
+        ]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "Bad"
+          }
+        ]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "google-drive",
+            "baseUrlVars": {}
+          }
+        ]
+      },
+      {
+        "runIds": ["d18b84fe-e4b1-4434-9453-dc5835d79bdd"],
+        "targets": [
+          {
+            "kind": "builtin",
+            "connectorSlug": "-bad"
+          }
+        ]
+      }
+    ]
+  }
+}

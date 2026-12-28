@@ -935,6 +935,57 @@ async fn invalidation_before_the_api_returns_is_checked_against_the_resolved_ins
 }
 
 #[tokio::test]
+async fn window_fences_survive_lookup_and_saturation_without_revoking_a_replacement() {
+    let (release_old, old) = oneshot::channel();
+    let (release_new, new) = oneshot::channel();
+    let mut server = RawHttpTestServer::spawn(
+        [old, new]
+            .into_iter()
+            .map(|release| RawHttpAction::WaitThenRespond {
+                release,
+                response: json_response("200 OK", &browser().to_string()),
+            })
+            .collect(),
+    )
+    .await;
+    let h = Harness::with_authority_url(Some(server.url())).await;
+    let instance = INSTANCE.parse().unwrap();
+    let invalidate = |window| {
+        h.runtime
+            .invalidate(h.run_id, BrowserInvalidation::Window(instance, window))
+    };
+    let old = h.request("browser.use", json!({}), 6_000).await;
+    server.next_request("old window lookup").await;
+    assert!(invalidate(91));
+    release_old.send(()).unwrap();
+    assert_eq!(
+        response(old).await["data"]["error"]["code"],
+        "BROWSER_AUTHORITY_INVALIDATED"
+    );
+
+    h.provider.hold.cancel();
+    let new = h.request("browser.use", json!({}), 6_000).await;
+    server.next_request("replacement window lookup").await;
+    for window in 0..MAX_UNBOUND_INVALIDATIONS {
+        assert!(invalidate(window as i64));
+    }
+    assert!(invalidate(0));
+    assert!(!invalidate(90));
+    release_new.send(()).unwrap();
+    let provider = h.connection().await;
+    assert!(invalidate(90));
+    provider.release();
+    assert_eq!(response(new).await, sanitized());
+    assert!(invalidate(90));
+    let mut peer = h.dial().await;
+    send_version(&mut peer, 42).await;
+    assert!(invalidate(91));
+    within(provider.closed).await.unwrap();
+    h.finish().await;
+    server.assert_finished().await;
+}
+
+#[tokio::test]
 async fn unaffiliated_transport_is_rejected_without_an_api_request() {
     let h = Harness::new().await;
     let id = RunId::new_v4();

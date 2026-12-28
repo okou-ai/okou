@@ -16,7 +16,11 @@ import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-insta
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
+import {
+  clearToolPanel$,
+  hasToolLocation$,
+  setupToolPanel$,
+} from "./tool-panel.ts";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
@@ -100,6 +104,7 @@ export const stopPanel$ = command(({ get, set }) => {
     set(resetPanelSignal$);
   }
   set(clearPanelThread$);
+  set(clearToolPanel$);
 });
 const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   const panel = get(currentPanel$);
@@ -109,6 +114,9 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { kind, threadId, folder } = panel;
   if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
+  }
+  if (!get(hasToolLocation$)) {
+    set(clearToolPanel$);
   }
   if (kind === "node") {
     await set(nodePanel.setup$, signal);
@@ -121,7 +129,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind === "browser" && typeof threadId === "string") {
     set(setupBrowserPanel$, threadId, signal);
   }
-  if (get(toolPanel$)) {
+  if (get(hasToolLocation$)) {
     await set(setupToolPanel$, signal);
     return;
   }
@@ -215,7 +223,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     // Route delivery is synchronous. Each panel owns its setup until navigation.
     detach(set(setupPanel$, signal), Reason.Daemon);
   } else if (id === "image") {
-    set(selectGalleryImage$, signal);
+    detach(set(selectGalleryImage$, signal), Reason.Daemon);
   } else if (id === "mail" || id === "mail-batch") {
     detach(set(selectMailPanel$, true, signal), Reason.Daemon);
   }

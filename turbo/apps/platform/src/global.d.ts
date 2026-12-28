@@ -1,3 +1,4 @@
+import type { DesktopComputerBridge } from "./lib/desktop-chat.ts";
 import type { ClerkUIConstructor } from "@clerk/shared/ui";
 import type { ClerkOptions } from "@clerk/shared/types";
 import type { ui } from "@clerk/ui";
@@ -49,6 +50,7 @@ declare global {
   interface Window {
     readonly okouDesktop?: {
       readonly usePreviewGateway?: boolean;
+      readonly computer?: DesktopComputerBridge;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
       readonly failed: () => void;
       readonly manageAccount: () => void;

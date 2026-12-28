@@ -278,6 +278,51 @@ test("a full Drive keeps the newly authorized account available for retry withou
   );
 });
 
+test("an unconfirmed save waits for manual retry on the same Drive account", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const file = installArtifactConversation("receipt.pdf", {
+    status: "not_synced",
+  });
+  const message =
+    "The upload could not be confirmed. Check Google Drive before trying again.";
+  const attempts: (string | undefined)[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ body, respond }) => {
+      attempts.push(body.connectionId);
+      return attempts.length === 1
+        ? respond(503, {
+            error: { code: "GOOGLE_DRIVE_UPLOAD_UNCONFIRMED", message },
+          })
+        : respond(200, {
+            id: "existing-receipt",
+            name: file.filename,
+            webViewLink:
+              "https://drive.google.com/file/d/existing-receipt/view",
+          });
+    },
+  );
+  const dialog = await preview();
+  await choose(dialog, "Upload to Google Drive");
+  await screen.findByText(message);
+  expect(screen.queryByText("Synced to Google Drive")).not.toBeInTheDocument();
+  expect(attempts).toStrictEqual([account]);
+  await choose(dialog, "Upload to Google Drive");
+  await screen.findByText("Synced to Google Drive");
+  await expect(findFastControl("link", "View it")).resolves.toHaveAttribute(
+    "href",
+    "https://drive.google.com/file/d/existing-receipt/view",
+  );
+  expect(attempts).toStrictEqual([account, account]);
+  expect(sentry.reports).not.toContainEqual(
+    expect.objectContaining({
+      type: "exception",
+      error: expect.objectContaining({ message }),
+    }),
+  );
+});
+
 test("an unexpected Drive upload refusal still reports an exception", async () => {
   const sentry = context.mocks.sentry();
   initSentry();

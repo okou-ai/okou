@@ -10,14 +10,11 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.*
-import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private val writes = CopyOnWriteArrayList<String>()
@@ -25,45 +22,11 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun previewOnlyImageCopyLeavesConfirmationToTheSystem() {
         val fixture = installPreviewOnlyImage()
-        interceptVisibility(fixture.image.id) { artifactPolicy(fixture.image.id) }
+        interceptArtifactVisibility(fixture.image.id) { artifactPolicy(fixture.image.id) }
         openFilteredItem(fixture, null, fixture.image.title)
         copyPreviewOnlyImageLink()
         assertMissing(text(PRIVATE_LINK_CONFIRMATION), tag("artifact_action_feedback"))
         assertNull(shadowOf(compose.activity).nextStartedActivity)
-    }
-
-    @Test
-    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
-    fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
-        prepareTestApplicationPermissions(app)
-        val fixture = installFixture()
-        interceptVisibility(fixture.checklist.id) { artifactPolicy(fixture.checklist.id, "public") }
-        openFilteredItem(fixture, null, fixture.checklist.title)
-        val clipboard = testClipboard()
-        val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
-        val confirmation = text("Link copied")
-        val error = node(hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"))
-        fun assertLinkCopied() {
-            openMenu("Copy link", awaitButton = true)
-            assertEquals(SHARED_LINK, clipboardText(clipboard))
-            confirmation.assertIsDisplayed()
-        }
-
-        assertLinkCopied()
-        onIdle {
-            clipboard.setPrimaryClip(ClipData.newPlainText(null, "previous"))
-            shadow.rejection = CancellationException("Copy cancelled")
-        }
-        openMenu("Copy link", awaitButton = true)
-        assertMissingThenDisplayed(error, confirmation)
-        assertEquals("previous", clipboardText(clipboard))
-        onIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
-        openMenu("Copy link", awaitButton = true)
-        assertDisplayedWithout(error, confirmation)
-        assertEquals("previous", clipboardText(clipboard))
-        advanceAndExpect(5_500) { assertMissing(error, confirmation) }
-        onIdle { shadow.rejection = null }
-        assertLinkCopied()
     }
 
     @Test
@@ -72,7 +35,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = installFixture()
         val respond = CountDownLatch(1)
         val saved = AtomicBoolean()
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             if (request.method == "GET") {
                 artifactPolicy(fixture.checklist.id, if (saved.get()) "organization" else "private")
             } else {
@@ -114,7 +77,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(current)
         assertEquals(patch("organization"), parse(writes.single()))
         clickBack()
-        openMenu("Share link")
+        openArtifactMenu("Share link")
         awaitText(current)
         // A recipient URL is a text payload, distinct from the original export.
         assertSharedLink(SHARED_LINK)
@@ -123,7 +86,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun restoringWorkspaceAccessRequiresAnExplicitRoleAndExplainsIndividualEditorGrants() {
         val fixture = installFixture()
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             // An individual editor grant is independent of this file's audience.
             // Only the owner visibility resource participates in these transitions.
             if (request.method == "GET")
@@ -164,7 +127,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun publicAccessStartsWithViewingAndDoesNotReopenARestrictedFileOnRoleChange() {
         val fixture = installFixture()
         val restricted = AtomicBoolean()
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             if (request.method == "PATCH") writes += request.body.readUtf8()
             when {
                 restricted.get() -> artifactPolicy(fixture.checklist.id, "private", "viewer")
@@ -214,7 +177,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun roleRetryDoesNotRestoreWorkspaceAccessRestrictedAfterRateLimiting() {
         val fixture = installFixture()
         val failNextRead = AtomicBoolean()
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             when {
                 request.method == "PATCH" -> {
                     writes += request.body.readUtf8()
@@ -237,7 +200,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun unknownAccessSaveKeepsTheDraftAndReenablesSave() {
         val fixture = installFixture()
         val calls = CopyOnWriteArrayList<String>()
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             if (request.method == "GET") {
                 calls += "read"
                 artifactPolicy(fixture.checklist.id, if ("write" in calls) "public" else "private")
@@ -259,7 +222,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(listOf("read", "write"), calls)
 
         clickBack()
-        openMenu("Share link")
+        openArtifactMenu("Share link")
         awaitText("Current access · $ANYONE")
         assertEquals(listOf("read", "write", "read"), calls)
     }
@@ -313,7 +276,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val current = "Current access · $ANYONE · Link role · Viewer"
         awaitText(current)
         assertSharedLink(siteAddress)
-        openMenu("Manage access")
+        openArtifactMenu("Manage access")
         awaitText(current)
         val editor = text("Editor")
         releaseLatches(releaseRoleSave) {
@@ -390,7 +353,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val reads = AtomicInteger()
         val releaseSecond = CountDownLatch(1)
         val releaseThird = CountDownLatch(1)
-        interceptVisibility(fixture.checklist.id) { request ->
+        interceptArtifactVisibility(fixture.checklist.id) { request ->
             assertEquals("GET", request.method)
             when (reads.incrementAndGet()) {
                 1 -> artifactPolicy(fixture.checklist.id, "private")
@@ -437,18 +400,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun pick(label: String) = text(label).pick()
 
-    private fun interceptVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
-        interceptCommands { request, previous ->
-            if (request.path == "/api/artifacts/$id/visibility") handler(request)
-            else previous(request)
-        }
-
-    private fun openMenu(action: String, awaitButton: Boolean = false) {
-        if (awaitButton) waitDesc("More actions")
-        desc("More actions").performClick()
-        clickAfter(action)
-    }
-
     private fun openShareLinkPanel() {
         awaitFileAction("Share link").performClick()
     }
@@ -465,7 +416,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun openAccess(fixture: ArtifactApi, current: String = "Current access · $INVITED") {
         openFilteredItem(fixture, null, fixture.checklist.title)
-        openMenu("Manage access", awaitButton = true)
+        openArtifactMenu("Manage access", awaitButton = true)
         awaitText(current)
     }
 

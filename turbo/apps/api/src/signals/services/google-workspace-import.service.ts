@@ -275,6 +275,13 @@ function checkOfficeSource(
   }
 }
 
+export const GOOGLE_IMPORT_TOO_LARGE =
+  "This file is too large to convert to the selected Google format";
+
+export function googleImportMaxBytes(target: GoogleWorkspaceConversionTarget) {
+  return (target === "document" ? 50 : 100) * 1024 * 1024;
+}
+
 export function prepareGoogleWorkspaceImport(
   source: { readonly filename: string; readonly file: Buffer },
   target: GoogleWorkspaceConversionTarget,
@@ -293,13 +300,8 @@ export function prepareGoogleWorkspaceImport(
       message: "This file cannot be converted to the selected Google format",
     };
   }
-  const maximumBytes = (target === "document" ? 50 : 100) * 1024 * 1024;
-  if (source.file.byteLength > maximumBytes) {
-    return {
-      ok: false,
-      message:
-        "This file is too large to convert to the selected Google format",
-    };
+  if (source.file.byteLength > googleImportMaxBytes(target)) {
+    return { ok: false, message: GOOGLE_IMPORT_TOO_LARGE };
   }
   const prepared = safeSync(() => {
     let file = source.file;

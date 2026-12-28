@@ -1,5 +1,64 @@
 # Changelog
 
+## [1.13.3](https://github.com/okou-ai/okou/compare/host-worker-v1.13.2...host-worker-v1.13.3) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/ui bumped to 1.38.14
+
+## [1.13.2](https://github.com/okou-ai/okou/compare/host-worker-v1.13.1...host-worker-v1.13.2) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/ui bumped to 1.38.13
+
+## [1.13.1](https://github.com/okou-ai/okou/compare/host-worker-v1.13.0...host-worker-v1.13.1) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+    * @okouai/core bumped to 8.1045.0
+    * @okouai/ui bumped to 1.38.12
+
+## [1.13.0](https://github.com/okou-ai/okou/compare/host-worker-v1.12.183...host-worker-v1.13.0) (2026-12-28)
+
+
+### Features
+
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/ui bumped to 1.38.11
+
+## [1.12.183](https://github.com/okou-ai/okou/compare/host-worker-v1.12.182...host-worker-v1.12.183) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1043.0
+    * @okouai/ui bumped to 1.38.10
+
 ## [1.12.182](https://github.com/okou-ai/okou/compare/host-worker-v1.12.181...host-worker-v1.12.182) (2026-12-28)
 
 

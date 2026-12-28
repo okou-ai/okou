@@ -1258,6 +1258,83 @@ async fn deferred_run_heartbeat_only_uses_the_assigned_sandbox_token() {
 }
 
 #[tokio::test]
+async fn deferred_run_heartbeat_keeps_refreshing_after_user_cancellation() {
+    let (release, wait) = tokio::sync::oneshot::channel();
+    let mut server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::WaitThenRespond {
+            release: wait,
+            response: status_response(404),
+        },
+        RawHttpAction::Respond(status_response(500)),
+    ])
+    .await;
+    let provider = api_provider_for_test(server.url(), CancellationToken::new());
+    let run_id = RunId::new_v4();
+    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
+
+    let (((), events), ()) = tokio::join!(
+        capture_api_provider_events(provider.heartbeat_deferred_run(run_id, &auth)),
+        async {
+            server.next_request("in-flight deferred heartbeat").await;
+            registration
+                .handle()
+                .request_cooperative_user_cancellation()
+                .await;
+            release.send(()).unwrap();
+        }
+    );
+    assert!(find_captured_event(&events, "deferred Run heartbeat failed").is_none());
+
+    let ((), events) =
+        capture_api_provider_events(provider.heartbeat_deferred_run(run_id, &auth)).await;
+    server.assert_finished().await;
+    registration.unregister().await;
+    let event = captured_event(&events, "deferred Run heartbeat failed");
+    assert_eq!(event.level, Level::WARN);
+    assert_eq!(event_field(event, "status"), "500");
+}
+
+#[tokio::test]
+async fn deferred_run_heartbeat_reports_unconfirmed_rejections_and_transport_failures() {
+    let server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::Respond(status_response(404)),
+        RawHttpAction::Respond(status_response(404)),
+        RawHttpAction::Disconnect,
+    ])
+    .await;
+    let provider = api_provider_for_test(server.url(), CancellationToken::new());
+    let run_id = RunId::new_v4();
+    let registration = provider.cancel_tokens.register(run_id).await.unwrap();
+    let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_owned());
+
+    for hard_stop in [false, true] {
+        if hard_stop {
+            registration.request_hard_cancellation().await;
+        }
+        let ((), events) =
+            capture_api_provider_events(provider.heartbeat_deferred_run(run_id, &auth)).await;
+        let event = captured_event(&events, "deferred Run heartbeat failed");
+        assert_eq!(event.level, Level::WARN);
+        assert_eq!(event_field(event, "run_id"), run_id.to_string());
+        assert_eq!(event_field(event, "failure_kind"), "http_status");
+        assert_eq!(event_field(event, "status"), "404");
+    }
+
+    let ((), events) =
+        capture_api_provider_events(provider.heartbeat_deferred_run(run_id, &auth)).await;
+    server.assert_finished().await;
+    registration.unregister().await;
+    let event = captured_event(&events, "deferred Run heartbeat failed");
+    assert_eq!(event.level, Level::WARN);
+    assert_eq!(event_field(event, "failure_kind"), "request");
+    assert_eq!(
+        event_field(event, "failure_cause"),
+        "http_incomplete_message"
+    );
+}
+
+#[tokio::test]
 async fn deferred_completion_reports_guest_outputs_and_falls_back_only_on_failure() {
     use serde_json::json;
     let run_id = RunId::new_v4();

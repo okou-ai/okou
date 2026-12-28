@@ -131,7 +131,7 @@ Notes:
   - Without --template, the agent reads the source and selects a built-in template by tone, audience fit, and visual preferences
   - --format selects the delivery format; HTML is the default
   - For --format html, author and check HTML, then deliver it with okou host
-  - For --format pptx, use native PPTX when available. With an explicitly selected HTML-only template, author HTML and use okou presentation convert. Upload the .pptx file.
+  - For --format pptx, use native PPTX when available. With an explicitly selected HTML-only built-in template, author and host HTML first and ask whether to convert it to PPTX; on confirmation, convert with okou presentation convert and visually verify rendered slides with okou presentation screenshot before uploading.
   - Deliver one format unless the user requests multiple formats
   - Use --format pptx --help to see the native PPTX package catalog
 

@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { mockApi } from "../msw-contract.ts";
 
@@ -15,5 +16,11 @@ export const apiHostHandlers = [
   }),
   mockApi(hostContract.sitePreview, ({ query, respond }) => {
     return respond(200, { url: `https://${query.hostname}/`, expiresAt: null });
+  }),
+  mockApi(artifactCatalogContract.preview, ({ params, respond }) => {
+    return respond(200, {
+      url: `https://preview-${params.artifactId}.okou.app/`,
+      expiresAt: null,
+    });
   }),
 ];

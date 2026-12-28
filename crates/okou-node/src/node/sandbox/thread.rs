@@ -5,6 +5,7 @@ use crate::node::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     host_runtime::{self, Endpoint, Host, Relays},
     iroh::identity::{IrohIdentity, IrohTransportRegistration},
+    policy::PolicyError,
     ticket::{PublicKeySet, TicketClaims, TicketKeys, parse_key_set},
     v3_presence,
 };
@@ -111,18 +112,33 @@ impl Services {
         self.attached.load(Ordering::Acquire)
     }
 
-    pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Option<Arc<Local>> {
-        let [target] = claims.scope.as_slice() else {
-            return None;
+    pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Result<Arc<Local>, PolicyError> {
+        let ([target], Some(epoch)) = (claims.scope.as_slice(), claims.epoch) else {
+            return Err(PolicyError::new(
+                "ticket_invalid",
+                "Expected an exact grant",
+            ));
         };
-        let entries = self.local.lock().ok()?;
-        if self.presence.borrow().get("epoch")?.as_str()? != claims.epoch?.simple().to_string() {
-            return None;
-        }
-        entries
+        let entries = self
+            .local
+            .lock()
+            .map_err(|_| PolicyError::new("internal", "Registry unavailable"))?;
+        // Only a live target can benefit from rediscovery, even if the epoch also changed.
+        let owner = entries
             .get(target)
             .filter(|local| !local.cancelled.is_cancelled())
-            .cloned()
+            .ok_or_else(|| {
+                PolicyError::new("publication_unavailable", "Target is not published")
+            })?;
+        let presence = self.presence.borrow();
+        let current = presence
+            .get("epoch")
+            .and_then(Value::as_str)
+            .ok_or_else(|| PolicyError::new("internal", "Missing publication epoch"))?;
+        if current != epoch.simple().to_string() {
+            return Err(PolicyError::new("publication_stale", "Publication changed"));
+        }
+        Ok(owner.clone())
     }
 
     pub(in crate::node) fn tcp(&self, host: &str, port: u16) -> Option<Arc<Local>> {

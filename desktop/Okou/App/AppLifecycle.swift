@@ -5,7 +5,7 @@ import Sparkle
 import SwiftUI
 
 // A focused desktop with remote shortcuts owns Escape even in full screen.
-private final class DesktopWindow: NSWindow {
+final class DesktopWindow: NSWindow {
   override func sendEvent(_ event: NSEvent) {
     let surface = firstResponder as? RemoteSurface
     if let surface, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
@@ -39,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var expandedSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
   private var model: DesktopModel!
+  private var chatOwner: DesktopSessionIdentity?
+  private let chatViewer = ChatViewerWindow()
   private var statusItem: NSStatusItem!
   private var defaultTrayImage: NSImage?
   private var orangeTrayImage: NSImage?
@@ -89,10 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         NSApplication.shared.terminate(nil)
         return
       }
+      let profile = try configuration.profile()
       if CommandLine.arguments.contains("--auth-smoke-test") {
-        DesktopModel.configureAuthentication(configuration)
+        DesktopModel.configureAuthentication(configuration, profile: profile)
         let proof: JSONValue = .object([
-          "keychainService": .string(DesktopModel.authKeychainService),
+          "keychainService": .string(profile.keychainService),
           "signedIn": .bool(Clerk.shared.session != nil),
         ])
         print(proof.formatted)
@@ -100,11 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         return
       }
       phase = .profile
-      let desktopModel = try DesktopModel(configuration: configuration)
-      let profileDirectory = desktopModel.preferences.url.deletingLastPathComponent()
+      let desktopModel = try DesktopModel(configuration: configuration, profile: profile)
       phase = .instanceLock
       lockDescriptor = try DesktopInstanceLock.acquire(
-        at: profileDirectory.appendingPathComponent("native-desktop.lock"))
+        at: profile.directory.appendingPathComponent("native-desktop.lock"))
       // Assign the model only after this launch owns the profile, so quitting to relaunch
       // from Applications terminates immediately instead of draining a host it never started.
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
@@ -185,9 +187,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         }
       }
       // Clerk presents a sheet, including for grants initiated from the menu bar.
-      model.showAccessWindow = { [weak self] in self?.showWindow() }
+      model.showChat = { [weak self] in self?.showWindow() }
+      model.showAccessWindow = { [weak self] in
+        guard let self else { return }
+        if model.chatIdentity != nil { showSettings() } else { showNativeWindow() }
+      }
       model.requestRequiredUpdate = { [weak self] in
-        self?.showWindow()
+        self?.showNativeWindow()
         self?.checkRequiredUpdate()
       }
       model.checkForUpdates = { [weak self] in self?.checkForUpdates() }
@@ -409,7 +415,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
     let shouldShow = model.canShow(.status)
-    syncWindowSize(expanded: shouldShow && [.logs, .computers].contains(model.windowMode))
+    syncWindowSize(expanded: (shouldShow && model.windowMode == .computers)
+      || (model.windowMode == .logs && model.canShow(.logs)))
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
       if let existingIndex {
@@ -518,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     ])
     print(proof.formatted)
   }
-  @objc private func showWindow() {
+  private func showNativeWindow() {
     window?.makeKeyAndOrderFront(nil)
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
@@ -556,6 +563,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     model?.computers.disconnect()
+    if model?.chatIdentity != nil {
+      model.setWindowMode(.status)
+      model.chatPane = .opening
+    }
     sender.orderOut(nil)
     return false
   }
@@ -563,6 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard model != nil, !terminating else { return .terminateNow }
     terminating = true
+    chatViewer.reset()
     Task {
       await model.shutdown()
       DesktopTelemetry.close()
@@ -646,6 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     updateStatusItem()
     syncToolbarModeSwitch()
     updateMainMenu()
+    syncChat()
   }
   private struct StatusMenuState: Equatable {
     let status: String
@@ -676,7 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       options: available?.serviceOptions ?? [],
       accessOpen: phase.isOpen,
       canChangeAccess: available != nil && !model.accessUpdating,
-      ready: ready,
+      ready: ready || model.chatIdentity != nil,
       signInEnabled: !model.preparing && !model.signedIn ? !model.busy : nil,
       online: online,
       canToggleOnline: !model.busy && ready)
@@ -810,11 +823,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func showLogs() {
     model.setWindowMode(.logs)
-    showWindow()
+    showNativeWindow()
   }
   @objc private func showSettings() {
     model.setWindowMode(.settings)
-    showWindow()
+    showNativeWindow()
   }
   @objc private func about() { NSApplication.shared.orderFrontStandardAboutPanel(nil) }
   @objc private func quit() { NSApplication.shared.terminate(nil) }
@@ -854,5 +867,89 @@ struct OkouApplication {
     application.delegate = delegate
     application.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { application.run() }
+  }
+}
+
+extension AppDelegate {
+  // React once to a verified workspace transition. Background launches and
+  // subsequent host or permission changes must not steal focus from the user.
+  private func syncChat() {
+    guard !terminating else { return }
+    let owner = model.chatIdentity
+    if chatOwner != owner {
+      let wasChat = chatOwner != nil
+      chatOwner = owner
+      chatViewer.reset()
+      model.chat.stop()
+      model.setWindowMode(.status)
+      model.chatPane = .opening
+      if owner != nil {
+        if window.isVisible { showWindow() }
+      } else if wasChat {
+        showNativeWindow()
+      }
+    }
+    guard owner != nil else { return }
+    if !model.computersAvailable { chatViewer.reset() }
+    model.chat.update(model.chatComputer)
+  }
+
+  @objc private func showWindow() {
+    guard let owner = model.chatIdentity else {
+      showNativeWindow()
+      return
+    }
+    if model.chatPane == .failure { model.chatPane = .opening }
+    model.openChat(
+      onRequest: { [weak self] request in
+        guard let self, !terminating, model.chatIdentity == owner else { return }
+        present(request)
+      },
+      onOpened: { [weak self] in
+        guard let self, model.chatIdentity == owner else { return }
+        model.chat.update(model.chatComputer)
+        if model.windowMode == .status && model.chatPane == .opening { window.orderOut(nil) }
+      },
+      onFailure: { [weak self] in
+        guard let self, !terminating, model.chatIdentity == owner else { return }
+        model.setWindowMode(.status)
+        model.chatPane = .failure
+        showNativeWindow()
+      })
+  }
+
+  private func present(_ request: DesktopChatRequest) {
+    switch request.action {
+    case .desktop, .terminal:
+      guard model.canShow(.computers), let id = request.connectionId,
+        id != model.localConnectionId
+      else { return }
+      chatViewer.open(id: id, mode: request.action == .desktop ? .desktop : .terminal, model: model)
+    case .chrome, .permissions:
+      guard request.action != .chrome || model.chromeAvailable else { return }
+      model.setWindowMode(.status)
+      model.chatPane = request.action == .chrome ? .chrome : .permissions
+      showNativeWindow()
+    case .logs: showLogs()
+    case .settings: showSettings()
+    case .updates:
+      if model.canCheckForUpdates { checkForUpdates() }
+    case .online, .offline:
+      let online = request.action == .online
+      guard model.ready, !model.busy, model.online != online, let owner = model.chatIdentity
+      else { return }
+      let alert = NSAlert()
+      alert.messageText = online ? "Bring this Mac online?" : "Take this Mac offline?"
+      alert.informativeText = online
+        ? "People with desktop access can view and control this Mac while it’s online."
+        : "This disconnects active sessions on this Mac."
+      alert.addButton(withTitle: online ? "Go online" : "Go offline")
+      alert.addButton(withTitle: "Cancel")
+      NSApplication.shared.activate(ignoringOtherApps: true)
+      guard alert.runModal() == .alertFirstButtonReturn, owner == model.chatIdentity,
+        model.ready, !model.busy, model.online != online
+      else { return }
+      toggleOnline()
+    }
   }
 }

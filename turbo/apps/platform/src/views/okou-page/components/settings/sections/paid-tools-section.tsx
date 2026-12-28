@@ -1,12 +1,19 @@
 import { LoadingSkeleton } from "../../../../components/loading-skeleton.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, surfaceVariants } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLastResolved,
+  useLoadable,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { dataRouterFamilyText } from "@okouai/api-contracts/contracts/data-router-tools";
+import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
 import {
   paidToolsSettings$,
   type DataFamilySettings,
@@ -229,6 +236,9 @@ function ImageGenerationCard({
   readonly imageModel: ImageModelSettings;
 }) {
   const { t } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
+  const showNativeCopy =
+    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
   const toggle = useToolToggle(tool);
   const picker = useImageModelPicker(imageModel, tool.enabled$);
   const hasToggleStatus = toggle.pending || toggle.failed;
@@ -252,10 +262,19 @@ function ImageGenerationCard({
             <span className="truncate text-sm font-medium text-foreground">
               {title}
             </span>
-            <span className="line-clamp-2 text-xs text-muted-foreground">
-              {t(($) => {
-                return $.settings.paidTools.tools[tool.toolId].description;
-              })}
+            <span
+              className={cn(
+                "text-xs text-muted-foreground",
+                !showNativeCopy && "line-clamp-2",
+              )}
+            >
+              {showNativeCopy
+                ? t(($) => {
+                    return $.settings.paidTools.imageGenerationDescription;
+                  })
+                : t(($) => {
+                    return $.settings.paidTools.tools[tool.toolId].description;
+                  })}
             </span>
           </div>
         </div>

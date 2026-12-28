@@ -14,6 +14,125 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1377.0](https://github.com/okou-ai/okou/compare/app-v0.1376.0...app-v0.1377.0) (2026-12-28)
+
+
+### Features
+
+* **app:** correlate browser tab crash diagnostics with manual reload outcomes ([#60490](https://github.com/okou-ai/okou/issues/60490)) ([7fd2e73](https://github.com/okou-ai/okou/commit/7fd2e73c689857d829ea6f319d92cd3e77052fb0))
+* **presentation:** lock html-only built-in templates to web slides and verify pptx conversion ([#60543](https://github.com/okou-ai/okou/issues/60543)) ([b6b923f](https://github.com/okou-ai/okou/commit/b6b923fadb97823c87702dc8d25ea59cbcb4f0eb))
+
+
+### Bug Fixes
+
+* **app:** open approval card details from the info mark on hover ([#60546](https://github.com/okou-ai/okou/issues/60546)) ([b78f36f](https://github.com/okou-ai/okou/commit/b78f36ffaad8dd3060d5508be2ab3e89ccdacc9a))
+* **platform:** distinguish node subscription loss from deliberate teardown ([#60478](https://github.com/okou-ai/okou/issues/60478)) ([fd376ec](https://github.com/okou-ai/okou/commit/fd376ec3b287d90c28f6050c45b44f3b48f80d2f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.116.0
+    * @okouai/core bumped to 8.1047.0
+    * @okouai/ui bumped to 1.38.14
+
+## [0.1376.0](https://github.com/okou-ai/okou/compare/app-v0.1375.0...app-v0.1376.0) (2026-12-28)
+
+
+### Features
+
+* **app:** move the holiday studio entry into the greeting line ([#60524](https://github.com/okou-ai/okou/issues/60524)) ([fec5b04](https://github.com/okou-ai/okou/commit/fec5b049dbe178607bfea71118f828070720def2))
+* **core:** enable presentation template page for everyone ([#60526](https://github.com/okou-ai/okou/issues/60526)) ([8e90059](https://github.com/okou-ai/okou/commit/8e9005948f71d0cb3ce39034ad38b156c98ed485))
+
+
+### Bug Fixes
+
+* **api:** recover google drive chat uploads after lost responses ([#60517](https://github.com/okou-ai/okou/issues/60517)) ([7a7d4de](https://github.com/okou-ai/okou/commit/7a7d4ded65a7b237068835f8f89c7453673c1c75))
+* **app:** correct stale state in mail, chat, projects and models ([#60507](https://github.com/okou-ai/okou/issues/60507)) ([ee315ba](https://github.com/okou-ai/okou/commit/ee315ba01f0a99102b000e4c5e069c75dcaba05a))
+* **app:** keep the agent session menu open and remove the extra status bar ([#60547](https://github.com/okou-ai/okou/issues/60547)) ([805148d](https://github.com/okou-ai/okou/commit/805148d95bba915c0b59b928051a5b7efc666d8d))
+* **app:** match the avatar hover to the artwork corners ([#60542](https://github.com/okou-ai/okou/issues/60542)) ([9ed252a](https://github.com/okou-ai/okou/commit/9ed252a8ff19fbce87bd22ab91972a650734657e))
+* **app:** prevent stale gmail previews, stalled git panels and blocked mac refreshes ([#60504](https://github.com/okou-ai/okou/issues/60504)) ([81f32dd](https://github.com/okou-ai/okou/commit/81f32dd662157f4eb035480e8625c082ee5a9444))
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.115.0
+    * @okouai/core bumped to 8.1046.0
+    * @okouai/ui bumped to 1.38.13
+
+## [0.1375.0](https://github.com/okou-ai/okou/compare/app-v0.1374.0...app-v0.1375.0) (2026-12-28)
+
+
+### Features
+
+* **app:** clarify native fallback and off copy for image generation ([#60520](https://github.com/okou-ai/okou/issues/60520)) ([5f678ca](https://github.com/okou-ai/okou/commit/5f678ca4c40464327748716a49e872dad2ddc4a3))
+* **app:** fill presentation preview area behind staff feature switch ([#59716](https://github.com/okou-ai/okou/issues/59716)) ([4811662](https://github.com/okou-ai/okou/commit/4811662ce13ccc05fe1e35679a31dac3f5abb089))
+* **app:** show copy hover card for same-origin links in chat replies ([#60521](https://github.com/okou-ai/okou/issues/60521)) ([78b1370](https://github.com/okou-ai/okou/commit/78b1370ad91639d18234d702cc0fd913725ada0c))
+
+
+### Bug Fixes
+
+* **app:** stop retrying live run diagnostics after a quic dial timeout ([#60471](https://github.com/okou-ai/okou/issues/60471)) ([059927f](https://github.com/okou-ai/okou/commit/059927f46f8a7876b0209dddf507a813ee6738d1))
+* **platform:** stop automatic redials after a bad local bridge reply ([#60476](https://github.com/okou-ai/okou/issues/60476)) ([d282363](https://github.com/okou-ai/okou/commit/d282363bbd2dba7178f8f62d86cb70f45a647e40))
+
+
+### Refactoring
+
+* **platform:** clean up batch mail signals and compat docs ([#60519](https://github.com/okou-ai/okou/issues/60519)) ([949828a](https://github.com/okou-ai/okou/commit/949828a501a4b0b67f60fbeb154085dcc5051780))
+* **platform:** unify website preview by artifact id and simplify panel ownership ([#60461](https://github.com/okou-ai/okou/issues/60461)) ([d427405](https://github.com/okou-ai/okou/commit/d4274050fa88af27abd8c30b390ac245a7ae491b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.2
+    * @okouai/core bumped to 8.1045.0
+    * @okouai/ui bumped to 1.38.12
+
+## [0.1374.0](https://github.com/okou-ai/okou/compare/app-v0.1373.1...app-v0.1374.0) (2026-12-28)
+
+
+### Features
+
+* **desktop:** start in chat and manage this mac from computer ([#60337](https://github.com/okou-ai/okou/issues/60337)) ([fec324a](https://github.com/okou-ai/okou/commit/fec324ac2fa7971654fa652dd573d1802ef06710))
+* **preview:** use the shared api gateway for pull requests and staging ([#60395](https://github.com/okou-ai/okou/issues/60395)) ([561fd48](https://github.com/okou-ai/okou/commit/561fd4824d95173e72d2218f9da847bf3f84b985))
+
+
+### Bug Fixes
+
+* **app:** keep image size picker visible when image generation is off ([#60495](https://github.com/okou-ai/okou/issues/60495)) ([3747af7](https://github.com/okou-ai/okou/commit/3747af723af904d2493f18071342b197d019b287))
+* **core:** preserve cancellation during node tunnel handshakes ([#60487](https://github.com/okou-ai/okou/issues/60487)) ([dc6ba9a](https://github.com/okou-ai/okou/commit/dc6ba9afb3dcb829c537e0cfc5a576c4bfe7186d))
+
+
+### Performance Improvements
+
+* **app:** defer gallery tooltips, hover videos, and off-stage slide iframes ([#59654](https://github.com/okou-ai/okou/issues/59654)) ([cdc91a2](https://github.com/okou-ai/okou/commit/cdc91a2eb4dadd5239565e1331412ad8a9c66145))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.114.1
+    * @okouai/connectors bumped to 3.38.4
+    * @okouai/core bumped to 8.1044.0
+    * @okouai/ui bumped to 1.38.11
+
+## [0.1373.1](https://github.com/okou-ai/okou/compare/app-v0.1373.0...app-v0.1373.1) (2026-12-28)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1043.0
+    * @okouai/ui bumped to 1.38.10
+
 ## [0.1373.0](https://github.com/okou-ai/okou/compare/app-v0.1372.0...app-v0.1373.0) (2026-12-28)
 
 

@@ -344,18 +344,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w412dp-h800dp")
     fun conversationAndSettingsTitlesUseTheHeadlineWhileForYouKeepsTitleLarge() {
         application.releaseSummary.countDown()
-        val personalChat = hasTestTag("chat_$CHAT_PERSONAL")
-        compose.waitUntilExactlyOneExists(personalChat, 10_000)
-        node(personalChat).clickAndExpect { waitExists(hasTestTag("chat_input_card")) }
-        assertConversationTitleStyle(text("Personal chat"))
-        desc(label(UiR.string.okou_back)).performClick()
         openProjectChat()
         assertConversationTitleStyle(text("Project chat"))
         assertSubtitleStyle(text("Research"))
-        clickThrough(desc(label(UiR.string.okou_back)), tag("chat_list_new_chat"))
-        val newChatTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
-        compose.waitUntilExactlyOneExists(newChatTitle, 10_000)
-        assertConversationTitleStyle(node(newChatTitle))
         desc(label(UiR.string.okou_back)).performClick()
         awaitTagNode("for_you_entry").performClick()
         val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())

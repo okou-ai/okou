@@ -7,6 +7,7 @@ import ai.okou.android.completeOnExit
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,6 +22,163 @@ internal fun gmailPrompt(id: String = "first") =
         deny = GmailChoice("DENY_ONCE", "Deny"),
         persistent = listOf(GmailChoice("ALLOW_TOOL_ALWAYS", "Always allow this tool")),
     )
+
+class GmailReadRefreshTest {
+    @Test
+    fun reviewAccessDuringRefreshOnlyRequestsTheCurrentGmailRevision() {
+        for (changed in listOf(false, true)) {
+            mailTest {
+                val pending =
+                    mailDraft()
+                        .copy(
+                            gmailMessageId = "revision-1",
+                            gmailReview = GmailReviewState.APPROVAL,
+                            detailAvailable = false,
+                        )
+                val latest = if (changed) pending.copy(gmailMessageId = "revision-2") else pending
+                fixture[firstMailId] = pending
+                val requests = mutableListOf<String>()
+                fixture.onReviewed = { _, revision, _ ->
+                    requests += revision
+                    gmailPrompt(revision)
+                }
+                activateReviewing(firstMailId)
+                fixture[firstMailId] = latest
+                withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                    step { model.requestRead(firstMailId, pending) }
+                    assertTrue(model.gmailReviews.value.isEmpty())
+                }
+
+                assertEquals(latest, entryOf(firstMailId).draft)
+                if (changed) {
+                    assertTrue(requests.isEmpty())
+                    idle { model.requestRead(firstMailId, latest) }
+                }
+                assertEquals(listOf(latest.gmailMessageId), requests)
+                assertEquals(latest, model.gmailReviews.value.getValue(firstMailId).draft)
+                assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            }
+        }
+    }
+
+    @Test
+    fun aLateHeaderCannotUndoAOneTimeReadOfTheSameMessage() {
+        for (status in listOf(MailDraftStatus.DRAFT, MailDraftStatus.SENT)) {
+            verifyApprovedDetail(status, back = false)
+            verifyApprovedDetail(status, back = true)
+        }
+    }
+
+    private fun verifyApprovedDetail(status: MailDraftStatus, back: Boolean) = mailTest {
+        val ready =
+            mailDraft()
+                .copy(
+                    status = status,
+                    gmailMessageId = "revision-1",
+                    gmailReview = GmailReviewState.READY,
+                )
+        // Allow once does not authorize another passive read.
+        val pending =
+            ready.copy(
+                gmailReview = GmailReviewState.APPROVAL,
+                detailAvailable = false,
+                to = emptyList(),
+                body = "",
+            )
+        fixture[firstMailId] = pending
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture.onReviewed = { _, _, choice ->
+            if (choice == null) gmailPrompt() else GmailSendResult.Updated(ready)
+        }
+        val header = SuspendGate()
+        fixture.reviewStreamHandler = {
+            flow {
+                header.hold()
+                emit(MailReviewItem(firstMailId, pending.toReviewDraft()))
+            }
+        }
+        completeOnExit(header.release) {
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            header.started.await()
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            activateReviewing(firstMailId)
+            idle { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            idle { model.chooseGmail(prompt, prompt.approval.allow) }
+            assertEquals(ready, entryOf(firstMailId).draft)
+            if (back) {
+                model.selectBatchDraft(mailBatchId, null)
+                deactivate(firstMailId)
+            }
+            idle { header.release.complete(Unit) }
+        }
+        if (!back) assertEquals(ready, entryOf(firstMailId).draft)
+        fun row() = model.batchMemberReviews.value.getValue(mailBatchId).getValue(firstMailId)
+        assertEquals(ready.toReviewDraft(), row().summary)
+        assertEquals(status == MailDraftStatus.DRAFT, row().canSend)
+        assertEquals(listOf(firstMailId), fixture.reads)
+
+        fixture.reviewStreamHandler = null
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertEquals(pending.toReviewDraft(), row().summary)
+        assertFalse(row().canSend)
+    }
+
+    @Test
+    fun unchangedRefreshPreservesTheChoiceAndTheOneTimeGrant() {
+        for (immediate in listOf(false, true)) {
+            verifyRefresh(immediate, answerFirst = false)
+            verifyRefresh(immediate, answerFirst = true)
+        }
+    }
+
+    @Test
+    fun changedRevisionRetiresTheChoiceBeforeSubmittingIt() {
+        verifyRefresh(immediate = false, answerFirst = false, changed = true)
+    }
+
+    private fun verifyRefresh(immediate: Boolean, answerFirst: Boolean, changed: Boolean = false) =
+        mailTest(immediate) {
+            val ready =
+                mailDraft("Sent")
+                    .copy(
+                        status = MailDraftStatus.SENT,
+                        gmailMessageId = "revision-1",
+                        gmailReview = GmailReviewState.READY,
+                    )
+            val pending =
+                ready.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+            val fresh = if (changed) pending.copy(gmailMessageId = "revision-2") else pending
+            fixture[firstMailId] = pending
+            fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+            val answer = SuspendGate()
+            fixture.onReviewed = { _, _, choice ->
+                if (choice == null) gmailPrompt()
+                else {
+                    answer.hold()
+                    GmailSendResult.Updated(ready)
+                }
+            }
+            activateReviewing(firstMailId)
+            idle { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            completeOnExit(answer.release) {
+                if (answerFirst) {
+                    step { model.chooseGmail(prompt, prompt.approval.allow) }
+                    answer.started.await()
+                }
+                fixture[firstMailId] = fresh
+                withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                    if (!answerFirst) step { model.chooseGmail(prompt, prompt.approval.allow) }
+                    step { answer.release.complete(Unit) }
+                }
+            }
+            assertEquals(if (changed) fresh else ready, entryOf(firstMailId).draft)
+            assertEquals(if (changed) 1 else 2, fixture.reviewActions.size)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertTrue(model.gmailReviews.value.isEmpty())
+        }
+}
 
 class GmailReviewedSendTest {
     private val reviewed =
@@ -127,6 +285,90 @@ class GmailReviewedSendTest {
         idle { model.chooseGmail(prompt, prompt.approval.allow) }
         assertEquals(listOf(GmailAction.Read), fixture.reviewActions)
         assertEquals(listOf(firstMailId), fixture.reads)
+    }
+
+    @Test
+    fun batchUpdatesRetireOnlyConflictingReadApprovals() {
+        val draft = MailDraftStatus.DRAFT
+        val queued = MailDraftStatus.QUEUED
+        // An older header conflicts, even though both versions are drafts.
+        verifyReadDuringBatchUpdate(draft, draft, oldHeader = true)
+        verifyReadDuringBatchUpdate(draft, queued)
+        verifyReadDuringBatchUpdate(queued, draft)
+        verifyReadDuringBatchUpdate(queued, queued)
+        verifyReadDuringBatchUpdate(MailDraftStatus.SENT, MailDraftStatus.SENT)
+    }
+
+    private fun verifyReadDuringBatchUpdate(
+        before: MailDraftStatus,
+        after: MailDraftStatus,
+        oldHeader: Boolean = false,
+    ) = mailTest {
+        enable()
+        val header = SuspendGate()
+        val answer = SuspendGate()
+        val ready = reviewed.copy(status = before, gmailReview = GmailReviewState.READY)
+        val pending = ready.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+        fixture[firstMailId] = pending
+        fixture.reviewStreamHandler = {
+            flow {
+                header.hold()
+                val old = ready.copy(gmailMessageId = "older", subject = "Older")
+                emit(MailReviewItem(firstMailId, old.toReviewDraft()))
+            }
+        }
+        fixture.onReviewed = { _, _, choice ->
+            if (choice == null) gmailPrompt()
+            else {
+                withContext(NonCancellable) { answer.hold() }
+                GmailSendResult.Updated(ready)
+            }
+        }
+        completeOnExit(header.release, answer.release) {
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            header.started.await()
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            activateReviewing(firstMailId)
+            step { model.requestRead(firstMailId, pending) }
+            val prompt = model.gmailReviews.value.getValue(firstMailId)
+            val unchanged = !oldHeader && before == after
+            if (unchanged) {
+                assertEquals(listOf(firstMailId), fixture.reads)
+                idle { fixture.changes.emit(ChatChanges(resync = true)) }
+                assertSame(prompt, model.gmailReviews.value[firstMailId])
+            }
+            val readsBeforeAnswer = fixture.reads.toList()
+            step { model.chooseGmail(prompt, prompt.approval.allow) }
+            answer.started.await()
+
+            if (unchanged) {
+                // An unrelated member changes while Google is answering this read.
+                step { fixture.emitDraftChange(secondMailId) }
+                idle { answer.release.complete(Unit) }
+                assertEquals(ready, entryOf(firstMailId).draft)
+                assertEquals(readsBeforeAnswer, fixture.reads)
+            } else {
+                fixture[firstMailId] =
+                    if (after == MailDraftStatus.DRAFT) mailDraft().asReconnect()
+                    else ready.copy(status = after)
+                withHeldRead({
+                    if (oldHeader) header.release.complete(Unit)
+                    else fixture.emitDraftChange(secondMailId)
+                }) {
+                    step { answer.release.complete(Unit) }
+                    assertEquals(after, batchDrafts().first().status)
+                    model.selectBatchDraft(mailBatchId, null)
+                    deactivate(firstMailId)
+                }
+                model.toggleBatchSelection(mailBatchId, firstMailId, true)
+                assertTrue(model.batchReviews.value.getValue(mailBatchId).selectedIds.isEmpty())
+                if (oldHeader) {
+                    val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                    assertTrue(rows.getValue(firstMailId).summary?.needsReconnect == true)
+                }
+            }
+            assertEquals(listOf(GmailAction.Read, GmailAction.Read), fixture.reviewActions)
+        }
     }
 
     @Test

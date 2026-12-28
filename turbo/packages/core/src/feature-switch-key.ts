@@ -18,6 +18,7 @@ export enum FeatureSwitchKey {
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",
+  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
   ComposerImageCategories = "composerImageCategories",
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
@@ -59,6 +60,7 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   PresentationTemplatePage = "presentationTemplatePage",
   PresentationColorSwatches = "presentationColorSwatches",
+  PresentationColorThemeSync = "presentationColorThemeSync",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
   ProjectGitStatus = "projectGitStatus",
@@ -68,4 +70,5 @@ export enum FeatureSwitchKey {
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
+  FullBleedPresentationPreview = "fullBleedPresentationPreview",
 }

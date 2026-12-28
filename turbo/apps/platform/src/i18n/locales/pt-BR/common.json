@@ -42,6 +42,8 @@
     "averageRate": "Velocidade média",
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
+    "liveStatsUnavailable": "As estatísticas em tempo real estão indisponíveis.",
+    "liveUpdatesPaused": "Atualizações em tempo real pausadas",
     "now": "Agora",
     "peak": "Pico {{rate}}",
     "plan": {
@@ -1713,6 +1715,7 @@
       "presentationFormat": {
         "html": "Slides web",
         "htmlDescription": "Crie slides com rapidez e flexibilidade.",
+        "htmlOnlyHint": "Este modelo oferece suporte apenas a Slides web.",
         "pptx": "PowerPoint",
         "pptxDescription": "Slides nativos que sua equipe pode editar e reutilizar."
       },
@@ -2041,7 +2044,7 @@
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
-      "summary": "Cartões e sites de Natal",
+      "summary": "Cartões e sites de festas",
       "tinsel": {
         "description": "Gire os espelhos para acender as lanternas.",
         "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
@@ -6056,12 +6059,18 @@
     },
     "paidTools": {
       "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
+      "descriptionWithNativeFallback": "Estas ferramentas consomem créditos integrados automaticamente quando necessário. Desative uma para parar de usar a ferramenta do Okou; assinaturas compatíveis ainda podem usar a própria.",
       "disabledForCreation": "{{tool}} está desativado para você",
+      "imageGenerationDescription": "Gere imagens com créditos do Okou. Quando desativado, assinaturas compatíveis usam sua própria ferramenta de imagem.",
       "imageModel": {
         "flux": "Fotos de produtos e texturas detalhadas",
         "gptImage": "Layouts complexos e instruções precisas",
         "label": "Modelo",
+        "modelNative": "Nativo do modelo",
+        "modelNativeDescription": "Usa a ferramenta de imagem da sua assinatura",
         "nanoBanana": "Imagens de referência e retoques locais",
+        "off": "Desativado",
+        "offDescription": "Desativa a geração de imagens do Okou",
         "qwen": "Textos em chinês, cartazes e gráficos",
         "recraft": "Ícones e ilustrações SVG editáveis",
         "saveError": "Seu modelo de imagem não foi salvo.",
@@ -6545,6 +6554,32 @@
       "private": "Privado",
       "privateState": "Somente você pode vê-lo e usá-lo"
     }
+  },
+  "thisMac": {
+    "chrome": "Extensão do Chrome",
+    "chromeHint": "Usar o Chrome em segundo plano",
+    "connected": "Conectado",
+    "connecting": "Conectando…",
+    "description": "O Okou executa tarefas na nuvem. Conecte um dispositivo para que o Okou possa usar os apps e arquivos dele.",
+    "disabled": "Desativado",
+    "disconnecting": "Desconectando…",
+    "error": "Erro de conexão",
+    "goOffline": "Ficar offline",
+    "goOnline": "Ficar online",
+    "granted": "Ambas as permissões concedidas",
+    "install": "Instalar…",
+    "logs": "Registros",
+    "manage": "Gerenciar",
+    "needsSetup": "Configuração pendente",
+    "openDesktop": "Abrir área de trabalho remota",
+    "openTerminal": "Abrir terminal",
+    "others": "Meus outros dispositivos",
+    "permissionHint": "Permitir gravação da tela e acessibilidade",
+    "setUp": "Configurar",
+    "setUpChrome": "Configurar o Chrome",
+    "title": "Este Mac",
+    "updates": "Buscar atualizações…",
+    "version": "v{{version}}"
   },
   "usage": {
     "displayNames": {

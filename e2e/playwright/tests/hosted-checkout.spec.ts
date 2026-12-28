@@ -1,7 +1,10 @@
 import { basename } from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
 
-import { resolveApiBackendUrl } from "../api-backend-url";
+import {
+  matchesPreviewOrigins,
+  resolveApiBackendUrl,
+} from "../api-backend-url";
 import { expect, test } from "../fixtures";
 import { expectClerkTestInstance, refreshClerkSessionToken } from "../lib/auth";
 import {
@@ -27,9 +30,8 @@ test("hosted Stripe Checkout activates Pro and credits the purchasing member", a
   const job = process.env.JOB_REF;
   if (
     !job ||
-    !/^(pr-[1-9]\d*|staging)$/u.test(job) ||
-    baseURL !== `https://${job}-app.omby.ai` ||
-    apiUrl !== `https://okou-api-preview-${job}.vm0.workers.dev` ||
+    !baseURL ||
+    !matchesPreviewOrigins(job, baseURL, apiUrl) ||
     !process.env.CLERK_SECRET_KEY?.startsWith("sk_test_")
   ) {
     throw new Error(

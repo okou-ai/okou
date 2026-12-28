@@ -20,7 +20,7 @@ object PackagedBuildCommit {
     fun read(assets: AssetManager): String =
         cached ?: synchronized(this) { cached ?: readUncached(assets).also { cached = it } }
 
-    fun readUncached(assets: AssetManager): String =
+    private fun readUncached(assets: AssetManager): String =
         assets.open("build_commit_sha.txt").bufferedReader().use {
             parseBuildCommitSha(it.readText())
         }

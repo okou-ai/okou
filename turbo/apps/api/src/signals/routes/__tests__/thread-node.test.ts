@@ -241,6 +241,7 @@ describe("Thread node admission", () => {
       nodeId: node.threadId,
       runId: node.runId,
       endpointId: node.endpointId,
+      publicationEpoch: currentHost.epoch,
     });
     const claims: unknown = JSON.parse(
       Buffer.from(grant.body.ticket.split(".")[1] ?? "", "base64url").toString(

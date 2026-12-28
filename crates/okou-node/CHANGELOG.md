@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.51.1](https://github.com/okou-ai/okou/compare/okou-node-v1.51.0...okou-node-v1.51.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **node:** refresh stale run diagnostics publications once ([#60489](https://github.com/okou-ai/okou/issues/60489)) ([6e0c406](https://github.com/okou-ai/okou/commit/6e0c4062c2101a9eab2b9a8ec20531dc4abff619))
+* **release:** track node tool inputs and enforce configured release dependencies ([#60527](https://github.com/okou-ai/okou/issues/60527)) ([7eec839](https://github.com/okou-ai/okou/commit/7eec8395b1c87a931fc136ac93c4fd256648a828))
+
+## [1.51.0](https://github.com/okou-ai/okou/compare/okou-node-v1.50.0...okou-node-v1.51.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
 ## [1.50.0](https://github.com/okou-ai/okou/compare/okou-node-v1.49.4...okou-node-v1.50.0) (2026-12-28)
 
 
