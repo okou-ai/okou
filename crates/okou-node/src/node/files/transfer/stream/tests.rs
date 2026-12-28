@@ -1,6 +1,7 @@
 use super::*;
 use crate::node::files::transfer::{Destination, Info};
 use futures_util::FutureExt;
+use serde_json::json;
 use std::fs;
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::io::{AsyncWriteExt, duplex};
@@ -19,9 +20,16 @@ async fn payload_without_sender_confirmation_never_publishes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
     fs::write(&path, b"old").unwrap();
-    for payload in [b"n".as_slice(), b"new"] {
+    for (payload, finish) in [
+        (b"n".as_slice(), None),
+        (b"new", None),
+        (b"new", Some(json!({"commit": null}))),
+    ] {
         let (mut peer, io) = duplex(1024);
         peer.write_all(payload).await.unwrap();
+        if let Some(finish) = finish {
+            frame::write_json(&mut peer, &finish).await.unwrap();
+        }
         peer.shutdown().await.unwrap();
         assert!(
             receive(io, stage(&path).await, 3, UNIX_EPOCH)
@@ -73,12 +81,10 @@ async fn competing_create_or_replacement_survives_commit() {
         fs::write(&path, content).unwrap();
         let (mut peer, io) = duplex(1024);
         peer.write_all(b"new").await.unwrap();
-        frame::write_json(&mut peer, &Finish::Commit).await.unwrap();
+        frame::write_json(&mut peer, &"commit").await.unwrap();
         assert!(receive(io, pending, 3, UNIX_EPOCH).await.is_err());
-        assert!(matches!(
-            frame::read_json(&mut peer).await.unwrap(),
-            Receipt::Failed(_)
-        ));
+        let reply: Value = frame::read_json(&mut peer).await.unwrap();
+        assert!(reply.pointer("/failed/code").is_some_and(Value::is_string));
         assert_eq!(fs::read(&path).unwrap(), content);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
@@ -96,10 +102,10 @@ async fn replaced_source_aborts_even_after_the_original_bytes_were_read() {
         fs::rename(&path, dir.path().join("before")).unwrap();
         fs::write(&path, b"modified").unwrap();
         peer.read_exact(&mut [0; 7]).await.unwrap();
-        assert!(matches!(
-            frame::read_json(&mut peer).await.unwrap(),
-            Finish::SourceChanged
-        ));
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            "sourceChanged"
+        );
     };
     let (result, ()) = tokio::join!(send(io, source, &path), change);
     assert!(matches!(result, Err(TransferError::Rejected(_))));
@@ -117,7 +123,7 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
             peer.read_exact(&mut vec![0; consumed]).await.unwrap();
             frame::write_json(
                 &mut peer,
-                &Receipt::Failed(Error::InsufficientSpace.details().1.into()),
+                &json!({"failed": Error::InsufficientSpace.details().1}),
             )
             .await
             .unwrap();
@@ -134,21 +140,35 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
 }
 
 #[tokio::test]
-async fn lost_receipt_after_commit_is_an_unknown_outcome() {
+async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
     fs::write(&path, b"file").unwrap();
-    let source = LocalFile::open(&path).await.unwrap();
-    let (mut peer, io) = duplex(32);
-    let lose_reply = async move {
-        peer.read_exact(&mut [0; 4]).await.unwrap();
-        assert!(matches!(
-            frame::read_json(&mut peer).await.unwrap(),
-            Finish::Commit
-        ));
-    };
-    let (result, ()) = tokio::join!(send(io, source, &path), lose_reply);
-    assert!(matches!(result, Err(TransferError::UnknownOutcome)));
+    for reply in [
+        None,
+        Some(json!({"committed": null})),
+        Some(json!({"failed": null})),
+        Some(json!({"failed": {"message": "missing code"}})),
+        Some(json!({"failed": {"code": "conflict"}})),
+    ] {
+        let source = LocalFile::open(&path).await.unwrap();
+        let (mut peer, io) = duplex(256);
+        let respond = async move {
+            peer.read_exact(&mut [0; 4]).await.unwrap();
+            assert_eq!(
+                frame::read_json::<String>(&mut peer).await.unwrap(),
+                "commit"
+            );
+            if let Some(reply) = reply {
+                frame::write_json(&mut peer, &reply).await.unwrap();
+            }
+        };
+        let (result, ()) = tokio::join!(send(io, source, &path), respond);
+        assert!(
+            matches!(result, Err(TransferError::UnknownOutcome)),
+            "{result:?}"
+        );
+    }
 }
 
 #[test]

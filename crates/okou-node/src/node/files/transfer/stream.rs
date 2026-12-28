@@ -3,6 +3,7 @@
 use std::{io, path::Path, time::SystemTime};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
 
 use super::{LocalFile, TransferError, Upload, frame, verify};
@@ -13,18 +14,17 @@ mod tests;
 
 const BUFFER: usize = 256 * 1024;
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Finish {
-    Commit,
-    SourceChanged,
-}
+// Serde also accepts {"commit": null} for a unit enum variant. Only the
+// literal JSON string authorizes publication in okou-transfer/1.
+const COMMIT: &str = "commit";
+const SOURCE_CHANGED: &str = "sourceChanged";
+const COMMITTED: &str = "committed";
 
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(untagged, deny_unknown_fields)]
 enum Receipt {
-    Committed,
-    Failed(serde_json::Value),
+    Status(String),
+    Failure { failed: Value },
 }
 
 pub(super) async fn send(
@@ -48,12 +48,12 @@ pub(super) async fn send(
             }
         }
         if let Err(error) = verify(path, &source.meta).await {
-            frame::write_json(&mut writer, &Finish::SourceChanged).await?;
+            frame::write_json(&mut writer, &SOURCE_CHANGED).await?;
             return Err(error.into());
         }
         // Even a failed flush may have delivered the commit.
         commit_started = true;
-        frame::write_json(&mut writer, &Finish::Commit)
+        frame::write_json(&mut writer, &COMMIT)
             .await
             .map_err(|_| TransferError::UnknownOutcome)
     };
@@ -68,10 +68,17 @@ pub(super) async fn send(
         }
     };
     match reply {
-        Ok(Receipt::Committed) if commit_started => Ok(()),
-        Ok(Receipt::Committed) => Err(TransferError::Rejected("Premature commit receipt".into())),
-        Ok(Receipt::Failed(error)) => Err(TransferError::Rejected(error.to_string())),
-        Err(_) if commit_started => Err(TransferError::UnknownOutcome),
+        Ok(Receipt::Status(status)) if commit_started && status == COMMITTED => Ok(()),
+        Ok(Receipt::Failure { failed })
+            if failed.get("code").is_some_and(Value::is_string)
+                && failed.get("message").is_some_and(Value::is_string) =>
+        {
+            Err(TransferError::Rejected(failed.to_string()))
+        }
+        _ if commit_started => Err(TransferError::UnknownOutcome),
+        Ok(_) => Err(TransferError::Rejected(
+            "Invalid or premature receipt".into(),
+        )),
         Err(error) => Err(error.into()),
     }
 }
@@ -91,15 +98,18 @@ pub(super) async fn receive(
             stage.write(chunk).await?;
             left -= chunk.len() as u64;
         }
-        match frame::read_json::<Finish>(&mut io).await? {
-            Finish::Commit => stage.finish(Some(modified)).await.map(|_| ()),
-            Finish::SourceChanged => Err(Error::BadRequest("Source changed during transfer")),
+        match frame::read_json::<String>(&mut io).await?.as_str() {
+            COMMIT => stage.finish(Some(modified)).await.map(|_| ()),
+            SOURCE_CHANGED => Err(Error::BadRequest("Source changed during transfer")),
+            _ => Err(Error::BadRequest("Invalid transfer completion")),
         }
     }
     .await;
     let receipt = match &result {
-        Ok(()) => Receipt::Committed,
-        Err(err) => Receipt::Failed(err.details().1.into()),
+        Ok(()) => Receipt::Status(COMMITTED.into()),
+        Err(err) => Receipt::Failure {
+            failed: err.details().1.into(),
+        },
     };
     // The receiver knows the local outcome even if the sender has gone away.
     if let Err(error) = frame::write_json(&mut io, &receipt).await
