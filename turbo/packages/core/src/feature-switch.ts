@@ -214,7 +214,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.FullBleedPresentationPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Fill the available preview area with Office presentation slides on shared pages and preview dialogs.",
+      "Expand Office presentation previews beyond 900px on shared pages (with framed margins) and fill preview dialogs edge-to-edge.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

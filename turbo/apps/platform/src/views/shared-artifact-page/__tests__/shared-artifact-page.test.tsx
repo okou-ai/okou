@@ -1152,8 +1152,12 @@ test.each([false, true])(
       expect(getComputedStyle(content).maxWidth).toBe(
         enabled ? "none" : "900px",
       );
-      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
+      expect(getComputedStyle(stage).padding).not.toBe("0px");
     });
+    fullscreenBrowser(false);
+    click(getNamedButton("Enter fullscreen"));
+    await screen.findByLabelText("Exit fullscreen");
+    expect(getComputedStyle(stage).padding).toBe("0px");
   },
 );
 

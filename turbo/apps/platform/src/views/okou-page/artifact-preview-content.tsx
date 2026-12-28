@@ -47,6 +47,7 @@ type Surface = "dialog" | "sidebar";
 
 interface PreviewProps {
   surface: Surface;
+  framedPresentation?: boolean;
   filename: string;
   fullscreen: boolean;
   url: string;
@@ -58,12 +59,14 @@ function Stage({
   children,
   centered = false,
   flush = false,
+  wide = false,
   scrollable = true,
 }: {
   surface: Surface;
   children: ReactNode;
   centered?: boolean;
   flush?: boolean;
+  wide?: boolean;
   scrollable?: boolean;
 }) {
   return (
@@ -79,7 +82,7 @@ function Stage({
       <div
         className={cn(
           "mx-auto flex w-full flex-col",
-          flush ? "max-w-none" : "max-w-[900px]",
+          flush || wide ? "max-w-none" : "max-w-[900px]",
           scrollable ? "min-h-full" : "h-full min-h-0",
           centered && "items-center justify-center",
         )}
@@ -722,17 +725,24 @@ function HtmlBody({
 function DocumentFrame({
   surface,
   flush,
+  wide = false,
   children,
   pdf = false,
 }: {
   surface: Surface;
   flush: boolean;
+  wide?: boolean;
   children: ReactNode;
   pdf?: boolean;
 }) {
   const dialog = surface === "dialog";
   return (
-    <Stage surface={surface} flush={dialog && flush} scrollable={false}>
+    <Stage
+      surface={surface}
+      flush={dialog && flush}
+      wide={dialog && wide}
+      scrollable={false}
+    >
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-1 overflow-hidden",
@@ -796,6 +806,7 @@ function PdfBody({
 
 function OfficeBody({
   surface,
+  framedPresentation = false,
   filename,
   url,
   fullscreen,
@@ -803,13 +814,14 @@ function OfficeBody({
   shareUrl,
 }: PreviewProps & { src: string | null; shareUrl: string | null | undefined }) {
   const features = useLastResolved(featureSwitches$);
-  const fullBleedPresentation =
+  const expandPresentation =
     officeFilePreviewKind(filename) === "presentation" &&
     features?.[FeatureSwitchKey.FullBleedPresentationPreview] === true;
   return (
     <DocumentFrame
       surface={surface}
-      flush={fullscreen || fullBleedPresentation}
+      flush={fullscreen || (expandPresentation && !framedPresentation)}
+      wide={expandPresentation}
     >
       <OfficeDocumentPreview
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}
