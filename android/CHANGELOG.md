@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.224.0](https://github.com/okou-ai/okou/compare/android-v0.223.1...android-v0.224.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
+
+### Bug Fixes
+
+* **android:** keep newer connector accounts when a directory response arrives late ([#60388](https://github.com/okou-ai/okou/issues/60388)) ([af6c3b0](https://github.com/okou-ai/okou/commit/af6c3b06615f48b807571da63fb62d71b19b1e2c))
+* **android:** keep text colors stable during selection ([#60392](https://github.com/okou-ai/okou/issues/60392)) ([04d2c52](https://github.com/okou-ai/okou/commit/04d2c52385046ef345fd4997d3551b7946c37066))
+* **android:** refresh workflow connections without resetting retry delays ([#60379](https://github.com/okou-ai/okou/issues/60379)) ([3d4b849](https://github.com/okou-ai/okou/commit/3d4b849d2add63179c7020e11de5093707f7e742))
+* **android:** revoke stale web sessions and stop push work on required updates ([#60341](https://github.com/okou-ai/okou/issues/60341)) ([207a46f](https://github.com/okou-ai/okou/commit/207a46f77f0658360b6d3ac01c08a65cc7d7eea5))
+
+
+### Performance Improvements
+
+* **android:** allocate voice recording buffers one second at a time ([#60380](https://github.com/okou-ai/okou/issues/60380)) ([fa600e0](https://github.com/okou-ai/okou/commit/fa600e02df393f8d3be1d7a55b567d1560037da2))
+* **android:** count bounded sqlite overview rows in a single step ([#60381](https://github.com/okou-ai/okou/issues/60381)) ([8f8a386](https://github.com/okou-ai/okou/commit/8f8a38608f33b8342b56ac8da871ea9a006074ca))
+* **android:** index tab expansion once for document source jumps ([#60382](https://github.com/okou-ai/okou/issues/60382)) ([685b981](https://github.com/okou-ai/okou/commit/685b981dec14603a6a16e0a9b42d5c356b02db0a))
+* **android:** reuse parsed prefixes and oauth scopes in the connector editor ([#60393](https://github.com/okou-ai/okou/issues/60393)) ([7a69022](https://github.com/okou-ai/okou/commit/7a690225bda89333ac32ca84101cbd423aa215de))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.223.1](https://github.com/okou-ai/okou/compare/android-v0.223.0...android-v0.223.1) (2026-12-28)
 
 

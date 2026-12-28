@@ -17,6 +17,18 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1043.0](https://github.com/okou-ai/okou/compare/core-v8.1042.0...core-v8.1043.0) (2026-12-28)
+
+
+### Features
+
+* **node:** add portable file management to the v3 file service ([#60242](https://github.com/okou-ai/okou/issues/60242)) ([9f5f2b5](https://github.com/okou-ai/okou/commit/9f5f2b5954348e60e5d5e21087928d9ecd1d6095))
+
+
+### Bug Fixes
+
+* **wechat:** retain provider error messages for delivery diagnostics ([#60460](https://github.com/okou-ai/okou/issues/60460)) ([127b20c](https://github.com/okou-ai/okou/commit/127b20c47a900fc51c67e7f9efc8c76a097a01ff))
+
 ## [8.1042.0](https://github.com/okou-ai/okou/compare/core-v8.1041.1...core-v8.1042.0) (2026-12-28)
 
 
