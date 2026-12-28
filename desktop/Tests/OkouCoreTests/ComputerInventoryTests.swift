@@ -114,7 +114,7 @@ final class ComputerInventoryTests: XCTestCase {
     server.update { $0 = .init(devices: devices) }
     let list = ComputerInventory()
     defer { list.stop() }
-    list.start(client(), excluding: nil)
+    list.start(client(), localHost: nil)
     try await waitFor { !list.loading }
     XCTAssertEqual(list.selection, latest.id)
     let owned = list.computers.filter { !$0.shared }
@@ -134,7 +134,7 @@ final class ComputerInventoryTests: XCTestCase {
     server.update { $0 = .init(devices: [first, second, third, other, shared]) }
     let list = ComputerInventory()
     defer { list.stop() }
-    list.start(client(), excluding: nil)
+    list.start(client(), localHost: nil)
     try await waitFor { !list.loading }
     list.selection = second.id
     try await waitFor { !list.loading }
@@ -172,7 +172,7 @@ final class ComputerInventoryTests: XCTestCase {
     server.update { $0 = .init(devices: [first, second]) }
     let list = ComputerInventory()
     defer { list.stop() }
-    list.start(client(), excluding: nil)
+    list.start(client(), localHost: nil)
     try await waitFor { !list.loading }
     let office = try XCTUnwrap(list.computers.first { $0.id == first.id })
     let home = try XCTUnwrap(list.computers.first { $0.id == second.id })
@@ -181,7 +181,7 @@ final class ComputerInventoryTests: XCTestCase {
     list.rememberDesktopQuality(.quadHD, for: home)
 
     list.stop()
-    list.start(client(), excluding: nil)
+    list.start(client(), localHost: nil)
     try await waitFor { !list.loading }
     let reopened = try XCTUnwrap(list.computers.first { $0.id == first.id })
     XCTAssertEqual(list.desktopQuality(for: reopened), .ultraHD)
@@ -202,8 +202,9 @@ final class ComputerInventoryTests: XCTestCase {
     let list = ComputerInventory()
     defer { list.stop() }
     list.display(query: "", filter: .all, rows: [row.id, shared.id])
-    list.start(client(), excluding: local.id)
+    list.start(client(), localHost: local.id)
     try await waitFor { !list.loading }
+    XCTAssertTrue(list.computers.contains { $0.connection.id == local.id })
     XCTAssertEqual(list.selection, selected.id)
     XCTAssertEqual(checks.sorted(), [selected.id, row.id].sorted())
 
@@ -233,7 +234,7 @@ final class ComputerInventoryTests: XCTestCase {
     let list = ComputerInventory()
     defer { list.stop() }
     list.display(query: "office", filter: .shared, rows: [shared.id])
-    list.start(client(), excluding: nil)
+    list.start(client(), localHost: nil)
     try await waitFor { !list.loading }
     XCTAssertEqual(checks, [selected.id])
     XCTAssertEqual(list.selection, selected.id)
@@ -251,7 +252,7 @@ final class ComputerInventoryTests: XCTestCase {
     defer { list.stop() }
     server.update { $0 = .init(devices: devices, holdChecks: true) }
     list.display(query: "", filter: .online, rows: [])
-    list.start(client, excluding: nil)
+    list.start(client, localHost: nil)
     try await waitFor { self.checks.count >= 4 }
     list.stop()
     list.reload()
@@ -261,7 +262,7 @@ final class ComputerInventoryTests: XCTestCase {
     XCTAssertTrue(list.presence.isEmpty)
 
     server.update { $0.holdChecks = false }
-    list.start(client, excluding: nil)
+    list.start(client, localHost: nil)
     try await waitFor { !list.loading }
     XCTAssertEqual(directories, 2)
     XCTAssertEqual(list.selection, devices[0].id)

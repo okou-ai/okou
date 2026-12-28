@@ -91,7 +91,8 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
 final class ComputerDashboardTests: XCTestCase {
   private func computer(
     _ name: String, id: String = hostID, shared: Bool = false,
-    resources: Bool = true, desktop: Bool = false, terminal: Bool = false
+    resources: Bool = true, desktop: Bool = false, terminal: Bool = false,
+    localHost: String? = nil
   ) throws -> RemoteComputer {
     try XCTUnwrap(
       RemoteComputer(
@@ -103,7 +104,7 @@ final class ComputerDashboardTests: XCTestCase {
               kind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
-        excluding: nil))
+        localHost: localHost))
   }
 
   private func client(
@@ -195,9 +196,12 @@ final class ComputerDashboardTests: XCTestCase {
     }
   }
 
-  func testOwnedAndSharedTerminalsRequireVerificationAndUseTheRefreshedToken() async throws {
-    for shared in [false, true] {
-      let device = try computer("Build", shared: shared, resources: false, terminal: true)
+  func testTerminalsRequireVerificationAndUseTheRefreshedToken() async throws {
+    for device in [
+      try computer("Build", resources: false, terminal: true),
+      try computer("Shared", shared: true, resources: false, terminal: true),
+      try computer("This Mac", desktop: true, terminal: true, localHost: hostID),
+    ] {
       var prompted = false
       let cancelled = client("verify.test") {
         prompted = true
@@ -216,6 +220,14 @@ final class ComputerDashboardTests: XCTestCase {
       XCTAssertTrue(prompted)
       XCTAssertEqual(offer.target.nodeId, hostID)
     }
+  }
+
+  func testThisMacRejectsDesktopEvenWhenTheHostAdvertisesScreenSharing() async throws {
+    let local = try computer("This Mac", desktop: true, terminal: true, localHost: hostID)
+    do {
+      _ = try await client("viewer.test").offer(for: local, purpose: .desktop)
+      XCTFail("This Mac cannot view its own desktop")
+    } catch ComputerFailure.unsupported {}
   }
 
   func testSharedDashboardRespectsServerDenial() async throws {
@@ -286,9 +298,17 @@ final class ComputerDashboardTests: XCTestCase {
   }
 
   func testTerminalOnlyHostCreatesShellAndWaitsForControlBeforeAllowingInput() async throws {
+    try await assertInteractiveTerminal(computer("Build", resources: false, terminal: true))
+  }
+
+  func testThisMacCanSendInputAndReadOutputThroughItsOwnTerminal() async throws {
+    try await assertInteractiveTerminal(
+      computer("This Mac", desktop: true, terminal: true, localHost: hostID))
+  }
+
+  private func assertInteractiveTerminal(_ computer: RemoteComputer) async throws {
     var accessed: String?
     let client = try client("viewer.test", helper: makePeer(), onAccess: { accessed = $0 })
-    let computer = try computer("Build", resources: false, terminal: true)
     let echoed = expectation(description: "Interactive terminal output")
     let task = Task {
       try await client.terminal(computer, network: { _ in }) { terminal in

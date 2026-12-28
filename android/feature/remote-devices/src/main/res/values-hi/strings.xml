@@ -87,6 +87,8 @@
     <string name="computers_policy_allow_30d">30 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_active">आंशिक एक्सेस</string>
     <string name="computers_policy_blocked">अवरुद्ध</string>
+    <string name="computers_policy_syncing">सहेजा गया, सिंक हो रहा है…</string>
+    <string name="computers_policy_unconfirmed">सहेजा गया, ऐक्सेस की पुष्टि नहीं हुई</string>
     <string name="computers_policy_block">एक्सेस रोकें</string>
     <string name="computers_policy_stop_network">नेटवर्क एक्सेस रोकें</string>
     <string name="computers_sharing">साझाकरण</string>

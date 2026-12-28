@@ -42,14 +42,14 @@ final class ComputersModel: ObservableObject {
   func refresh() {
     revision = UUID()
     guard visible, let desktop, let client = desktop.computerClient else { return }
-    inventory.start(client, excluding: desktop.localConnectionId)
+    inventory.start(client, localHost: desktop.localConnectionId)
   }
 
   private func start() {
     guard visible, updates == nil, let desktop, let client = desktop.computerClient,
       let identity = desktop.lastSessionIdentity, let org = identity.organizationId
     else { return }
-    inventory.start(client, excluding: desktop.localConnectionId)
+    inventory.start(client, localHost: desktop.localConnectionId)
     updates = ComputerUpdates(
       user: identity.userId, org: org, client: client, inventory: inventory)
   }
@@ -141,9 +141,9 @@ struct ComputersView: View {
           Button("Try again", action: refresh)
         } else {
           ContentUnavailableView {
-            Label("No other computers", systemImage: "desktopcomputer")
+            Label("No computers", systemImage: "desktopcomputer")
           } description: {
-            Text("Sign in to Okou Desktop on another Mac and go online.")
+            Text("Go online on this Mac or sign in to Okou Desktop on another Mac.")
           } actions: {
             Button("Refresh", action: refresh)
           }

@@ -85,6 +85,8 @@
     <string name="computers_policy_allow_30d">30일 동안 허용</string>
     <string name="computers_policy_active">일부 접근 허용</string>
     <string name="computers_policy_blocked">차단됨</string>
+    <string name="computers_policy_syncing">저장됨, 동기화 중…</string>
+    <string name="computers_policy_unconfirmed">저장됨, 접근 권한 미확인</string>
     <string name="computers_policy_block">접근 차단</string>
     <string name="computers_policy_stop_network">네트워크 접근 중지</string>
     <string name="computers_sharing">공유</string>

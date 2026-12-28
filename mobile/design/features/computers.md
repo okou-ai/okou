@@ -32,6 +32,8 @@ spacing):
   with a `16`-unit `shield-check` summarizes it (`Agent access · <status>` with
   `Always allowed`, `Until <time>`, or `Partial access`, or `Network access`
   while network forwarding is active). Asking and blocking draw no line.
+  On Android, a [saved change awaiting confirmation](#agent-access-policy)
+  keeps the line visible with its sync status.
 - **Empty directory:** Shows `Connect your first computer`, supporting sentence
   `View your desktop, use a terminal or let your agent work on your computer.`,
   and a primary filled `Connect a computer` button (or the workspace computer
@@ -442,10 +444,16 @@ probes.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not.
 - **Android:** Surfaces workspace duration limit rejections
-  (`Choose a shorter access duration.`, refreshing permitted durations
-  immediately), pending revocation
+  (`Choose a shorter access duration.`), pending revocation
   (`Still closing previous access. Try again shortly.`), and save failures
   (`Couldn’t save the access policy change.`) via one pane Snackbar.
+  Show the duration warning immediately. The permitted choices update
+  when the directory [refreshes](../shared/state-and-feedback.md#automatic-retries).
+- **Android:** After a successful save, show `Saved, syncing…` in place of
+  the previous access value for that computer in the list, search and detail.
+  If the refresh fails, show `Saved, access unconfirmed`. Keep revocation
+  available in both states. Show the effective policy and any expiration
+  time once the directory confirms them.
 - **iOS:** Surfaces write errors inline in destructive red inside the access
   sheet or detail form, and updates live remaining-time labels every second.
 
@@ -549,6 +557,11 @@ iOS, outdated computers surface the Help card message
 - On Android, go back from the duration review with both Back and
   `Choose a different duration`. Check the originating row with a keyboard
   and verify that touch leaves it unfocused. Neither action grants access.
+  If the workspace rejects a duration, check the warning and the updated
+  choices after refresh.
+- On Android, grant access and revoke it while the directory is refreshing.
+  Verify the list and detail agree during sync, after a refresh failure and
+  when the updated access value arrives.
 - In a two-pane layout, open access with search still focused behind the
   dialog. Cancel and verify that focus returns to the access row. Then move
   focus to search while access is being saved and verify it stays there when
