@@ -110,7 +110,9 @@ struct ChatSidebarHeader: View {
       )
       .accessibilityHidden(true)
     }
-    .okouPlainButtonStyle(.circle)
+    // Give the menu trigger its own highlight instead of relying on a Button style.
+    .buttonStyle(.plain)
+    .okouHoverEffect(.circle)
     .disabled(authentication.isSwitchingWorkspace || (memberships ?? []).isEmpty)
     .accessibilityLabel("Workspace: \(workspaceName)")
   }

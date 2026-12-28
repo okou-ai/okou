@@ -2,7 +2,7 @@ import CCStateSwiftUI
 import ChatDomain
 import SwiftUI
 
-/// UIKit owns the menu's activation, dismissal, and accessibility interactions.
+/// SwiftUI highlights the trigger like the other bar controls. UIKit owns the menu.
 struct ChatThreadMoreButton: View {
   let store: WorkspaceStore
   let threadID: String
@@ -31,10 +31,12 @@ struct ChatThreadMoreButton: View {
       ChatThreadMoreControl(
         store: store, thread: thread, status: status ?? store.list.status,
         isUpdating: (mutations ?? store.list.mutations).updatingThreads.contains(thread.id),
-        needsUpgrade: workspace.needsUpgrade, isCreating: workspace.isCreating,
+        isCreating: workspace.isCreating,
         moveToProject: { membershipThread = $0 }
       )
       .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+      .okouHoverEffect(.circle)
+      .disabled(workspace.needsUpgrade)
       .chatProjectMembershipPicker(workspace: store, thread: $membershipThread)
     }
   }
@@ -47,15 +49,12 @@ private struct ChatThreadMoreControl: UIViewRepresentable {
   /// the menu reads them when built.
   let status: ThreadListStore.Status
   let isUpdating: Bool
-  /// The entry and the menu's items depend on the update requirement and a new chat being
-  /// created; the menu reads them when built.
-  let needsUpgrade: Bool
+  /// Creating a chat also changes the available menu items.
   let isCreating: Bool
   let moveToProject: (ChatThread) -> Void
 
   func makeUIView(context: Context) -> UIButton {
     let button = UIButton(type: .system)
-    button.enableOkouPointerInteraction()
     var configuration = UIButton.Configuration.glass()
     configuration.cornerStyle = .capsule
     configuration.contentInsets = .zero
@@ -77,7 +76,7 @@ private struct ChatThreadMoreControl: UIViewRepresentable {
     button.contextMenuInteraction?.updateVisibleMenu { _ in menu }
     button.tintColor = UIColor(OkouColor.foreground)
     // A pending action only disables the relevant menu items, never the entry.
-    button.isEnabled = !needsUpgrade
+    button.isEnabled = context.environment.isEnabled
     button.accessibilityValue =
       [
         pinned ? String(localized: "Pinned") : String(localized: "Not pinned"),
