@@ -160,8 +160,16 @@ function SessionTabs({
               title={title}
               ref={id === current ? reveal : undefined}
               selected={id === current}
+              onPointerDown={(event) => {
+                if (id === current && event.button === 0) {
+                  event.preventDefault();
+                }
+              }}
               onClick={select}
-              className="h-8 max-w-44 shrink-0 gap-2 px-3 py-0"
+              className={cn(
+                "h-8 max-w-44 shrink-0 gap-2 px-3 py-0 @max-md:max-w-full @max-md:gap-1 @max-md:px-2",
+                current && id !== current && "@max-md:hidden",
+              )}
             >
               {icon}
               <span className="truncate" dir="auto">
@@ -185,7 +193,11 @@ function SessionTabs({
       {tabs.length > 1 && (
         <DropdownMenu defaultOpen={!current}>
           <DropdownMenuTrigger
-            className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+            className={buttonVariants({
+              variant: "quiet",
+              size: "icon-sm",
+              className: "shrink-0",
+            })}
             aria-label={chooseLabel}
           >
             <ChevronDown size={16} />
@@ -215,13 +227,15 @@ export function StandaloneSessionHeader(props: SessionHeaderProps) {
   const { device } = terminalDevice(devices, props.connectionId);
   const name = device?.displayName ?? props.label;
   return (
-    <header className={cn(panelHeaderClassName, "gap-1 px-2 @md:px-3")}>
+    <header
+      className={cn(panelHeaderClassName, "relative z-20 gap-1 px-2 @md:px-3")}
+    >
       <div
         title={name}
-        className="mr-1 flex max-w-[23%] shrink-0 items-center gap-2 text-sm font-medium @md:mr-3"
+        className="mr-1 flex max-w-[23%] shrink-0 items-center gap-2 text-sm font-medium @md:mr-3 @sm:@max-md:[&>svg]:hidden"
       >
         {props.icon}
-        <span className="truncate" dir="auto">
+        <span className="truncate @max-sm:sr-only" dir="auto">
           {name}
         </span>
       </div>

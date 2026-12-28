@@ -3,6 +3,7 @@ import type {
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
 import { command, computed, state, type Command } from "ccstate";
+import { animationFrame } from "signal-timers";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -24,8 +25,12 @@ import {
 export const standaloneResources = createResourceMonitor("standalone");
 
 export const revealSession$ = onRef(
-  command((_context, button: HTMLButtonElement, _signal: AbortSignal) => {
-    button.scrollIntoView({ block: "nearest", inline: "nearest" });
+  command((_context, button: HTMLButtonElement, signal: AbortSignal) => {
+    const reveal = () => {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    reveal();
+    window.addEventListener("resize", reveal, { signal });
   }),
 );
 
@@ -286,7 +291,17 @@ function mountScreen(
   }
   document.addEventListener("transitionend", onPanelTransition, { signal });
   document.addEventListener("transitioncancel", onPanelTransition, { signal });
-  window.addEventListener("resize", resize, { signal });
+  // The app switches navigation at the mobile breakpoint. Wait for the
+  // new header and bottom navigation to take their space before fitting.
+  window.addEventListener(
+    "resize",
+    () => {
+      if (active()) {
+        animationFrame(resize, { signal });
+      }
+    },
+    { signal },
+  );
   document.addEventListener("fullscreenchange", resize, { signal });
   window.addEventListener("pointerup", resize, { signal });
   term.onData((data) => {

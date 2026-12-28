@@ -2202,6 +2202,22 @@ test.each(["terminal", "agent"])(
             ];
           }),
     );
+    // Navigation consumes a different amount of space after the mobile
+    // breakpoint commits. Never send the intermediate, taller grid.
+    await waitFor(() => {
+      expect(within(region).getByLabelText("Terminal input")).toHaveFocus();
+    });
+    const beforeResize = requests.length;
+    const fit = vi
+      .spyOn(FitAddon.prototype, "proposeDimensions")
+      .mockReturnValue({ cols: 46, rows: 54 });
+    fireEvent.resize(window);
+    fit.mockReturnValue({ cols: 46, rows: 46 });
+    await waitFor(() => {
+      expect(requests.slice(beforeResize)).toStrictEqual([
+        { type: "resize", id: expect.any(String), cols: 46, rows: 46 },
+      ]);
+    });
     click(await findFastControl("button", "Disconnect", header));
     await waitFor(() => {
       expect(region).not.toBeInTheDocument();
