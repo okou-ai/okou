@@ -367,9 +367,9 @@ async function openChat(config, lines) {
   ipcMain.on("chat:failed", (event) => {
     if (trusted(event)) fail();
   });
-  ipcMain.on("chat:open", (event, action, connectionId) => {
+  ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
     if (exiting || !ready || !trusted(event)) return;
-    const request = computerRequest(action, connectionId);
+    const request = computerRequest(action, connectionId, sessionId);
     if (request) process.stdout.write(JSON.stringify(request) + "\n");
   });
   const transfer = config.transfer;

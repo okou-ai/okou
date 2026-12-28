@@ -109,14 +109,24 @@ function isNewVersion(html, current) {
   return !!version && !!current && version !== current;
 }
 
-// Only panel names and opaque connection IDs can cross the native pipe.
-function computerRequest(action, connectionId) {
-  if (action === "desktop" || action === "terminal") {
+// Only typed device and session targets can cross the native pipe.
+function computerRequest(action, connectionId, sessionId) {
+  const validId = (id) =>
+    typeof id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+  if (action === "agent") {
     if (
-      typeof connectionId !== "string" ||
-      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(connectionId)
+      !validId(connectionId) ||
+      typeof sessionId !== "string" ||
+      !/^[a-z][a-z0-9_-]{0,31}$/.test(sessionId) ||
+      /^t[0-9]+$/.test(sessionId)
     )
       return null;
+    return { action, connectionId, agentName: sessionId };
+  }
+  if (sessionId !== undefined) return null;
+  if (action === "desktop" || action === "terminal") {
+    if (!validId(connectionId)) return null;
     return { action, connectionId };
   }
   if (
