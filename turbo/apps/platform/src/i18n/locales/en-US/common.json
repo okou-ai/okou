@@ -1584,7 +1584,7 @@
     "capabilityHome": {
       "back": "All capabilities",
       "build": {
-        "description": "Choose a folder on your computer, then start coding with Okou.",
+        "description": "Code with Okou in a folder on your computer.",
         "title": "Build"
       },
       "capabilities": "Explore Okou capabilities",

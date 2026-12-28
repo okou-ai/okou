@@ -1579,7 +1579,7 @@
     "capabilityHome": {
       "back": "모든 기능",
       "build": {
-        "description": "컴퓨터에서 폴더를 선택하고 Okou와 함께 코딩을 시작하세요.",
+        "description": "컴퓨터에 있는 폴더에서 Okou와 함께 코딩하세요.",
         "title": "개발"
       },
       "capabilities": "Okou로 할 수 있는 일",

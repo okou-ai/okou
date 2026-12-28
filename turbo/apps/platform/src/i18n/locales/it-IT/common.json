@@ -1598,7 +1598,7 @@
     "capabilityHome": {
       "back": "Tutte le funzionalità",
       "build": {
-        "description": "Scegli una cartella locale e inizia a programmare con Okou.",
+        "description": "Scrivi codice con Okou in una cartella del tuo computer.",
         "title": "Sviluppa"
       },
       "capabilities": "Cosa può fare Okou?",

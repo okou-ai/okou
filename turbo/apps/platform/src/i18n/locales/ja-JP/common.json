@@ -1579,7 +1579,7 @@
     "capabilityHome": {
       "back": "すべての機能",
       "build": {
-        "description": "パソコンのフォルダを選んで、Okou と一緒にコードを書き始めましょう。",
+        "description": "パソコンのフォルダで Okou と一緒にコードを書きましょう。",
         "title": "開発"
       },
       "capabilities": "Okou でできること",
