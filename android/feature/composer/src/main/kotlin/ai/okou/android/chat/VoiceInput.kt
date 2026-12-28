@@ -114,7 +114,7 @@ internal class VoiceInput(
     private var editor: ComposerTextController,
     private var draftKey: String,
     private val service: VoiceService,
-    private val playback: ComposerVoicePlayback?,
+    private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
     private val activeEditor: () -> ComposerTextController = { editor },
     private val voiceOnly: () -> Boolean = { false },

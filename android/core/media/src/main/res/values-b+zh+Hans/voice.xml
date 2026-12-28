@@ -4,4 +4,5 @@
     <string name="voice_play">播放录音</string>
     <string name="voice_pause">暂停录音</string>
     <string name="voice_retry">重试录音</string>
+    <string name="voice_play_failed">无法播放语音</string>
 </resources>

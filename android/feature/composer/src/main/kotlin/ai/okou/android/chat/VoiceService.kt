@@ -12,13 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-
-data class VoicePlaybackSource(val url: HttpUrl, val durationSeconds: Double?)
 
 interface VoiceService {
     suspend fun resolve(fileId: String): VoicePlaybackSource
