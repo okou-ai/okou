@@ -2270,6 +2270,14 @@
       "gmailAttachments": "Ouvrez Gmail pour consulter ou télécharger les pièces jointes.",
       "gmailRead": "Vérifier l’accès",
       "gmailReadRequired": "Google a besoin de votre accord pour afficher cet e-mail.",
+      "gmailSendStale": {
+        "failed": "L’e-mail n’a pas été envoyé. Impossible d’actualiser le brouillon.",
+        "permission": "L’e-mail n’a pas été envoyé. Google a besoin de votre accord pour actualiser le brouillon.",
+        "reason": "Votre confirmation d’envoi a expiré ou le brouillon a changé.",
+        "refreshed": "L’e-mail n’a pas été envoyé. Le brouillon a été actualisé automatiquement.",
+        "refreshing": "L’e-mail n’a pas été envoyé. Actualisation du brouillon…",
+        "retry": "Réessayer"
+      },
       "gmailTimeout": "Gmail a mis trop de temps à répondre.",
       "gmailTrash": "Mettre à la corbeille",
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",

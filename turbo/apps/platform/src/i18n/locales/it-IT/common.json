@@ -2270,6 +2270,14 @@
       "gmailAttachments": "Apri Gmail per vedere o scaricare gli allegati.",
       "gmailRead": "Verifica accesso",
       "gmailReadRequired": "Google richiede la tua approvazione per mostrare questa email.",
+      "gmailSendStale": {
+        "failed": "L’email non è stata inviata. Non è stato possibile aggiornare la bozza.",
+        "permission": "L’email non è stata inviata. Google ha bisogno della tua autorizzazione per aggiornare la bozza.",
+        "reason": "La conferma di invio è scaduta o la bozza è cambiata.",
+        "refreshed": "L’email non è stata inviata. La bozza è stata aggiornata automaticamente.",
+        "refreshing": "L’email non è stata inviata. Aggiornamento della bozza in corso…",
+        "retry": "Riprova"
+      },
       "gmailTimeout": "Gmail ha impiegato troppo tempo a rispondere.",
       "gmailTrash": "Sposta nel cestino",
       "gmailTrashDescription": "Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.",
