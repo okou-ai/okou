@@ -15,6 +15,8 @@ import { server } from "../../../mocks/server";
 import { integrationsWhatsappRoutes } from "../integrations-whatsapp";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { webFileUrlRoutes } from "../web-file-url";
+import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   AGENTPHONE_BDD_PHONE_NUMBER,
@@ -238,6 +240,24 @@ async function linkCode(member: ApiTestUser): Promise<string> {
     [200],
   );
   return response.body.code;
+}
+
+async function notifyDeparture(member: ApiTestUser, timestamp?: number) {
+  const callbacks = createWebhookCallbackApi(context);
+  callbacks.configureClerkWebhookSecret();
+  const event = {
+    type: "organizationMembership.deleted",
+    data: {
+      organization: { id: member.orgId },
+      public_user_data: { user_id: member.userId },
+    },
+  };
+  callbacks.verifyNextClerkWebhook(event);
+  await callbacks.requestClerkWebhook(
+    JSON.stringify({ ...event, timestamp }),
+    {},
+    [200],
+  );
 }
 
 async function phoneLinked(member: ApiTestUser): Promise<boolean> {
@@ -681,6 +701,151 @@ describe("WhatsApp through the shared AgentPhone number", () => {
     expect(phoneAfterWhatsapp).toBeFalsy();
     expect(unlinked.status).toBe(204);
     await expect(phoneLinked(member)).resolves.toBeTruthy();
+    await expect(whatsappLink(member)).resolves.toMatchObject({
+      linked: false,
+    });
+  });
+
+  it.each(["admin removal", "leaving", "Clerk deletion"])(
+    "retires both phone connections on %s and keeps the other member connected",
+    async (reason) => {
+      const sends = sharedNumber();
+      const member = {
+        ...(await whatsappMember()),
+        orgRole: "org:member" as const,
+      };
+      const org = createAuthOrgBddApi(context);
+      const admin = org.user({ orgId: member.orgId, orgRole: "org:admin" });
+      const phone = uniquePhoneHandle();
+      await connectWhatsapp(member, sends, phone);
+      await linkPhoneOverSms(member, phone);
+      await expect(phoneLinked(member)).resolves.toBeTruthy();
+      await expect(whatsappLink(member)).resolves.toMatchObject({
+        linked: true,
+      });
+      const retained = uniquePhoneHandle();
+      await linkPhoneOverSms(admin, retained);
+      const elsewhere = org.user({ userId: member.userId });
+      await linkPhoneOverSms(elsewhere, uniquePhoneHandle());
+      org.mockClerkOrg(admin, {
+        members: [{ actor: admin }, { actor: member, role: "org:member" }],
+      });
+      if (reason === "admin removal") {
+        await org.removeMember(admin, { email: member.email });
+      } else if (reason === "leaving") {
+        await org.leaveOrg(member);
+      } else {
+        await notifyDeparture(member);
+        await notifyDeparture(member);
+      }
+      await expect(phoneLinked(member)).resolves.toBeFalsy();
+      await expect(whatsappLink(member)).resolves.toMatchObject({
+        linked: false,
+      });
+      await expect(phoneLinked(admin)).resolves.toBeTruthy();
+      await expect(phoneLinked(elsewhere)).resolves.toBeTruthy();
+    },
+  );
+
+  it("leaves newer connections intact on delayed departure delivery", async () => {
+    const sends = sharedNumber();
+    const member = await whatsappMember();
+    const phone = uniquePhoneHandle();
+    const previousRemoval = now() - 60_000;
+    await connectWhatsapp(member, sends, phone);
+    await linkPhoneOverSms(member, phone);
+    await notifyDeparture(member, previousRemoval);
+    await expect(phoneLinked(member)).resolves.toBeTruthy();
+    await expect(whatsappLink(member)).resolves.toMatchObject({ linked: true });
+  });
+
+  it("retires pending pairing codes even if the member rejoins", async () => {
+    sharedNumber();
+    const member = await whatsappMember();
+    const sms = await integrations.requestCreateAgentPhoneLinkCode(
+      member,
+      [200],
+    );
+    const code = await linkCode(member);
+    await notifyDeparture(member);
+    const phone = uniquePhoneHandle();
+    await agentPhone.postAgentPhoneInboundMessage({
+      channel: "sms",
+      from: phone,
+      body: sms.body.code,
+    });
+    await sendWhatsapp(phone, code);
+    await expect(phoneLinked(member)).resolves.toBeFalsy();
+    await expect(whatsappLink(member)).resolves.toMatchObject({
+      linked: false,
+    });
+  });
+
+  it.each(["sms", "imessage", "whatsapp"] as const)(
+    "reconciles an old %s binding on first use after a missed departure",
+    async (channel) => {
+      const sends = sharedNumber();
+      const member = await whatsappMember();
+      const phone = uniquePhoneHandle();
+      await connectWhatsapp(member, sends, phone);
+      await linkPhoneOverSms(member, phone);
+      context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
+        { data: [] },
+      );
+      await agentPhone.postAgentPhoneInboundMessage({
+        channel,
+        from: phone,
+        body: "Hello",
+      });
+      expect(sends.at(-1)?.body).toContain(
+        channel === "whatsapp" ? "/settings/whatsapp" : "/settings/agentphone",
+      );
+      await expect(phoneLinked(member)).resolves.toBeFalsy();
+      await expect(whatsappLink(member)).resolves.toMatchObject({
+        linked: false,
+      });
+    },
+  );
+
+  it("rejects an outstanding code when membership ended before redemption", async () => {
+    sharedNumber();
+    const member = await whatsappMember();
+    const code = await linkCode(member);
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [],
+    });
+    await sendWhatsapp(uniquePhoneHandle(), code);
+    await expect(whatsappLink(member)).resolves.toMatchObject({
+      linked: false,
+    });
+  });
+
+  it("keeps a connection through a directory outage and rejects one from an earlier membership", async () => {
+    const sends = sharedNumber();
+    const member = await whatsappMember();
+    const phone = uniquePhoneHandle();
+    await connectWhatsapp(member, sends, phone);
+    const count = sends.length;
+    context.mocks.clerk.users.getOrganizationMembershipList.mockRejectedValueOnce(
+      new Error("Directory unavailable"),
+    );
+    await agentPhone.postAgentPhoneInboundMessage(
+      { channel: "whatsapp", from: phone, body: "Hello" },
+      [500],
+    );
+    expect(sends).toHaveLength(count);
+    await expect(whatsappLink(member)).resolves.toMatchObject({ linked: true });
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [
+        {
+          organization: { id: member.orgId },
+          createdAt: now() + 1000,
+          role: "org:member",
+        },
+      ],
+    });
+    await sendWhatsapp(phone, "/connect");
+    expect(sends.at(-1)?.body).toContain("/settings/whatsapp");
     await expect(whatsappLink(member)).resolves.toMatchObject({
       linked: false,
     });

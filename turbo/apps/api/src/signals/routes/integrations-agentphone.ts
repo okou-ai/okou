@@ -1,3 +1,4 @@
+import { validatePhoneMembership$ } from "../services/agentphone-membership.service";
 import { requestIO } from "../context/request-io";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
@@ -1497,7 +1498,7 @@ const handleUnsupportedWhatsappEvent$ = command(
 );
 
 const loadAgentPhoneSenderLink$ = command(
-  async ({ get }, event: AgentPhoneMessageEvent, signal: AbortSignal) => {
+  async ({ get, set }, event: AgentPhoneMessageEvent, signal: AbortSignal) => {
     const links = agentPhoneUserLinksForChannel(event.channel);
     const [link] = await get(db$)
       .select()
@@ -1510,7 +1511,9 @@ const loadAgentPhoneSenderLink$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    return link ?? null;
+    return link && (await set(validatePhoneMembership$, link, signal))
+      ? link
+      : null;
   },
 );
 

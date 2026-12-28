@@ -1,10 +1,11 @@
+import { createPhoneMembershipStart } from "./agentphone-membership.service";
 import { db$ } from "../external/db";
 import { whatsappUserLinks } from "@okouai/db/schema/whatsapp";
 import { agentphoneUserLinks } from "@okouai/db/schema/agentphone-user-link";
 import { chatAgentphoneContext } from "@okouai/db/schema/chat-agentphone-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, exists, ne, or } from "drizzle-orm";
+import { and, eq, exists, gte, ne, or } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import { command, computed } from "ccstate";
@@ -65,6 +66,10 @@ export type AgentPhoneThreadContext = ReturnType<
 
 export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<AgentPhoneThreadContext> => {
+    const joinedAt = await get(createPhoneMembershipStart(args));
+    if (!joinedAt) {
+      return null;
+    }
     const db = get(db$);
     const ownedUserLinkExists = (
       table: typeof agentphoneUserLinks | typeof whatsappUserLinks,
@@ -78,6 +83,7 @@ export function createAgentPhoneLaunchContext(args: IntegrationLaunchSource) {
               eq(table.id, chatAgentphoneContext.userLinkId),
               eq(table.userId, args.userId),
               eq(table.orgId, args.orgId),
+              gte(table.createdAt, joinedAt),
             ),
           ),
       );

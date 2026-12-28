@@ -145,6 +145,7 @@ export function createBddApi(context: TestContext) {
       data: nextUser.orgId
         ? [
             {
+              createdAt: Date.parse("2020-01-01T00:00:00.000Z"),
               role: nextUser.orgRole ?? "org:admin",
               organization: { id: nextUser.orgId },
               publicUserData: { userId: nextUser.userId },

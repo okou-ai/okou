@@ -1,3 +1,4 @@
+import { phoneRevocationCtes } from "./agentphone-revocation";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
@@ -12,6 +13,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 interface MemberScope {
   readonly orgId: string;
   readonly userId: string;
+  readonly removedAt?: Date;
 }
 
 function memberActiveRunScope(scope: MemberScope) {
@@ -202,6 +204,7 @@ export function memberRunRevocationSql(
     ],
   });
   return sql`WITH member_terminal_runs AS (${memberTerminalRuns(scope)}),
+    ${phoneRevocationCtes(scope, scope.removedAt)},
     member_last_thread_run_meta AS (${lastThreadMeta}),
     member_removed_diagnostics AS (${diagnostics}),
     member_removed_accounts AS (${disconnectedMemberAccounts()}),

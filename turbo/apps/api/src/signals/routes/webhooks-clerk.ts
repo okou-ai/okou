@@ -15,7 +15,7 @@ import { request$ } from "../context/hono";
 import { type ClerkWebhookEvent, verifyClerkWebhook } from "../external/clerk";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import { bestEffort, settle, tapError } from "../utils";
+import { bestEffort, safeJsonParse, settle, tapError } from "../utils";
 import { getOrCreateStripeCustomer$ } from "../services/billing-customer.service";
 import { ensureOrgLimitedFreeBootstrap$ } from "../services/org-limited-free-bootstrap.service";
 import { isNull } from "drizzle-orm";
@@ -570,9 +570,24 @@ const postClerkWebhook$ = command(
         return okResponse();
       }
 
+      // Clerk verifies a clone of this body but drops the envelope timestamp.
+      // Use the signed event time, not the delivery time of a later retry.
+      const timestamp = numberPropertyOf(
+        safeJsonParse(await get(request$).raw.text()),
+        "timestamp",
+      );
+      signal.throwIfAborted();
       await bestEffort(
         tapError(
-          set(cleanupClerkDeletedOrgMembership$, identity, signal),
+          set(
+            cleanupClerkDeletedOrgMembership$,
+            {
+              ...identity,
+              removedAt:
+                timestamp === undefined ? undefined : new Date(timestamp),
+            },
+            signal,
+          ),
           (error) => {
             L.error("organizationMembership.deleted cleanup failed", {
               ...identity,

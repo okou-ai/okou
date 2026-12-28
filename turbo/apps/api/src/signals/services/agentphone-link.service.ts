@@ -1,3 +1,4 @@
+import { validatePhoneMembership$ } from "./agentphone-membership.service";
 import { agentphoneConnectionCodes } from "@okouai/db/schema/agentphone-connection-code";
 import { whatsappConnectionCodes } from "@okouai/db/schema/whatsapp";
 import { randomUUID } from "node:crypto";
@@ -190,6 +191,7 @@ export const findUniqueActiveConnectionCode$ = command(
     const candidates = await set(writeDb$)
       .select({
         id: args.table.id,
+        createdAt: args.table.createdAt,
         orgId: args.table.orgId,
         userId: args.table.userId,
       })
@@ -203,7 +205,10 @@ export const findUniqueActiveConnectionCode$ = command(
       )
       .limit(2);
     signal.throwIfAborted();
-    return candidates.length === 1 ? (candidates[0] ?? null) : null;
+    const candidate = candidates.length === 1 ? candidates[0] : undefined;
+    return candidate && (await set(validatePhoneMembership$, candidate, signal))
+      ? candidate
+      : null;
   },
 );
 
