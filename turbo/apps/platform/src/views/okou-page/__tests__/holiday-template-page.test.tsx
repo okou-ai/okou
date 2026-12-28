@@ -611,3 +611,51 @@ test("A retained holiday gallery can customize a card after returning to the sam
     card.cover,
   );
 });
+
+function recordAnimations() {
+  const animations = new Map<Animation, HTMLElement>();
+  const animate = HTMLElement.prototype.animate;
+  vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+    this: HTMLElement,
+    ...args
+  ) {
+    const animation = animate.apply(this, args);
+    animations.set(animation, this);
+    return animation;
+  });
+  return (entry: HTMLElement) => {
+    return [...animations]
+      .filter(([, target]) => {
+        return entry.contains(target);
+      })
+      .map(([animation]) => {
+        return animation.playState;
+      });
+  };
+}
+
+test("the Holiday Studio goose walks for a visitor and the entry still opens at once", async () => {
+  const playStates = recordAnimations();
+  await start(true, false, true);
+  const entry = await findAction("button", "Holiday Studio");
+  fireEvent.pointerEnter(entry, { pointerType: "mouse" });
+  expect(playStates(entry)).toContain("running");
+  click(entry);
+  await screen.findByRole("region", { name: "Holiday Studio" });
+});
+
+test("the Holiday Studio entry stays still with reduced motion and still opens", async () => {
+  context.mocks.browser.matchMedia((query) => {
+    return (
+      query === "(prefers-reduced-motion: reduce)" ||
+      query === SIDEBAR_DESKTOP_MEDIA_QUERY
+    );
+  });
+  const playStates = recordAnimations();
+  await start(true, false, true);
+  const entry = await findAction("button", "Holiday Studio");
+  fireEvent.pointerEnter(entry, { pointerType: "mouse" });
+  expect(playStates(entry)).toHaveLength(0);
+  click(entry);
+  await screen.findByRole("region", { name: "Holiday Studio" });
+});

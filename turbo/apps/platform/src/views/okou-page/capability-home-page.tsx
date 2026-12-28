@@ -184,8 +184,8 @@ function ExploreCapabilityCard({
 }
 
 /**
- * Holiday 20% off pill in the home header. Shares the icy sky-blue and deep
- * pine palette of HolidayTemplateEntry; clicking opens the CHRISTMAS20 dialog.
+ * Holiday 20% off pill in the home header, in icy sky blue and deep pine;
+ * clicking opens the CHRISTMAS20 dialog.
  */
 function ChristmasOfferEntry() {
   const { t } = useTranslation();
@@ -398,21 +398,16 @@ function homeContainerClassName({
   hasHeading,
   holidayPage,
   open,
-  holidayTemplates,
 }: {
   readonly hasHeading: boolean;
   readonly holidayPage: boolean;
   readonly open: boolean;
-  readonly holidayTemplates: boolean;
 }): string {
   if (!hasHeading || holidayPage) {
     return "flex flex-col";
   }
   if (open) {
     return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]";
-  }
-  if (holidayTemplates) {
-    return "grid grid-rows-[auto_minmax(0,2fr)_auto_minmax(0,3fr)]";
   }
   return "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]";
 }
@@ -428,36 +423,33 @@ function CapabilityHomeOverview({
   readonly templatePages: boolean;
   readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
-  const cardsRowClass =
-    heading === undefined
-      ? "mt-auto mb-1"
-      : holidayTemplates
-        ? "row-start-3"
-        : "row-start-2";
+  const holidayEntry = holidayTemplates && (
+    <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
+  );
   return (
-    <>
-      {holidayTemplates && (
-        <div
-          className={cn(
-            "flex justify-center pb-6",
-            heading !== undefined && "row-start-1",
-          )}
-        >
-          <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
+    <div
+      className={cn(
+        "flex min-w-0 shrink-0 flex-col gap-5",
+        heading === undefined ? "mt-auto mb-1" : "row-start-2",
+      )}
+    >
+      {heading === undefined ? (
+        holidayEntry && <div className="flex">{holidayEntry}</div>
+      ) : (
+        // The holiday entry shares the greeting's line, so it takes no height
+        // of its own. Where the cards stack, the line has no room for both.
+        <div className="flex min-w-0 flex-col items-start gap-4 @2xl:flex-row @2xl:items-center">
+          {/* A waiting suggestion speaks in the greeting's own line, so
+              showing it never pushes the cards or the composer down. */}
+          <div className={cn(GREETING_ROW, "min-w-0 items-center @2xl:flex-1")}>
+            {heading}
+          </div>
+          {holidayEntry}
         </div>
       )}
-      <div
-        className={cn("flex min-w-0 shrink-0 flex-col gap-5", cardsRowClass)}
-      >
-        {heading !== undefined && (
-          // A waiting suggestion speaks in the greeting's own line, so
-          // showing it never pushes the cards or the composer down.
-          <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
-        )}
-        <CapabilityCards signals={signals} templatePages={templatePages} />
-        <CapabilityHomeCompliance />
-      </div>
-    </>
+      <CapabilityCards signals={signals} templatePages={templatePages} />
+      <CapabilityHomeCompliance />
+    </div>
   );
 }
 
@@ -532,7 +524,6 @@ export function CapabilityHomeContent({
             hasHeading: heading !== undefined,
             holidayPage,
             open,
-            holidayTemplates: holidayTemplates !== undefined,
           }),
         )}
       >

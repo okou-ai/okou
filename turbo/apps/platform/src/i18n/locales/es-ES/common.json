@@ -2041,7 +2041,6 @@
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
-      "summary": "Tarjetas y sitios navideños",
       "tinsel": {
         "description": "Gira los espejos para encender los faroles.",
         "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
