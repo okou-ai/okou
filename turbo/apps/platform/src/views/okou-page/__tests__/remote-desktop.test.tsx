@@ -1682,6 +1682,7 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   mockDevice(connectionId, false, true);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.fullscreen();
   const requests: unknown[] = [];
   arrangeDesktop({ ids: [], requests, agent: true });
   await setupPage({
@@ -1716,10 +1717,13 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   const restored = await findFastControl("tab", /Agent.*two/);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   const panel = screen.getByRole("region", { name: "Build Mac" });
-  context.mocks.browser.fullscreenElement(panel);
+  click(await findFastControl("button", "Toggle full screen", panel));
   click(restored);
-  click(await findFastControl("menuitem", "New session", panel));
+  const create = await findFastControl("menuitem", "New session", panel);
+  expect(document.fullscreenElement).toContainElement(create);
+  click(create);
   const dialog = await within(panel).findByRole("dialog");
+  expect(document.fullscreenElement).toContainElement(dialog);
   fireEvent.change(within(dialog).getByLabelText(/Session name/), {
     target: { value: "bug-fix" },
   });
