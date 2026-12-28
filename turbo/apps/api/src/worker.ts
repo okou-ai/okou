@@ -1,3 +1,4 @@
+// Temporary runtime verification preview 2026-12-28.
 import { createStore } from "ccstate";
 import { tracing } from "cloudflare:workers";
 import type {
