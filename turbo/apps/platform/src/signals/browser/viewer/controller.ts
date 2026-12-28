@@ -755,6 +755,7 @@ interface ControllerAtoms {
   readonly bootstrapping$: State<boolean>;
   readonly chosenOnce$: State<boolean>;
   readonly crashedSelection$: State<PageCrash | null>;
+  readonly pendingTermination$: State<string | null>;
   readonly retirements$: State<ReadonlyMap<string, Retirement>>;
   readonly displaySize$: State<DisplaySize | null>;
   readonly captureSize$: State<DisplaySize | null>;
@@ -809,6 +810,7 @@ function createTabOpeningGraph(
 
 interface ControllerOwner {
   readonly authority$: Computed<boolean>;
+  readonly reportedCrash$: Computed<CrashObservation | undefined>;
   readonly nativeHost: NativeInputHost;
   readonly preferredTargetId: string | null;
   readonly selectionChanged$: Command<void, []>;
@@ -824,7 +826,7 @@ function createControllerSignals(
   owner: ControllerOwner,
   atoms: ControllerAtoms,
 ) {
-  const { authority$, nativeHost, preferredTargetId } = owner;
+  const { authority$ } = owner;
   const resources = createControllerResources(canvas);
   // A sent reload belongs to the selected tab across temporary loss of visibility
   // or authority. A new selection must release it before recovering another tab.
@@ -926,13 +928,8 @@ function createControllerSignals(
   return {
     model,
     connection,
-    preferredTargetId,
+    ...owner,
     selectionChanged$,
-    presentedTarget$: owner.presentedTarget$,
-    framePresented$: owner.framePresented$,
-    frameCleared$: owner.frameCleared$,
-    authority$,
-    nativeHost,
     ...resources,
     connected$,
     available$,
@@ -3140,6 +3137,8 @@ function createProtocolEventDispatch(
     | "framePresented$"
     | "framesState$"
     | "model"
+    | "pendingTermination$"
+    | "reportedCrash$"
     | "retirements$"
     | "selection"
     | "targetRevision$"
@@ -3237,19 +3236,22 @@ function createCrashedEvent(
     | "crashed$"
     | "crashedSelection$"
     | "model"
+    | "pendingTermination$"
+    | "reportedCrash$"
     | "selection"
   >,
   links$: ControllerDependencies<"retireCurrent$" | "selectedSession$">,
 ) {
   const { model, selection, clientState$, connection, crashedSelection$ } =
     context;
-  const reported$ = state<string | null>(null);
+  const { pendingTermination$ } = context;
   const reportTermination$ = command(
-    ({ get, set }, id: string, termination: Termination | undefined) => {
-      if (!termination || get(reported$) === id) {
+    ({ get, set }, termination: Termination | undefined) => {
+      const id = get(pendingTermination$);
+      if (!termination || !id) {
         return;
       }
-      set(reported$, id);
+      set(pendingTermination$, null);
       recordClientTelemetry(
         startClientTelemetryMeasurement(),
         {
@@ -3281,11 +3283,7 @@ function createCrashedEvent(
       // Inspector can arrive first and retire the session before this event.
       const crash = get(context.crashed$);
       if (crash && event.params.targetId === crash.owner.targetId) {
-        set(
-          reportTermination$,
-          crash.observation.id,
-          readTermination(event.params),
-        );
+        set(reportTermination$, readTermination(event.params));
       } else if (owner && control && event.params.targetId === owner.targetId) {
         // Target IDs do not identify a session incarnation. Ask the current
         // Inspector to re-announce its own crash state; a healthy successor stays live.
@@ -3306,12 +3304,15 @@ function createCrashedEvent(
     // Either current Inspector can confirm the recheck on the control connection.
     const termination = control?.client.takeTermination(control.sessionId);
     const selected = get(get(links$).selectedSession$);
-    const observation: CrashObservation = {
+    const previous = get(context.reportedCrash$);
+    const observation: CrashObservation = previous ?? {
       id: crypto.randomUUID(),
       instanceId: connection.instanceId,
       primaryWindowId: connection.windowId,
       established: !!selected && get(selected.readiness.established$),
     };
+    // A re-announcement on a different connection cannot supply the original exit.
+    set(pendingTermination$, previous ? null : observation.id);
     set(crashedSelection$, {
       owner,
       intent: get(model.intent$).selection,
@@ -3324,7 +3325,7 @@ function createCrashedEvent(
       type: "failed",
       error: crashError(observation),
     });
-    set(reportTermination$, observation.id, termination);
+    set(reportTermination$, termination);
   });
 }
 
@@ -3572,7 +3573,9 @@ function createEventsGraph(
     | "framePresented$"
     | "framesState$"
     | "model"
+    | "pendingTermination$"
     | "readinessFailure$"
+    | "reportedCrash$"
     | "retirements$"
     | "selectedOwner$"
     | "selection"
@@ -4339,6 +4342,7 @@ type NavigationContext = ControllerContext<
   | "crashedSelection$"
   | "directory$"
   | "model"
+  | "pendingTermination$"
   | "resetReloadReceipt$"
   | "resetSelection$"
   | "selectionChanged$"
@@ -4438,6 +4442,8 @@ function createReloadRequest(
       // This is the user's explicit Reload, issued once. Reattachment alone
       // cannot revive a retained crashed renderer, and must not replay navigation.
       waiting = receipt;
+      // Once sent, a Target notification can already belong to the new renderer.
+      set(context.pendingTermination$, null);
       const result = await client.exchange(
         "Page.reload",
         undefined,
@@ -5357,6 +5363,7 @@ export function createBrowserController(
     bootstrapping$: state(true),
     chosenOnce$: state(false),
     crashedSelection$: state(null),
+    pendingTermination$: state(null),
     retirements$: state(new Map()),
     displaySize$: state(null),
     captureSize$: state(null),

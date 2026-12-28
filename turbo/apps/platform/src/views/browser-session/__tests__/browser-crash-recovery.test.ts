@@ -13,6 +13,11 @@ import {
   firstUrl,
   input,
 } from "./scoped-browser-transport-fixtures.ts";
+import {
+  online,
+  primary,
+  replaceEndpoint,
+} from "./browser-automatic-recovery-test-helpers.ts";
 
 interface BrowserRecord {
   name: string;
@@ -727,5 +732,53 @@ test("browser-page-crash-029 The selected image session can confirm a pending co
       "okou.browser.termination_status": "crashed",
       "okou.browser.error_code": -9,
     },
+  ]);
+});
+
+test("browser-page-crash-030 A second exit before the Reload reply cannot explain the original crash", async () => {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  const reply = cdp.holdNext("Page.reload", first);
+  click(reload());
+  await reply.received;
+  cdp.crash(first, "target");
+  await reply.release();
+  await waitFor(() => {
+    expect(reports).toMatchObject([crashReport, crashReport]);
+    expect(reload()).toBeEnabled();
+  });
+  expect(reloadOutcomes()).toStrictEqual(["started", "error"]);
+  expect(events("browser.target.termination")).toStrictEqual([]);
+});
+
+test("browser-page-crash-031 Reload after an endpoint refresh links to the original crash report", async () => {
+  records.length = 0;
+  const live = await online(context, [primary], {
+    VITE_AXIOM_CLIENT_TELEMETRY_TOKEN: "browser-test",
+  });
+  live.cdp.crash(primary.targetId, "both");
+  await screen.findByText("Browser view unavailable");
+  const attached = live.cdp.holdNext("Target.attachToTarget", primary.targetId);
+  await replaceEndpoint(context, live);
+  await attached.received;
+  await attached.release();
+  const button = await screen.findByText("Reload", { selector: "button" });
+  live.cdp.event("Target.targetCrashed", {
+    targetId: primary.targetId,
+    status: "killed",
+    errorCode: 8,
+  });
+  click(button);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+  expect(reloadOutcomes()).toStrictEqual(["started", "success"]);
+  const id = events("browser.crash.reload")[0]?.["okou.browser.crash_id"];
+  expect(live.errors.reports[0]?.context).toMatchObject({
+    contexts: { browser_crash: { id, established: true } },
+  });
+  expect(events("browser.target.termination")).toMatchObject([
+    { "okou.browser.crash_id": id, "okou.browser.error_code": 5 },
   ]);
 });

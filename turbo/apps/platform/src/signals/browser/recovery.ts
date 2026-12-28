@@ -21,7 +21,11 @@ import type { BrowserConnection } from "./browser.ts";
 import { CdpFault } from "./cdp/errors.ts";
 import { diagnostic } from "./viewer/diagnostic.ts";
 import type { ImageRecovery } from "./viewer/image-recovery.ts";
-import type { ViewerError, ViewerSnapshot } from "./viewer/types.ts";
+import type {
+  CrashObservation,
+  ViewerError,
+  ViewerSnapshot,
+} from "./viewer/types.ts";
 
 interface RecoveryFailure {
   readonly status: "exhausted" | "terminal";
@@ -115,6 +119,7 @@ export interface RecoveryView {
 
 interface RecoveryPorts {
   readonly view$: Computed<RecoveryView>;
+  readonly reported$: State<RecoveryReports | null>;
   readonly reset$: ReturnType<typeof resetSignal>;
   readonly observer$: State<(() => void) | null>;
   readonly notify$: Command<void, []>;
@@ -134,8 +139,8 @@ type RecoveryScope = Pick<RecoveryView, "nodes" | "binding" | "acquisition">;
 interface SpentRecovery extends RecoveryScope {
   readonly result: RecoveryFailure;
 }
-interface RecoveryReports extends RecoveryScope {
-  readonly failures: ReadonlySet<string>;
+export interface RecoveryReports extends RecoveryScope {
+  readonly failures: ReadonlyMap<string, CrashObservation | undefined>;
 }
 interface RecoveryOperation extends RecoveryScope {
   readonly observer: () => void;
@@ -241,12 +246,32 @@ function recoveryMode(
   return manualMode ?? (progress.status === "failed" ? progress.mode : null);
 }
 
-function sameScope(scope: RecoveryScope, view: RecoveryView): boolean {
+function sameScope(scope: RecoveryScope, view: RecoveryScope): boolean {
   return (
     scope.nodes === view.nodes &&
     scope.acquisition === view.acquisition &&
     compatibleBinding(scope.binding, view.binding)
   );
+}
+
+function reportKey(
+  kind: ViewerError["kind"],
+  phase: RecoveryPhase,
+  targetId: string | null,
+) {
+  return `${kind}:${phase}:${targetId ?? ""}`;
+}
+
+/** A replacement endpoint can rediscover a crash already reported for this acquisition. */
+export function reportedCrash(
+  reports: RecoveryReports | null,
+  scope: RecoveryScope & Pick<RecoveryView, "targetId">,
+) {
+  return reports && sameScope(reports, scope)
+    ? reports.failures.get(
+        reportKey("target-crashed", "acquisition", scope.targetId),
+      )
+    : undefined;
 }
 
 interface RecoveryAtoms {
@@ -280,7 +305,7 @@ function createRecoveryOutcome(
     const previous = get(reported$);
     const reports = previous && sameScope(previous, view) ? previous : null;
     const phase = recoveryPhase(result.error);
-    const key = `${result.error.kind}:${phase}:${view.targetId ?? ""}`;
+    const key = reportKey(result.error.kind, phase, view.targetId);
     if (result.status === "terminal" && reports?.failures.has(key)) {
       return;
     }
@@ -288,7 +313,7 @@ function createRecoveryOutcome(
       ...scope,
       // A failed descriptor read must not erase the last confirmed window.
       binding: scope.binding ?? reports?.binding ?? null,
-      failures: new Set(reports?.failures).add(key),
+      failures: new Map(reports?.failures).set(key, result.error.crash),
     });
     reportFailure(result, phase);
   });
@@ -658,7 +683,7 @@ export function createViewerRecovery(ports: RecoveryPorts) {
   const atoms: RecoveryAtoms = {
     active$: state(null),
     spent$: state(null),
-    reported$: state(null),
+    reported$: ports.reported$,
     wake$: state(null),
   };
   const graph = { ...atoms, ...createRecoveryOutcome(ports, atoms) };
