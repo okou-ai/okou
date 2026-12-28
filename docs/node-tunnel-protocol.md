@@ -1087,9 +1087,11 @@ special files and incomplete scans. On macOS compare lowercase NFC names for
 duplicates, even on case-sensitive volumes. Preserve the original spelling
 when creating each entry. Limit nesting to 64 directories and account at
 most 32 MiB for names in open directories. Include dotfiles and
-empty directories. Never descend through child links. Recreate symbolic
-links without replacing conflicting names. Hard-linked files are independent
-copies. A source enumeration failure can send `{"scanError":"…"}` in place of
+empty directories. Never descend through child links. Create a symbolic link
+only if its name was absent at inspection and is still free at commit. Skip
+an existing link only if its version and literal target still match. Reject
+other conflicts. Hard-linked files are independent copies. A source
+enumeration failure can send `{"scanError":"…"}` in place of
 the next batch. EOF before the root is complete indicates interruption.
 
 The receiver replies with `{"decisions":["copy","skip","compare"]}`, one

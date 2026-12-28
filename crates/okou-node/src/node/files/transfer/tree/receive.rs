@@ -87,25 +87,27 @@ struct Tree {
 }
 
 struct Link {
-    parent: fs::File,
-    path: PathBuf,
+    dest: Destination,
     target: String,
 }
 
 impl Link {
     fn publish(self) -> files::Result<()> {
-        let name = self.path.file_name().ok_or(Error::PermissionDenied)?;
-        native::check_parent(&self.path, &self.parent)?;
-        match symlinkat(self.target.as_str(), &self.parent, name) {
-            Ok(()) => Ok(()),
-            Err(rustix::io::Errno::EXIST)
-                if readlinkat(&self.parent, name, Vec::new())
-                    .is_ok_and(|s| s.as_bytes() == self.target.as_bytes()) =>
+        let dest = self.dest;
+        let name = dest.path.file_name().ok_or(Error::PermissionDenied)?;
+        native::check_parent(&dest.path, &dest.directory)?;
+        if let Some(old) = dest.existing {
+            // An existing link can only be skipped. Never recreate it after a deletion.
+            if !old.is_symlink()
+                || readlinkat(&dest.directory, name, Vec::new())?.as_bytes()
+                    != self.target.as_bytes()
             {
-                Ok(())
+                return Err(Error::Conflict(Conflict::AlreadyExists));
             }
-            Err(err) => Err(err.into()),
+            return verify_version(&old, &fs::symlink_metadata(dest.path)?);
         }
+        symlinkat(self.target.as_str(), &dest.directory, name)?;
+        Ok(())
     }
 }
 
@@ -209,10 +211,8 @@ impl Tree {
                     pending.finished.push(dir);
                 }
                 Entry::Link { name, target } => {
-                    let dest = self.target(name)?.entry;
                     pending.links.push(Link {
-                        path: dest.path,
-                        parent: dest.directory,
+                        dest: self.target(name)?.entry,
                         target,
                     });
                 }

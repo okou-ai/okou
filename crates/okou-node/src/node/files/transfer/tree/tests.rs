@@ -211,6 +211,41 @@ fn cancelling_a_queued_batch_prevents_directory_creation() {
 }
 
 #[tokio::test]
+async fn link_commit_preserves_concurrent_deletion_and_creation() {
+    use std::os::unix::fs::symlink;
+
+    for existed in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("link");
+        if existed {
+            symlink("relative", &path).unwrap();
+        }
+        let dest = Target::pin(path.clone()).await.unwrap();
+        let (mut peer, io) = duplex(1024);
+        let send = async {
+            frame::write_json(
+                &mut peer,
+                &json!([{"type":"link","name":"","target":"relative"}]),
+            )
+            .await
+            .unwrap();
+            let _: Value = frame::read_json(&mut peer).await.unwrap();
+            if existed {
+                fs::remove_file(&path).unwrap();
+            } else {
+                symlink("relative", &path).unwrap();
+            }
+            frame::write_json(&mut peer, &stream::COMMIT).await.unwrap();
+            frame::read_json::<Value>(&mut peer).await.unwrap()
+        };
+        let (result, receipt) = tokio::join!(receive::tree(io, dest, None), send);
+        assert_eq!(path.is_symlink(), !existed);
+        assert!(result.is_err());
+        assert_eq!(receipt["failed"]["code"], "transfer_failed");
+    }
+}
+
+#[tokio::test]
 async fn root_link_rejects_a_redirected_parent_at_commit() {
     use std::os::unix::fs::symlink;
 
