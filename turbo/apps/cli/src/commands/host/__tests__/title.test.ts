@@ -28,6 +28,10 @@ describe("okou host title", () => {
     ["https://demo-site.okou.app/", "http://localhost:3000"],
     [
       "https://demo-site--pr-60216.sites.vm7.io/",
+      "https://pr-60216-api.omby.ai",
+    ],
+    [
+      "https://demo-site--pr-60216.sites.vm7.io/",
       "https://okou-api-preview-pr-60216.vm0.workers.dev",
     ],
   ])(

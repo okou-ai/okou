@@ -73,6 +73,11 @@ describe("okou discord connect", () => {
   it.each([
     { api: "https://api.okou.ai", app: "https://app.okou.ai" },
     {
+      api: "https://pr-59648-api.omby.ai",
+      app: "https://pr-59648-app.omby.ai",
+    },
+    { api: "https://staging-api.omby.ai", app: "https://staging-app.omby.ai" },
+    {
       api: "https://okou-api-preview-staging.vm0.workers.dev",
       app: "https://staging-app.omby.ai",
     },

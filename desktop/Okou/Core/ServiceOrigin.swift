@@ -2,7 +2,7 @@ import Foundation
 
 public enum ServiceOrigin {
   /// Mirrors the canonical platform-service-origin contract in packages/core.
-  public static func api(for origin: URL, usePreviewGateway: Bool = false) -> URL {
+  public static func api(for origin: URL, usePreviewGateway: Bool = true) -> URL {
     var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
     let host = components.host ?? ""
     if host == "okou.ai" || host.hasSuffix(".okou.ai") {

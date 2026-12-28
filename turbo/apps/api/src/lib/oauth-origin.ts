@@ -1,11 +1,11 @@
-import { okouApiWorkerPreviewJobRef } from "@okouai/core/platform-service-origin";
+import { okouApiPreviewJobRef } from "@okouai/core/platform-service-origin";
 import { apiBackendUrl } from "./api-backend-url";
 import { env } from "./env";
 
-function isTrustedApiHost(hostname: string): boolean {
+function isTrustedApiHost(hostname: string, port: string): boolean {
   return (
     hostname === "api.okou.ai" ||
-    okouApiWorkerPreviewJobRef(hostname) !== null ||
+    (port === "" && okouApiPreviewJobRef(hostname) !== null) ||
     hostname === "api.vm7.ai" ||
     hostname.endsWith("-api.vm7.ai")
   );
@@ -13,7 +13,7 @@ function isTrustedApiHost(hostname: string): boolean {
 
 function isTrustedHostedApiOrigin(origin: string): boolean {
   const url = new URL(origin);
-  return url.protocol === "https:" && isTrustedApiHost(url.hostname);
+  return url.protocol === "https:" && isTrustedApiHost(url.hostname, url.port);
 }
 
 /**
@@ -33,7 +33,7 @@ function apiSiblingOriginForAppUrl(appUrl: URL): string | null {
       hostname = `${prefix}-api.${suffix}`;
     }
   }
-  if (!hostname || !isTrustedApiHost(hostname)) {
+  if (!hostname || !isTrustedApiHost(hostname, appUrl.port)) {
     return null;
   }
 

@@ -134,9 +134,12 @@ Rolling back to a producer without the binding stops delivery.
 The Turbo workflow deploys an API Worker and its private chat tail for each same-repository PR,
 merge group and staging build that needs a live backend. It reuses the prepared
 Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
-`okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
-the reference. The API middleware still checks the preview automation credential.
-CI publishes the preview link after `/api/build-info` reports the checkout SHA.
+`<ref>-api.omby.ai`, with `pr-<number>` or `staging` as the reference.
+The preview gateway forwards to `okou-api-preview-<ref>.vm0.workers.dev`.
+Older builds can still address that Worker directly. Both paths require the
+same preview protection. The deploy script publishes the configured origin
+without probing it. Verify the gateway marker and the serving SHA from
+`/api/build-info` before using the preview.
 Closing a PR releases the API Worker, its tail, then their Hyperdrive.
 
 ## Production Worker deployment
