@@ -1,13 +1,5 @@
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
-import {
-  literal,
-  number,
-  object,
-  string,
-  url,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { number, object, string, url, uuid } from "zod";
 
 import {
   isTimestampWithinSeconds,
@@ -17,27 +9,20 @@ import {
 import { now } from "../../lib/time";
 import { feishuAppCallbackUrl, feishuOAuthConnectUrl } from "./feishu-config";
 
-const FEISHU_OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60;
+const CONNECT_STATE_MAX_AGE_SECONDS = 10 * 60;
 
-const feishuOAuthStateSchema = object({
+const connectStateSchema = object({
   installationId: uuid(),
   orgId: string().min(1),
   userId: string().min(1),
-  callbackTarget: literal("app").optional(),
-  oauthRedirectTarget: literal("app").optional(),
   redirectUri: url(),
   timestamp: number().int(),
 });
 
-export type FeishuOAuthState = zInfer<typeof feishuOAuthStateSchema>;
-
-export function verifyFeishuOAuthState(state: string): FeishuOAuthState | null {
-  const parsed = verifyJsonToken(state, feishuOAuthStateSchema);
+export function verifyFeishuOAuthConnectState(state: string) {
+  const parsed = verifyJsonToken(state, connectStateSchema);
   return parsed &&
-    isTimestampWithinSeconds(
-      parsed.timestamp,
-      FEISHU_OAUTH_STATE_MAX_AGE_SECONDS,
-    )
+    isTimestampWithinSeconds(parsed.timestamp, CONNECT_STATE_MAX_AGE_SECONDS)
     ? parsed
     : null;
 }

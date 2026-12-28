@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { gmailTriggerUrl } from "@okouai/api-contracts/validators/gmail-trigger";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
@@ -6,7 +7,6 @@ import { gunzipSync } from "node:zlib";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -41,7 +41,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { runnersRoutes } from "../runners";
@@ -105,10 +104,7 @@ const gmailOauthStart = setupApp({
   context,
   routes: builtinConnectorsRoutes,
 })(builtinConnectorOauthStartContract);
-const gmailOauthCallback = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const chatConnectorAccessApi = setupApp({
   context,
   routes: chatConnectorAccessRoutes,
@@ -353,11 +349,11 @@ async function completeGmailOauth(authorizationUrl: string, code: string) {
     throw new Error("Expected Gmail OAuth state");
   }
   const completed = await accept(
-    gmailOauthCallback.callback({
-      headers: {},
-      params: { connectorSlug: "gmail" },
-      query: { code, state, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "gmail" },
+      { code, state },
+    ),
     [200],
   );
   expect(completed.body.status).toBe("success");
@@ -391,10 +387,13 @@ async function workflowAdmin(account: GmailAccount) {
       [201],
     ),
     accept(
-      gmailOauthStart.start({
-        headers: authenticate(),
-        params: { connectorSlug: "gmail" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return gmailOauthStart.start({
+          extraHeaders,
+          headers: authenticate(),
+          params: { connectorSlug: "gmail" },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     ),
@@ -503,18 +502,24 @@ async function startTwoGmailOauths() {
       [201],
     ),
     accept(
-      gmailOauthStart.start({
-        headers: authenticate(),
-        params: { connectorSlug: "gmail" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return gmailOauthStart.start({
+          extraHeaders,
+          headers: authenticate(),
+          params: { connectorSlug: "gmail" },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     ),
     accept(
-      gmailOauthStart.start({
-        headers: authenticate(),
-        params: { connectorSlug: "gmail" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return gmailOauthStart.start({
+          extraHeaders,
+          headers: authenticate(),
+          params: { connectorSlug: "gmail" },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     ),
@@ -1324,13 +1329,17 @@ describe("POST /api/webhooks/gmail", () => {
     const [, reconnectStart] = await Promise.all([
       accept(pushGmail(mailbox.email, "101", issuedAtMs), [200]),
       accept(
-        gmailOauthStart.start({
-          headers: admin.authenticate(),
-          params: { connectorSlug: "gmail" },
-          body: {
-            authMethod: "oauth",
-            account: { intent: "reconnect", connectionId: accountId },
-          },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return gmailOauthStart.start({
+            extraHeaders,
+            headers: admin.authenticate(),
+            params: { connectorSlug: "gmail" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "reconnect", connectionId: accountId },
+            },
+          });
         }),
         [200],
       ),
@@ -1375,10 +1384,17 @@ describe("POST /api/webhooks/gmail", () => {
     const [deleted, addStart] = await Promise.all([
       deleteGmailAccount(admin, originalId),
       accept(
-        gmailOauthStart.start({
-          headers: admin.authenticate(),
-          params: { connectorSlug: "gmail" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return gmailOauthStart.start({
+            extraHeaders,
+            headers: admin.authenticate(),
+            params: { connectorSlug: "gmail" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       ),
@@ -1802,10 +1818,17 @@ describe("POST /api/webhooks/gmail", () => {
       Promise.all(
         accounts.map(() => {
           return accept(
-            gmailOauthStart.start({
-              headers: SESSION,
-              params: { connectorSlug: "gmail" },
-              body: { authMethod: "oauth", account: { intent: "add" } },
+            startOAuth(context, ({ extraHeaders, completion }) => {
+              return gmailOauthStart.start({
+                extraHeaders,
+                headers: SESSION,
+                params: { connectorSlug: "gmail" },
+                body: {
+                  completion,
+                  authMethod: "oauth",
+                  account: { intent: "add" },
+                },
+              });
             }),
             [200],
           );
@@ -2464,10 +2487,17 @@ describe("POST /api/webhooks/gmail", () => {
       const replacementCode = `code-replacement-${randomUUID()}`;
       mockGmailOAuthByCode({ [replacementCode]: replacement });
       const oauthStart = await accept(
-        gmailOauthStart.start({
-          headers: admin.authenticate(),
-          params: { connectorSlug: "gmail" },
-          body: { authMethod: "oauth", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return gmailOauthStart.start({
+            extraHeaders,
+            headers: admin.authenticate(),
+            params: { connectorSlug: "gmail" },
+            body: {
+              completion,
+              authMethod: "oauth",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );

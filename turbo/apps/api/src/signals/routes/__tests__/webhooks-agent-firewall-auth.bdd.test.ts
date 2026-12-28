@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -7,7 +8,6 @@ import {
   builtinConnectorOauthDeviceAuthSessionContract,
   builtinConnectorOauthStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -42,7 +42,6 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -120,7 +119,6 @@ const app = setupApp({
     ...builtinConnectorsRoutes,
     ...builtinConnectorsAutomaticRoutes,
     ...builtinConnectorsOauthDeviceAuthRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...chatEventsRoutes,
     ...connectorAccountRoutes,
     ...featureSwitchesRoutes,
@@ -139,7 +137,6 @@ const chatEventsApi = app(chatEventsContract);
 const connectorAccountsApi = app(connectorAccountsContract);
 const deviceAuthApi = app(builtinConnectorOauthDeviceAuthSessionContract);
 const featureSwitchesApi = app(featureSwitchesContract);
-const oauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const oauthStartApi = app(builtinConnectorOauthStartContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const runnersHeartbeatApi = app(runnersHeartbeatContract);
@@ -439,15 +436,19 @@ function createFirewallRunHarness(
       email: "bdd-test-oauth@example.test",
     });
     const started = await accept(
-      oauthStartApi.start({
-        headers: signIn(actor),
-        params: { connectorSlug: "test-oauth" },
-        body: {
-          authMethod: "oauth",
-          account: args.reconnect
-            ? { intent: "reconnect", connectionId: args.reconnect }
-            : { intent: "add" },
-        },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return oauthStartApi.start({
+          extraHeaders,
+          headers: signIn(actor),
+          params: { connectorSlug: "test-oauth" },
+          body: {
+            completion,
+            authMethod: "oauth",
+            account: args.reconnect
+              ? { intent: "reconnect", connectionId: args.reconnect }
+              : { intent: "add" },
+          },
+        });
       }),
       [200],
     );
@@ -458,14 +459,14 @@ function createFirewallRunHarness(
       throw new Error("Expected state from test-oauth OAuth start");
     }
     const callback = await accept(
-      oauthCallbackApi.callback({
-        params: { connectorSlug: "test-oauth" },
-        query: {
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "test-oauth" },
+        {
           code: `code-${randomUUID()}`,
           state,
-          responseMode: "json",
         },
-      }),
+      ),
       [200],
     );
     if (callback.body.status !== "success") {
@@ -487,10 +488,17 @@ function createFirewallRunHarness(
 
   async function connectAutomaticMcp(issuer: string): Promise<string> {
     const started = await accept(
-      automaticApi.start({
-        headers: signIn(actor),
-        params: { connectorSlug: "automatic-mcp-oauth" },
-        body: { authMethod: "smart-connect", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return automaticApi.start({
+          extraHeaders,
+          headers: signIn(actor),
+          params: { connectorSlug: "automatic-mcp-oauth" },
+          body: {
+            completion,
+            authMethod: "smart-connect",
+            account: { intent: "add" },
+          },
+        });
       }),
       [200],
     );
@@ -504,14 +512,15 @@ function createFirewallRunHarness(
       throw new Error("Expected state from automatic-mcp-oauth start");
     }
     const completed = await accept(
-      automaticApi.callback({
-        query: {
+      completeOAuth(
+        context,
+        { kind: "automatic" },
+        {
           code: `auto-code-${randomUUID()}`,
           state,
           iss: issuer,
-          responseMode: "json",
         },
-      }),
+      ),
       [200],
     );
     if (completed.body.status !== "success") {
@@ -1182,7 +1191,7 @@ describe("FW-4: Automatic MCP OAuth refresh failures", () => {
         if (!state) {
           throw new Error("Expected OAuth state for the DCR connection");
         }
-        await connectors.completeCustomConnectorOAuth2Callback({
+        await connectors.completeCustomConnectorOAuth2CallbackResult({
           code: randomUUID(),
           state,
           iss: provider.issuer,

@@ -1,7 +1,4 @@
-import {
-  confirmConnectorAuthorization$,
-  delegatedConnectorSource$,
-} from "../services/connector-oauth-confirmation.service";
+import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   boundBrowserAuthorization,
@@ -399,7 +396,6 @@ function confirmationRequest(
     ...body,
     nativeAppAuthorization: undefined,
     nativeAppClientId: undefined,
-    completion: { mode: "web" as const },
   };
 }
 
@@ -488,10 +484,9 @@ async function prepareAuthorization(
     nativeAppClientId: body.nativeAppClientId,
   });
 
-  const browser =
-    body.completion && !authResult.nativeAppAuthorization
-      ? boundBrowserAuthorization(authResult)
-      : authResult;
+  const browser = !authResult.nativeAppAuthorization
+    ? boundBrowserAuthorization(authResult)
+    : authResult;
   return {
     url: browser.url,
     nativeAppAuthorization: authResult.nativeAppAuthorization,
@@ -609,14 +604,10 @@ function startBuiltinConnectorAuthorization(
         signal,
       );
     }
-    const source = completion
-      ? undefined
-      : await get(delegatedConnectorSource$);
-    signal.throwIfAborted();
     const attempt = await prepareAuthorization(
       get(request$).raw,
       { connectorSlug, authMethodId: resolved.authMethodId, method },
-      source ? confirmationRequest(bodyResult.data) : bodyResult.data,
+      completion ? bodyResult.data : confirmationRequest(bodyResult.data),
       expectedGrantKind,
       signal,
     );
@@ -644,9 +635,7 @@ function startBuiltinConnectorAuthorization(
     if (!available) {
       return connectorAccountMutationFailureResponse("missing");
     }
-    const completionBinding = source
-      ? ({ family, mode: "confirmation" as const, source } as const)
-      : binding.binding;
+    const completionBinding = binding.binding;
     const { url, stored } = attempt;
     const attemptId = await set(
       insertConnectorOAuthState$,

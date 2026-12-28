@@ -1,3 +1,4 @@
+import { completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import {
   connectorAccountsContract,
@@ -245,15 +246,15 @@ describe("connector OAuth completion receipts", () => {
   it("connector-oauth-completion-002 (3/3) rejects a successful callback replayed with the denied attempt's state", async () => {
     const attempt = await denyReconnectAfterAccountEdits();
     const retry = await completeRetry(attempt);
-    if (retry.status !== "success") {
-      throw new Error("Expected the separate retry to succeed");
-    }
+    expect(retry.status).toBe("success");
 
-    const replay = await connectors.completeOauthCallbackResult("github", {
-      state: attempt.deniedState,
-      code: `code-${randomUUID()}`,
-    });
-    expect(replay.body.status).toBe("error");
+    await accept(
+      completeOAuth(context, githubTarget, {
+        state: attempt.deniedState,
+        code: `code-${randomUUID()}`,
+      }),
+      [400],
+    );
     await expectMissingReceipt(
       attempt.owner,
       attempt.deniedAttemptId,

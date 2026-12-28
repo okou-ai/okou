@@ -1,3 +1,8 @@
+import {
+  startOAuth,
+  completeOAuth,
+  completeSdk,
+} from "./helpers/connector-oauth-client";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import {
@@ -6,7 +11,6 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +22,6 @@ import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contract
 import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -147,12 +150,6 @@ function startClient() {
   );
 }
 
-function callbackClient() {
-  return setupApp({ context, routes: builtinConnectorsSlugCallbackRoutes })(
-    builtinConnectorsSlugCallbackContract,
-  );
-}
-
 function accountsClient() {
   return setupApp({ context, routes: connectorAccountRoutes })(
     connectorAccountsContract,
@@ -170,42 +167,52 @@ async function startAndroidGoogleOAuth(
   } = {},
 ) {
   const response = await accept(
-    startClient().start({
-      params: { connectorSlug },
-      headers: as(member),
-      body: {
-        authMethod: "oauth",
-        ...("nativeCallback" in options
-          ? options.nativeCallback
-            ? { nativeCallback: options.nativeCallback }
-            : {}
-          : { nativeCallback: "android-https" as const }),
-        ...("nativeAppAuthorization" in options
-          ? options.nativeAppAuthorization
-            ? { nativeAppAuthorization: options.nativeAppAuthorization }
-            : {}
-          : { nativeAppAuthorization: "android" as const }),
-        account: options.account ?? { intent: "add" },
-        completion: options.proofHash
-          ? { mode: "native", proofHash: options.proofHash }
-          : undefined,
+    startOAuth(
+      context,
+      ({ extraHeaders, completion }) => {
+        return startClient().start({
+          extraHeaders,
+          params: { connectorSlug },
+          headers: as(member),
+          body: {
+            authMethod: "oauth",
+            ...("nativeCallback" in options
+              ? options.nativeCallback
+                ? { nativeCallback: options.nativeCallback }
+                : {}
+              : { nativeCallback: "android-https" as const }),
+            ...("nativeAppAuthorization" in options
+              ? options.nativeAppAuthorization
+                ? { nativeAppAuthorization: options.nativeAppAuthorization }
+                : {}
+              : { nativeAppAuthorization: "android" as const }),
+            account: options.account ?? { intent: "add" },
+            completion: options.proofHash
+              ? { mode: "native", proofHash: options.proofHash }
+              : completion,
+          },
+        });
       },
-    }),
+      {
+        native: !("nativeCallback" in options) || !!options.nativeCallback,
+        login: () => {
+          return as(member);
+        },
+      },
+    ),
     [200],
   );
   return response.body;
 }
 
-async function completeCallbackJson(
-  connectorSlug: ConnectorSlug,
-  state: string,
+async function completeGoogleSdk(
+  started: Awaited<ReturnType<typeof startAndroidGoogleOAuth>>,
   code: string,
 ) {
   return await accept(
-    callbackClient().callback({
-      params: { connectorSlug },
-      query: { code, state, responseMode: "json" },
-      headers: {},
+    completeSdk(context, started.oauthAttemptId, {
+      state: requireNativeState(started),
+      code,
     }),
     [200],
   );
@@ -400,7 +407,7 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     expect(iosGmail.nativeAppAuthorization).toBeUndefined();
   });
 
-  it("exchanges serverAuthCode via callback JSON with empty redirect_uri and records completion receipt for gmail and youtube", async () => {
+  it("exchanges serverAuthCode via SDK proof with empty redirect_uri and records completion receipt for gmail and youtube", async () => {
     const member = newMember();
 
     for (const { slug, grantedScope } of [
@@ -422,9 +429,8 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       const started = await startAndroidGoogleOAuth(member, slug);
       const nativePayload = requireGoogleNativeAuthorization(started);
 
-      const completed = await completeCallbackJson(
-        slug,
-        nativePayload.state,
+      const completed = await completeGoogleSdk(
+        started,
         `4/0NativeCode-${slug}`,
       );
 
@@ -449,15 +455,13 @@ describe("Android Google AuthorizationClient native OAuth", () => {
         expect(receipt.body.connectionId).toBe(started.oauthAttemptId);
       }
 
-      const replay = await completeCallbackJson(
-        slug,
-        nativePayload.state,
-        `4/0NativeCode-${slug}`,
+      await accept(
+        completeSdk(context, started.oauthAttemptId, {
+          state: nativePayload.state,
+          code: `4/0NativeCode-${slug}`,
+        }),
+        [400],
       );
-      expect(replay.body.status).toBe("error");
-      if (replay.body.status === "error") {
-        expect(replay.body.message).toContain("Invalid state");
-      }
     }
   });
 
@@ -469,11 +473,7 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       grantedScope: YOUTUBE_EMAIL_ALIAS_SCOPES,
     });
     const aliasStart = await startAndroidGoogleOAuth(member, "youtube");
-    const aliasComplete = await completeCallbackJson(
-      "youtube",
-      requireNativeState(aliasStart),
-      "4/0AliasCode",
-    );
+    const aliasComplete = await completeGoogleSdk(aliasStart, "4/0AliasCode");
     expect(aliasComplete.body.status).toBe("success");
     const aliasReceipt = await readCompletionReceipt(
       member,
@@ -487,9 +487,8 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       grantedScope: "https://www.googleapis.com/auth/userinfo.email",
     });
     const partialStart = await startAndroidGoogleOAuth(member, "youtube");
-    const partialComplete = await completeCallbackJson(
-      "youtube",
-      requireNativeState(partialStart),
+    const partialComplete = await completeGoogleSdk(
+      partialStart,
       "4/0PartialCode",
     );
     expect(partialComplete.body.status).toBe("error");
@@ -506,9 +505,8 @@ describe("Android Google AuthorizationClient native OAuth", () => {
       refreshToken: null,
     });
     const noRefreshStart = await startAndroidGoogleOAuth(member, "youtube");
-    const noRefreshComplete = await completeCallbackJson(
-      "youtube",
-      requireNativeState(noRefreshStart),
+    const noRefreshComplete = await completeGoogleSdk(
+      noRefreshStart,
       "4/0NoRefreshCode",
     );
     expect(noRefreshComplete.body.status).toBe("error");
@@ -531,11 +529,7 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     });
 
     const initialStart = await startAndroidGoogleOAuth(member, "google-sheets");
-    const initialDone = await completeCallbackJson(
-      "google-sheets",
-      requireNativeState(initialStart),
-      "4/0Initial",
-    );
+    const initialDone = await completeGoogleSdk(initialStart, "4/0Initial");
     expect(initialDone.body.status).toBe("success");
     const initialReceipt = await readCompletionReceipt(
       member,
@@ -562,9 +556,8 @@ describe("Android Google AuthorizationClient native OAuth", () => {
         account: { intent: "reconnect", connectionId },
       },
     );
-    const mismatchDone = await completeCallbackJson(
-      "google-sheets",
-      requireNativeState(mismatchStart),
+    const mismatchDone = await completeGoogleSdk(
+      mismatchStart,
       "4/0WrongAccount",
     );
     expect(mismatchDone.body.status).toBe("error");
@@ -589,9 +582,8 @@ describe("Android Google AuthorizationClient native OAuth", () => {
         account: { intent: "reconnect", connectionId },
       },
     );
-    const matchingDone = await completeCallbackJson(
-      "google-sheets",
-      requireNativeState(matchingStart),
+    const matchingDone = await completeGoogleSdk(
+      matchingStart,
       "4/0MatchingAccount",
     );
     expect(matchingDone.body.status).toBe("success");
@@ -618,18 +610,16 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     const started = await startAndroidGoogleOAuth(owner, "google-forms");
     const state = requireNativeState(started);
 
-    const wrongSlug = await completeCallbackJson(
-      "google-sheets",
-      state,
-      "4/0WrongSlug",
+    await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "google-sheets" },
+        { state, code: "4/0WrongSlug" },
+      ),
+      [400],
     );
-    expect(wrongSlug.body.status).toBe("error");
 
-    const ownerComplete = await completeCallbackJson(
-      "google-forms",
-      state,
-      "4/0OwnerCode",
-    );
+    const ownerComplete = await completeGoogleSdk(started, "4/0OwnerCode");
     expect(ownerComplete.body.status).toBe("success");
 
     const ownerReceipt = await readCompletionReceipt(
@@ -666,10 +656,13 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     expect(fallbackStart.nativeAppAuthorization).toBeUndefined();
 
     const fallbackState = requireUrlState(fallbackStart.authorizationUrl);
-    const callbackResponse = await completeCallbackJson(
-      "google-sheets",
-      fallbackState,
-      "4/0BrowserFallbackCode",
+    const callbackResponse = await accept(
+      completeOAuth(
+        context,
+        { kind: "builtin", connectorSlug: "google-sheets" },
+        { state: fallbackState, code: "4/0BrowserFallbackCode" },
+      ),
+      [200],
     );
 
     expect(captures).toHaveLength(1);

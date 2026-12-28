@@ -587,7 +587,10 @@ test("A retained holiday gallery can customize a card after returning to the sam
   await setupPage({
     context,
     path: "/chats/" + threadId,
-    featureSwitches: { [FeatureSwitchKey.HolidayTemplates]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.HolidayTemplates]: true,
+      [FeatureSwitchKey.NewYear]: false,
+    },
   });
   click(await findAction("button", "Christmas Studio"));
   const card = await openCard("Winter wishes");

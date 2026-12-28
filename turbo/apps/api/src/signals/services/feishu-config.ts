@@ -106,19 +106,6 @@ export function feishuCallbackUrl(installationId: string): string {
   ).toString();
 }
 
-/**
- * The redirect URI for the OAuth branch that does not hand off to the frontend,
- * reached only when `callbackTarget` is absent. The Feishu console holds
- * `feishuAppCallbackUrl()` instead, so nothing outside this service pins
- * this path. It uses the neutral path declared by its contract.
- */
-export function feishuOAuthCallbackUrl(): string {
-  return new URL(
-    "/api/integrations/feishu/oauth/callback",
-    env("FEISHU_CALLBACK_BASE_URL"),
-  ).toString();
-}
-
 export function feishuAppCallbackUrl(
   platform: FeishuPlatform = "feishu",
 ): string {
@@ -126,14 +113,6 @@ export function feishuAppCallbackUrl(
     FEISHU_PLATFORMS[platform].callbackPath,
     env("APP_URL"),
   ).toString();
-}
-
-/**
- * App callback URI used by the legacy signed-state completion path.
- * The signed state format remains compatible with historical states.
- */
-export function legacyFeishuOAuthAppCallbackUrl(): string {
-  return new URL("/connectors/feishu/callback", env("APP_URL")).toString();
 }
 
 export function feishuOAuthConnectUrl(state: string): string {

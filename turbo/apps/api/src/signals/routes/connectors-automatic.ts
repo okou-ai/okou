@@ -1,13 +1,6 @@
-import {
-  confirmConnectorAuthorization$,
-  delegatedConnectorSource$,
-} from "../services/connector-oauth-confirmation.service";
+import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { boundConnectorRedirect$ } from "../services/connector-oauth-return.service";
-import {
-  connectorStartUrl,
-  connectorCallbackResultUrl,
-  connectorNativeDirectCallbackUrl,
-} from "../services/connector-native-return";
+import { connectorStartUrl } from "../services/connector-native-return";
 import { command } from "ccstate";
 import {
   prepareConnectorBinding$,
@@ -18,7 +11,7 @@ import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contrac
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { request$, setResHeader$ } from "../context/hono";
+import { request$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -27,13 +20,9 @@ import {
   providerUnavailable,
   resourceUnavailable,
 } from "../../lib/error";
-import {
-  connectorOAuthAccountIds,
-  connectorOAuthRedirectResponse,
-} from "../../lib/connector-oauth-state";
+import { connectorOAuthAccountIds } from "../../lib/connector-oauth-state";
 import { readConnectorResolver$ } from "../services/connector-action-resolver.service";
 import {
-  claimLegacyAutomatic$,
   completeBuiltinConnectorAutomatic$,
   startBuiltinConnectorAutomatic$,
   type AutomaticCallback,
@@ -49,7 +38,6 @@ import {
 type AutomaticFailureReason =
   | "invalid-account"
   | "stale-contract"
-  | "invalid-state"
   | "oauth-failed"
   | "unsafe"
   | "temporary"
@@ -62,9 +50,6 @@ function failureMessage(reason: AutomaticFailureReason): string {
     }
     case "stale-contract": {
       return "Connector authentication changed; please connect again";
-    }
-    case "invalid-state": {
-      return "Authorization attempt expired or is invalid; please try again";
     }
     case "oauth-failed": {
       return "Connector authorization failed; please try again";
@@ -92,7 +77,6 @@ function failureResponse(reason: AutomaticFailureReason) {
     case "temporary": {
       return providerUnavailable(message);
     }
-    case "invalid-state":
     case "oauth-failed":
     case "unsafe": {
       return badRequestMessage(message);
@@ -146,10 +130,6 @@ const startBuiltinAutomaticInner$ = command(
         signal,
       );
     }
-    const source = completion
-      ? undefined
-      : await get(delegatedConnectorSource$);
-    signal.throwIfAborted();
     const binding = set(prepareConnectorBinding$, {
       completion,
       family,
@@ -158,9 +138,7 @@ const startBuiltinAutomaticInner$ = command(
     if (!binding.ok) {
       return binding.response;
     }
-    const completionBinding = source
-      ? ({ family, mode: "confirmation", source } as const)
-      : binding.binding;
+    const completionBinding = binding.binding;
     const result = await set(
       startBuiltinConnectorAutomatic$,
       {
@@ -263,49 +241,13 @@ export const completeBuiltinAutomatic$ = command(
 );
 
 const callbackBuiltinAutomatic$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     const query = get(queryOf(builtinConnectorAutomaticContract.callback));
-    const redirect = await set(
+    return set(
       boundConnectorRedirect$,
       { target: { kind: "automatic" }, query },
       signal,
     );
-    if (redirect) {
-      return redirect;
-    }
-    const callback = await set(
-      claimLegacyAutomatic$,
-      query,
-      builtinConnectorAutomaticOAuthRedirectUri(get(request$).raw),
-      signal,
-    );
-    const result: ConnectorOauthCallbackResult =
-      callback?.kind === "automatic"
-        ? await set(completeBuiltinAutomatic$, callback, signal)
-        : {
-            status: "error",
-            message: callback
-              ? failureMessage(callback.reason)
-              : "Missing authorization state",
-            nativeAppReturn: callback?.nativeAppReturn,
-          };
-    signal.throwIfAborted();
-    if (query.responseMode === "json") {
-      set(setResHeader$, "Cache-Control", "no-store");
-      set(setResHeader$, "Referrer-Policy", "no-referrer");
-      return { status: 200 as const, body: result };
-    }
-    const connectorSlug =
-      callback?.kind === "automatic"
-        ? callback.stored.connectorSlug
-        : (callback?.connectorSlug ?? "automatic");
-    const response = connectorOAuthRedirectResponse(
-      connectorNativeDirectCallbackUrl(result) ??
-        connectorCallbackResultUrl(connectorSlug, result),
-    );
-    response.headers.set("Cache-Control", "no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
-    return response;
   },
 );
 

@@ -1,9 +1,9 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   webhookGoogleCalendarContract,
   webhookGoogleWorkspaceEventsContract,
@@ -24,7 +24,6 @@ import { server } from "../../../mocks/server";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspace-events";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -70,10 +69,7 @@ const calendarOauthStart = setupApp({
   context,
   routes: builtinConnectorsRoutes,
 })(builtinConnectorOauthStartContract);
-const calendarOauthCallback = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
+
 const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
@@ -650,11 +646,11 @@ async function completeCalendarOauth(authorizationUrl: string, code: string) {
     throw new Error("Expected Google Calendar OAuth state");
   }
   const completed = await accept(
-    calendarOauthCallback.callback({
-      headers: {},
-      params: { connectorSlug: "google-calendar" },
-      query: { code, state, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "google-calendar" },
+      { code, state },
+    ),
     [200],
   );
   expect(completed.body.status).toBe("success");
@@ -702,10 +698,13 @@ async function addCalendarAccount(
     email,
   });
   const oauthStarted = await accept(
-    calendarOauthStart.start({
-      headers: authenticate(),
-      params: { connectorSlug: "google-calendar" },
-      body: { authMethod: "oauth", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return calendarOauthStart.start({
+        extraHeaders,
+        headers: authenticate(),
+        params: { connectorSlug: "google-calendar" },
+        body: { completion, authMethod: "oauth", account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -762,10 +761,13 @@ async function setupFastCalendarAutomation() {
       [201],
     ),
     accept(
-      calendarOauthStart.start({
-        headers: authenticate(),
-        params: { connectorSlug: "google-calendar" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return calendarOauthStart.start({
+          extraHeaders,
+          headers: authenticate(),
+          params: { connectorSlug: "google-calendar" },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     ),
@@ -961,10 +963,13 @@ async function setupMeetAutomation(
       [201],
     ),
     accept(
-      calendarOauthStart.start({
-        headers: authenticate(),
-        params: { connectorSlug: "google-meet" },
-        body: { authMethod: "oauth", account: { intent: "add" } },
+      startOAuth(context, ({ extraHeaders, completion }) => {
+        return calendarOauthStart.start({
+          extraHeaders,
+          headers: authenticate(),
+          params: { connectorSlug: "google-meet" },
+          body: { completion, authMethod: "oauth", account: { intent: "add" } },
+        });
       }),
       [200],
     ),
@@ -977,11 +982,11 @@ async function setupMeetAutomation(
     throw new Error("Expected Google Meet OAuth state");
   }
   const completed = await accept(
-    calendarOauthCallback.callback({
-      headers: {},
-      params: { connectorSlug: "google-meet" },
-      query: { code: `code-${randomUUID()}`, state, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "google-meet" },
+      { code: `code-${randomUUID()}`, state },
+    ),
     [200],
   );
   expect(completed.body.status).toBe("success");

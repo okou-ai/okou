@@ -1,7 +1,7 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import {
@@ -16,7 +16,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { feedRoutes } from "../feed";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
@@ -48,10 +47,6 @@ const oauthStart = setupApp({
   context,
   routes: builtinConnectorsRoutes,
 })(builtinConnectorOauthStartContract);
-const oauthCallback = setupApp({
-  context,
-  routes: builtinConnectorsSlugCallbackRoutes,
-})(builtinConnectorsSlugCallbackContract);
 
 function authHeaders() {
   return { authorization: "Bearer clerk-session" };
@@ -121,10 +116,13 @@ async function connect(
     actor.orgRole,
   );
   const started = await accept(
-    oauthStart.start({
-      headers: authHeaders(),
-      params: { connectorSlug },
-      body: { authMethod: "oauth", account: { intent: "add" } },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers: authHeaders(),
+        params: { connectorSlug },
+        body: { completion, authMethod: "oauth", account: { intent: "add" } },
+      });
     }),
     [200],
   );
@@ -135,11 +133,11 @@ async function connect(
     throw new Error("Expected OAuth state");
   }
   const result = await accept(
-    oauthCallback.callback({
-      headers: {},
-      params: { connectorSlug },
-      query: { state, code: `code-${randomUUID()}`, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: connectorSlug },
+      { state, code: `code-${randomUUID()}` },
+    ),
     [200],
   );
   expect(result.body.status).toBe("success");

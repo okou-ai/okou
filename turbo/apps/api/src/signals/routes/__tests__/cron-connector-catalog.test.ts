@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -6,7 +7,6 @@ import {
   builtinConnectorExternalCodeSessionContract,
   builtinConnectorOpenIdStartContract,
 } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -32,7 +32,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsExternalCodeRoutes } from "../connectors-external-code";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -90,7 +89,6 @@ const app = setupApp({
   routes: [
     ...builtinConnectorsRoutes,
     ...builtinConnectorsExternalCodeRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...chatEventsRoutes,
     ...connectorAccountRoutes,
     ...meModelProvidersUpsertRoutes,
@@ -102,7 +100,6 @@ const app = setupApp({
 });
 
 const openIdStartApi = app(builtinConnectorOpenIdStartContract);
-const connectorCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const externalCodeApi = app(builtinConnectorExternalCodeSessionContract);
 const chatEventsApi = app(chatEventsContract);
 const connectorAccountsApi = app(connectorAccountsContract);
@@ -439,7 +436,7 @@ async function connectSlackInFlight(admin: ApiTestUser) {
   mockSlackConnectorOAuth();
   const exchange = holdSlackTokenExchange();
   const started = await connectors.startOauth(admin, "slack", "oauth");
-  const callback = connectors.completeOauthCallback("slack", {
+  const callback = connectors.completeOauthCallbackResult("slack", {
     code: `code-${randomUUID()}`,
     state: stateOf(started.authorizationUrl),
   });
@@ -474,7 +471,7 @@ test("cron-connector-catalog-010 (2/2) reconnects exactly the same Slack account
     intent: "reconnect",
     connectionId: connected.id,
   });
-  await connectors.completeOauthCallback("slack", {
+  await connectors.completeOauthCallbackResult("slack", {
     code: `code-${randomUUID()}`,
     state: stateOf(reconnect.authorizationUrl),
   });
@@ -573,10 +570,17 @@ describe("connector catalog valid lifecycle Run flows", () => {
       const { actor } = envSetup;
 
       const startedOpenId = await accept(
-        openIdStartApi.start({
-          headers: signInRunActor(actor),
-          params: { connectorSlug: "steam" },
-          body: { authMethod: "openid", account: { intent: "add" } },
+        startOAuth(context, ({ extraHeaders, completion }) => {
+          return openIdStartApi.start({
+            extraHeaders,
+            headers: signInRunActor(actor),
+            params: { connectorSlug: "steam" },
+            body: {
+              completion,
+              authMethod: "openid",
+              account: { intent: "add" },
+            },
+          });
         }),
         [200],
       );
@@ -592,9 +596,10 @@ describe("connector catalog valid lifecycle Run flows", () => {
       }
 
       const callbackRes = await accept(
-        connectorCallbackApi.callback({
-          params: { connectorSlug: "steam" },
-          query: {
+        completeOAuth(
+          context,
+          { kind: "builtin", connectorSlug: "steam" },
+          {
             state,
             "openid.ns": STEAM_OPENID_NS,
             "openid.mode": "id_res",
@@ -609,10 +614,10 @@ describe("connector catalog valid lifecycle Run flows", () => {
               "op_endpoint,return_to,response_nonce,assoc_handle,claimed_id,identity",
             "openid.sig": "bdd-steam-signature",
           },
-        }),
-        [307],
+        ),
+        [200],
       );
-      expect(callbackRes.status).toBe(307);
+      expect(callbackRes.body.status).toBe("success");
 
       const [steamAccount, startedRun] = await Promise.all([
         connectors.readDefaultBuiltinAccount(actor, "steam"),

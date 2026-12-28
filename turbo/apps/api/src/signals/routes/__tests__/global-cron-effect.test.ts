@@ -1,5 +1,4 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
-import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -68,7 +67,6 @@ import { strFromU8, unzipSync } from "fflate";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -156,7 +154,10 @@ import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { MINUTE, PROVIDER_URL, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
-import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
+import {
+  createChatEventSnapshotFixture,
+  downloadSnapshotRows,
+} from "./helpers/chat-event-snapshot-fixture";
 import {
   createChatEventsFixture,
   eventBackedContents,
@@ -606,8 +607,15 @@ describe("usage compaction", () => {
 describe("chat event snapshots", () => {
   const context = testContext();
   const mcp = createMcpWebApi(context);
-  const { bdd, chat, headers, events, sendAuto, coldStartRows } =
-    createChatEventSnapshotFixture(context);
+  const {
+    bdd,
+    chat,
+    headers,
+    events,
+    sendAuto,
+    coldStartRows,
+    withUnavailableR2Object,
+  } = createChatEventSnapshotFixture(context);
   const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
     createThreadSharingFixture(context);
 
@@ -672,20 +680,7 @@ describe("chat event snapshots", () => {
     });
   }
 
-  async function downloadSnapshot(url: string) {
-    const download = await fetch(url);
-    expect(download.status).toBe(200);
-    const body = gunzipSync(await download.arrayBuffer()).toString("utf8");
-    expect(body.slice(-1)).toBe("\n");
-    return body
-      .slice(0, -1)
-      .split("\n")
-      .map((line) => {
-        return chatEventRowSchema.parse(JSON.parse(line));
-      });
-  }
-
-  it("replays message and MCP sidebar snapshots across retention and shares an archived message", async () => {
+  it("recovers unreadable chat snapshots after retention, replays the MCP sidebar and shares an archived message", async () => {
     const operator = await setupApp({
       context,
       routes: [
@@ -697,13 +692,15 @@ describe("chat event snapshots", () => {
       isolatePg: true,
     });
     const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-    const archive = async () => {
-      await accept(
+    const project = () => {
+      return accept(
         operator(cronProjectChatEventSearchContract).project({
           headers: cronHeaders,
         }),
         [200],
       );
+    };
+    const scan = async () => {
       const result = await accept(
         operator(cronSnapshotChatEventsContract).snapshot({
           headers: cronHeaders,
@@ -711,6 +708,10 @@ describe("chat event snapshots", () => {
         [200],
       );
       return result.body;
+    };
+    const archive = async () => {
+      await project();
+      return scan();
     };
 
     setupVisibilityStorage();
@@ -767,19 +768,86 @@ describe("chat event snapshots", () => {
     expect(retained.body.deleted).toBeGreaterThan(0);
     const stale = await accept(resumeAfterRevocation(), [410]);
     expect(stale.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
-    const recovered = await accept(
-      events(owner).snapshot({
-        headers,
-        params: { threadId: source.threadId },
-      }),
-      [200],
-    );
+    const sourceSnapshot = () => {
+      return accept(
+        events(owner).snapshot({
+          headers,
+          params: { threadId: source.threadId },
+        }),
+        [200],
+      );
+    };
+    const recovered = await sourceSnapshot();
     expect(recovered.body.lastSeqId).toBeGreaterThan(
       beforeArchive.body.cursor.lastSeqId,
     );
     await expect(
       chat.listThreadEventRows(owner, source.threadId, recovered.body),
     ).resolves.toStrictEqual([]);
+
+    // Retention has reclaimed raw history. The old object is the only complete prefix.
+    const prefix = await downloadSnapshotRows(recovered.body.url);
+    await sendAuto(owner, {
+      threadId: source.threadId,
+      prompt: "After retention",
+      model: null,
+    });
+    const pendingRows = await chat.listThreadEventRows(
+      owner,
+      source.threadId,
+      recovered.body,
+    );
+    expect(pendingRows.length).toBeGreaterThan(0);
+    await project();
+    const unavailable = new Error(
+      "get: Service temporarily unavailable (10043)",
+    );
+    const missingBucket = Object.assign(
+      new Error("The specified bucket does not exist"),
+      {
+        name: "NoSuchBucket",
+        $metadata: { httpStatusCode: 404, attempts: 1 },
+      },
+    );
+    for (const [backend, failure, cause] of [
+      ["r2", null, "not_found"],
+      ["r2", unavailable, "upstream"],
+      ["r2", new Error("Network connection lost."), "transport"],
+      ["r2", new Error("get: Unrecognized provider error (99999)"), "unknown"],
+      // The same text from the SDK is not evidence of a native binding error.
+      ["sdk", unavailable, "unknown"],
+      ["sdk", missingBucket, "bucket_not_found"],
+    ] as const) {
+      if (backend === "sdk") {
+        context.mocks.s3.send.mockRejectedValueOnce(failure);
+      }
+      const pass =
+        backend === "r2"
+          ? await withUnavailableR2Object(failure, scan)
+          : await scan();
+      expect(pass).toMatchObject({
+        snapshots: 0,
+        archivedEvents: 0,
+        skippedUnreadableHeads: 1,
+      });
+      expect(pass.downloadFailureCounts).toStrictEqual({ [cause]: 1 });
+      expect((await sourceSnapshot()).body).toStrictEqual(recovered.body);
+    }
+
+    const resumed = await scan();
+    expect(resumed).toMatchObject({
+      scanWrapped: true,
+      snapshots: 1,
+      archivedEvents: pendingRows.length,
+      skippedUnreadableHeads: 0,
+    });
+    expect(resumed.downloadFailureCounts).toStrictEqual({});
+    const advanced = await sourceSnapshot();
+    expect(advanced.body.lastEventId).toBe(pendingRows.at(-1)?.id);
+    expect(advanced.body.lastSeqId).toBe(pendingRows.at(-1)?.seqId);
+    await expect(
+      downloadSnapshotRows(advanced.body.url),
+    ).resolves.toStrictEqual([...prefix, ...pendingRows]);
 
     const snapshot = () => {
       return events(owner).snapshot({ headers, params: { threadId } });
@@ -838,14 +906,8 @@ describe("chat event snapshots", () => {
       prompt: "Reused ID after retention",
     });
     await archive();
-    const refreshed = await accept(
-      events(owner).snapshot({
-        headers,
-        params: { threadId: source.threadId },
-      }),
-      [200],
-    );
-    const replay = await downloadSnapshot(refreshed.body.url);
+    const refreshed = await sourceSnapshot();
+    const replay = await downloadSnapshotRows(refreshed.body.url);
     const original = history.rows.find((row) => {
       return row.id === input.clientEventId;
     });
@@ -870,15 +932,14 @@ describe("chat event snapshots", () => {
         payload: expect.objectContaining({ userMessage: expect.anything() }),
       },
     ]);
-    expect(reused[0]?.seqId).toBeGreaterThan(recovered.body.lastSeqId);
+    expect(reused[0]?.seqId).toBeGreaterThan(advanced.body.lastSeqId);
 
     const extended = await accept(snapshot(), [200]);
     expect(extended.body.lastEventId).toBe(tail.at(-1)?.id);
     expect(extended.body.lastSeqId).toBe(tail.at(-1)?.seqId);
-    await expect(downloadSnapshot(extended.body.url)).resolves.toStrictEqual([
-      ...rows,
-      ...tail,
-    ]);
+    await expect(
+      downloadSnapshotRows(extended.body.url),
+    ).resolves.toStrictEqual([...rows, ...tail]);
 
     await expectThreadReplay(owner, threadId, async () => {
       const result = await accept(

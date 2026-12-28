@@ -23,6 +23,7 @@ import org.junit.Test
 
 internal class ProjectSyncTest {
     private val archiveUrl = "https://storage.test/projects-archive"
+    private val validNames = listOf("\u001C", "\u001D", "\u001E", "\u001F", "a".repeat(119) + "🚀")
 
     private fun TestScope.sync(reader: Reader) =
         ProjectSync(reader, StandardTestDispatcher(testScheduler))
@@ -31,8 +32,11 @@ internal class ProjectSyncTest {
         Json.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""")
 
     @Test
-    fun coldAndReplacementSnapshotsKeepBothProjectsWhenOneNameEndsInAnEmojiAtTheLimit() = runTest {
-        val name = "a".repeat(119) + "🚀"
+    fun coldAndReplacementSnapshotsKeepBothProjectsForValidUnicodeNames() = runTest {
+        for (name in validNames) assertProjectsSurviveRefresh(name)
+    }
+
+    private suspend fun TestScope.assertProjectsSurviveRefresh(name: String) {
         val archive =
             ProjectArchive(
                 listOf(
@@ -62,21 +66,28 @@ internal class ProjectSyncTest {
     }
 
     @Test
-    fun projectRecordsAndSnapshotsRejectNamesBeyondTheCodePointLimit() = runTest {
-        val record = ProjectRecord(CHAT_PROJECT, "a".repeat(119) + "🚀", CHAT_DATE, CHAT_DATE)
-        val project = record.asConfirmedProject(CHAT_PROJECT)
-        assertEquals(record.name, project.name)
-
-        val overlong = "a".repeat(120) + "🚀"
-        expectFailure<ApiFailure.IncompatibleResponse> {
-            record.copy(name = overlong).asConfirmedProject(CHAT_PROJECT)
+    fun projectReceiptsKeepControlSeparatorsAndNamesAtTheCodePointLimit() {
+        for (name in validNames) {
+            val record = ProjectRecord(CHAT_PROJECT, name, CHAT_DATE, CHAT_DATE)
+            assertEquals(name, record.asConfirmedProject(CHAT_PROJECT).name)
         }
-        val reader =
-            Reader(
-                snapshot = { ProjectSnapshotVariant2(archiveUrl, CHAT_EVENT, 17) },
-                archive = { ProjectArchive(listOf(project.copy(name = overlong)), CHAT_EVENT, 17) },
-            )
-        expectFailure<ApiFailure.IncompatibleResponse> { sync(reader).synchronize(null) }
+    }
+
+    @Test
+    fun projectRecordsAndSnapshotsRejectBlankAndOverlongNames() = runTest {
+        for (name in listOf("", " ", "\uFEFF", " \uFEFF\t", "a".repeat(120) + "🚀")) {
+            val record = ProjectRecord(CHAT_PROJECT, name, CHAT_DATE, CHAT_DATE)
+            expectFailure<ApiFailure.IncompatibleResponse> {
+                record.asConfirmedProject(CHAT_PROJECT)
+            }
+            val project = ConfirmedProject(CHAT_PROJECT, name, CHAT_DATE, CHAT_DATE)
+            val reader =
+                Reader(
+                    snapshot = { ProjectSnapshotVariant2(archiveUrl, CHAT_EVENT, 17) },
+                    archive = { ProjectArchive(listOf(project), CHAT_EVENT, 17) },
+                )
+            expectFailure<ApiFailure.IncompatibleResponse> { sync(reader).synchronize(null) }
+        }
     }
 
     @Test

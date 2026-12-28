@@ -1,3 +1,4 @@
+import { startOAuth, completeOAuth } from "./connector-oauth-client";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync } from "node:crypto";
 import { SignJWT } from "jose";
@@ -20,7 +21,6 @@ import {
   type ConnectorAccountConnection,
   type ConnectorAccountMutationIntent,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   integrationsGithubContract,
   type GithubInstallationResponse,
@@ -71,7 +71,6 @@ import { createDeferredPromise } from "../../../utils";
 import type { ApiTestUser } from "./api-bdd";
 import { createGithubBddApi } from "./api-bdd-github";
 import { createRouteMocks } from "./route-test";
-import { builtinConnectorsSlugCallbackRoutes } from "../../connectors-slug-callback";
 import { integrationsGithubRoutes } from "../../integrations-github";
 import { connectorAccountRoutes } from "../../connector-accounts";
 import { builtinConnectorsRoutes } from "../../connectors";
@@ -2318,17 +2317,29 @@ export function createConnectorBddApi(context: TestContext) {
         builtinConnectorOauthStartContract,
       );
       return await accept(
-        client.start({
-          params: { connectorSlug },
-          headers: authenticate(actor),
-          body: {
-            authMethod,
-            ...(options.callbackTarget
-              ? { callbackTarget: options.callbackTarget }
-              : {}),
-            account: options.account ?? { intent: "add" },
+        startOAuth(
+          context,
+          ({ extraHeaders, completion }) => {
+            return client.start({
+              extraHeaders,
+              params: { connectorSlug },
+              headers: authenticate(actor),
+              body: {
+                completion,
+                authMethod,
+                ...(options.callbackTarget
+                  ? { callbackTarget: options.callbackTarget }
+                  : {}),
+                account: options.account ?? { intent: "add" },
+              },
+            });
           },
-        }),
+          {
+            login: () => {
+              return authenticate(actor);
+            },
+          },
+        ),
         options.statuses,
       );
     },
@@ -2352,44 +2363,20 @@ export function createConnectorBddApi(context: TestContext) {
       return response.body;
     },
 
-    async completeOauthCallback(
-      connectorSlug: string,
-      query: CallbackQuery,
-      options: { readonly baseUrl?: string } = {},
-    ) {
-      const client = setupApp({
-        baseUrl: options.baseUrl,
-        context,
-        routes: builtinConnectorsSlugCallbackRoutes,
-      })(builtinConnectorsSlugCallbackContract);
-      return await accept(
-        client.callback({
-          params: { connectorSlug },
-          query,
-          headers: {},
-        }),
-        [307],
-      );
-    },
-
     async completeOauthCallbackResult(
       connectorSlug: string,
       query: CallbackQuery,
+      options: RequestBaseUrlOptions = {},
     ) {
-      const client = setupApp({
-        context,
-        routes: builtinConnectorsSlugCallbackRoutes,
-      })(builtinConnectorsSlugCallbackContract);
-      const response = await accept(
-        client.callback({
-          params: { connectorSlug },
-          query: { ...query, responseMode: "json" },
-          headers: {},
-        }),
+      return await accept(
+        completeOAuth(
+          context,
+          { kind: "builtin", connectorSlug },
+          query,
+          options,
+        ),
         [200],
       );
-      expectStatus(response, 200);
-      return response;
     },
 
     /**
@@ -2970,11 +2957,22 @@ export function createConnectorBddApi(context: TestContext) {
         routes: customConnectorOAuth2Routes,
       })(customConnectorOAuth2Contract);
       return await accept(
-        client.start({
-          params: { id: connectorId },
-          headers: authenticate(actor),
-          body: { account },
-        }),
+        startOAuth(
+          context,
+          ({ extraHeaders, completion }) => {
+            return client.start({
+              extraHeaders,
+              params: { id: connectorId },
+              headers: authenticate(actor),
+              body: { completion, account },
+            });
+          },
+          {
+            login: () => {
+              return authenticate(actor);
+            },
+          },
+        ),
         statuses,
       );
     },
@@ -3009,11 +3007,22 @@ export function createConnectorBddApi(context: TestContext) {
         routes: customConnectorOAuth2Routes,
       })(customConnectorOAuth2Contract);
       const response = await accept(
-        client.start({
-          params: { id: connectorId },
-          headers: authenticate(actor),
-          body: { account },
-        }),
+        startOAuth(
+          context,
+          ({ extraHeaders, completion }) => {
+            return client.start({
+              extraHeaders,
+              params: { id: connectorId },
+              headers: authenticate(actor),
+              body: { completion, account },
+            });
+          },
+          {
+            login: () => {
+              return authenticate(actor);
+            },
+          },
+        ),
         [200],
       );
       if (response.body.result !== "authorization") {
@@ -3022,33 +3031,14 @@ export function createConnectorBddApi(context: TestContext) {
       return response.body.authorizationUrl;
     },
 
-    async completeCustomConnectorOAuth2Callback(
-      query: CallbackQuery,
-      options: RequestBaseUrlOptions = {},
-    ) {
-      const client = setupApp({
-        ...options,
-        context,
-        routes: customConnectorOAuth2Routes,
-      })(customConnectorOAuth2Contract);
-      return await accept(client.callback({ query }), [307]);
-    },
-
     async completeCustomConnectorOAuth2CallbackResult(
       query: CallbackQuery,
       options: RequestBaseUrlOptions = {},
     ) {
-      const client = setupApp({
-        ...options,
-        context,
-        routes: customConnectorOAuth2Routes,
-      })(customConnectorOAuth2Contract);
-      const response = await accept(
-        client.callback({ query: { ...query, responseMode: "json" } }),
+      return await accept(
+        completeOAuth(context, { kind: "custom" }, query, options),
         [200],
       );
-      expectStatus(response, 200);
-      return response;
     },
   };
 

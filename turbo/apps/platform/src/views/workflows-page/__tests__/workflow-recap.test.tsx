@@ -63,7 +63,7 @@ test("workflow-recap-001 links the workflow title and keeps connectors and outpu
   }
   expect(gmail[0]?.querySelector("img")).toHaveAttribute(
     "src",
-    "https://okou-api-preview-pr-431.vm0.workers.dev/api/connector-catalog/gmail/icon?x-vercel-protection-bypass=preview-fixture",
+    "https://pr-431-api.omby.ai/api/connector-catalog/gmail/icon?x-vercel-protection-bypass=preview-fixture",
   );
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();

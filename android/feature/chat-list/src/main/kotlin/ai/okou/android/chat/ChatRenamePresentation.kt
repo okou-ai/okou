@@ -67,12 +67,15 @@ class ProjectRename(
     initialName: String,
     override val restoreFocus: Boolean,
 ) : WorkspaceEditor {
-    internal val editor = RenameEditor(initialName)
+    internal val editor = RenameEditor(initialName, String::trimJsWhitespace)
 }
 
-internal class RenameEditor(initialName: String) {
-    val field = WorkspaceNameField(initialName)
-    private val draft = RenameDraft(initialName, field.input)
+internal class RenameEditor(
+    initialName: String,
+    normalize: (String) -> String = ::normalizedRenameName,
+) {
+    val field = WorkspaceNameField(initialName, normalize = normalize)
+    private val draft = RenameDraft(initialName, field.input, normalize)
     var submitted by mutableStateOf<RenameSubmission?>(null)
 
     fun form(confirmedName: String, enabled: Boolean) = draft.form(confirmedName, enabled, null)
@@ -87,7 +90,7 @@ internal class RenameEditor(initialName: String) {
 class WorkspaceNameField(
     initialName: String = "",
     initialSelection: TextRange = TextRange(initialName.length),
-    private val normalize: (String) -> String = ::normalizedRenameName,
+    internal val normalize: (String) -> String = ::normalizedRenameName,
 ) {
     val input = TextFieldState(initialText = initialName, initialSelection = initialSelection)
     val normalizedName: String

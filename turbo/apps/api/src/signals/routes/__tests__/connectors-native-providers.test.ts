@@ -1,6 +1,6 @@
+import { startOAuth, completeSdk } from "./helpers/connector-oauth-client";
 import { createHash, randomUUID } from "node:crypto";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -10,7 +10,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { createRouteMocks } from "./helpers/route-test";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -19,11 +18,7 @@ const context = testContext();
 const mocks = createRouteMocks(context);
 const client = setupApp({
   context,
-  routes: [
-    ...builtinConnectorsRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
-    ...connectorAccountRoutes,
-  ],
+  routes: [...builtinConnectorsRoutes, ...connectorAccountRoutes],
 });
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const providers = ["tiktok", "dropbox", "spotify"] as const;
@@ -54,20 +49,30 @@ async function actor() {
 async function start(slug: Provider, native = true, connectionId?: string) {
   return (
     await accept(
-      client(builtinConnectorOauthStartContract).start({
-        headers,
-        params: { connectorSlug: slug },
-        body: {
-          authMethod: "oauth",
-          callbackTarget: "app",
-          nativeCallback: "ios-https",
-          ...(native ? { nativeAppAuthorization: "ios" as const } : {}),
-          ...(slug === "dropbox" ? { nativeAppClientId: "native-client" } : {}),
-          account: connectionId
-            ? { intent: "reconnect", connectionId }
-            : { intent: "add" },
+      startOAuth(
+        context,
+        ({ extraHeaders, completion }) => {
+          return client(builtinConnectorOauthStartContract).start({
+            extraHeaders,
+            headers,
+            params: { connectorSlug: slug },
+            body: {
+              completion,
+              authMethod: "oauth",
+              callbackTarget: "app",
+              nativeCallback: "ios-https",
+              ...(native ? { nativeAppAuthorization: "ios" as const } : {}),
+              ...(slug === "dropbox"
+                ? { nativeAppClientId: "native-client" }
+                : {}),
+              account: connectionId
+                ? { intent: "reconnect", connectionId }
+                : { intent: "add" },
+            },
+          });
         },
-      }),
+        { native: true },
+      ),
       [200],
     )
   ).body;
@@ -190,13 +195,9 @@ async function exchangeNativeCode(
   }
   provider(slug, url);
   const result = await accept(
-    client(builtinConnectorsSlugCallbackContract).callback({
-      params: { connectorSlug: slug },
-      query: {
-        state: url.searchParams.get("state")!,
-        code: "native-code",
-        responseMode: "json",
-      },
+    completeSdk(context, started.oauthAttemptId, {
+      state: url.searchParams.get("state")!,
+      code: "native-code",
     }),
     [200],
   );
@@ -264,14 +265,14 @@ test("consumes spotify denial without issuing an account completion", async () =
   const started = await start("spotify");
   const state = new URL(started.authorizationUrl).searchParams.get("state")!;
   const denied = await accept(
-    client(builtinConnectorsSlugCallbackContract).callback({
-      params: { connectorSlug: "spotify" },
-      query: { state, error: "access_denied", responseMode: "json" },
+    completeSdk(context, started.oauthAttemptId, {
+      state,
+      error: "access_denied",
     }),
     [200],
   );
   expect(denied.body.status).toBe("error");
-  expect(denied.body.nativeAppReturn?.attemptId).toBe(started.oauthAttemptId);
+  expect(denied.body.nativeAppReturn).toBeUndefined();
   expect((await completion("spotify", started.oauthAttemptId)).status).toBe(
     404,
   );

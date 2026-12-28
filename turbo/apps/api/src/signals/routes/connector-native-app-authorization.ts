@@ -1,14 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import {
-  connectorNativeAppReturnSchema,
-  type ConnectorNativeAppReturn,
-} from "@okouai/api-contracts/validators/connectors";
+import type { ConnectorNativeAppReturn } from "@okouai/api-contracts/validators/connectors";
 import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oauth/google";
 import { connectorHttpsReturn } from "../services/connector-native-return";
-import type {
-  StoredBuiltinOAuthState,
-  StoredCustomConnectorOAuthState,
-} from "../services/connector-oauth-state.service";
+import type { StoredBuiltinOAuthState } from "../services/connector-oauth-state.service";
 import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-flow-types";
 
 // Strava's public mobile OAuth protocol retains the registered HTTPS callback,
@@ -24,10 +18,6 @@ const ANDROID_GOOGLE_AUTHORIZATION_CONTEXT = JSON.stringify({
 });
 const GOOGLE_AUTHORIZATION_ENDPOINT =
   "https://accounts.google.com/o/oauth2/v2/auth";
-const NATIVE_ATTEMPT_HEADER = "X-Okou-Native-Connector-Attempt";
-const NATIVE_PLATFORM_HEADER = "X-Okou-Native-Connector-Platform";
-const NATIVE_HTTPS_HOST_HEADER = "X-Okou-Native-Connector-Https-Host";
-
 type NativeAppAuthorization =
   | {
       readonly provider: "strava" | "tiktok" | "dropbox" | "spotify";
@@ -243,42 +233,18 @@ export function isAndroidGoogleAuthorization(
   );
 }
 
-export function nativeConnectorCallbackResponse(
-  response: Response,
-  state: StoredBuiltinOAuthState | StoredCustomConnectorOAuthState,
-): Response {
-  const httpsReturn = connectorHttpsReturn(state);
-  if (
-    httpsReturn ||
-    (state.connectorSlug !== null && isStravaMobileAuthorization(state))
-  ) {
-    response.headers.set(NATIVE_ATTEMPT_HEADER, state.id);
-    response.headers.set(
-      NATIVE_PLATFORM_HEADER,
-      httpsReturn
-        ? httpsReturn.platform
-        : state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT
-          ? "android"
-          : "ios",
-    );
-    response.headers.set("Cache-Control", "no-store");
-    response.headers.set("Referrer-Policy", "no-referrer");
-  }
-  if (httpsReturn?.httpsHost) {
-    response.headers.set(NATIVE_HTTPS_HOST_HEADER, httpsReturn.httpsHost);
-  }
-  return response;
-}
-
 export function nativeConnectorReturn(
-  response: Response,
+  state: StoredBuiltinOAuthState,
 ): ConnectorNativeAppReturn | undefined {
-  const attemptId = response.headers.get(NATIVE_ATTEMPT_HEADER);
-  return attemptId
-    ? connectorNativeAppReturnSchema.parse({
-        platform: response.headers.get(NATIVE_PLATFORM_HEADER),
-        attemptId,
-        httpsHost: response.headers.get(NATIVE_HTTPS_HOST_HEADER) ?? undefined,
-      })
-    : undefined;
+  const registered = connectorHttpsReturn(state);
+  if (registered || !isStravaMobileAuthorization(state)) {
+    return registered;
+  }
+  return {
+    attemptId: state.id,
+    platform:
+      state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT
+        ? "android"
+        : "ios",
+  };
 }

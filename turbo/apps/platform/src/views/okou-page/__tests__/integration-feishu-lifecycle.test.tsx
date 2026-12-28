@@ -578,10 +578,8 @@ test.each([
     const browser = context.mocks.browser.open();
     await visitProvider(context, provider, "/settings/" + provider, "member");
     await press("Connect");
-    const url = new URL(bot.connectUrl!);
-    url.searchParams.set("callbackTarget", "app");
     expect(browser.calls).toContainEqual(
-      expect.objectContaining({ url: url.href, target: "_blank" }),
+      expect.objectContaining({ url: bot.connectUrl, target: "_blank" }),
     );
     expect(
       queryAction("button", "More options for Harbor dispatch"),

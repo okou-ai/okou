@@ -3,7 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { resolveApiBackendUrl } from "./api-backend-url";
+import { matchesPreviewOrigins, resolveApiBackendUrl } from "./api-backend-url";
 import { RunnerApiError } from "./lib/api-response";
 import { issueCliToken } from "./lib/cli-token";
 import { createRunnerSession } from "./lib/runner-clerk";
@@ -43,9 +43,7 @@ async function main(): Promise<void> {
   // Match the exact origins produced by the API and App preview deploys.
   // Validate the entire job before the first Clerk session or billing write.
   if (
-    !/^(pr-[1-9]\d*|staging)$/.test(jobRef) ||
-    apiUrl !== `https://okou-api-preview-${jobRef}.vm0.workers.dev` ||
-    appUrl !== `https://${jobRef}-app.omby.ai` ||
+    !matchesPreviewOrigins(jobRef, appUrl, apiUrl) ||
     !/^sk_test_[a-zA-Z0-9_-]+$/.test(clerkSecretKey)
   ) {
     throw new RunnerApiError(

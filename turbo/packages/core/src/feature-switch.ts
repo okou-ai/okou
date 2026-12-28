@@ -134,8 +134,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.NewYear]: {
     maintainer: "bingjie@okou.ai",
     description: "Open New Year templates from the Create card.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -331,12 +330,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
-  },
-  [FeatureSwitchKey.ConnectorOAuthConfirmation]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Send delegated connector authorizations to the Okou confirmation page.",
-    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",

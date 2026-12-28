@@ -113,7 +113,7 @@ export const stageConnectorReturn$ = command(
     );
     signal.throwIfAborted();
     if (result.status !== 200) {
-      return result.status === 409 ? "legacy" : "invalid";
+      return result.status === 409 ? "feishu-installation" : "invalid";
     }
     const { attemptId, ticket, nativeAppReturn } = result.body;
     set(

@@ -7,7 +7,6 @@ import {
   stageConnectorReturn$,
   takeConnectorProviderQuery$,
 } from "./connector-oauth-continuation.ts";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/client/connectors-slug-callback";
 import type { ConnectorOauthCallbackResult } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   connectorNativeHttpsReturnHostSchema,
@@ -15,7 +14,6 @@ import {
   connectorNativeAppReturnUrl,
   type ConnectorNativeAppReturn,
 } from "@okouai/api-contracts/validators/connectors";
-import { customConnectorOAuth2Contract } from "@okouai/api-contracts/client/custom-connectors";
 import { walletCallbackContract } from "@okouai/api-contracts/client/wallet";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import { integrationOAuthCallbackProvider } from "@okouai/core/integration-routes";
@@ -212,50 +210,6 @@ const completeLinkWalletCallback$ = command(
       }),
       [200],
       signal,
-    );
-    signal.throwIfAborted();
-    return response.body;
-  },
-);
-
-const completeConnectorCallback$ = command(
-  async (
-    { get },
-    connectorSlug: ConnectorSlug,
-    query: Record<string, string>,
-    signal: AbortSignal,
-  ): Promise<ConnectorOauthCallbackResult> => {
-    const client = get(apiClient$)(builtinConnectorsSlugCallbackContract, {
-      apiBase: "api",
-    });
-    const response = await accept(
-      client.callback({
-        params: { connectorSlug },
-        query: { ...query, responseMode: "json" },
-        fetchOptions: { signal },
-      }),
-      [200],
-    );
-    signal.throwIfAborted();
-    return response.body;
-  },
-);
-
-const completeCustomConnectorCallback$ = command(
-  async (
-    { get },
-    query: Record<string, string>,
-    signal: AbortSignal,
-  ): Promise<ConnectorOauthCallbackResult> => {
-    const client = get(apiClient$)(customConnectorOAuth2Contract, {
-      apiBase: "api",
-    });
-    const response = await accept(
-      client.callback({
-        query: { ...query, responseMode: "json" },
-        fetchOptions: { signal },
-      }),
-      [200],
     );
     signal.throwIfAborted();
     return response.body;
@@ -506,28 +460,15 @@ export const setupConnectorCallbackPage$ = command(
         await set(setupConnectorOAuthReturnPage$, signal);
         return;
       }
-      if (status === "invalid") {
-        set(
-          updatePage$,
-          callbackPageElement(
-            connectorIcon,
-            callbackConnectorSlug,
-            label,
-            invalidCallback(),
-          ),
-        );
-        return;
-      }
     }
-    const result =
-      callbackConnectorSlug === "custom"
-        ? await set(completeCustomConnectorCallback$, query, signal)
-        : await set(
-            completeConnectorCallback$,
-            callbackConnectorSlug,
-            query,
-            signal,
-          );
-    set(showConnectorCallbackResult$, { ...callback, result });
+    set(
+      updatePage$,
+      callbackPageElement(
+        connectorIcon,
+        callbackConnectorSlug,
+        label,
+        invalidCallback(),
+      ),
+    );
   },
 );

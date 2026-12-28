@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const apiUrl = "https://okou-api-preview-pr-123.vm0.workers.dev";
+const apiUrl = "https://pr-123-api.omby.ai";
 const appUrl = "https://pr-123-app.omby.ai";
 
 async function prepare(
@@ -110,6 +110,10 @@ test("non-test credentials and mismatched preview origins fail before any networ
     { STRIPE_SECRET_KEY: "sk_live_stripe" },
     { STRIPE_WEBHOOK_SECRET: "" },
     { OKOU_API_BACKEND_URL: apiUrl + ".invalid" },
+    { OKOU_API_BACKEND_URL: "https://pr-124-api.omby.ai" },
+    { OKOU_API_BACKEND_URL: "https://staging-api.omby.ai" },
+    { OKOU_API_BACKEND_URL: "https://pr-123-api.omby.ai:8443" },
+    { OKOU_API_BACKEND_URL: "https://okou-api-preview-pr-456.vm0.workers.dev" },
     { OKOU_APP_URL: "https://pr-456-app.omby.ai" },
     { E2E_RUNNER_MOCK_CLAUDE_ORGANIZATION_ID: "org_1" },
   ]) {

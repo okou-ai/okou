@@ -1,9 +1,9 @@
+import { startOAuth, completeOAuth } from "./helpers/connector-oauth-client";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
-import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import {
   workflowAutomationsContract,
   workflowsCollectionContract,
@@ -18,7 +18,6 @@ import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
-import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createRouteMocks } from "./helpers/route-test";
@@ -36,7 +35,6 @@ const app = setupApp({
   context,
   routes: [
     ...builtinConnectorsRoutes,
-    ...builtinConnectorsSlugCallbackRoutes,
     ...connectorAccountRoutes,
     ...chatConnectorAccessRoutes,
     ...chatThreadCreateRoutes,
@@ -46,7 +44,6 @@ const app = setupApp({
 });
 
 const oauthStart = app(builtinConnectorOauthStartContract);
-const oauthCallback = app(builtinConnectorsSlugCallbackContract);
 const connectorAccounts = app(connectorAccountsContract);
 const chatConnectorAccess = app(chatConnectorAccessContract);
 const chatThreads = app(chatThreadsContract);
@@ -123,13 +120,17 @@ function setupNotionBoundaries(
 
 async function startNotionOauth(index: number): Promise<string> {
   const started = await accept(
-    oauthStart.start({
-      headers,
-      params: { connectorSlug: "notion" },
-      body: {
-        authMethod: "oauth",
-        account: { intent: "add", displayName: `Notion ${index}` },
-      },
+    startOAuth(context, ({ extraHeaders, completion }) => {
+      return oauthStart.start({
+        extraHeaders,
+        headers,
+        params: { connectorSlug: "notion" },
+        body: {
+          completion,
+          authMethod: "oauth",
+          account: { intent: "add", displayName: `Notion ${index}` },
+        },
+      });
     }),
     [200],
   );
@@ -147,10 +148,11 @@ async function completeNotionOauth(
   state: string,
 ): Promise<void> {
   const completed = await accept(
-    oauthCallback.callback({
-      params: { connectorSlug: "notion" },
-      query: { state, code: `code-${index}`, responseMode: "json" },
-    }),
+    completeOAuth(
+      context,
+      { kind: "builtin", connectorSlug: "notion" },
+      { state, code: `code-${index}` },
+    ),
     [200],
   );
   if (completed.body.status !== "success") {
