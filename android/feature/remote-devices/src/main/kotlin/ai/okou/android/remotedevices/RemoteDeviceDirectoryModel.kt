@@ -13,7 +13,6 @@ import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
-import ai.okou.android.remotedevices.RemoteDeviceControlPolicy.Saved
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1118,7 +1117,7 @@ class RemoteDeviceDirectoryModel(
                 else
                     state.devices?.map { device ->
                         if (device.id == savedPolicyDeviceId)
-                            device.copy(savedPolicy = Saved.Syncing)
+                            device.copy(savedPolicy = RemoteDeviceControlPolicy.Saved.Syncing)
                         else device
                     }
             state.copy(devices = devices, directoryConfirmedAt = null)
@@ -1149,7 +1148,9 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun List<RemoteDeviceItem>.withSavedPolicyStatus(status: Saved) = map {
+    private fun List<RemoteDeviceItem>.withSavedPolicyStatus(
+        status: RemoteDeviceControlPolicy.Saved,
+    ) = map {
         if (it.savedPolicy == null) it else it.copy(savedPolicy = status)
     }
 
@@ -1161,7 +1162,7 @@ class RemoteDeviceDirectoryModel(
             it.copy(
                 devices =
                     if (it.directoryFailure == null) it.devices
-                    else it.devices?.withSavedPolicyStatus(Saved.Syncing),
+                    else it.devices?.withSavedPolicyStatus(RemoteDeviceControlPolicy.Saved.Syncing),
                 directoryRefreshing = true,
                 directoryStartedAt = it.directoryStartedAt ?: startedAt,
                 directoryFailure = if (it.devices == null) null else it.directoryFailure,
@@ -1213,7 +1214,11 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             current.copy(
                 devices =
-                    if (denied) null else current.devices?.withSavedPolicyStatus(Saved.Unconfirmed),
+                    if (denied) null
+                    else
+                        current.devices?.withSavedPolicyStatus(
+                            RemoteDeviceControlPolicy.Saved.Unconfirmed,
+                        ),
                 setup = if (denied) null else current.setup,
                 directoryConfirmedAt = if (denied) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,
