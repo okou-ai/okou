@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.223.1](https://github.com/okou-ai/okou/compare/android-v0.223.0...android-v0.223.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** count project names in unicode code points ([#60378](https://github.com/okou-ai/okou/issues/60378)) ([e73ba28](https://github.com/okou-ai/okou/commit/e73ba28f4e677faf2bdd119b3a6149d74de10404))
+* **android:** invalidate stale custom connector account reads after authorization ([#60386](https://github.com/okou-ai/okou/issues/60386)) ([0809a26](https://github.com/okou-ai/okou/commit/0809a26f28667e84edba80cace764588b3e7a8e4))
+* **android:** wrap stop banner actions when the labels do not fit ([#60374](https://github.com/okou-ai/okou/issues/60374)) ([84e3c2f](https://github.com/okou-ai/okou/commit/84e3c2f95b4fefee9cd9449678b0cf132548be51))
+
+
+### Performance Improvements
+
+* **android:** cut repeated compose test steps and rebalance jvm shards ([#60377](https://github.com/okou-ai/okou/issues/60377)) ([740b1c1](https://github.com/okou-ai/okou/commit/740b1c1dc7ee447f89e1a10b3ab6d253df0534d2))
+* **android:** reuse phone file buffers after short reads ([#60376](https://github.com/okou-ai/okou/issues/60376)) ([bfe289f](https://github.com/okou-ai/okou/commit/bfe289f48168ee7000f6fe535e7b9f8c47b721ca))
+
 ## [0.223.0](https://github.com/okou-ai/okou/compare/android-v0.222.0...android-v0.223.0) (2026-12-28)
 
 
