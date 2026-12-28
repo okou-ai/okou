@@ -98,7 +98,8 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(artifactFavoritesContract.list));
-  // A retired Project filter must never widen to the whole workspace.
+  // A retired Project filter must never widen to the whole workspace. Remove
+  // after web floor >= 0.1372.0 excludes old clients (#60508).
   if (query.projectId) {
     return {
       status: 200 as const,
