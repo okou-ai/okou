@@ -1,7 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.nextContinuousRetryIndex
+import ai.okou.android.api.retryAfterDeadline
 import ai.okou.android.api.retryAfterSeconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,6 +24,7 @@ class ChatUpdatesModel(
     private val onFailure: (Exception) -> Unit,
     private val output: RunOutputModel? = null,
     private val foregroundChanged: (Boolean) -> Unit = {},
+    private val clock: TimeSource = MemorySnapshotClock,
     private val invalidate: (ChatChanges) -> Unit,
 ) : RealtimeForegroundController, AutoCloseable {
     private val mutable = MutableStateFlow(RealtimePhase.Stopped)
@@ -28,6 +33,7 @@ class ChatUpdatesModel(
     private var closed = false
     private var generation = 0L
     private var observation: Job? = null
+    private var serverRetryAt: TimeMark? = null
     private val connection = Mutex()
     private val noOutput = MutableStateFlow<RunOutputTarget?>(null)
 
@@ -56,6 +62,12 @@ class ChatUpdatesModel(
     private suspend fun observeWhileCurrent(ticket: Long) {
         var retryIndex = 0
         while (current(ticket)) {
+            // Backgrounding cancels the wait, but the next foreground job inherits the deadline.
+            serverRetryAt?.let {
+                delay(-it.elapsedNow())
+                if (!current(ticket)) return
+                serverRetryAt = null
+            }
             try {
                 service.observeRealtime(
                     output?.target ?: noOutput,
@@ -76,8 +88,10 @@ class ChatUpdatesModel(
                 val retryDelay = dependencyRetryDelayMillis(error, retryIndex) ?: return
                 // An active SDK observation handles its own reconnections. Start over only after
                 // it has ended and released its subscriptions and token request.
-                delay(retryDelay)
-                retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
+                val retryAfter = error.retryAfterSeconds()
+                serverRetryAt = clock.retryAfterDeadline(retryAfter)
+                if (serverRetryAt == null) delay(retryDelay)
+                retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
             }
         }
     }
