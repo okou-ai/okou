@@ -145,13 +145,18 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
             composerService = failingComposerService(onSend = { submissions += it }),
         ) { model, _ ->
             runCurrent()
-            val draft = (model.state.opening as OpeningWorkspace.Cached).draftComposer
+            val cached = model.state.opening as OpeningWorkspace.Cached
+            val draft = checkNotNull(model.state.workspaceModels()?.composer)
+            assertSame(cached.draftComposer, draft)
             val target = ComposerTarget()
             step { draft.open(target) }
             step { draft.edit(target, "Before verification") }
             open(verification)
             assertEquals(Stage.Unavailable, model.stage)
             val opened = model.state.opening as OpeningWorkspace.Authorized
+            val retrying = checkNotNull(model.state.workspaceModels())
+            assertSame(opened.composer, retrying.composer)
+            assertSame(opened.history, retrying.authorizedHistory)
             step { opened.composer.open(target) }
             step {
                 model.retry()
@@ -1477,6 +1482,10 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             runCurrent()
             val cached = model.state.opening as OpeningWorkspace.Cached
             val lease = checkNotNull(model.workspaceCache)
+            val display = checkNotNull(model.state.workspaceModels())
+            assertSame(cached.chats, display.cachedStartupChats)
+            assertSame(cached.history, display.history)
+            assertNull(display.authorizedHistory)
             assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
             assertEquals(unread.unreadAt, cached.chats.uiState.value.displayUnreadAt)
 
@@ -1491,6 +1500,11 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
             step { model.chooseWorkspace("org-b") }
             assertEquals("org-b", model.readyWorkspaceId)
+            val selected = checkNotNull(model.state.workspaceModels())
+            assertEquals("org-b", selected.identity.workspaceId)
+            assertSame(model.readyWorkspace().history, selected.authorizedHistory)
+            assertNotSame(display.history, selected.history)
+            assertNotSame(ready.composer, selected.composer)
             assertNotSame(ready.entries, model.readyWorkspace().entries)
             assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
             assertTrue(lease.retired)
@@ -1557,6 +1571,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             val lease = checkNotNull(model.workspaceCache)
             step { verification.completeExceptionally(httpError(403)) }
             val _ = model.assertRetired(Stage.AccessRemoved)
+            assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
             assertNull(model.workspaceCache)
             assertTrue(lease.retired)
