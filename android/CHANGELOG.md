@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.226.2](https://github.com/okou-ai/okou/compare/android-v0.226.1...android-v0.226.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** reject incomplete folder name checks during listing ([#60649](https://github.com/okou-ai/okou/issues/60649)) ([ff01373](https://github.com/okou-ai/okou/commit/ff01373a294a2e279483f9db35852042b71b1276))
+* **mobile:** keep mixed gallery photos and video posters aligned ([#60656](https://github.com/okou-ai/okou/issues/60656)) ([bbd3a01](https://github.com/okou-ai/okou/commit/bbd3a012e4b4db944efc4d575109cdf9726f27ba))
+
 ## [0.226.1](https://github.com/okou-ai/okou/compare/android-v0.226.0...android-v0.226.1) (2026-12-28)
 
 

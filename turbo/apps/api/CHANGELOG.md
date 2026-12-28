@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.124.0](https://github.com/okou-ai/okou/compare/api-v3.123.0...api-v3.124.0) (2026-12-28)
+
+
+### Features
+
+* **api:** stage Clerk MCP authentication and analytics behind one switch ([#60671](https://github.com/okou-ai/okou/issues/60671)) ([2c8a914](https://github.com/okou-ai/okou/commit/2c8a9144ca6a7984eb8d5319d45e89a3417d7ed9)) [#60652](https://github.com/okou-ai/okou/issues/60652)
+
 ## [3.123.0](https://github.com/okou-ai/okou/compare/api-v3.122.0...api-v3.123.0) (2026-12-28)
 
 
