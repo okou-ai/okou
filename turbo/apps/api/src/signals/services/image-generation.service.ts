@@ -5,6 +5,7 @@ import { recordProviderUsageBatch$ } from "./provider-usage-publication.service"
 import { Buffer } from "node:buffer";
 
 import { command, computed, type Computed } from "ccstate";
+import { currentImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -79,11 +80,6 @@ const IDEOGRAM_4_PRICING_CATEGORIES = [
   "output_megapixel.balanced",
   "output_megapixel.quality",
 ] as const;
-const OPENAI_IMAGE_PRICING_CATEGORIES = [
-  "tokens.input.text",
-  "tokens.input.image",
-  "tokens.output.image",
-] as const;
 const FAL_IMAGE_COST_CATEGORY = "fal.cost_microusd";
 const IMAGE_PRICING_CATEGORIES = [
   FAL_OUTPUT_IMAGE_CATEGORY,
@@ -92,7 +88,6 @@ const IMAGE_PRICING_CATEGORIES = [
   ...FAL_PIXEL_TIER_IMAGE_PRICING_CATEGORIES,
   ...FLUX_2_PRO_PRICING_CATEGORIES,
   ...IDEOGRAM_4_PRICING_CATEGORIES,
-  ...OPENAI_IMAGE_PRICING_CATEGORIES,
   FAL_IMAGE_COST_CATEGORY,
 ] as const;
 
@@ -120,26 +115,6 @@ const FAL_IMAGE_ASPECT_RATIOS = [
   "9:21",
 ] as const;
 
-const OPENAI_IMAGE_MODEL_CONFIG = {
-  sourceImageInput: "image_urls",
-  provider: "openai",
-  sizeParameter: undefined,
-  outputFormats: IMAGE_OUTPUT_FORMATS,
-  pricingCategories: OPENAI_IMAGE_PRICING_CATEGORIES,
-  billingMode: "tokens",
-  supportsTransparentBackground: true,
-  supportsOutputCompression: true,
-  supportsModeration: true,
-  supportsQuality: true,
-  supportsBackground: true,
-  usesOpenAiByok: false,
-  supportsSeed: false,
-  supportsSafetyTolerance: false,
-  supportsEnhancePrompt: false,
-  supportsMaskImage: true,
-  supportsImagePromptStrength: false,
-} as const;
-
 const NANO_BANANA_ASPECT_RATIOS = [
   "auto",
   "21:9",
@@ -159,16 +134,23 @@ const NANO_BANANA_ASPECT_RATIOS = [
 ] as const;
 
 const EXPANDED_FAL_IMAGE_MODEL_CONFIG = {
-  ...OPENAI_IMAGE_MODEL_CONFIG,
+  sourceImageInput: "image_urls",
   provider: "fal",
+  sizeParameter: undefined,
+  outputFormats: IMAGE_OUTPUT_FORMATS,
   pricingCategories: [FAL_IMAGE_COST_CATEGORY],
   billingMode: "fal_cost",
+  supportsTransparentBackground: false,
+  supportsOutputCompression: false,
   supportsModeration: false,
-  supportsMaskImage: false,
   supportsQuality: false,
   supportsBackground: false,
-  supportsOutputCompression: false,
-  supportsTransparentBackground: false,
+  usesOpenAiByok: false,
+  supportsSeed: false,
+  supportsSafetyTolerance: false,
+  supportsEnhancePrompt: false,
+  supportsMaskImage: false,
+  supportsImagePromptStrength: false,
 } as const;
 
 const BASE_FAL_IMAGE_MODEL_CONFIG = {
@@ -282,23 +264,6 @@ const IMAGE_MODEL_CONFIGS = {
     supportsBackground: true,
     supportsTransparentBackground: true,
   },
-  "gpt-image-2.5-flare": {
-    ...OPENAI_IMAGE_MODEL_CONFIG,
-    estimatedTextTokens: 59,
-    estimatedImageTokens: 196,
-    alias: "gpt-image-2.5-flare",
-    endpointId: "gpt-image-2.5-flare",
-    imageToImageEndpointId: "gpt-image-2.5-flare",
-  },
-  "gpt-image-2.5-sunburst": {
-    ...OPENAI_IMAGE_MODEL_CONFIG,
-    // Median text input and image output for text-to-image jobs.
-    estimatedTextTokens: 217,
-    estimatedImageTokens: 180,
-    alias: "gpt-image-2.5-sunburst",
-    endpointId: "gpt-image-2.5-sunburst",
-    imageToImageEndpointId: "gpt-image-2.5-sunburst",
-  },
   "gpt-image-2": {
     ...BASE_FAL_IMAGE_MODEL_CONFIG,
     alias: "gpt-image-2",
@@ -388,7 +353,13 @@ const IMAGE_MODEL_CONFIGS = {
     outputFormats: IMAGE_OUTPUT_FORMATS,
     supportsSafetyTolerance: true,
   },
-} as const satisfies Record<SelectableImageModel, unknown>;
+} as const satisfies Record<
+  Exclude<
+    SelectableImageModel,
+    "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst"
+  >,
+  unknown
+>;
 
 const IMAGE_MODELS = Object.keys(IMAGE_MODEL_CONFIGS) as ImageModel[];
 const L = logger("ImageGeneration");
@@ -400,9 +371,27 @@ type ImageModeration = (typeof IMAGE_MODERATIONS)[number];
 type ImageSafetyTolerance = (typeof IMAGE_SAFETY_TOLERANCES)[number];
 type ImageInputFidelity = (typeof IMAGE_INPUT_FIDELITIES)[number];
 type ImagePricingCategory = (typeof IMAGE_PRICING_CATEGORIES)[number];
-export type ImageModel = keyof typeof IMAGE_MODEL_CONFIGS;
-export type ImageProvider = "fal" | "openai";
+type ImageModel = keyof typeof IMAGE_MODEL_CONFIGS;
+type ImageProvider = "fal";
 type ImageModelConfig = (typeof IMAGE_MODEL_CONFIGS)[ImageModel];
+
+function isExecutableImageModel(model: string): model is ImageModel {
+  return Object.hasOwn(IMAGE_MODEL_CONFIGS, model);
+}
+
+function resolveExecutableImageModel(rawModel: string): ImageModel | undefined {
+  const resolved = resolveImageModel(rawModel);
+  if (!resolved) {
+    return undefined;
+  }
+  if (isExecutableImageModel(resolved)) {
+    return resolved;
+  }
+  const replacement = currentImageModelId(resolved);
+  return replacement && isExecutableImageModel(replacement)
+    ? replacement
+    : undefined;
+}
 
 type ErrorStatus = 400 | 402 | 500 | 502 | 503;
 
@@ -449,7 +438,7 @@ export interface ImageOptions {
   readonly imagePromptStrength: number | undefined;
 }
 
-export interface ParsedImageGeneration {
+interface ParsedImageGeneration {
   readonly model: ImageModel;
   readonly provider: ImageProvider;
   readonly imageBytes: Buffer;
@@ -770,9 +759,10 @@ function parsePrompt(body: Record<string, unknown>): string | ErrorResponse {
 function parseImageModel(
   body: Record<string, unknown>,
   defaultModel: ImageModel,
+  overrideModel?: SelectableImageModel,
 ): ImageModel | ErrorResponse {
-  const rawModel = readString(body, "model", defaultModel);
-  const model = resolveImageModel(rawModel);
+  const rawModel = overrideModel ?? readString(body, "model", defaultModel);
+  const model = resolveExecutableImageModel(rawModel);
   if (!model) {
     return badRequest(
       `Unsupported image model: ${rawModel}. Available models: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}`,
@@ -788,7 +778,6 @@ function parseImageQuality(
 ): ImageQuality | ErrorResponse {
   const quality = readString(body, "quality", DEFAULT_IMAGE_QUALITY);
   const qualities =
-    modelConfig.provider === "openai" ||
     modelConfig.alias === "gpt-image-2.6-sunburst"
       ? OPENAI_IMAGE_QUALITIES
       : IMAGE_QUALITIES;
@@ -990,7 +979,6 @@ function parseSourceImageUrls(
     return badRequest("Recraft V4.1 Vector generates from a text prompt");
   }
   const maxSourceImageUrls =
-    modelConfig.provider === "openai" ||
     modelConfig.alias === "gpt-image-2.6-sunburst"
       ? 16
       : modelConfig.alias === "nano-banana-2" ||
@@ -1110,13 +1098,13 @@ function requestedImageSize(
  */
 export function parseImageOptions(
   body: unknown,
-  options?: { readonly model?: ImageModel },
+  options?: { readonly model?: SelectableImageModel },
 ): ImageOptions | ErrorResponse {
   if (!isRecord(body)) {
     return badRequest("Invalid JSON body");
   }
 
-  const model = options?.model ?? parseImageModel(body, DEFAULT_IMAGE_MODEL);
+  const model = parseImageModel(body, DEFAULT_IMAGE_MODEL, options?.model);
   if (typeof model === "object") {
     return model;
   }
@@ -1224,7 +1212,11 @@ function mapPricingRows(
   const pricing = new Map<string, ImagePricingRow>();
   for (const row of rows) {
     const model = resolveImageModel(row.provider);
-    if (model && includesString(IMAGE_PRICING_CATEGORIES, row.category)) {
+    if (
+      model &&
+      isExecutableImageModel(model) &&
+      includesString(IMAGE_PRICING_CATEGORIES, row.category)
+    ) {
       pricing.set(imagePricingKey(model, row.category), {
         unitPrice: row.unitPrice,
         unitSize: row.unitSize,
@@ -1926,26 +1918,15 @@ function estimatedImageOptions(
 /** Apply the live rate card to estimated usage. Settlement uses provider usage. */
 export function estimateImageUnitCredits(
   pricing: ImagePricing,
-  model: ImageModel,
+  requestedModel: SelectableImageModel,
   spec: ImageEstimateSpec,
 ): number {
+  const model =
+    resolveExecutableImageModel(requestedModel) ?? DEFAULT_IMAGE_MODEL;
   if (getMissingImagePricing(pricing, model).length > 0) {
     throw new Error(`Missing image pricing for ${model}`);
   }
   const config = IMAGE_MODEL_CONFIGS[model];
-  if (config.billingMode === "tokens") {
-    return estimateImageCredits(
-      model,
-      [
-        { category: "tokens.input.text", quantity: config.estimatedTextTokens },
-        {
-          category: "tokens.output.image",
-          quantity: config.estimatedImageTokens,
-        },
-      ],
-      pricing,
-    );
-  }
   const options = estimatedImageOptions(model, spec);
   const dimensions = parseSize(options.size) ?? { width: 1024, height: 1024 };
   let units: number | undefined;
@@ -2048,7 +2029,7 @@ interface RecordGeneratedImageArgs {
   readonly generationId: string;
 }
 
-export const storeGeneratedImage$ = command(
+const storeGeneratedImage$ = command(
   async (
     { set },
     params: RecordGeneratedImageArgs,
@@ -2114,7 +2095,7 @@ export const storeGeneratedImage$ = command(
   },
 );
 
-export const settleGeneratedImageUsage$ = command(
+const settleGeneratedImageUsage$ = command(
   async (
     { set },
     params: Omit<

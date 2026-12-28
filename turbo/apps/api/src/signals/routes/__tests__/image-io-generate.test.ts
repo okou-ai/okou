@@ -1710,4 +1710,52 @@ describe("GET /api/built-in-generations/:generationId", () => {
       },
     ]);
   });
+
+  it("built-in-generation-002 returns the owned job from POST /reconcile and rejects another member", async () => {
+    const admin = await setupAdmin({
+      credits: 1000,
+      model: "openai/gpt-image-2.6-sunburst",
+    });
+    const outsider = bdd.user({ orgId: admin.orgId });
+    installFalSuccessFixture({
+      endpointPath: "openai/gpt-image-2.6/sunburst/text-to-image",
+      imageUrl: "https://fal.media/reconcile-compat.png",
+      contentType: "image/png",
+    });
+    const accepted = await accept(
+      generateClient(admin).post({
+        headers,
+        body: { prompt: "a lighthouse at sunrise" },
+      }),
+      [202],
+    );
+    const { generationId } = accepted.body;
+
+    signIn(admin);
+    const reconciled = await accept(
+      setupApp({ context, routes: builtInGenerationRoutes })(
+        builtInGenerationContract,
+      ).reconcile({
+        headers,
+        params: { generationId },
+      }),
+      [200],
+    );
+    expect(reconciled.body).toMatchObject({
+      generationId,
+      type: "image",
+      status: "running",
+    });
+
+    signIn(outsider);
+    await accept(
+      setupApp({ context, routes: builtInGenerationRoutes })(
+        builtInGenerationContract,
+      ).reconcile({
+        headers,
+        params: { generationId },
+      }),
+      [404],
+    );
+  });
 });
