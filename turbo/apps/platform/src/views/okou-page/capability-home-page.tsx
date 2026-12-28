@@ -130,17 +130,16 @@ const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 /**
  * Find people and Research open their Explore tray from anywhere on the card;
  * the Explore button along the bottom gives them the same anatomy as Create
- * and Workflow. It takes only the left column, so the drawing keeps the right
- * column's full height.
+ * and Workflow. On the developer landing Research also hosts Find people.
  */
 function ExploreCapabilityCard({
   signals,
   kind,
-  compact = false,
+  showPeople = false,
 }: {
   readonly signals: ComposerSignals;
   readonly kind: HomeExploreKind;
-  readonly compact?: boolean;
+  readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
   const title = t(($) => {
@@ -155,11 +154,7 @@ function ExploreCapabilityCard({
   return (
     <section
       ref={setCard}
-      className={cn(
-        CAPABILITY_CARD,
-        "min-h-42",
-        compact ? "@2xl:col-span-8" : "@2xl:col-span-9",
-      )}
+      className={cn(CAPABILITY_CARD, "min-h-42 @2xl:col-span-9")}
       aria-label={title}
     >
       <CapabilityCardCover
@@ -173,7 +168,7 @@ function ExploreCapabilityCard({
         description={description}
         className="max-w-36"
       />
-      <div className={CHOICE_ROW}>
+      <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
         <Button
           variant="neutral"
           size="sm"
@@ -185,6 +180,19 @@ function ExploreCapabilityCard({
             return $.chat.capabilityHome.explore;
           })}
         </Button>
+        {showPeople && (
+          <Button
+            variant="neutral"
+            size="sm"
+            onClick={() => {
+              swap({ kind: "find-people" });
+            }}
+          >
+            {t(($) => {
+              return $.chat.capabilityHome.search.title;
+            })}
+          </Button>
+        )}
       </div>
     </section>
   );
@@ -308,7 +316,10 @@ function BuildCapabilityCard({
   return (
     <section
       ref={setCard}
-      className={cn(CAPABILITY_CARD, "min-h-42 col-span-full")}
+      className={cn(
+        CAPABILITY_CARD,
+        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
+      )}
       aria-label={title}
     >
       <CapabilityArt card="build" />
@@ -343,12 +354,12 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // On the developer landing Build spans the first row. Research shares
-  // the second with Create, leaving its five choices the same width.
+  // On the developer landing Build fills the left column and Research
+  // and Create share the right. Narrow layouts keep Build first.
   const developer = useGet(developerGuideVisible$);
   return (
     <div
-      className="grid min-w-0 gap-3 @2xl:grid-cols-18"
+      className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
       role="group"
       aria-label={t(($) => {
         return $.chat.capabilityHome.capabilities;
@@ -362,11 +373,15 @@ function CapabilityCards({
       <ExploreCapabilityCard
         signals={signals}
         kind="research"
-        compact={developer}
+        showPeople={developer}
       />
       <section
         ref={setCreateCard}
-        className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
+        className={cn(
+          CAPABILITY_CARD,
+          "min-h-48",
+          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+        )}
         aria-label={createTitle}
       >
         <CapabilityCardCover
@@ -392,6 +407,7 @@ function CapabilityCards({
             const button = (
               <Button
                 key={task}
+                className={developer ? "@2xl:px-2" : undefined}
                 variant="neutral"
                 size="sm"
                 onClick={() => {

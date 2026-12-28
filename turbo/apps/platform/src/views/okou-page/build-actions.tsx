@@ -22,7 +22,7 @@ export function BuildActions({
   const device = useLastResolved(onboardingComputer$);
   const activate = useSet(activateBuildAction$);
   return (
-    <div className="mt-auto flex max-w-full flex-wrap gap-1.5 pt-4">
+    <div className="mt-auto flex max-w-full flex-wrap gap-1.5 pt-4 @2xl:[&>button]:px-2.5">
       {device ? (
         <>
           <Button

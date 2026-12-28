@@ -331,6 +331,21 @@ async function finishWithComputer(computer: RemoteDeviceWireItem) {
   return composer;
 }
 
+test("developers can find people and explore topics from the Research card", async () => {
+  await finishWithComputer(directoryDevice("Studio Mac"));
+  const research = await screen.findByRole("region", { name: "Research" });
+  click(await findAction("button", "Find people", research));
+  await expect(
+    screen.findByText("Potential customers"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "All capabilities"));
+  const restored = await screen.findByRole("region", { name: "Research" });
+  click(await findAction("button", "Explore", restored));
+  await expect(
+    screen.findByText("Compare website traffic"),
+  ).resolves.toBeInTheDocument();
+});
+
 test.each(computers())(
   "a local project lists $displayName in the computer picker",
   async (computer) => {

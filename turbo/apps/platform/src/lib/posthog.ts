@@ -278,6 +278,7 @@ export type CapabilityAction =
   | "connect_device"
   | "local_project"
   | "mention_computer"
+  | "find_people"
   | "card"
   | "explore"
   | "presentation"
