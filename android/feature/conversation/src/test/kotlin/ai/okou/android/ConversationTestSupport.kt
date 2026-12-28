@@ -54,6 +54,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
@@ -94,6 +95,16 @@ internal inline fun withTestMain(dispatcher: TestDispatcher, block: () -> Unit) 
 internal inline fun TestScope.runStep(action: () -> Unit) {
     action()
     runCurrent()
+}
+
+internal fun TestScope.advanceAndRun(millis: Long) {
+    advanceTimeBy(millis)
+    runCurrent()
+}
+
+internal inline fun <T> TestScope.expectAfter(millis: Long, expectation: () -> T): T {
+    advanceAndRun(millis)
+    return expectation()
 }
 
 internal inline fun <T> TestScope.expectCurrent(expectation: () -> T): T {
