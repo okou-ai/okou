@@ -756,7 +756,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     }
 
     @Test
-    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
+    fun draftProjectConfirmsTheSameBindingAndNormalizedNameAcrossDisplayChanges() {
         val editor = ProjectCreationEditor(restoreFocus = false, initialName = "\uFEFFField notes ")
         val computers = studioWithAtlasFolder()
         var selected: Pair<String, ProjectFolder?>? = null
@@ -778,13 +778,14 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Select “Atlas”").performClick()
         text("~/Atlas").assertIsDisplayed()
         text("The project will be created when you send your first message.").assertExists()
-        onIdle { assertNull(selected) }
-        text("Use this project").performClick()
+        val confirm = text("Use this project").clickAction()
+        val renamed = ProjectFolder("studio", "/home/Atlas", "/", "Renamed")
         onIdle {
-            assertEquals(
-                "Field notes" to ProjectFolder("studio", "/home/Atlas", "/home", "Studio"),
-                selected,
-            )
+            assertNull(selected)
+            editor.field.input.setTextAndPlaceCursorAtEnd("Field notes")
+            editor.selectFolder(renamed)
+            assertTrue(confirm())
+            assertEquals("Field notes" to renamed, selected)
         }
     }
 
@@ -802,23 +803,50 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     private fun SemanticsNodeInteraction.clickAction() =
         checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
-    @Test
-    fun projectConfirmationUsesTheBindingAndNormalizedNameAcrossDisplayChanges() {
-        val folder = ProjectFolder("studio", "/home/Atlas", "/", "Old name")
-        val editor = ProjectCreationEditor(false, initialName = "Notes", initialFolder = folder)
-        val renamed = folder.copy(home = "/home", computerName = "Studio")
-        val computers = studioWithAtlasFolder()
-        var submitted: Pair<String, ProjectFolder?>? = null
-        fun confirm() {
-            editor.submit("Notes", folder, computers) { name, choice -> submitted = name to choice }
+    private fun projectComputers(devices: () -> List<ProjectComputer>) =
+        ProjectComputers(
+            devices(),
+            failed = false,
+            retry = {},
+            removed = { id -> devices().none { it.connectionId == id } },
+        ) { _, _ ->
+            error("Unexpected folder read")
         }
-        editor.selectFolder(renamed.copy(connectionId = "other"))
-        confirm()
-        assertNull(submitted)
-        editor.field.input.setTextAndPlaceCursorAtEnd("\uFEFFNotes ")
-        editor.selectFolder(renamed)
-        confirm()
-        assertEquals("Notes" to renamed, submitted)
+
+    @Test
+    fun closingBeforeRedrawPreservesTheLossOfAccessDetectedByConfirmation() {
+        val folder = ProjectFolder("studio", "/home/Atlas", "/home", "Studio")
+        val editor = ProjectCreationEditor(false, initialName = "Notes", initialFolder = folder)
+        var open by mutableStateOf(true)
+        var devices by mutableStateOf(listOf(studio, studio.copy(connectionId = "other")))
+        var lost: ProjectFolder? = null
+        compose.setOkouContent {
+            if (open) {
+                ProjectDestinationDialog(
+                    editor,
+                    projectComputers { devices },
+                    selectedName = "Notes",
+                    selectedFolder = folder,
+                    isActive = { open },
+                    onFolderAccessLost = { lost = it },
+                    select = { _, _ -> fail("An obsolete choice cannot replace the draft") },
+                    dismiss = { open = false },
+                )
+            }
+        }
+        val confirm = text("Use this project").clickAction()
+        val cancel = text("Cancel").clickAction()
+        onIdle {
+            editor.selectFolder(folder.copy(connectionId = "other"))
+            assertTrue(confirm())
+            assertNull(lost)
+            editor.selectFolder(folder)
+            devices = emptyList()
+            assertTrue(confirm())
+            assertTrue(cancel())
+            assertEquals(folder, lost)
+        }
+        text("Use this project").assertDoesNotExist()
     }
 
     @Test
@@ -985,15 +1013,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             var devices by mutableStateOf(listOf(studio))
             compose.setOkouContent {
                 ProjectCreationHost(chats, names, null, chats.uiState.collectAsState(), { true }) {
-                    if (!directoryReady) return@ProjectCreationHost null
-                    ProjectComputers(
-                        devices,
-                        false,
-                        {},
-                        removed = { id -> devices.none { it.connectionId == id } },
-                    ) { _, _ ->
-                        error("Unexpected folder read")
-                    }
+                    if (directoryReady) projectComputers { devices } else null
                 }
             }
             val create = text("Create")

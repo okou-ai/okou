@@ -129,13 +129,16 @@ internal fun CreateProjectDialog(
                     phase,
                     busy,
                     canSubmit && !denied && (folder == null || computers != null),
-                    { !discarding && isActive() },
                     denied,
                     computers,
                     sourceTitle,
                     draftOnly,
-                    create,
-                    ::close,
+                    confirm = { name, selection ->
+                        if (!discarding && isActive()) {
+                            editor.submit(name, selection, computers, onComputerAccessLost, create)
+                        }
+                    },
+                    dismiss = ::close,
                 )
             page == null -> computerPage(browser, computers)
             else -> directoryPage(editor, page, computers, onComputerAccessLost, ::back)
@@ -168,12 +171,11 @@ private fun projectForm(
     phase: ProjectCreatePhase?,
     busy: Boolean,
     canSubmit: Boolean,
-    isActive: () -> Boolean,
     denied: Boolean,
     computers: ProjectComputers?,
     sourceTitle: String?,
     draftOnly: Boolean,
-    create: (String, ProjectFolder?) -> Unit,
+    confirm: (String, ProjectFolder?) -> Unit,
     dismiss: () -> Unit,
 ): EditorPage {
     val field = editor.field
@@ -194,9 +196,7 @@ private fun projectForm(
     val scope = rememberCoroutineScope()
     // A click or IME action can arrive after an edit, before the controls are redrawn.
     val submit: () -> Unit = {
-        if (confirmEnabled && scope.isActive && isActive()) {
-            editor.submit(name, selection, computers, create)
-        }
+        if (confirmEnabled && scope.isActive) confirm(name, selection)
     }
     val selected = computers?.devices?.firstOrNull { it.connectionId == selection?.connectionId }
     val keyboard = LocalSoftwareKeyboardController.current

@@ -139,6 +139,7 @@ class ProjectCreationEditor(
         name: String,
         selection: ProjectFolder?,
         computers: ProjectComputers?,
+        onComputerAccessLost: (String) -> Unit,
         create: (String, ProjectFolder?) -> Unit,
     ) {
         val current = folder
@@ -153,6 +154,8 @@ class ProjectCreationEditor(
             if (computers == null) return
             if (computers.removed(current.connectionId)) {
                 revoked = true
+                // The panel can close before the directory change reaches composition.
+                onComputerAccessLost(current.connectionId)
                 return
             }
         }
