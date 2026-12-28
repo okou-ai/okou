@@ -1,6 +1,6 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { LocalBridgeResponseError } from "@okouai/core/node-tunnel/v3/loopback";
-import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+import { openResourceStream } from "@okouai/core/node-tunnel/resources";
 import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
@@ -66,6 +66,12 @@ async function* samples(body: ReadableStream<Uint8Array>) {
   }
 }
 
+function stopAfterBridgeFailure(error: LocalBridgeResponseError) {
+  // Opening or revealing the dashboard starts a fresh attempt.
+  captureSentryLogError("NodeResources", [error]);
+  return true;
+}
+
 const readResources$ = command(
   async (
     { set },
@@ -78,9 +84,7 @@ const readResources$ = command(
     signal.throwIfAborted();
     if (control.kind === "error") {
       if (control.error instanceof LocalBridgeResponseError) {
-        // Opening or revealing the dashboard starts a fresh attempt.
-        captureSentryLogError("NodeResources", [control.error]);
-        return true;
+        return stopAfterBridgeFailure(control.error);
       }
       return control.error instanceof ControlRefused;
     }
@@ -88,18 +92,16 @@ const readResources$ = command(
     const { session, release } = control.lease;
     const consume = async () => {
       signal.throwIfAborted();
-      const result = await nodeTunnelFetch(session, "svc:resources", {
-        method: "GET",
-        path: "/v1/resources",
-        headers: { Accept: "text/event-stream" },
-        signal,
-      });
+      const stream = await openResourceStream(session, signal);
       signal.throwIfAborted();
-      if (result.status !== 200) {
+      if (stream instanceof LocalBridgeResponseError) {
+        return stopAfterBridgeFailure(stream);
+      }
+      if (!stream) {
         return true;
       }
       let traffic: readonly Traffic[] = [];
-      for await (const value of samples(result.body)) {
+      for await (const value of samples(stream)) {
         signal.throwIfAborted();
         const at = monotonicNow();
         if (traffic.length === 0) {
