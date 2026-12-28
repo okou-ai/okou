@@ -1,5 +1,38 @@
 # Changelog
 
+## [11.68.0](https://github.com/okou-ai/okou/compare/cli-v11.67.0...cli-v11.68.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** switch drive and slides agent access independently ([#60530](https://github.com/okou-ai/okou/issues/60530)) ([6a9a15d](https://github.com/okou-ai/okou/commit/6a9a15d02c7b30d5681564f8b7054fcf4fc62369))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.118.0
+    * @okouai/core bumped to 8.1049.1
+    * @okouai/pi-agent-runtime bumped to 1.59.82
+
+## [11.67.0](https://github.com/okou-ai/okou/compare/cli-v11.66.2...cli-v11.67.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.117.0
+    * @okouai/connectors bumped to 3.39.0
+    * @okouai/core bumped to 8.1049.0
+    * @okouai/pi-agent-runtime bumped to 1.59.81
+
 ## [11.66.2](https://github.com/okou-ai/okou/compare/cli-v11.66.1...cli-v11.66.2) (2026-12-28)
 
 

@@ -1,11 +1,15 @@
 import { changeThreadActivity } from "../../../mocks/mock-helpers.ts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
-import { customConnector } from "./connector-page-test-helpers.ts";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import {
+  customConnector,
+  mockSavedConnectorAccounts,
+} from "./connector-page-test-helpers.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
-  computerUseHostSchema,
-  computerUseHostsContract,
-} from "@okouai/api-contracts/contracts/computer-use";
+  createRemoteDeviceApprovalHelpers,
+  deviceId as computer,
+} from "./remote-device-approval-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -334,7 +338,7 @@ test.each(["limited-free-1", "team"] as const)(
       });
     });
     await showEstimate("presentation", 400, 90);
-    const estimate = await screen.findByText("Est. 6–8 min · 90 credits");
+    const estimate = await screen.findByText("Est. 2–6 min · 90 credits");
     expect(estimate.closest("button")).toBeNull();
     expect(
       estimate.closest('[data-testid="chat-event-actions"]'),
@@ -344,7 +348,7 @@ test.each(["limited-free-1", "team"] as const)(
     expect(history).toHaveTextContent(/·\s*1 step/u);
     click(history);
     await screen.findByText("Choosing a palette");
-    expect(screen.getAllByText(/Est. 6–8 min/u)).toHaveLength(1);
+    expect(screen.getAllByText(/Est. 2–6 min/u)).toHaveLength(1);
   },
 );
 test.each([
@@ -753,7 +757,7 @@ test("a timeout after the statistics stream ends keeps the last sample", async (
 });
 
 async function openStatistics(
-  epochs: readonly (string | undefined)[],
+  epochs: readonly string[],
   rejections: readonly ("publication_stale" | "publication_unavailable")[],
   changeRun = false,
 ) {
@@ -769,7 +773,7 @@ async function openStatistics(
       discover() {
         const epoch = epochs[discoveries];
         discoveries++;
-        return epoch?.repeat(32);
+        return epoch.repeat(32);
       },
       hello() {
         const rejection = rejections[hellos];
@@ -824,16 +828,6 @@ test("later events skip a withdrawn publication until the epoch changes", async 
 });
 
 test.each([
-  {
-    reason: "API rollback during refresh",
-    epochs: ["a", undefined, undefined],
-    errors: ["publication_stale"],
-  },
-  {
-    reason: "missing epoch",
-    epochs: [undefined, "c"],
-    errors: ["publication_stale"],
-  },
   {
     reason: "unchanged epoch",
     epochs: ["a", "a", "c"],
@@ -988,7 +982,7 @@ test.each(["online", "chat event"])(
     const send = await resumed.promise;
     if (activity) {
       send({ panel: { connectors: ["github"], connections: [] } });
-      await screen.findByRole("img", { name: "GitHub" });
+      await findEnabledButton("Manage GitHub accounts");
     }
     expect(panel.getByText("Peak 10.0 t/s")).toBeVisible();
     send(speedSample(20));
@@ -1362,7 +1356,6 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [custom] });
   });
-  const computer = crypto.randomUUID();
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [computer, crypto.randomUUID()].map((id) => {
@@ -1381,6 +1374,12 @@ test("the activity panel shows the plan, connectors and computers beside the thi
           accessExpiresAt: null,
           connections: [
             {
+              id: crypto.randomUUID(),
+              kind: "desktop" as const,
+              displayName: "Unused connection",
+              lastSeenAt: null,
+            },
+            {
               id,
               kind: "desktop" as const,
               displayName,
@@ -1398,26 +1397,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
     ],
     activeRunIds: [run],
   });
-  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
-    return params.hostId === computer
-      ? respond(
-          200,
-          computerUseHostSchema.parse({
-            id: computer,
-            displayName: "Build Mac",
-            status: "online",
-            lastSeenAt: "2026-08-01T10:00:00Z",
-            createdAt: "2026-08-01T10:00:00Z",
-            appVersion: "1.10.0",
-            osVersion: "macOS 15",
-            supportedCapabilities: [],
-            permissions: { accessibility: true, screenRecording: true },
-          }),
-        )
-      : respond(404, {
-          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
-        });
-  });
+  createRemoteDeviceApprovalHelpers(context).mockResourceHost();
   let label = "Collect launch data";
   context.mocks.api(
     chatThreadActivitySummaryContract.readActivity,
@@ -1452,9 +1432,10 @@ test("the activity panel shows the plan, connectors and computers beside the thi
     host: "app.okou.ai",
     featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
   });
-  const rail = within(
-    await screen.findByRole("complementary", { name: "Run activity" }),
-  );
+  const activity = await screen.findByRole("complementary", {
+    name: "Run activity",
+  });
+  const rail = within(activity);
   await rail.findByText("Collect launch data");
   await screen.findByText("Checking launch dates...");
   const send = await stream.promise;
@@ -1470,9 +1451,8 @@ test("the activity panel shows the plan, connectors and computers beside the thi
       connections: [computer, computer],
     },
   });
-  const slack = await rail.findByRole("img", { name: "Slack" });
-  const acme = await rail.findByRole("img", { name: "Acme Search" });
-  expect(rail.getAllByRole("img")).toStrictEqual([slack, acme]);
+  const slack = await findEnabledButton("Manage Slack accounts", activity);
+  const acme = await findEnabledButton("Manage Acme Search accounts", activity);
   expect(rail.queryByText("Slack")).toBeNull();
   expect(rail.queryByText("Acme Search")).toBeNull();
   const user = userEvent.setup();
@@ -1480,14 +1460,35 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await expect(screen.findByText("Slack")).resolves.toBeVisible();
   await user.unhover(slack);
   await rail.findByText("Build Mac");
-  await rail.findByText("Shared");
-  await rail.findByText("Online");
+  const device = await findEnabledButton("Build Mac · Online", activity);
+  expect(rail.getByText("Off")).toBeInTheDocument();
+  const scope = await findEnabledButton(
+    "Build Mac · Sharing scope · Entire organization",
+    activity,
+  );
+  expect(queryAllByRoleFast("button", activity)).toStrictEqual([
+    slack,
+    acme,
+    device,
+    scope,
+  ]);
+  await user.click(scope);
+  await screen.findByText("Entire organization");
+  expect(location.search).toBe("");
+  await user.keyboard("{Escape}");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.getByText("Collect launch data")).toBeVisible();
   label = "Review source data";
   changeThreadActivity(RUN_THREAD_ID);
   await rail.findByText("Review source data");
   expect(rail.queryByText("Collect launch data")).toBeNull();
+  await user.click(device);
+  await screen.findByRole("region", { name: "Build Mac" });
+  expect(location.pathname).toBe(RUN_PATH);
+  const params = new URLSearchParams(location.search);
+  expect(params.get("pnl_type")).toBe("dashboard");
+  expect(params.get("pnl_connectionId")).toBe(computer);
+  expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();
   await waitFor(() => {
     expect(
@@ -1495,6 +1496,143 @@ test("the activity panel shows the plan, connectors and computers beside the thi
     ).toBeNull();
   });
 });
+
+test("side chat activity distinguishes an offline computer from a shared device and opens the shared dashboard", async () => {
+  const run = crypto.randomUUID();
+  const shared = crypto.randomUUID();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [computer, shared].map((id) => {
+        const displayName = id === computer ? "Build Mac" : "Studio Mac";
+        return {
+          id,
+          displayName,
+          ownerAccess: id === computer,
+          sharedWithMe: id === shared,
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName,
+              lastSeenAt: null,
+              supportsTerminal: true,
+            },
+          ],
+        };
+      }),
+    });
+  });
+  mockLiveDiagnostics(run, {
+    panel: { connectors: [], connections: [computer, shared] },
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [input(run, 1, "Check builds"), output(run, 2, "Testing")],
+    activeRunIds: [run],
+  });
+  const goOffline =
+    createRemoteDeviceApprovalHelpers(context).mockResourceHost();
+  const path = `/artifacts?pnl_type=chat&pnl_threadId=${RUN_THREAD_ID}`;
+  await setupPage({
+    context,
+    path,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const activity = await screen.findByRole("complementary", {
+    name: "Run activity",
+  });
+  await findEnabledButton("Build Mac · Online", activity);
+  goOffline();
+  click(await findEnabledButton("Build Mac · Offline", activity));
+  await screen.findByRole("dialog", { name: "Build Mac" });
+  expect(location.pathname + location.search).toBe(path);
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Escape}");
+  expect(within(activity).getByText("Shared with me")).toBeInTheDocument();
+  const device = await findEnabledButton("Studio Mac", activity);
+  device.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("region", { name: "Studio Mac" });
+  expect(location.pathname).toBe("/artifacts");
+  expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
+    shared,
+  );
+});
+
+test.each([RUN_PATH, `/artifacts?pnl_type=chat&pnl_threadId=${RUN_THREAD_ID}`])(
+  "Run activity opens the selected connector's accounts without leaving %s",
+  async (path) => {
+    const run = crypto.randomUUID();
+    const custom = customConnector();
+    context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+      return respond(200, { connectors: [custom] });
+    });
+    const accounts = [
+      connectorAccountFixture(
+        { kind: "builtin", connectorSlug: "github" },
+        { displayName: "Work GitHub" },
+      ),
+      connectorAccountFixture(
+        { kind: "custom", customConnectorId: custom.id },
+        { displayName: "Acme team" },
+      ),
+    ];
+    mockSavedConnectorAccounts(context, () => {
+      return accounts;
+    });
+    mockLiveDiagnostics(run, {
+      panel: { connectors: ["github", `custom:${custom.id}`], connections: [] },
+    });
+    const service = createChatRunFixtures(context).installRunChat({
+      chatEvents: [
+        input(run, 1, "Check changes"),
+        output(run, 2, "Reading changes"),
+      ],
+      activeRunIds: [run],
+    });
+    await setupPage({
+      context,
+      path,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+    });
+    const activity = await screen.findByRole("complementary", {
+      name: "Run activity",
+    });
+    const user = userEvent.setup({ delay: null });
+    click(await findEnabledButton("Manage GitHub accounts", activity));
+    const github = await screen.findByRole("dialog", {
+      name: "Manage GitHub accounts",
+    });
+    await within(github).findByRole("group", { name: "Work GitHub" });
+    await user.keyboard("{Escape}");
+    expect(github).not.toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(path);
+
+    const acme = await findEnabledButton(
+      "Manage Acme Search accounts",
+      activity,
+    );
+    acme.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Manage Acme Search accounts",
+    });
+    await within(dialog).findByRole("group", { name: "Acme team" });
+    service.completeRun();
+    await waitFor(() => {
+      expect(activity).not.toBeInTheDocument();
+    });
+    expect(dialog).toBeInTheDocument();
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+  },
+);
 
 test("saved tasks refresh before the first diagnostics frame and hiding the tab cancels the connection", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
@@ -1662,7 +1800,7 @@ test("background diagnostics wait for the first output and keep the current Run 
   expect(issued.settled()).toBeFalsy();
   events.push(output(run, 5, "Checking orders"));
   publishRunUpdate();
-  await screen.findByRole("img", { name: "GitHub" });
+  await findEnabledButton("Manage GitHub accounts");
   expect(node.activeConnections()).toBe(1);
   node.crash();
   await expect(

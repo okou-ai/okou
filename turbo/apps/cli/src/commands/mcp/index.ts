@@ -30,6 +30,14 @@ import {
   truncateUtf16Safe,
   type McpElicitationRequestedSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
+import {
+  attachUpload,
+  checkFileRoute,
+  materializeUpload,
+  readUpload,
+  saveDownload,
+  type McpUpload,
+} from "./file-transfer";
 import { Command, Option } from "commander";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
 import { uuid } from "zod";
@@ -78,6 +86,8 @@ interface ServerOptions extends JsonOptions {
 interface CallOptions extends ServerOptions {
   readonly input?: string;
   readonly inputFile?: string;
+  readonly uploadFile?: string;
+  readonly outputFile?: string;
   readonly elicitationId?: string;
   readonly elicitationAction?: string;
   readonly elicitationContent?: string;
@@ -463,6 +473,7 @@ async function prepareAccountTool(
   routes: McpConnector[],
   toolName: string,
   options: CallOptions,
+  upload: McpUpload | undefined,
   signal: AbortSignal,
 ): Promise<ToolResult> {
   const accountRoute = routes[0];
@@ -478,6 +489,7 @@ async function prepareAccountTool(
         ...account,
         action: "resume",
         requestId: options.elicitationId,
+        upload: upload?.reference,
       }),
       signal,
     );
@@ -495,7 +507,9 @@ async function prepareAccountTool(
     throw new Error(
       "Multiple MCP servers are available. Use --server <id> to select one.",
     );
-  const input = await resolveMcpToolInput(options, signal);
+  checkFileRoute([selected], toolName, options);
+  const raw = await resolveMcpToolInput(options, signal);
+  const input = upload ? attachUpload(raw, toolName, upload) : raw;
   if (isGmailConnector(account.slug) && toolName === "forward") {
     if (
       !productAllowsTool(account.slug, toolName, {
@@ -566,7 +580,15 @@ async function callAccountTool(
     throw new Error("Only the signed-in member can answer this confirmation");
   if (options.elicitationId && options.server !== undefined)
     throw new Error("A saved confirmation already identifies its MCP server");
-  const result = await prepareAccountTool(routes, toolName, options, signal);
+  checkFileRoute(routes, toolName, options);
+  const upload = await readUpload(options.uploadFile, signal);
+  const result = await prepareAccountTool(
+    routes,
+    toolName,
+    options,
+    upload,
+    signal,
+  );
   if (toolName === "forward" && routes[0] && isGmailConnector(routes[0].slug)) {
     return showForwardResult(result, options);
   }
@@ -595,13 +617,15 @@ async function callAccountTool(
     return item.server === result.server && item.toolPermissions;
   });
   if (!route) throw new Error("Confirmed MCP server is unavailable");
+  checkFileRoute([route], toolName, options);
+  const wire = materializeUpload(result.arguments, upload);
   const { replay } = result;
   const input: McpToolInput = replay
     ? async (era) => {
         if (era !== "modern")
           throw new Error("The MCP protocol changed during confirmation");
         return {
-          input: result.arguments,
+          input: wire,
           replay: {
             protocolEra: "modern",
             requestKey: replay.key,
@@ -613,7 +637,7 @@ async function callAccountTool(
           },
         };
       }
-    : result.arguments;
+    : wire;
   const outcome = await callMcpTool(
     route,
     toolName,
@@ -621,10 +645,17 @@ async function callAccountTool(
     deadline,
     replay ? options.elicitationId : undefined,
     signal,
+    upload !== undefined,
   );
   printCleanupWarning(outcome.cleanupWarning);
-  if (outcome.value.kind === "completed")
-    return printToolResult(outcome.value.result, Boolean(options.json));
+  if (outcome.value.kind === "completed") {
+    const completed = await saveDownload(
+      options.outputFile,
+      outcome.value.result,
+      signal,
+    );
+    return printToolResult(completed, Boolean(options.json));
+  }
   const { elicitation } = outcome.value;
   if (elicitation.protocolEra !== "modern")
     throw new Error("Unsupported MCP confirmation");
@@ -634,7 +665,7 @@ async function callAccountTool(
       connectionId: route.connectionId,
       toolName,
       action: "confirm",
-      arguments: outcome.value.input,
+      arguments: upload ? result.arguments : outcome.value.input,
       server: result.server,
       prompt: {
         key: elicitation.requestKey,
@@ -806,6 +837,14 @@ export function createMcpCallCommand(
     .option("--server <id>", "Select the MCP server by its catalog ID")
     .addOption(inputOption)
     .addOption(inputFileOption)
+    .option(
+      "--upload-file <path>",
+      "Drive create_file or upload_file_revision (up to 4 MiB). Supply contentMimeType and repeat the same file on resume.",
+    )
+    .option(
+      "--output-file <path>",
+      "Save Drive download_file_content to a new file. Repeat the path on resume.",
+    )
     .addOption(elicitationIdOption)
     .option(
       "--elicitation-action <action>",
@@ -863,6 +902,14 @@ export function createMcpCallCommand(
               throw new Error(
                 "Multiple MCP servers are available. Use --server <id> to select one.",
               );
+            if (
+              options.uploadFile !== undefined ||
+              options.outputFile !== undefined
+            ) {
+              throw new Error(
+                "File transfer requires a built-in Drive MCP account",
+              );
+            }
             const execution = await resolveCallReplayOrInput(
               connector,
               toolName,
@@ -934,12 +981,16 @@ Examples:
   Select by display name:        okou mcp list-tools "Acme MCP" --json
   Call a tool:                   okou mcp call _acme-mcp search --input '{"query":"okou"}' --json
   Pipe tool input:               printf '{"query":"okou"}' | okou mcp call _acme-mcp search
+  Upload a Drive file:           okou mcp call google-workspace-drive-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
+  Download a Drive file:         okou mcp call google-workspace-drive-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
   Resume an elicitation:         okou mcp call _acme-mcp search --elicitation-id <uuid> --elicitation-action accept --elicitation-content '{"choice":"ALLOW_ONCE"}' --json
   Build a form card URL:         okou mcp elicitation-url --source gmail --message "Allow search?" --schema '{"type":"object","properties":{"choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["choice"]}'
 
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
+  - For Drive transfer, resume with the saved --elicitation-id and the same --upload-file or --output-file. Omit --server and --input when resuming
+  - Drive uploads preserve the file format by default. Set disableConversionToGoogleType to false only when conversion is requested
   - Use --server <id> from list-tools to select a server when names overlap
   - For tool names starting with a hyphen, put all options first, then -- <selector> <tool-name>
   - The CLI connects to the MCP server. Runner Firewall checks the endpoint and any tool permissions before injecting credentials

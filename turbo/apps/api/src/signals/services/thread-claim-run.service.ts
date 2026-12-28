@@ -15,7 +15,7 @@ import { hasChatLaunchTail } from "../external/chat-launch";
 import { chatTitleMutation, provisionalChatTitle } from "./chat-title.service";
 import { estimateInput } from "./run-estimate.service";
 import { requestIO } from "../context/request-io";
-import { captureTemplateUsage$ } from "./template-usage-telemetry";
+import { captureTemplateUsage } from "./template-usage-telemetry";
 import { writeDb$ } from "../external/db";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
 import { finalizeClaimedRunUserMessage$ } from "./chat-run-event.service";
@@ -187,6 +187,7 @@ import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { googleAgentAccess } from "./google-workspace-access";
 
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import type {
@@ -664,7 +665,6 @@ type ClaimLaunchRecord =
       readonly kind: "prompt";
       readonly context: QueuedPromptLaunchContext;
       readonly templates: readonly LiveGenerationTemplate[];
-      readonly featureSwitchContext: BootstrapFeatureSwitchContext;
     }
   | {
       readonly kind: "automation";
@@ -1175,7 +1175,6 @@ export function createThreadClaimRunObjects(
         launchRecord: {
           kind: "prompt",
           templates: templates.selections,
-          featureSwitchContext: features,
           context: {
             userId: head.userId,
             orgId: args.orgId,
@@ -2383,8 +2382,7 @@ export function createThreadClaimRunObjects(
         const record = context.launchRecord;
         if (record.kind === "prompt" && record.templates.length > 0) {
           requestIO().telemetry(
-            set(
-              captureTemplateUsage$,
+            captureTemplateUsage(
               {
                 userId: context.head.userId,
                 orgId: context.head.orgId,
@@ -2392,7 +2390,6 @@ export function createThreadClaimRunObjects(
                 runId: result.admittedLaunch.run.id,
                 sourceEventId: context.head.id,
                 dispatchPath: "queued-claim",
-                featureSwitchContext: record.featureSwitchContext,
                 templates: record.templates,
               },
               signal,
@@ -3142,12 +3139,7 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
-    ...(isFeatureEnabled(
-      FeatureSwitchKey.GoogleOAuthRemediation,
-      args.featureSwitchContext,
-    )
-      ? { workspaceMcpOnly: true }
-      : {}),
+    ...googleAgentAccess(args.featureSwitchContext),
     debugRun: input.debugRun,
     continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,

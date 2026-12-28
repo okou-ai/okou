@@ -7,13 +7,14 @@ import userEvent from "@testing-library/user-event";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   queryAllByRoleFast,
   setupPage,
   swipeBack,
 } from "../../../__tests__/page-helper.ts";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   chatListThread,
@@ -182,6 +183,56 @@ test("pwa-navigation-007 History and Back both animate the return to Chats while
     ["pop"],
   ]);
 });
+test("Mobile back navigation survives a viewport resize and reports other animation errors", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  const transition = mobile(false);
+  await enterMobile();
+  transition.rejectNextReady(
+    new DOMException(
+      "Transition was aborted because of invalid state. Viewport size changed",
+      "InvalidStateError",
+    ),
+  );
+  await enterThread(current);
+  const failure = new DOMException(
+    "Transition was aborted because of invalid state. Animation start failed",
+    "InvalidStateError",
+  );
+  transition.rejectNextReady(failure);
+  history.back();
+  await expect(
+    findFastControl("button", "Open chat list menu"),
+  ).resolves.toBeInTheDocument();
+  expect(location.pathname).toBe("/");
+  expect(reports).toMatchObject([
+    { type: "exception", error: { message: failure.message } },
+  ]);
+});
+
+test("A failed history update reports once and the user can retry", async () => {
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  mobile(false);
+  await enterMobile();
+  const failure = new DOMException(
+    "Transition was aborted because of invalid state. Viewport size changed",
+    "InvalidStateError",
+  );
+  vi.mocked(history.pushState).mockImplementationOnce(() => {
+    throw failure;
+  });
+  click(await findFastControl("button", "New chat"));
+  await waitFor(() => {
+    expect(reports).toMatchObject([{ type: "exception", error: failure }]);
+  });
+  expect(location.search).toBe("");
+  click(await findFastControl("button", "New chat"));
+  await expect(screen.findByLabelText("Message")).resolves.toBeInTheDocument();
+  expect(location.search).toBe("?compose=1");
+  expect(reports).toHaveLength(1);
+});
+
 test("pwa-navigation-008 The home tab opens a conversation and a fresh compose route with forward transitions", async () => {
   const telemetry = context.mocks.sentry();
   const transition = mobile(true);

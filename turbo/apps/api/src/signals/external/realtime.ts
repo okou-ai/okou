@@ -258,6 +258,17 @@ export const threadNodePresenceEpoch$ = command(
   },
 );
 
+// Use a single bounded publish and wait for Ably to accept it before issuing a ticket.
+export const requestThreadNodeRelay$ = command(
+  ({ set }, channelName: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    return awaitWithSignal(
+      set(publishSignalNow$, channelName, "relayRequested", null),
+      signal,
+    );
+  },
+);
+
 export const createNodePresenceToken$ = command(
   async ({ get }, channelName: string, userId: string, signal: AbortSignal) => {
     signal.throwIfAborted();

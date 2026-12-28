@@ -1,3 +1,5 @@
+import { standaloneAgent } from "./remote-agent.ts";
+import { standaloneTerminal } from "./remote-terminal.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import type {
   ClipboardOperation,
@@ -27,8 +29,11 @@ export const standaloneDesktopId$ = computed((get) => {
 
 export const closeRemotePanel$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
+  set(standaloneTerminal.close$);
+  set(standaloneAgent.close$);
   params.delete("desktop");
   params.delete("terminal");
+  params.delete("localAgent");
   params.delete("session");
   set(updateSearchParams$, params);
 });

@@ -50,7 +50,7 @@ interface NodeOptions {
   readonly threadRun?: () => string;
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
-    discover: () => string | undefined;
+    discover: () => string;
     hello: () => "publication_stale" | "publication_unavailable" | undefined;
   };
   readonly diagnostics?: LiveRunDiagnostics;
@@ -114,7 +114,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           target: {
             ...target,
             runId: threadRun(),
-            publicationEpoch: options.publication?.discover(),
+            publicationEpoch: options.publication?.discover() ?? "a".repeat(32),
           },
         });
       },

@@ -1,7 +1,8 @@
 import { thisMac$, openMacViewer$ } from "../../signals/desktop-computer.ts";
-import { MacViewerPrompt } from "./this-mac.tsx";
+import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { agentPanel } from "../../signals/remote-agent.ts";
 import { AgentTab, AgentPanel } from "./remote-agent.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
@@ -260,6 +261,17 @@ function useNode(connectionId: string) {
 }
 function usePopout(tab: NodeTab, connectionId: string) {
   const session = useGet(nodePanel.terminal.terminalView$).id;
+  const agent = useGet(agentPanel.view$);
+  if (tab === "agent") {
+    const params = new URLSearchParams({
+      scope: "remote-control",
+      localAgent: connectionId,
+    });
+    if (agent.name) {
+      params.set("session", agent.name);
+    }
+    return "/connectors?" + params.toString();
+  }
   return tab === "desktop"
     ? desktopHref(connectionId)
     : tab === "terminal"
@@ -434,7 +446,6 @@ function NodePanel({ connectionId, onClose }: SidebarProps) {
             <RemoteTerminal
               embedded
               signals={nodePanel.terminal}
-              name={title}
               connectionId={connectionId}
               onClose={onClose}
             />

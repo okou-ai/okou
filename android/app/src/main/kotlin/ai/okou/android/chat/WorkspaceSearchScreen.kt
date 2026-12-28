@@ -451,11 +451,6 @@ internal fun WorkspaceSearchScreen(
     }
 }
 
-private data class SearchCount(val value: Int, val hasMore: Boolean = false)
-
-private fun <T> SearchRead<T>?.settled(): SearchRead.Ready<T>? =
-    (this as? SearchRead.Ready)?.takeIf { it.refresh == SearchRefresh.Idle }
-
 @Composable
 private fun SearchTypes(
     selectedType: WorkspaceSearchType,
@@ -478,219 +473,6 @@ private fun SearchTypes(
         enabled = enabled,
         onSelect = onSelect,
     )
-}
-
-private data class RankedSearchMatch(val row: SearchItem, val rank: Int, val personal: Boolean)
-
-private fun topSearchMatches(
-    keyword: String,
-    workflows: List<SearchWorkflowHit>,
-    connectors: List<SearchConnectorHit>,
-    computers: List<SearchComputerHit> = emptyList(),
-): List<SearchItem> {
-    fun rank(vararg names: String): Int? =
-        when {
-            names.any { it.equals(keyword, ignoreCase = true) } -> 0
-            names.any { it.startsWith(keyword, ignoreCase = true) } -> 1
-            else -> null
-        }
-    return buildList {
-            for (hit in workflows) {
-                rank(hit.title, hit.name, "/${hit.name}")?.let {
-                    add(RankedSearchMatch(SearchItem.Workflow(hit), it, hit.personal))
-                }
-            }
-            for (hit in connectors) {
-                rank(hit.name)?.let {
-                    add(RankedSearchMatch(SearchItem.Connector(hit), it, false))
-                }
-            }
-            for (hit in computers) {
-                rank(hit.displayName)?.let {
-                    add(RankedSearchMatch(SearchItem.Computer(hit), it, !hit.sharedWithMe))
-                }
-            }
-        }
-        .sortedWith(
-            compareBy<RankedSearchMatch> { it.rank }
-                .thenByDescending { it.personal }
-                .thenBy { it.row.key },
-        )
-        .take(GroupedSearchResultLimit)
-        .map { it.row }
-}
-
-private const val GroupKeyPrefix = "group:"
-private const val MessageKeyPrefix = "message:"
-private const val WorkflowKeyPrefix = "workflow:"
-private const val ArtifactKeyPrefix = "artifact:"
-private const val ConnectorKeyPrefix = "connector:"
-private const val ComputerKeyPrefix = "computer:"
-
-private fun searchResultType(key: String): WorkspaceSearchType =
-    when {
-        key.startsWith(GroupKeyPrefix) -> {
-            val name = key.removePrefix(GroupKeyPrefix)
-            WorkspaceSearchType.entries.firstOrNull { it.name == name } ?: WorkspaceSearchType.All
-        }
-        key.startsWith(MessageKeyPrefix) -> WorkspaceSearchType.Messages
-        key.startsWith(WorkflowKeyPrefix) -> WorkspaceSearchType.Workflows
-        key.startsWith(ArtifactKeyPrefix) -> WorkspaceSearchType.Artifacts
-        key.startsWith(ConnectorKeyPrefix) -> WorkspaceSearchType.Connectors
-        key.startsWith(ComputerKeyPrefix) -> WorkspaceSearchType.Computers
-        else -> WorkspaceSearchType.Chats
-    }
-
-private val SearchRead<*>?.isReading: Boolean
-    get() =
-        this == SearchRead.Loading ||
-            this == SearchRead.Retrying ||
-            this is SearchRead.Ready && refresh == SearchRefresh.Reading
-
-private val SearchRead<*>?.isPending: Boolean
-    get() =
-        isReading ||
-            this == SearchRead.Scheduled ||
-            this is SearchRead.Ready && refresh == SearchRefresh.Scheduled
-
-private fun <T> SearchRead<T>?.whilePreparingWorkspace(
-    preparation: SearchRead<Nothing>?,
-): SearchRead<T>? =
-    when {
-        this == null -> preparation
-        preparation == SearchRead.Failed && this !is SearchRead.Ready && isPending -> preparation
-        else -> this
-    }
-
-private sealed interface SearchItem {
-    val key: String
-    val isResult
-        get() = this !is Group && this !is Loading
-
-    data class Group(
-        val type: WorkspaceSearchType,
-        @StringRes val title: Int,
-        val more: Boolean,
-        val separated: Boolean,
-        val count: SearchCount? = null,
-    ) : SearchItem {
-        override val key = "$GroupKeyPrefix${type.name}"
-    }
-
-    data class Chat(val chat: ConfirmedChat) : SearchItem {
-        override val key
-            get() = chat.id
-    }
-
-    /** A chat's best match, which the row opens, and how many of its messages match. */
-    data class Message(
-        val message: SearchMessageHit,
-        val chat: ConfirmedChat,
-        val matches: Int,
-    ) : SearchItem {
-        override val key = "$MessageKeyPrefix${message.threadId}"
-    }
-
-    data class Workflow(val workflow: SearchWorkflowHit) : SearchItem {
-        override val key = "$WorkflowKeyPrefix${workflow.id}"
-    }
-
-    data class Artifact(val artifact: SearchArtifactHit) : SearchItem {
-        override val key = "$ArtifactKeyPrefix${artifact.id}"
-    }
-
-    data class Connector(val connector: SearchConnectorHit) : SearchItem {
-        override val key = "$ConnectorKeyPrefix${connector.target.wireKey}"
-    }
-
-    data class Computer(val computer: SearchComputerHit) : SearchItem {
-        override val key = "$ComputerKeyPrefix${computer.id}"
-    }
-
-    data class Loading(@StringRes val label: Int) : SearchItem {
-        override val key = "search_loading"
-    }
-}
-
-private fun <T> MutableList<SearchItem>.addGroup(
-    type: WorkspaceSearchType,
-    title: Int,
-    rows: List<T>,
-    compact: Boolean,
-    more: Boolean = false,
-    count: SearchCount? = null,
-    item: (T) -> SearchItem,
-) {
-    if (rows.isEmpty()) return
-    add(
-        SearchItem.Group(
-            type,
-            title,
-            more = compact && (more || rows.size > GroupedSearchResultLimit),
-            separated = isNotEmpty(),
-            count = count,
-        ),
-    )
-    val shown = if (compact) minOf(rows.size, GroupedSearchResultLimit) else rows.size
-    for (index in 0 until shown) add(item(rows[index]))
-}
-
-/** The rows with [loading] in the section it stands for: Messages, or the end of the list. */
-private fun List<SearchItem>.withLoading(
-    loading: SearchItem.Loading?,
-    inMessages: Boolean,
-): List<SearchItem> {
-    if (loading == null) return this
-    if (!inMessages) return this + loading
-    val messages = indexOfLast { it is SearchItem.Message }
-    if (messages >= 0) return take(messages + 1) + loading + drop(messages + 1)
-    // The heading stands where the group will, after the matches found so far in chats.
-    val index =
-        indexOfFirst { it is SearchItem.Group && it.type > WorkspaceSearchType.Messages }
-            .takeIf { it >= 0 } ?: size
-    val heading =
-        SearchItem.Group(
-            WorkspaceSearchType.Messages,
-            R.string.chat_search_messages,
-            more = false,
-            separated = index > 0,
-        )
-    val following =
-        drop(index).mapIndexed { offset, item ->
-            if (offset == 0 && item is SearchItem.Group) item.copy(separated = true) else item
-        }
-    return take(index) + heading + loading + following
-}
-
-private fun recentSearchChats(
-    threadsByRecency: List<ConfirmedChat>,
-    recentlyOpened: List<String>,
-): List<ConfirmedChat> {
-    if (threadsByRecency.isEmpty()) return emptyList()
-    if (recentlyOpened.isNotEmpty()) {
-        val byId = findChatsByIds(threadsByRecency, recentlyOpened.toHashSet())
-        if (byId.isNotEmpty()) {
-            val saved =
-                buildList(minOf(recentlyOpened.size, RecentSearchChatLimit)) {
-                    for (id in recentlyOpened) {
-                        val chat = byId[id] ?: continue
-                        if (chat.hidden != true && !chat.archived) {
-                            add(chat)
-                            if (size == RecentSearchChatLimit) break
-                        }
-                    }
-                }
-            if (saved.isNotEmpty()) return saved
-        }
-    }
-    return buildList(minOf(threadsByRecency.size, RecentSearchChatLimit)) {
-        for (chat in threadsByRecency) {
-            if (chat.hidden != true && !chat.archived) {
-                add(chat)
-                if (size == RecentSearchChatLimit) break
-            }
-        }
-    }
 }
 
 @Composable
@@ -724,131 +506,31 @@ private fun SearchResults(
     val untitled = stringResource(UiR.string.composer_new)
     val archived = stringResource(ChatListR.string.chat_archived)
     val projectNames = remember(list.projects) { list.projects.associate { it.id to it.name } }
-    val showChats = type.includes(WorkspaceSearchType.Chats)
-    val grouped = type == WorkspaceSearchType.All && keyword.isNotEmpty()
-    val activeRecents = if (keyword.isEmpty() && showChats) recentlyOpened else emptyList()
+    val projection =
+        WorkspaceSearchProjection(
+            keyword = keyword,
+            type = type,
+            remote = remote,
+            workflowResults = workflowResults.takeIf { onOpenWorkflow != null },
+            connectorResults = connectorResults.takeIf { onOpenConnector != null },
+            computerResults = computerResults.takeIf { onOpenComputer != null },
+            artifactsAvailable = onOpenArtifact != null,
+            workspacePreparation = workspacePreparation,
+        )
+    // Keep title scans independent of message arrivals and directory refreshes.
+    val activeRecents =
+        if (keyword.isEmpty() && projection.showChats) recentlyOpened else emptyList()
     val chats =
-        remember(list.threadsByRecency, activeRecents, keyword, untitled, showChats) {
-            when {
-                !showChats -> emptyList()
-                keyword.isEmpty() -> recentSearchChats(list.threadsByRecency, activeRecents)
-                else ->
-                    list.threadsByRecency.filter {
-                        it.hidden != true &&
-                            it.searchTitle(untitled).contains(keyword, ignoreCase = true)
-                    }
-            }
+        remember(list.threadsByRecency, activeRecents, keyword, untitled, projection.showChats) {
+            projection.chats(list.threadsByRecency, activeRecents, untitled)
         }
-    val remoteActive = keyword.isNotEmpty() && remote != null
-    val currentRemote = remote?.takeIf { it.keyword == keyword }
-    val messageRead =
-        (currentRemote?.messages ?: SearchRead.Scheduled.takeIf { remoteActive })
-            .whilePreparingWorkspace(workspacePreparation)
-            .takeIf { keyword.isNotEmpty() && type.includes(WorkspaceSearchType.Messages) }
-    val workflowRead =
-        workflowResults
-            .takeIf { onOpenWorkflow != null }
-            .whilePreparingWorkspace(workspacePreparation)
-            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
-    val artifactResults =
-        (currentRemote?.artifacts ?: SearchRead.Scheduled).takeIf {
-            remoteActive && onOpenArtifact != null
-        }
-    val artifactRead =
-        artifactResults.whilePreparingWorkspace(workspacePreparation).takeIf {
-            keyword.isNotEmpty() && type == WorkspaceSearchType.All
-        }
-    val connectorRead =
-        connectorResults
-            .takeIf { onOpenConnector != null }
-            .whilePreparingWorkspace(workspacePreparation)
-            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
-    val computerRead =
-        computerResults
-            .takeIf { onOpenComputer != null }
-            .whilePreparingWorkspace(workspacePreparation)
-            .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
-    val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead, computerRead)
-    val messageHits = (messageRead as? SearchRead.Ready)?.rows.orEmpty()
-    val messageChats =
-        remember(list.threadsByRecency, messageHits) {
-            if (messageHits.isEmpty()) return@remember emptyMap()
-            findChatsByIds(
-                list.threadsByRecency,
-                messageHits.mapTo(HashSet(messageHits.size * 2)) { it.threadId },
-            )
-        }
+    val messageHits = projection.messageHits
     val messages =
-        remember(messageHits, messageChats) {
-            if (messageHits.isEmpty()) return@remember emptyList()
-            // One row per chat, in the order the chats first match.
-            messageHits
-                .groupBy { it.threadId }
-                .mapNotNull { (threadId, hits) ->
-                    messageChats[threadId]
-                        ?.takeUnless { it.hidden == true }
-                        ?.let { SearchItem.Message(hits.first(), it, hits.size) }
-                }
+        remember(list.threadsByRecency, messageHits) {
+            groupSearchMessages(list.threadsByRecency, messageHits)
         }
-    val missingMessageChats =
-        remember(messageHits, messageChats) {
-            if (messageHits.isEmpty() || messageHits.all { it.threadId in messageChats }) {
-                return@remember emptySet()
-            }
-            buildSet {
-                for (hit in messageHits) {
-                    if (hit.threadId !in messageChats) add(hit.threadId)
-                }
-            }
-        }
-    val counts =
-        remember(
-            keyword,
-            showChats,
-            list.confirmedAt,
-            list.listReadFailure,
-            list.listPhase,
-            chats,
-            messageRead,
-            messages,
-            missingMessageChats,
-            artifactRead,
-            workflowRead,
-            connectorRead,
-            computerRead,
-        ) {
-            if (keyword.isEmpty()) return@remember emptyMap()
-            buildMap {
-                if (
-                    showChats &&
-                        list.confirmedAt != null &&
-                        list.listReadFailure == null &&
-                        list.listPhase != ChatReadPhase.Loading
-                ) {
-                    put(WorkspaceSearchType.Chats, SearchCount(chats.size))
-                }
-                if (messageRead.settled() != null && missingMessageChats.isEmpty()) {
-                    put(WorkspaceSearchType.Messages, SearchCount(messages.sumOf { it.matches }))
-                }
-                artifactRead.settled()?.let {
-                    put(
-                        WorkspaceSearchType.Artifacts,
-                        SearchCount(it.rows.size, it.nextCursor != null),
-                    )
-                }
-                workflowRead.settled()?.let {
-                    put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
-                }
-                connectorRead.settled()?.let {
-                    put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
-                }
-                computerRead.settled()?.let {
-                    put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
-                }
-            }
-        }
+    val missingMessageChats = messages.missingChatIds
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
-    val uncheckedChats = missingMessageChats - unresolvedChats
     if (missingMessageChats.isNotEmpty()) {
         val latestMissingChats by rememberUpdatedState(missingMessageChats)
         val latestListConfirmation by rememberUpdatedState(list.confirmedAt)
@@ -860,14 +542,9 @@ private fun SearchResults(
                 }
         }
     }
-    val workflows = (workflowRead as? SearchRead.Ready)?.rows.orEmpty()
-    val artifactPage = artifactRead as? SearchRead.Ready
-    val artifacts = artifactPage?.rows.orEmpty()
-    val artifactCursor = artifactPage?.nextCursor
-    val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
-    val computers = (computerRead as? SearchRead.Ready)?.rows.orEmpty()
+    val computers = projection.computers
     val dates =
-        if (computers.isNotEmpty() || messages.any { it.message.sentAt != null }) {
+        if (computers.isNotEmpty() || messages.rows.any { it.message.sentAt != null }) {
             rememberLocalActivityDates()
         } else null
     val computerExpiries =
@@ -877,134 +554,40 @@ private fun SearchResults(
         }
     val computerNow = if (computers.isNotEmpty()) rememberExpiryClock(computerExpiries) else null
     val topMatches =
-        remember(grouped, keyword, workflows, connectors, computers) {
-            if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
-            else emptyList()
+        remember(
+            projection.grouped,
+            keyword,
+            projection.workflows,
+            projection.connectors,
+            computers,
+        ) {
+            projection.topMatches()
         }
     val groups =
         remember(
-            grouped,
+            projection.grouped,
             keyword,
             chats,
             messages,
-            workflows,
-            artifacts,
-            artifactCursor,
-            connectors,
-            computers,
             topMatches,
-            counts,
+            list.confirmedAt,
+            list.listReadFailure,
+            list.listPhase,
+            projection.reads,
         ) {
-            buildList {
-                addGroup(
-                    WorkspaceSearchType.All,
-                    R.string.chat_search_top_match,
-                    topMatches,
-                    compact = false,
-                    item = { it },
-                )
-                addGroup(
-                    WorkspaceSearchType.Chats,
-                    if (keyword.isEmpty()) R.string.chat_search_recent
-                    else ChatListR.string.chat_list_title,
-                    chats,
-                    grouped,
-                    count = counts[WorkspaceSearchType.Chats],
-                    item = { SearchItem.Chat(it) },
-                )
-                addGroup(
-                    WorkspaceSearchType.Messages,
-                    R.string.chat_search_messages,
-                    messages,
-                    grouped,
-                    count = counts[WorkspaceSearchType.Messages],
-                    item = { it },
-                )
-                addGroup(
-                    WorkspaceSearchType.Workflows,
-                    R.string.chat_search_workflows,
-                    workflows.filter { SearchItem.Workflow(it) !in topMatches },
-                    grouped,
-                    more = topMatches.any { it is SearchItem.Workflow },
-                    count = counts[WorkspaceSearchType.Workflows],
-                    item = { SearchItem.Workflow(it) },
-                )
-                addGroup(
-                    WorkspaceSearchType.Artifacts,
-                    R.string.chat_search_artifacts,
-                    artifacts,
-                    grouped,
-                    more = artifactCursor != null,
-                    count = counts[WorkspaceSearchType.Artifacts],
-                    item = { SearchItem.Artifact(it) },
-                )
-                addGroup(
-                    WorkspaceSearchType.Connectors,
-                    ConnectorsR.string.connector_title,
-                    connectors.filter { SearchItem.Connector(it) !in topMatches },
-                    grouped,
-                    more = topMatches.any { it is SearchItem.Connector },
-                    count = counts[WorkspaceSearchType.Connectors],
-                    item = { SearchItem.Connector(it) },
-                )
-                addGroup(
-                    WorkspaceSearchType.Computers,
-                    R.string.chat_search_computers,
-                    computers.filter { SearchItem.Computer(it) !in topMatches },
-                    grouped,
-                    more = topMatches.any { it is SearchItem.Computer },
-                    count = counts[WorkspaceSearchType.Computers],
-                    item = { SearchItem.Computer(it) },
-                )
-            }
+            projection.groups(list, chats, messages, topMatches)
         }
-    val listFailure = list.listReadFailure
-    val needsMessageChats = missingMessageChats.isNotEmpty()
-    val needsChatList = showChats || needsMessageChats
-    val confirmedChats = list.confirmedAt != null
-    val listFailed = listFailure == ChatListReadFailure.NeedsRetry
-    val workspacePreparationFailed = workspacePreparation == SearchRead.Failed
-    val waitingForList =
-        !workspacePreparationFailed &&
-            (needsChatList && !confirmedChats && !listFailed ||
-                needsMessageChats &&
-                    (uncheckedChats.isNotEmpty() ||
-                        list.listPhase == ChatReadPhase.Loading ||
-                        !listFailed && listFailure == ChatListReadFailure.Retrying))
-    val waitingForMessageMetadata = needsMessageChats && waitingForList
-    val remotePending = reads.any { it.isPending } || waitingForMessageMetadata
-    val pending = waitingForList || remotePending
-    val reading = waitingForList || reads.any { it.isReading }
-    fun waitingForResult(key: String): Boolean =
-        when (searchResultType(key)) {
-            WorkspaceSearchType.Chats -> showChats && waitingForList
-            WorkspaceSearchType.Messages -> messageRead.isPending || waitingForMessageMetadata
-            WorkspaceSearchType.Workflows -> workflowRead.isPending
-            WorkspaceSearchType.Artifacts -> artifactRead.isPending
-            WorkspaceSearchType.Connectors -> connectorRead.isPending
-            WorkspaceSearchType.Computers -> computerRead.isPending
-            WorkspaceSearchType.All -> pending
-        }
-    val chatRefreshFailed =
-        needsChatList && (listFailed || workspacePreparationFailed && !confirmedChats)
-    val messageChatsUnavailable = needsMessageChats && !waitingForList
-    val readFailed = chatRefreshFailed || messageChatsUnavailable || reads.any { it.hasFailure }
-    val hasResults = groups.any { it.isResult }
-    val confirmedEmpty =
-        !hasResults &&
-            (!needsChatList || confirmedChats) &&
-            !pending &&
-            !readFailed &&
-            reads.all { it == null || it is SearchRead.Ready }
-    val showFailure = readFailed && !pending && !hasResults
+    val status = SearchStatus(projection, list, missingMessageChats, unresolvedChats, groups)
+    val showFailure = status.outcome == SearchOutcome.Failed
+    val currentRemote = projection.currentRemote
     val activeReadStart =
         listOfNotNull(
-                currentRemote?.messagesReadStartedAt.takeIf { messageRead.isReading },
-                currentRemote?.artifactsReadStartedAt.takeIf { artifactRead.isReading },
-                workflowReadStartedAt.takeIf { workflowRead.isReading },
-                connectorReadStartedAt.takeIf { connectorRead.isReading },
-                computerReadStartedAt.takeIf { computerRead.isReading },
-                list.listSkeletonStartedAt.takeIf { waitingForList },
+                currentRemote?.messagesReadStartedAt.takeIf { projection.messageRead.isReading },
+                currentRemote?.artifactsReadStartedAt.takeIf { projection.artifactRead.isReading },
+                workflowReadStartedAt.takeIf { projection.workflowRead.isReading },
+                connectorReadStartedAt.takeIf { projection.connectorRead.isReading },
+                computerReadStartedAt.takeIf { projection.computerRead.isReading },
+                list.listSkeletonStartedAt.takeIf { status.waitingForList },
             )
             .maxByOrNull { it.elapsedNow() }
     val scopeStartedAt = search.scopeStartedAt
@@ -1016,54 +599,40 @@ private fun SearchResults(
     val showDelayedFeedback =
         key(keyword, type, scopeStartedAt) {
             rememberContentReadFeedbackAfter(
-                ContentReadFeedbackDelayMillis.takeIf { pending },
-                start = reading,
+                ContentReadFeedbackDelayMillis.takeIf { status.outcome == SearchOutcome.Pending },
+                start = status.reading,
                 startedAt = feedbackStart,
             )
         }
     val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
     val showListRetryProgress =
         rememberContentReadFeedbackAfter(
-            listRetryDelay.takeIf {
-                needsChatList && !workspacePreparationFailed && list.listRetryProgressVisible
-            },
+            listRetryDelay.takeIf { status.showListRetry },
             readScope = scopeStartedAt,
             startedAt = scopeStartedAt,
         )
-    // iOS puts one loading line in the section still searching, and none anywhere else.
-    val searchingMessages = messageRead.isPending || waitingForMessageMetadata
     val loading =
-        if (showDelayedFeedback || showListRetryProgress && !showFailure) {
-            SearchItem.Loading(
-                when {
-                    searchingMessages -> R.string.chat_search_messages_loading
-                    remotePending -> UiR.string.chat_search_loading
-                    else -> ChatListR.string.chat_loading
-                },
-            )
-        } else null
-    val items =
-        remember(groups, loading, searchingMessages) {
-            groups.withLoading(loading, inMessages = searchingMessages)
-        }
+        status.loadingRow.takeIf { showDelayedFeedback || showListRetryProgress && !showFailure }
+    val items = remember(groups, loading) { groups.withLoading(loading) }
     // While a refresh is too young to show, retain the empty state already presented for this
     // query and tab.
     var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
-    val canRetainEmpty = !hasResults && !showFailure && reads.none { it == SearchRead.AccessLost }
-    val showEmpty = loading == null && (confirmedEmpty || canRetainEmpty && hadConfirmedEmpty)
+    val showEmpty =
+        loading == null &&
+            (status.outcome == SearchOutcome.Empty || status.canRetainEmpty && hadConfirmedEmpty)
     SideEffect {
         hadConfirmedEmpty = showEmpty
     }
     val failureLabel =
-        if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
+        if (status.localChatFailure) R.string.chat_search_chats_failed
         else UiR.string.chat_list_first_load_failed
     val accessFailure =
         R.string.chat_search_messages_failed.takeIf {
-            type == WorkspaceSearchType.Messages && messageRead == SearchRead.AccessLost
+            type == WorkspaceSearchType.Messages && projection.messageRead == SearchRead.AccessLost
         }
-    val showReadNotice = readFailed && !pending && !showFailure
+    val showReadNotice = status.outcome == SearchOutcome.Partial
     val readNotice =
-        if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
+        if (status.localChatFailure) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
     val resumed = rememberDestinationResumed()
     SideEffect { if (resumed) search.updateReadFailure(showReadNotice) }
@@ -1118,7 +687,7 @@ private fun SearchResults(
             }
         }
     }
-    val waitingForAnchor = anchor?.let { waitingForResult(it.key) } == true
+    val waitingForAnchor = anchor?.let { status.waitingForResult(it.key) } == true
     LaunchedWhenInteractive(anchor, items, waitingForAnchor, pendingFocus) {
         if (anchor != null) {
             val index = items.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 }
@@ -1133,7 +702,7 @@ private fun SearchResults(
             }
         }
     }
-    val waitingForFocus = pendingFocus?.let(::waitingForResult) == true
+    val waitingForFocus = pendingFocus?.let(status::waitingForResult) == true
     LaunchedEffect(request, anchor, items, waitingForFocus) {
         if (request == null || !search.returnFocus.isCurrent(request)) {
             return@LaunchedEffect
@@ -1197,8 +766,19 @@ private fun SearchResults(
             ) { index, row ->
                 val separator = items.getOrNull(index + 1)?.isResult == true
                 when (row) {
-                    is SearchItem.Group -> SearchGroup(row) { onSelectType(row.type) }
-                    is SearchItem.Loading -> OkouSearchLoadingRow(stringResource(row.label))
+                    is SearchItem.Group ->
+                        SearchGroup(row, keyword.isEmpty()) { onSelectType(row.type) }
+                    is SearchItem.Loading ->
+                        OkouSearchLoadingRow(
+                            stringResource(
+                                when (row) {
+                                    SearchItem.Loading.Messages ->
+                                        R.string.chat_search_messages_loading
+                                    SearchItem.Loading.Remote -> UiR.string.chat_search_loading
+                                    SearchItem.Loading.Chats -> ChatListR.string.chat_loading
+                                },
+                            ),
+                        )
                     is SearchItem.Chat -> {
                         val chat = row.chat
                         val project = projectNames[chat.projectId]
@@ -1431,8 +1011,15 @@ private fun SearchResults(
 }
 
 @Composable
-private fun SearchGroup(group: SearchItem.Group, onMore: () -> Unit) {
-    val label = stringResource(group.title)
+private fun SearchGroup(group: SearchItem.Group, blank: Boolean, onMore: () -> Unit) {
+    val label =
+        stringResource(
+            when {
+                group.type == WorkspaceSearchType.All -> R.string.chat_search_top_match
+                group.type == WorkspaceSearchType.Chats && blank -> R.string.chat_search_recent
+                else -> group.type.label
+            },
+        )
     val moreLabel = stringResource(R.string.chat_search_view_type, label)
     Row(
         Modifier.fillMaxWidth()
@@ -1683,6 +1270,3 @@ private fun SearchResultExcerpt(text: String, matches: List<IntRange>) {
         }
     }
 }
-
-private fun ConfirmedChat.searchTitle(untitled: String): String =
-    title?.takeIf(String::isNotBlank) ?: untitled

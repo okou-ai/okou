@@ -267,6 +267,43 @@ describe("Thread node admission", () => {
     await accept(node.dial(), [404]);
   });
 
+  it("wakes an identity-only Run on an authorized dial and uses its published routes thereafter", async () => {
+    const actor = await workspace();
+    const node = await start(actor);
+    const registered = await accept(
+      node.register({ ...node.transport, relayUrls: [], directAddrs: [] }),
+      [200],
+    );
+    expect(registered.body.relayOnDemand).toBeTruthy();
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: actor.userId, data: currentHost }],
+    });
+    const publish = context.mocks.ably.publish;
+    await accept(node.dial(session, "svc:network"), [404]);
+    await accept(node.dial(node.headers), [404]);
+    expect(publish).not.toHaveBeenCalledWith("relayRequested", null);
+
+    publish.mockRejectedValueOnce(new Error("Wake unavailable"));
+    await accept(node.dial(), [503]);
+    publish.mockClear();
+    const first = await accept(node.dial(), [200]);
+    expect(publish).toHaveBeenCalledWith("relayRequested", null);
+    expect(context.mocks.ably.channelGet).toHaveBeenLastCalledWith(
+      registered.body.v3Channel,
+    );
+    expect(first.body.target.endpointId).toBe(node.endpointId);
+    expect(first.body.target.relayUrls.length).toBeGreaterThan(0);
+    expect(first.body.target.directAddrs).toStrictEqual([]);
+
+    await accept(node.state(), [200]);
+    publish.mockClear();
+    const active = await accept(node.dial(), [200]);
+    expect(active.body.target.directAddrs).toStrictEqual(
+      node.transport.directAddrs,
+    );
+    expect(publish).not.toHaveBeenCalledWith("relayRequested", null);
+  });
+
   it("isolates two endpoints and successive Runs on one Thread", async () => {
     const actor = await workspace();
     const first = await start(actor);

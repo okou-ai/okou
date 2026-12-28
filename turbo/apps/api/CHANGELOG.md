@@ -11,6 +11,59 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.123.0](https://github.com/okou-ai/okou/compare/api-v3.122.0...api-v3.123.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** switch drive and slides agent access independently ([#60530](https://github.com/okou-ai/okou/issues/60530)) ([6a9a15d](https://github.com/okou-ai/okou/commit/6a9a15d02c7b30d5681564f8b7054fcf4fc62369))
+* **gmail:** use the login oauth client for new gmail grants during mcp rollout ([#60651](https://github.com/okou-ai/okou/issues/60651)) ([5bdb62b](https://github.com/okou-ai/okou/commit/5bdb62b34c840e399eaa3c1bd13b09bb1bafae7c))
+
+
+### Bug Fixes
+
+* **api:** prevent outlook oauth alone from linking inbound email senders ([#60630](https://github.com/okou-ai/okou/issues/60630)) ([fe7d462](https://github.com/okou-ai/okou/commit/fe7d4622c1a5e38a42fc6be9487ab62b77167eea))
+* **mail:** show how to recover a blocked gmail trash review ([#60639](https://github.com/okou-ai/okou/issues/60639)) ([f3a540f](https://github.com/okou-ai/okou/commit/f3a540f7176ca3c4587bb2f1a4859f4ba18e5117))
+
+
+### Performance Improvements
+
+* **node:** start sandbox relays on the first remote dial ([#60637](https://github.com/okou-ai/okou/issues/60637)) ([a54ef21](https://github.com/okou-ai/okou/commit/a54ef21fa5a073c0bad801bcf7203acf54b6c368))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.118.0
+    * @okouai/core bumped to 8.1049.1
+    * @okouai/db bumped to 3.54.0
+    * @okouai/pi-agent-runtime bumped to 1.59.82
+
+## [3.122.0](https://github.com/okou-ai/okou/compare/api-v3.121.0...api-v3.122.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **api:** align phone connections with workspace membership ([#60605](https://github.com/okou-ai/okou/issues/60605)) ([7d131fd](https://github.com/okou-ai/okou/commit/7d131fd76c71f3026cfef24f4b5af0d7693b8eea))
+* **api:** batch browser invalidations by runner over http ([#60599](https://github.com/okou-ai/okou/issues/60599)) ([1be2caf](https://github.com/okou-ai/okou/commit/1be2caf394122235071dfab210e3085a176a23f6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.117.0
+    * @okouai/connectors bumped to 3.39.0
+    * @okouai/core bumped to 8.1049.0
+    * @okouai/db bumped to 3.53.25
+    * @okouai/pi-agent-runtime bumped to 1.59.81
+
 ## [3.121.0](https://github.com/okou-ai/okou/compare/api-v3.120.1...api-v3.121.0) (2026-12-28)
 
 

@@ -12,6 +12,8 @@ import {
 
 export const GMAIL_DRAFT_READ_TIMEOUT_CODE =
   "GMAIL_DRAFT_READ_TIMEOUT" as const;
+export const GMAIL_DRAFT_UNVERIFIED_CODE = "GMAIL_DRAFT_UNVERIFIED" as const;
+export const GMAIL_REVIEW_STALE_CODE = "GMAIL_REVIEW_STALE" as const;
 export const MAIL_RATE_LIMITED_CODE = "MAIL_RATE_LIMITED" as const;
 
 /**

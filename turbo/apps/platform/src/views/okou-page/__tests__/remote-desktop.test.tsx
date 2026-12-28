@@ -60,7 +60,9 @@ vi.mock("ghostty-web", () => {
           send(this.keyboard.value);
         });
       }
-      focus() {}
+      focus() {
+        this.keyboard.focus();
+      }
       write() {}
       reset() {}
       resize() {}
@@ -222,11 +224,15 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       await snapshot("Idle");
       continue;
     }
+    if (request.type === "take") {
+      await publish({ type: "control", control: true });
+    }
     if (request.type === "create") {
       // A request-only host confirms the shell without pushing a list.
       const id = crypto.randomUUID();
       peer.ids.push(id);
       await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+      await publish({ type: "control", control: true });
     }
     if (request.type === "attach" && "id" in request) {
       await publish({
@@ -245,6 +251,7 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
           await snapshot("Logs");
         }
       } else {
+        await publish({ type: "control", control: false });
         await snapshot("Logs");
       }
     }
@@ -1723,6 +1730,12 @@ test("the Agent tab takes input on attach and switches sessions from the active 
   const restored = await findFastControl("tab", /Agent.*two/);
   expect(requests.at(-1)).toStrictEqual({ type: "attach", name: "two" });
   const panel = screen.getByRole("region", { name: "Build Mac" });
+  await expect(
+    findFastControl("link", "Open in a new tab", panel),
+  ).resolves.toHaveAttribute(
+    "href",
+    `/connectors?scope=remote-control&localAgent=${connectionId}&session=two`,
+  );
   click(await findFastControl("button", "Toggle full screen", panel));
   click(restored);
   const create = await findFastControl("menuitem", "New session", panel);
@@ -1902,6 +1915,7 @@ test("terminal navigation can select a valid shell after an unavailable one", as
   expect(requests).toStrictEqual([
     { type: "attach", id: missing },
     { type: "attach", id: ids[1] },
+    { type: "take", id: ids[1] },
   ]);
 });
 
@@ -1962,6 +1976,7 @@ test.each([
         : [
             { type: "attach", id: first },
             { type: "attach", id: next },
+            { type: "take", id: next },
           ],
     );
   },
@@ -2039,6 +2054,7 @@ test.each(["agent", "terminal"])(
     expect(surface).toHaveStyle({
       display: "flex",
       backgroundColor: "#000000",
+      paddingBlock: "8px",
     });
     expect(canvas).toHaveStyle({
       backgroundColor: "#000000",
@@ -2076,36 +2092,157 @@ test.each(["agent", "terminal"])(
     await findFastControl("tab", title);
     const attach = agent
       ? [{ type: "list" }, { type: "attach", name: "two" }]
-      : [{ type: "attach", id }];
+      : [
+          { type: "attach", id },
+          { type: "take", id },
+        ];
     expect(requests).toStrictEqual([...attach, ...attach]);
   },
 );
 
-test("the standalone terminal reconnects to the shell selected in the URL", async () => {
+test("typing after another viewer takes the shell reclaims it before the first keystroke", async () => {
   const connectionId = crypto.randomUUID();
+  const id = crypto.randomUUID();
   mockDevice(connectionId);
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
-  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const stream = context.mocks.deferred<(event: unknown) => Promise<void>>();
   const requests: unknown[] = [];
-  const { disconnect } = arrangeDesktop({ ids, requests });
+  arrangeDesktop({ ids: [id], requests, onStream: stream.resolve });
   await setupPage({
     context,
-    path: `/computers?terminal=${connectionId}&session=${ids[1]}`,
+    path: `/computers?pnl_type=terminal&pnl_connectionId=${connectionId}`,
   });
-  click(await findFastControl("button", "Build"));
+  const keyboard = await screen.findByLabelText("Terminal input");
+  const publish = await stream.promise;
   await waitFor(() => {
-    expect(new URLSearchParams(location.search).get("session")).toBe(ids[0]);
+    expect(requests.at(-1)).toStrictEqual({ type: "take", id });
   });
-  disconnect();
-  click(await findFastControl("button", "Reconnect"));
-  await findFastControl("button", "Logs");
-  expect(requests).toStrictEqual(
-    [ids[1], ids[0], ids[0]].map((id) => {
-      return { type: "attach", id };
-    }),
-  );
+  await publish({ type: "control", control: false });
+  // Returning from an alternate screen can refresh the same shell.
+  await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+  await publish({ type: "control", control: false });
+  await publish({ type: "list", ids: [id], titles: { [id]: "Shared" } });
+  await findFastControl("tab", "Shared");
+  expect(requests).toStrictEqual([
+    { type: "attach", id },
+    { type: "take", id },
+  ]);
+  fireEvent.input(keyboard, { target: { value: "a" } });
+  fireEvent.input(keyboard, { target: { value: "b" } });
+  await waitFor(() => {
+    expect(requests.slice(2)).toStrictEqual([
+      { type: "take", id },
+      { type: "input", id, data: "a" },
+      { type: "input", id, data: "b" },
+    ]);
+  });
 });
+
+test.each(["terminal", "agent"])(
+  "the standalone %s header switches sessions and reconnects to the selection",
+  async (kind) => {
+    const connectionId = crypto.randomUUID();
+    const agent = kind === "agent";
+    mockDevice(connectionId, false, agent);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const ids = agent
+      ? ["one", "two"]
+      : [crypto.randomUUID(), crypto.randomUUID()];
+    const requests: unknown[] = [];
+    const { disconnect } = arrangeDesktop({ ids, requests, agent });
+    const query = agent ? "localAgent" : "terminal";
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&${query}=${connectionId}&session=${ids[1]}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    });
+    const region = await screen.findByRole("region", {
+      name: agent ? "Agent" : "Terminal",
+    });
+    const header = (await within(region).findByText("Build Mac")).closest(
+      "header",
+    )!;
+    const first = agent ? "one" : "Build";
+    const second = agent ? "two" : "Logs";
+    await expect(
+      findFastControl("button", second, header),
+    ).resolves.toHaveAttribute("aria-pressed", "true");
+    expect(
+      queryFastControl(
+        "button",
+        agent ? "New session" : "New terminal",
+        header,
+      ),
+    ).toBeInTheDocument();
+    click(await findFastControl("button", first, header));
+    await waitFor(() => {
+      expect(queryFastControl("button", first, header)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(new URLSearchParams(location.search).get("session")).toBe(ids[0]);
+    });
+    disconnect();
+    click(await findFastControl("button", "Reconnect"));
+    await findFastControl("button", second, header);
+    expect(requests).toStrictEqual(
+      agent
+        ? [
+            { type: "list" },
+            { type: "attach", name: "two" },
+            { type: "attach", name: "one" },
+            { type: "list" },
+            { type: "attach", name: "one" },
+          ]
+        : [ids[1], ids[0], ids[0]].flatMap((id) => {
+            return [
+              { type: "attach", id },
+              { type: "take", id },
+            ];
+          }),
+    );
+    // Navigation consumes a different amount of space after the mobile
+    // breakpoint commits. Never send the intermediate, taller grid.
+    await waitFor(() => {
+      expect(within(region).getByLabelText("Terminal input")).toHaveFocus();
+    });
+    const beforeResize = requests.length;
+    const fit = vi
+      .spyOn(FitAddon.prototype, "proposeDimensions")
+      .mockReturnValue({ cols: 46, rows: 54 });
+    fireEvent.resize(window);
+    fit.mockReturnValue({ cols: 46, rows: 46 });
+    await waitFor(() => {
+      expect(requests.slice(beforeResize)).toStrictEqual([
+        { type: "resize", id: expect.any(String), cols: 46, rows: 46 },
+      ]);
+    });
+    click(await findFastControl("button", "Disconnect", header));
+    await waitFor(() => {
+      expect(region).not.toBeInTheDocument();
+    });
+    expect(location.search).toBe("?scope=remote-control");
+  },
+);
+
+test.each([true, false])(
+  "the standalone Agent requires both agent gates (capable: %s)",
+  async (capable) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId, false, capable);
+    const requests: unknown[] = [];
+    arrangeDesktop({ ids: [], requests, agent: true });
+    await setupPage({
+      context,
+      path: `/computers?localAgent=${connectionId}`,
+      featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: !capable },
+    });
+    await screen.findByText("Access denied.");
+    expect(requests).toStrictEqual([]);
+  },
+);
 
 test("a folded terminal starts only on first reveal and keeps its shell across folds", async () => {
   const connectionId = crypto.randomUUID();
@@ -2167,12 +2304,10 @@ test("returning to a retained shell fits the space that changed while its tab wa
     return getComputedStyle(viewport).getPropertyValue("scrollbar-width");
   };
   const publish = await stream.promise;
-  await publish({ type: "control", control: true });
-  await screen.findByText("In control");
-  expect(scrollbar()).toBe("none");
   await waitFor(() => {
     expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...large });
   });
+  expect(scrollbar()).toBe("none");
   await publish({ type: "size", ...large });
   click(await findFastControl("tab", "Dashboard"));
   await waitFor(() => {
@@ -2186,6 +2321,7 @@ test("returning to a retained shell fits the space that changed while its tab wa
     expect(keyboard).toBeVisible();
     expect(requests).toStrictEqual([
       { type: "attach", id },
+      { type: "take", id },
       { type: "resize", id, ...large },
       { type: "resize", id, ...small },
     ]);
@@ -2204,8 +2340,9 @@ test("returning to a retained shell fits the space that changed while its tab wa
     expect(requests.at(-1)).toStrictEqual({ type: "resize", id, ...split });
   });
   await publish({ type: "control", control: false });
-  await findFastControl("button", "Take control");
-  expect(scrollbar()).not.toBe("none");
+  await waitFor(() => {
+    expect(scrollbar()).not.toBe("none");
+  });
   expect(viewport).toHaveStyle({ overflow: "auto" });
 });
 
@@ -2240,9 +2377,14 @@ test.each([true, false])(
       connectionId,
     );
     await waitFor(() => {
-      expect(requests).toStrictEqual([
-        existing ? { type: "attach", id: ids[0] } : { type: "create" },
-      ]);
+      expect(requests).toStrictEqual(
+        existing
+          ? [
+              { type: "attach", id: ids[0] },
+              { type: "take", id: ids[0] },
+            ]
+          : [{ type: "create" }],
+      );
     });
     const selected = await findFastControl("tab", "Build");
     expect(selected).toHaveAttribute("aria-selected", "true");
@@ -2254,7 +2396,7 @@ test.each([true, false])(
     click(selected);
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
-      expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
+      expect(requests.at(-1)).toStrictEqual({ type: "take", id: ids[1] });
     });
     await expect(findFastControl("tab", "Logs")).resolves.toHaveAttribute(
       "aria-selected",
@@ -2270,13 +2412,20 @@ test.each([true, false])(
     expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
       connectionId,
     );
+    const keyboard = screen.getByLabelText("Terminal input");
+    keyboard.blur();
     click(await findFastControl("tab", "Logs"));
+    await waitFor(() => {
+      expect(keyboard).toHaveFocus();
+    });
     click(await findFastControl("tab", "Logs"));
     click(await findFastControl("menuitem", "New terminal"));
     await waitFor(() => {
       expect(requests).toStrictEqual([
         { type: "attach", id: ids[0] },
+        { type: "take", id: ids[0] },
         { type: "attach", id: ids[1] },
+        { type: "take", id: ids[1] },
         { type: "create" },
       ]);
     });

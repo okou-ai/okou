@@ -29,6 +29,7 @@ import { logger } from "./log.ts";
 import { capturePageView, markBootstrapRouteSetup$ } from "../lib/posthog.ts";
 import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
+import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
 import {
@@ -583,7 +584,7 @@ const slideRoute$ = command(
           : new URL(move.path, window.location.href).pathname,
     };
     recordRouteTransition(context, "started", signal);
-    await document.startViewTransition({
+    await updateWithViewTransition({
       update: () => {
         recordRouteTransition(context, "update_started", signal);
         signal.throwIfAborted();
@@ -591,7 +592,7 @@ const slideRoute$ = command(
         recordRouteTransition(context, "route_updated", signal);
       },
       types: [direction],
-    }).updateCallbackDone;
+    });
     signal.throwIfAborted();
     recordRouteTransition(context, "update_callback_done", signal);
     return context;

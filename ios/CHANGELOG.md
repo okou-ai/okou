@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.142.0](https://github.com/okou-ai/okou/compare/ios-v0.141.2...ios-v0.142.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
 ## [0.141.2](https://github.com/okou-ai/okou/compare/ios-v0.141.1...ios-v0.141.2) (2026-12-28)
 
 

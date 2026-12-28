@@ -25,7 +25,6 @@ import {
 } from "./workflows-signals.ts";
 import { ROUTES } from "../route-paths.ts";
 import { detachedNavigateTo$ } from "../route.ts";
-import { resetConnectorAccountDialogs$ } from "../okou-page/settings/connector-account-dialogs.ts";
 import { cancelGoogleCalendarRecovery$ } from "./google-calendar-recovery.ts";
 
 export const setupWorkflowDetailPage$ = command(
@@ -39,7 +38,6 @@ export const setupWorkflowDetailPage$ = command(
       },
       { once: true },
     );
-    set(resetConnectorAccountDialogs$);
     set(resetWorkflowDetailUiState$);
     set(
       setAblyInvalidationLoop$,

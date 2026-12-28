@@ -14,6 +14,58 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1380.0](https://github.com/okou-ai/okou/compare/app-v0.1379.0...app-v0.1380.0) (2026-12-28)
+
+
+### Features
+
+* **app:** open device dashboards and connector accounts from run activity ([#60553](https://github.com/okou-ai/okou/issues/60553)) ([f2a95c8](https://github.com/okou-ai/okou/commit/f2a95c874549ee0ac3e889aa4709abc4e7a9dcdd))
+* **app:** unify standalone agent and terminal headers and enable direct terminal input ([#60552](https://github.com/okou-ai/okou/issues/60552)) ([3f68d01](https://github.com/okou-ai/okou/commit/3f68d01a089ab348dca3cbad22899567cc298569))
+
+
+### Bug Fixes
+
+* **app:** cancel the multipart cleanup timer when the request settles ([#60631](https://github.com/okou-ai/okou/issues/60631)) ([c081abc](https://github.com/okou-ai/okou/commit/c081abc73d1f8ffc6ff013fea028d24a2cbef0bb))
+* **app:** handle view transitions skipped after a viewport resize ([#60635](https://github.com/okou-ai/okou/issues/60635)) ([687ecd9](https://github.com/okou-ai/okou/commit/687ecd9a2b10aa90edfc425fff6ac89227958f5a))
+* **app:** restore left-side model logos when chat avatars are hidden ([#60642](https://github.com/okou-ai/okou/issues/60642)) ([be3224b](https://github.com/okou-ai/okou/commit/be3224ba194ea17bb565263076df656e48ec0903))
+* **app:** show a fixed 16–35 seconds per slide for auto presentations ([#60624](https://github.com/okou-ai/okou/issues/60624)) ([714317c](https://github.com/okou-ai/okou/commit/714317c96de766dff1cbf2879d7e1de45e099701))
+* **mail:** show how to recover a blocked gmail trash review ([#60639](https://github.com/okou-ai/okou/issues/60639)) ([f3a540f](https://github.com/okou-ai/okou/commit/f3a540f7176ca3c4587bb2f1a4859f4ba18e5117))
+* **platform:** simplify sharing, For You and Skill Import signals ([#60632](https://github.com/okou-ai/okou/issues/60632)) ([7b501fc](https://github.com/okou-ai/okou/commit/7b501fc178f5f856d826b2a0ae4303a620e9039f)) [#60443](https://github.com/okou-ai/okou/issues/60443)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.118.0
+    * @okouai/core bumped to 8.1049.1
+    * @okouai/ui bumped to 1.38.18
+
+## [0.1379.0](https://github.com/okou-ai/okou/compare/app-v0.1378.0...app-v0.1379.0) (2026-12-28)
+
+
+### Features
+
+* **app:** add holiday category to website templates ([#60588](https://github.com/okou-ai/okou/issues/60588)) ([892a24a](https://github.com/okou-ai/okou/commit/892a24a709664fb31031e54c91bef4cbd58e4bdd))
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **app:** center agent and terminal canvases on a black background ([#60548](https://github.com/okou-ai/okou/issues/60548)) ([e2c3909](https://github.com/okou-ai/okou/commit/e2c39092636ecc187cf67dfc58ffd324a1fd91dd))
+* **app:** show the requested messaging identity before connecting ([#60593](https://github.com/okou-ai/okou/issues/60593)) ([9780be7](https://github.com/okou-ai/okou/commit/9780be742ce902576d37d6abfb799a35a2aae341))
+* **platform:** identify onboarding prefill network failures in sentry ([#60628](https://github.com/okou-ai/okou/issues/60628)) ([a5e71f0](https://github.com/okou-ai/okou/commit/a5e71f018f4c960052fb7404fd42a6156c8645ac))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.117.0
+    * @okouai/connectors bumped to 3.39.0
+    * @okouai/core bumped to 8.1049.0
+    * @okouai/ui bumped to 1.38.17
+
 ## [0.1378.0](https://github.com/okou-ai/okou/compare/app-v0.1377.1...app-v0.1378.0) (2026-12-28)
 
 

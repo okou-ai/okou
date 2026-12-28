@@ -14,6 +14,7 @@ import {
   Paperclip,
   Pencil,
   Play,
+  RotateCcw,
   Send,
   Trash,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import type {
   MailInlineImage,
   ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
+import { GMAIL_DRAFT_UNVERIFIED_CODE } from "@okouai/api-contracts/validators/mail";
 import {
   panelHeaderClassName,
   panelSurfaceClassName,
@@ -40,7 +42,9 @@ import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-acce
 import {
   deleteStandaloneMailDraft$,
   isGmailDraftTimeout,
+  isGmailTrashBlock,
   isMailDraftReady,
+  type GmailTrashBlock,
   type MailDraftSignals,
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
@@ -1488,6 +1492,51 @@ export function getMailDraftProviderUrl(draft: MailDraft): string | undefined {
       : `https://mail.google.com/mail/?authuser=${encodeURIComponent(draft.from)}#all/${encodeURIComponent(draft.gmailThreadId)}`;
 }
 
+export function GmailTrashRecovery({
+  block,
+  signals,
+}: {
+  readonly block: GmailTrashBlock;
+  readonly signals: MailDraftSignals;
+}) {
+  const { t } = useTranslation();
+  const refresh = useSet(signals.reloadDraft$);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
+      <p
+        role="status"
+        className="flex min-w-0 flex-1 basis-56 items-start gap-2 text-sm"
+      >
+        <CircleAlert
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
+        {block === GMAIL_DRAFT_UNVERIFIED_CODE
+          ? t(($) => {
+              return $.chat.mail.gmailTrashUnverified;
+            })
+          : t(($) => {
+              return $.chat.mail.gmailTrashStale;
+            })}
+      </p>
+      <Button
+        type="button"
+        variant="neutral"
+        size="sm"
+        className="ml-auto"
+        onClick={() => {
+          refresh();
+        }}
+      >
+        <RotateCcw size={15} />
+        {t(($) => {
+          return $.chat.mail.refreshDraft;
+        })}
+      </Button>
+    </div>
+  );
+}
+
 function MailDraftActions({
   draft,
   htmlBody,
@@ -1670,6 +1719,7 @@ function MailDraftDetail({
 }) {
   const { t } = useTranslation();
   const Container = close ? "aside" : "section";
+  const outcome = useGet(signals.outcome$);
   const htmlBody = parseDraftHtml(draft);
   return (
     <Container
@@ -1694,6 +1744,11 @@ function MailDraftDetail({
             return $.chat.mail.queuedDescription;
           })}
         </p>
+      ) : null}
+      {draft.status === "draft" && isGmailTrashBlock(outcome) ? (
+        <div className="shrink-0 px-4 py-3">
+          <GmailTrashRecovery block={outcome} signals={signals} />
+        </div>
       ) : null}
       <MailDraftActions
         draft={draft}

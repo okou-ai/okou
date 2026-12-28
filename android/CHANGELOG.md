@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.226.1](https://github.com/okou-ai/okou/compare/android-v0.226.0...android-v0.226.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **android:** recover release smoke logcat after an adb disconnect ([#60563](https://github.com/okou-ai/okou/issues/60563)) ([5741a81](https://github.com/okou-ai/okou/commit/5741a81bb8da5aa708d1827f2944405bf9999f22))
+* **android:** require a current impact check before disconnecting a connector account ([#60620](https://github.com/okou-ai/okou/issues/60620)) ([73c8566](https://github.com/okou-ai/okou/commit/73c856614dcca2f3d583612a84b532fa389cd5ff))
+
+
+### Refactoring
+
+* **android:** derive workspace search results outside compose ([#60603](https://github.com/okou-ai/okou/issues/60603)) ([12289d6](https://github.com/okou-ai/okou/commit/12289d60d643d9d57a2b2a21f6ed1f91bd690ce6))
+* **android:** move workspace message search into conversation ([#60595](https://github.com/okou-ai/okou/issues/60595)) ([519e128](https://github.com/okou-ai/okou/commit/519e128bf65120bf5b03a188fbf1369a10b9b807))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.226.0](https://github.com/okou-ai/okou/compare/android-v0.225.1...android-v0.226.0) (2026-12-28)
+
+
+### Features
+
+* **connectors:** isolate drive and slides rollouts and unify gmail access ([#60518](https://github.com/okou-ai/okou/issues/60518)) ([72c9d23](https://github.com/okou-ai/okou/commit/72c9d23481fb71cbb3b9308486483fea1ba70080))
+
+
+### Bug Fixes
+
+* **android:** preserve queued chat effort across model switches ([#60387](https://github.com/okou-ai/okou/issues/60387)) ([166aa7a](https://github.com/okou-ai/okou/commit/166aa7a673332161490a8ddc647207c168e13d8a))
+* **api-contracts:** count unicode code points in kotlin query validation ([#60622](https://github.com/okou-ai/okou/issues/60622)) ([7b500c5](https://github.com/okou-ai/okou/commit/7b500c567f390f8e314d7c569e46c05d10a41d64))
+
+
+### Refactoring
+
+* **android:** prepare the startup chat list in the workspace ([#60594](https://github.com/okou-ai/okou/issues/60594)) ([02e0b1d](https://github.com/okou-ai/okou/commit/02e0b1d7d2a2bbc78469702df4814f94e80cecc7))
+
 ## [0.225.1](https://github.com/okou-ai/okou/compare/android-v0.225.0...android-v0.225.1) (2026-12-28)
 
 

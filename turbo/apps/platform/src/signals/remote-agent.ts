@@ -3,7 +3,15 @@ import {
   type AgentAction,
   type AgentCatalog,
 } from "@okouai/core/node-tunnel/agent";
-import { command, computed, state } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type State,
+  type Computed,
+} from "ccstate";
+import { uuid } from "zod";
 import {
   createTerminalStream,
   createScreen,
@@ -12,7 +20,16 @@ import {
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
-import { panelRouteParams$, replacePanelParams$ } from "./route.ts";
+import {
+  panelRouteParams$,
+  replacePanelParams$,
+  searchParams$,
+  replaceSearchParams$,
+} from "./route.ts";
+
+export const agentConnection$ = computed((get) => {
+  return uuid().safeParse(get(searchParams$).get("localAgent")).data;
+});
 
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
 interface Dialog {
@@ -21,229 +38,274 @@ interface Dialog {
 }
 type Action = Exclude<AgentAction, { type: "list" }>;
 
-const session$ = computed((get) => {
-  return get(panelRouteParams$).get("pnl_agentSession") ?? undefined;
-});
-const select$ = command(({ get, set }, name: string | undefined) => {
-  if (get(session$) === name) {
-    return;
-  }
-  const params = new URLSearchParams(get(panelRouteParams$));
-  if (name) {
-    params.set("pnl_agentSession", name);
-  } else {
-    params.delete("pnl_agentSession");
-  }
-  set(replacePanelParams$, params);
-});
-
-const catalog$ = state<AgentCatalog>({ sessions: [], agents: [] });
-const phase$ = state<Phase>("connecting");
-const dialog$ = state<Dialog | null>(null);
-const input = createTerminalInput<AgentAction>();
-
-const resetView$ = command(({ set }, phase: StreamPhase) => {
-  set(dialog$, null);
-  set(catalog$, { sessions: [], agents: [] });
-  set(phase$, phase);
-});
-
-// The URL selects a session. Only its snapshot can arm the keyboard.
-const attach$ = command(({ get, set }) => {
-  const { sessions } = get(catalog$);
-  const requested = get(session$);
-  const session = sessions.find((s) => {
-    return s.state !== "ended" && (!requested || s.name === requested);
+function createSelection(standalone: boolean) {
+  const params$ = standalone ? searchParams$ : panelRouteParams$;
+  const key = standalone ? "session" : "pnl_agentSession";
+  const session$ = computed((get) => {
+    return get(params$).get(key) ?? undefined;
   });
-  set(dialog$, null);
-  if (!session) {
-    set(phase$, requested ? "unavailable" : "empty");
-    return;
-  }
-  set(phase$, "pending");
-  set(select$, session.name);
-  set(input.send$, { type: "attach", name: session.name });
-});
+  const select$ = command(({ get, set }, name: string | undefined) => {
+    if (get(session$) === name) {
+      return;
+    }
+    const params = new URLSearchParams(get(params$));
+    if (name) {
+      params.set(key, name);
+    } else {
+      params.delete(key);
+    }
+    set(standalone ? replaceSearchParams$ : replacePanelParams$, params);
+  });
 
-const action$ = command(({ get, set }, action: Action) => {
-  const phase = get(phase$);
-  if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
-    return;
-  }
-  set(dialog$, null);
-  // A newly live session can already be named in an unavailable deep link.
-  // Issue the user's request even when there is no URL change to deliver.
-  set(phase$, "pending");
-  if (action.type !== "stop") {
-    set(select$, action.name);
-  }
-  set(input.send$, action);
-});
+  return { session$, select$ };
+}
+type Catalog = AgentCatalog & { latency?: number };
 
-const clearSelection$ = command(
-  ({ get, set }, phase: "empty" | "unavailable") => {
+function createAgentPanel(location: "sidebar" | "standalone") {
+  const { session$, select$ } = createSelection(location === "standalone");
+  const catalog$ = state<Catalog>({ sessions: [], agents: [] });
+  const phase$ = state<Phase>("connecting");
+  const dialog$ = state<Dialog | null>(null);
+  const input = createTerminalInput<AgentAction>();
+
+  const resetView$ = command(({ set }, phase: StreamPhase) => {
+    set(dialog$, null);
+    set(catalog$, { sessions: [], agents: [] });
     set(phase$, phase);
-    set(select$, undefined);
-    if (get(dialog$)?.kind === "end") {
-      set(dialog$, null);
-    }
-  },
-);
+  });
 
-const run$ = command(
-  async (
-    { get, set },
-    { element, stream }: TerminalStream,
-    signal: AbortSignal,
-  ) => {
-    const channel = agentChannel(stream);
-    // Stopped and unavailable replies have no name. Correlate them with
-    // the request on this stream, even if history changed in the meantime.
-    let sentName: string | undefined;
-    function write(packet: Parameters<typeof channel.send>[0]) {
-      if ("name" in packet) {
-        sentName = packet.name;
-      }
-      return channel.send(packet);
+  // The URL selects a session. Only its snapshot can arm the keyboard.
+  const attach$ = command(({ get, set }) => {
+    const { sessions } = get(catalog$);
+    const requested = get(session$);
+    const session = sessions.find((s) => {
+      return s.state !== "ended" && (!requested || s.name === requested);
+    });
+    set(dialog$, null);
+    if (!session) {
+      set(phase$, requested ? "unavailable" : "empty");
+      return;
     }
-    // The viewer id is issued by the host and is valid only on this stream.
-    let viewer: string | undefined;
-    const controlledId = () => {
-      return get(phase$) === "ready" && sentName === get(session$)
-        ? viewer
-        : undefined;
-    };
-    const screen = createScreen(
-      element,
-      (packet) => {
-        set(input.send$, packet);
+    set(phase$, "pending");
+    set(select$, session.name);
+    set(input.send$, { type: "attach", name: session.name });
+  });
+
+  const action$ = command(({ get, set }, action: Action) => {
+    const phase = get(phase$);
+    if (phase !== "ready" && phase !== "empty" && phase !== "unavailable") {
+      return;
+    }
+    set(dialog$, null);
+    // A newly live session can already be named in an unavailable deep link.
+    // Issue the user's request even when there is no URL change to deliver.
+    set(phase$, "pending");
+    if (action.type !== "stop") {
+      set(select$, action.name);
+    }
+    set(input.send$, action);
+  });
+
+  const clearSelection$ = command(
+    ({ get, set }, phase: "empty" | "unavailable") => {
+      set(phase$, phase);
+      set(select$, undefined);
+      if (get(dialog$)?.kind === "end") {
+        set(dialog$, null);
+      }
+    },
+  );
+
+  const run$ = createAgentReader({
+    session$,
+    input,
+    phase$,
+    catalog$,
+    attach$,
+    clearSelection$,
+  });
+  const connection = createTerminalStream("agent", location, run$, resetView$);
+  return Object.freeze({
+    mount$: connection.mount$,
+    close$: connection.close$,
+    reconnect$: connection.open$,
+    view$: computed((get) => {
+      const phase = get(phase$);
+      return {
+        ...get(catalog$),
+        phase,
+        name: phase === "ready" ? get(session$) : undefined,
+      };
+    }),
+    dialog$: computed((get) => {
+      return get(dialog$);
+    }),
+    sync$: command(
+      (
+        { get, set },
+        connectionId: string,
+        selectionChanged: boolean,
+        signal: AbortSignal,
+      ) => {
+        if (!get(connection.opened$)) {
+          set(connection.open$, connectionId, signal);
+          return;
+        }
+        const phase = get(phase$);
+        // Removing the name from a live panel selects the same default as
+        // opening it. A stop or detach clears the name after leaving "ready".
+        if (
+          selectionChanged &&
+          (phase === "ready" ||
+            ((phase === "unavailable" || phase === "empty") && get(session$)))
+        ) {
+          set(attach$);
+        }
       },
-      controlledId,
-      signal,
-    );
-    async function receive() {
-      set(input.send$, { type: "list" });
-      while (!signal.aborted) {
-        const frame = await channel.receive();
-        signal.throwIfAborted();
-        switch (frame.type) {
-          case "agents": {
-            set(catalog$, { sessions: frame.sessions, agents: frame.agents });
-            if (get(phase$) === "connecting") {
-              set(attach$);
+    ),
+    showDialog$: command(({ set }, kind: Dialog["kind"] | null) => {
+      const panel = document.fullscreenElement;
+      set(
+        dialog$,
+        kind
+          ? {
+              kind,
+              container: panel instanceof HTMLElement ? panel : undefined,
             }
-            break;
-          }
-          case "agentStatus": {
-            const catalog = get(catalog$);
-            const sessions = catalog.sessions.map((session) => {
-              return session.name === frame.name && session.state !== "ended"
-                ? { ...session, state: frame.state }
-                : session;
-            });
-            set(catalog$, { ...catalog, sessions });
-            break;
-          }
-          case "snapshot": {
-            if (sentName !== frame.name) {
+          : null,
+      );
+    }),
+    action$,
+  });
+}
+
+export const agentPanel = createAgentPanel("sidebar");
+export const standaloneAgent = createAgentPanel("standalone");
+
+function createAgentReader({
+  session$,
+  input,
+  phase$,
+  catalog$,
+  attach$,
+  clearSelection$,
+}: {
+  session$: Computed<string | undefined>;
+  input: ReturnType<typeof createTerminalInput<AgentAction>>;
+  phase$: State<Phase>;
+  catalog$: State<Catalog>;
+  attach$: Command<void, []>;
+  clearSelection$: Command<void, ["empty" | "unavailable"]>;
+}) {
+  return command(
+    async (
+      { get, set },
+      { element, stream, session }: TerminalStream,
+      signal: AbortSignal,
+    ) => {
+      const channel = agentChannel(stream);
+      const latency = session.networkStats?.()?.rttMs;
+      // Stopped and unavailable replies have no name. Correlate them with
+      // the request on this stream, even if history changed in the meantime.
+      let sentName: string | undefined;
+      function write(packet: Parameters<typeof channel.send>[0]) {
+        if ("name" in packet) {
+          sentName = packet.name;
+        }
+        return channel.send(packet);
+      }
+      // The viewer id is issued by the host and is valid only on this stream.
+      let viewer: string | undefined;
+      const controlledId = () => {
+        return get(phase$) === "ready" && sentName === get(session$)
+          ? viewer
+          : undefined;
+      };
+      const screen = createScreen(
+        element,
+        (packet) => {
+          set(input.send$, packet);
+        },
+        controlledId,
+        signal,
+      );
+      async function receive() {
+        set(input.send$, { type: "list" });
+        while (!signal.aborted) {
+          const frame = await channel.receive();
+          signal.throwIfAborted();
+          switch (frame.type) {
+            case "agents": {
+              set(catalog$, {
+                sessions: frame.sessions,
+                agents: frame.agents,
+                latency,
+              });
+              if (get(phase$) === "connecting") {
+                set(attach$);
+              }
               break;
             }
-            const runtime = await get(terminalRuntime$);
-            signal.throwIfAborted();
-            if (frame.name !== get(session$)) {
-              set(attach$);
+            case "agentStatus": {
+              const catalog = get(catalog$);
+              const sessions = catalog.sessions.map((session) => {
+                return session.name === frame.name && session.state !== "ended"
+                  ? { ...session, state: frame.state }
+                  : session;
+              });
+              set(catalog$, { ...catalog, sessions });
               break;
             }
-            screen.snapshot(runtime, frame);
-            viewer = frame.id;
-            set(phase$, "ready");
-            await screen.fit(true);
-            signal.throwIfAborted();
-            break;
-          }
-          case "output": {
-            if (controlledId()) {
-              screen.output(frame.data);
-            }
-            break;
-          }
-          case "size": {
-            if (controlledId()) {
-              screen.size(frame.cols, frame.rows);
-            }
-            break;
-          }
-          case "detached":
-          case "stopped":
-          case "unavailable": {
-            if (frame.type === "detached" && !controlledId()) {
+            case "snapshot": {
+              if (sentName !== frame.name) {
+                break;
+              }
+              const runtime = await get(terminalRuntime$);
+              signal.throwIfAborted();
+              if (frame.name !== get(session$)) {
+                set(attach$);
+                break;
+              }
+              screen.snapshot(runtime, frame);
+              viewer = frame.id;
+              set(phase$, "ready");
+              await screen.fit(true);
+              signal.throwIfAborted();
               break;
             }
-            viewer = undefined;
-            if (sentName !== get(session$) && get(session$)) {
-              set(attach$);
+            case "output": {
+              if (controlledId()) {
+                screen.output(frame.data);
+              }
               break;
             }
-            set(
-              clearSelection$,
-              frame.type === "stopped" ? "empty" : "unavailable",
-            );
-            break;
+            case "size": {
+              if (controlledId()) {
+                screen.size(frame.cols, frame.rows);
+              }
+              break;
+            }
+            case "detached":
+            case "stopped":
+            case "unavailable": {
+              if (frame.type === "detached" && !controlledId()) {
+                break;
+              }
+              viewer = undefined;
+              if (sentName !== get(session$) && get(session$)) {
+                set(attach$);
+                break;
+              }
+              set(
+                clearSelection$,
+                frame.type === "stopped" ? "empty" : "unavailable",
+              );
+              break;
+            }
           }
         }
       }
-    }
-    await Promise.all([set(input.write$, write, signal), receive()]);
-  },
-);
-
-const connection = createTerminalStream("agent", run$, resetView$);
-export const agentPanel = Object.freeze({
-  mount$: connection.mount$,
-  close$: connection.close$,
-  reconnect$: connection.open$,
-  view$: computed((get) => {
-    const phase = get(phase$);
-    return {
-      ...get(catalog$),
-      phase,
-      name: phase === "ready" ? get(session$) : undefined,
-    };
-  }),
-  dialog$: computed((get) => {
-    return get(dialog$);
-  }),
-  sync$: command(
-    (
-      { get, set },
-      connectionId: string,
-      selectionChanged: boolean,
-      signal: AbortSignal,
-    ) => {
-      if (!get(connection.opened$)) {
-        set(connection.open$, connectionId, signal);
-        return;
-      }
-      const phase = get(phase$);
-      // Removing the name from a live panel selects the same default as
-      // opening it. A stop or detach clears the name after leaving "ready".
-      if (
-        selectionChanged &&
-        (phase === "ready" ||
-          ((phase === "unavailable" || phase === "empty") && get(session$)))
-      ) {
-        set(attach$);
-      }
+      await Promise.all([set(input.write$, write, signal), receive()]);
     },
-  ),
-  showDialog$: command(({ set }, kind: Dialog["kind"] | null) => {
-    const panel = document.fullscreenElement;
-    set(
-      dialog$,
-      kind
-        ? { kind, container: panel instanceof HTMLElement ? panel : undefined }
-        : null,
-    );
-  }),
-  action$,
-});
+  );
+}

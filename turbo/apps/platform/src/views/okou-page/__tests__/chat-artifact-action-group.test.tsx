@@ -334,9 +334,7 @@ test("chat-artifact-action-group-012 a read-only viewer copies the reference wit
   const clipboard = context.mocks.browser.clipboardWriteText();
   const { panel, ownerUrl } = await page({ readOnly: true });
   click(await findAction("button", "Share artifact", panel));
-  await waitFor(() => {
-    return expect(clipboard.writes).toContain(ownerUrl);
-  });
+  expect(clipboard.writes).toStrictEqual([ownerUrl]);
   expect(getAction("button", "Download artifact", panel)).toBeVisible();
   expect(queryAction("button", "More artifact actions", panel)).toBeNull();
 });

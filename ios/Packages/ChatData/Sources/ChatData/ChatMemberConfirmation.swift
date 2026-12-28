@@ -11,13 +11,11 @@ public enum ChatMemberConfirmation: Equatable, Sendable {
     fileprivate let token: String
 
     public func googleApproval(remediation: Bool) -> ChatGmailApproval? {
-      guard form.grant == nil, form.toolContext != nil, let source = form.source,
-        source == "google-gmail-mcp"
-          || (remediation
-            && source.wholeMatch(
-              of:
-                #/gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
-            ) != nil)
+      guard remediation, form.grant == nil, form.toolContext != nil, let source = form.source,
+        source.wholeMatch(
+          of:
+            #/gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people)/#
+        ) != nil
       else { return nil }
       return ChatGmailApproval(
         requestID: form.requestID, message: form.message, fields: form.fields)

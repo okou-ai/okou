@@ -211,10 +211,12 @@ internal abstract class ConnectorModelTestFixture {
         return ready.action?.authorization as Authorization.Device
     }
 
+    protected suspend fun ConnectorModel.awaitImpact(): ConnectorImpact.Confirmed =
+        await { it.impact is ConnectorImpact.Confirmed }.impact as ConnectorImpact.Confirmed
+
     protected suspend fun ConnectorModel.prepareAndDisconnect(connectionId: String) {
         prepareDisconnect(connectionId)
-        await { it.impact?.read?.data != null }
-        disconnect(connectionId)
+        disconnect(awaitImpact())
     }
 
     protected fun ConnectorUiState.account(slug: String, id: String) =
@@ -781,6 +783,92 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             releaseGates()
         }
     }
+}
+
+internal class ConnectorDisconnectImpactTest : ConnectorModelTestFixture() {
+    @Test
+    fun disconnectRequiresTheCurrentCountAfterARefreshFailure() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            fixture.impactCount = 0
+            model.prepareDisconnect(id)
+            val zero = model.awaitImpact()
+            assertEquals(0L, zero.count)
+
+            fixture.failImpactReads = true
+            model.pauseAndResume()
+            val failure = model.await { it.impact is ConnectorImpact.Failed }
+            assertTrue(failure.canChangeAccounts)
+            model.disconnect(zero)
+            assertNull(model.uiState.value.action)
+
+            fixture.failImpactReads = false
+            fixture.impactCount = 3
+            model.invalidateTarget(calendarTarget)
+            val updated = model.awaitImpact()
+            assertEquals(3L, updated.count)
+            model.disconnect(zero)
+            assertNull(model.uiState.value.action)
+            model.disconnect(updated)
+            model.await { it.action?.result == ConnectorResult.Disconnected }
+            assertEquals(1, fixture.disconnectRequests.get())
+        }
+
+    @Test
+    fun failedInitialImpactRecoversOnlyAfterTheQueuedRefreshSettles() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            fixture.failImpactReads = true
+            model.prepareDisconnect(id)
+            val failed = model.await { it.impact is ConnectorImpact.Failed }
+            assertEquals(ConnectorImpact.Failed(id, ConnectorReadFailure.Sustained), failed.impact)
+
+            val first = LatchGate()
+            val latest = LatchGate()
+            releaseLatches(first.release, latest.release) {
+                fixture.failImpactReads = false
+                fixture.onImpactReply = first::hold
+                model.invalidateTarget(calendarTarget)
+                first.started.awaitReady()
+                fixture.impactCount = 4
+                fixture.onImpactReply = latest::hold
+                model.invalidateRealtime(emptySet(), accountAccessChanged = false, resync = true)
+                first.release.countDown()
+                latest.started.awaitReady()
+                assertEquals(ConnectorImpact.Checking(id), model.uiState.value.impact)
+            }
+            assertEquals(4L, model.awaitImpact().count)
+        }
+
+    @Test
+    fun replacingTheAccountDuringAnImpactReadRetiresItsConfirmation() =
+        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+            model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
+            val previous = model.awaitImpact()
+            val pending = LatchGate()
+            releaseLatches(pending.release) {
+                fixture.onImpactReply = pending::hold
+                model.invalidateTarget(calendarTarget)
+                pending.started.awaitReady()
+                model.disconnect(previous)
+                assertNull(model.uiState.value.action)
+
+                fixture.onImpactReply = null
+                model.prepareDisconnect(CONNECTOR_CALENDAR_SECONDARY)
+                assertEquals(
+                    ConnectorImpact.Checking(CONNECTOR_CALENDAR_SECONDARY),
+                    model.uiState.value.impact,
+                )
+            }
+            val replacement = model.awaitImpact()
+            assertEquals(CONNECTOR_CALENDAR_SECONDARY, replacement.accountId)
+            model.disconnect(previous)
+            assertNull(model.uiState.value.action)
+            model.clearImpact()
+            model.disconnect(replacement)
+            assertNull(model.uiState.value.action)
+            assertEquals(0, fixture.disconnectRequests.get())
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

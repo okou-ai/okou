@@ -1,9 +1,10 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import {
   useGet,
   useLastResolved,
   useLastLoadable,
   useLoadable,
+  useLoadableState,
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -31,7 +32,7 @@ import {
   forYouPreview$,
   forYouList$,
   markForYouCardHandledOnRef$,
-  settleForYouCardOnRef$,
+  activateForYouCardOnRef$,
 } from "../../signals/okou-page/for-you.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -95,7 +96,7 @@ function isCreditReminder(
 }
 
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
-  const settleCard = useSet(settleForYouCardOnRef$);
+  const activateCard = useSet(activateForYouCardOnRef$);
   const markHandled = useSet(markForYouCardHandledOnRef$);
   const { cards, settled } = deck;
   const count = deck.remainingIds?.length;
@@ -125,7 +126,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
             key={entry.item.id}
             data-item-id={entry.item.id}
             data-slot="suggestion-stack-card"
-            ref={active ? settleCard : outcome ? markHandled : undefined}
+            ref={active ? activateCard : outcome ? markHandled : undefined}
             inert={!active}
             aria-hidden={!active || undefined}
             className={cn(
@@ -144,33 +145,16 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
                 : "pointer-events-auto relative z-4 motion-safe:data-[for-you-settle=rise]:animate-card-rise motion-safe:data-[for-you-settle=return]:animate-card-return",
             )}
           >
-            <ForYouCardContents entry={entry} active={active}>
+            <div className="flex flex-1 flex-col">
               {card.kind === "event" ? (
                 <PlatformFeedEvent entry={card.entry} active={active} />
               ) : (
                 <AgentSuggestionCard active={active} entry={card.entry} />
               )}
-            </ForYouCardContents>
+            </div>
           </Card>
         );
       })}
-    </div>
-  );
-}
-
-function ForYouCardContents({
-  entry,
-  active,
-  children,
-}: {
-  readonly entry: Pick<AgentSuggestionEntry, "readOnRef$">;
-  readonly active: boolean;
-  readonly children: ReactNode;
-}) {
-  const read = useSet(entry.readOnRef$);
-  return (
-    <div ref={active ? read : undefined} className="flex flex-1 flex-col">
-      {children}
     </div>
   );
 }
@@ -440,7 +424,6 @@ type SuggestionSession = NonNullable<
 >;
 
 function useForYouDeck(session: SuggestionSession) {
-  const page = useGet(session.page$);
   const preview = useLastResolved(forYouPreview$);
   const list = useLastLoadable(forYouList$);
   // A complete list owns the deck until its replacement resolves. A
@@ -452,11 +435,9 @@ function useForYouDeck(session: SuggestionSession) {
       : undefined;
   const first = preview?.session === session ? preview.deck$ : initial;
   const deck = useGet(complete ?? first);
-  const retry = useLoadable(page.request$);
-  const refreshed = useGet(page.refreshed$);
+  const retry = useLoadableState(session.page.retry$);
   const failed =
-    retry.state === "hasError" ||
-    (retry.state === "hasData" && list.state === "hasError" && !refreshed);
+    retry === "hasError" || (retry === "hasData" && list.state === "hasError");
   return { deck, failed };
 }
 

@@ -56,7 +56,6 @@ function createNodePanel() {
   const desktop = createDesktopSignals();
   const terminal = createTerminalSignals({
     cwd$,
-    dashboard,
     active$: computed((get) => {
       return get(tab$) === "terminal";
     }),

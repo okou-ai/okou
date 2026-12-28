@@ -482,8 +482,12 @@ iOS, outdated computers surface the Help card message
     on read failure). Enable `Save` only when the audience changed and is valid
     (at least one member selected for `Selected members`). Trigger
     reverification only when expanding the audience (`Only me` → members/org,
-    members → org, or adding new members), never when narrowing. Keep the sheet
-    and its edits on save failure and display the error
+    members → org, or adding new members), never when narrowing. Before
+    reverification and each write, check that the same panel is open and the
+    effective selection and confirmed audience still match what the owner saw
+    when saving. If either changed, skip the write and keep any remaining edit
+    available to save again. Member order and unrelated updates do not affect
+    the save. Keep the sheet and its edits on save failure and display the error
     (`Couldn’t save sharing changes. Your changes are kept.` or
     `Still closing previous access. Try again shortly.`) inline in the `Error`
     status row `8dp` above the actions; restore focus to the `Sharing` row on

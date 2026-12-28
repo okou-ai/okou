@@ -9,6 +9,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { publishMemberSignal$ } from "../external/realtime";
+import { driveArtifactRestriction$ } from "../services/artifact-google-drive-authorization.service";
 import { syncArtifactToGoogleDrive$ } from "../services/google-drive-artifact-sync.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -21,6 +22,11 @@ const uploadFromChatInner$ = command(
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
+    }
+    const restricted = await get(driveArtifactRestriction$);
+    signal.throwIfAborted();
+    if (restricted) {
+      return restricted;
     }
     const result = await set(
       syncArtifactToGoogleDrive$,

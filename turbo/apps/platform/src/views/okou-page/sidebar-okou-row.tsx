@@ -1,4 +1,4 @@
-import { useGet, useLastResolved } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Edit, HandHeart } from "lucide-react";
 import { cn, getShortcutLabel } from "@okouai/ui";
@@ -9,7 +9,10 @@ import {
 import { ROUTES } from "../../signals/route-paths.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 import { Link } from "../router/link.tsx";
-import { forYouSummary$ } from "../../signals/okou-page/for-you-sources.ts";
+import {
+  forYouSummary$,
+  prepareForYouVisit$,
+} from "../../signals/okou-page/for-you-sources.ts";
 import {
   ChatThreadStateIndicator,
   ChatThreadStateText,
@@ -83,10 +86,21 @@ export function ForYouChatListRow({
 }) {
   const { t } = useTranslation();
   const active = useGet(activeRoute$) === "forYou";
-  const unread = useLastResolved(forYouSummary$)?.hasUnread === true;
+  const summary = useLastLoadable(forYouSummary$);
+  const prepare = useSet(prepareForYouVisit$);
+  const unread = summary.state === "hasData" && summary.data.hasUnread;
   return (
     <Link
       pathname={ROUTES.forYou}
+      beforeNavigate={() => {
+        prepare(
+          summary.state === "hasData"
+            ? summary.data
+            : summary.state === "hasError"
+              ? "failed"
+              : undefined,
+        );
+      }}
       aria-current={active ? "page" : undefined}
       className={cn(
         ENTRY_ROW,

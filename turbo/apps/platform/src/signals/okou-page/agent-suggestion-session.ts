@@ -18,16 +18,15 @@ import { accept } from "../../lib/accept.ts";
 
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { searchParams$ } from "../route.ts";
-import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
+import { onDomEventFn, onRef } from "../utils.ts";
 import { createDraftSignals } from "./chat-draft.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
   setActiveSuggestionImpression$,
-  createForYouReadRef,
   forYouPageSummary$,
   forYouFeedVersion$,
+  forYouTarget$,
 } from "./for-you-sources.ts";
 
 type SuggestionMutation =
@@ -60,7 +59,7 @@ function createSuggestionImpression(item: Suggestion) {
     });
     return impression;
   });
-  return { show$, readOnRef$: createForYouReadRef(item.id, show$) };
+  return show$;
 }
 
 function createSuggestionEntry(
@@ -182,7 +181,7 @@ function createSuggestionEntry(
   const sending$ = state<Promise<void> | undefined>(undefined);
   return {
     item,
-    ...createSuggestionImpression(item),
+    show$: createSuggestionImpression(item),
     hidden$,
     hide$,
     unavailable$: computed((get) => {
@@ -231,55 +230,73 @@ export interface SuggestionDirectionSession {
 export type ForYouEntry =
   AgentSuggestionEntry | ReturnType<typeof createPlatformEventEntry>;
 
-function createFeedPage(
-  apiClient: ApiClientFactory,
-  entryFor: (item: ActiveFeedItem) => ForYouEntry,
-  target: string | null,
-) {
-  const client = apiClient(feedContract);
-  async function read(signal?: AbortSignal) {
-    const result = await accept(
-      client.list({ fetchOptions: { signal } }),
-      [200, 403],
-      signal,
-      { showErrorToast: false },
-    );
-    signal?.throwIfAborted();
-    return result.status === 200 ? result.body.items.map(entryFor) : [];
-  }
-  const readImmediately$ = state(Boolean(target));
+async function readFeed(apiClient: ApiClientFactory) {
+  const result = await accept(
+    apiClient(feedContract).list(),
+    [200, 403],
+    undefined,
+    { showErrorToast: false },
+  );
+  return result.status === 200 ? result.body.items : [];
+}
+
+function createFeedPage() {
+  const delivery$ = computed((get) => {
+    return {
+      version: get(forYouFeedVersion$),
+      target: get(forYouTarget$),
+    };
+  });
+  type Delivery = ReturnType<typeof delivery$.read>;
+  const immediate$ = state<Delivery | null>(null);
+  const attempt$ = state<{ delivery: Delivery } | null>(null);
+  const retry$ = computed((get) => {
+    if (get(attempt$)?.delivery === get(delivery$)) {
+      return readFeed(get(apiClient$));
+    }
+    return undefined;
+  });
+  // A failed refresh must leave the last complete deck available for Undo.
+  // A loadable retains data during a request, but drops it on rejection.
+  const replacement$ = state<{
+    delivery: Delivery;
+    items: readonly ActiveFeedItem[];
+  } | null>(null);
   const list$ = computed(async (get) => {
-    if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
+    const delivery = get(delivery$);
+    const replacement = get(replacement$);
+    if (replacement?.delivery === delivery) {
+      return replacement.items;
+    }
+    if (
+      !delivery.target &&
+      get(immediate$) !== delivery &&
+      !(await get(forYouPageSummary$))?.firstItem
+    ) {
       return undefined;
     }
-    return read();
+    return readFeed(get(apiClient$));
   });
-  // A failed explicit refresh (e.g. a withdrawn card) leaves the last
-  // complete page available to the member while offering Retry.
-  const refreshed$ = state<readonly ForYouEntry[] | undefined>(undefined);
-  const request$ = state<Promise<void> | undefined>(undefined);
-  const resetRead$ = resetSignal();
-  const refresh$ = command(async ({ set }, signal: AbortSignal) => {
-    const cards = await read(signal);
+  const reload$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(refreshed$, cards);
-  });
-  const reload$ = command(({ set }, signal: AbortSignal) => {
-    const load = set(refresh$, set(resetRead$, signal));
-    set(request$, load);
-    return load;
+    const attempt = { delivery: get(delivery$) };
+    set(attempt$, attempt);
+    const items = await get(retry$);
+    signal.throwIfAborted();
+    if (
+      items &&
+      get(attempt$) === attempt &&
+      get(delivery$) === attempt.delivery
+    ) {
+      set(replacement$, { delivery: attempt.delivery, items });
+    }
   });
   return {
     list$,
-    refreshed$: computed((get) => {
-      return get(refreshed$);
-    }),
-    request$: computed((get) => {
-      return get(request$);
-    }),
+    retry$,
     reload$,
-    skipSummaryWait$: command(({ set }) => {
-      set(readImmediately$, true);
+    skipSummaryWait$: command(({ get, set }) => {
+      set(immediate$, get(delivery$));
     }),
   };
 }
@@ -395,13 +412,6 @@ function createSuggestionSession() {
     return firstItem ? entryFor(firstItem) : null;
   }
 
-  // Each delivery owns one lazy page query. Reading a card refreshes the
-  // summary badge but must not restart a pending list or replace its result.
-  const page$ = computed((get) => {
-    get(forYouFeedVersion$);
-    const target = get(searchParams$).get("suggestion");
-    return createFeedPage(get(apiClient$), entryFor, target);
-  });
   return {
     initialPreview$: computed((get) => {
       return get(initialPreview$);
@@ -428,7 +438,11 @@ function createSuggestionSession() {
     }),
     ...createSuggestionHistory(processedItemIds$),
     previewFor,
-    page$,
+    entryFor,
+    entryById(id: string) {
+      return entries.get(id);
+    },
+    page: createFeedPage(),
   };
 }
 
@@ -502,9 +516,7 @@ export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
 export const reloadSuggestionSession$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const session = get(suggestionSession$);
-    return session
-      ? set(get(session.page$).reload$, signal)
-      : Promise.resolve();
+    return session ? set(session.page.reload$, signal) : Promise.resolve();
   },
 );
 

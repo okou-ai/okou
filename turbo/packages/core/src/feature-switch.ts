@@ -219,15 +219,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.TemplateUsage]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Send committed template usage to PostHog.",
-    enabled: true,
-  },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
-      "Open chat as the main Mac window and manage this Mac in Computer.",
+      "Open chat as the main Mac window and manage this Mac in Settings.",
     enabled: false,
   },
   [FeatureSwitchKey.DesktopOnboarding]: {
@@ -398,22 +393,26 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the test-oauth connector, a synthetic OAuth 2.0 provider used only for automated tests. Off in prod.",
     enabled: false,
   },
-  [FeatureSwitchKey.GmailMcpConnector]: {
-    maintainer: "yuma@okou.ai",
-    description: "Connect Gmail through Google's official MCP server.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.GmailFilterScope]: {
     maintainer: "yuma@okou.ai",
+    description: "Request filter access when connecting or reconnecting Gmail.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleDriveOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
     description:
-      "Request filter access when connecting or reconnecting Gmail or Gmail MCP.",
+      "Enable the new Google Drive connection and Drive agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Slides connection and Slides agent policy.",
     enabled: false,
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description:
-      "Require Google's official MCP tools for Gmail agent actions only.",
+    description: "Use the new Google connection and agent policy for Gmail.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

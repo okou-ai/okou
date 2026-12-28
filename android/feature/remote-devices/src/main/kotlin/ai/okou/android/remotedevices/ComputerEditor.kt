@@ -127,10 +127,15 @@ internal data class SharingForm(
     val mode: SharingAudienceMode,
     val selectedIds: Set<String>,
     val audience: RemoteDeviceSharingAudience,
-    val changed: Boolean,
-    val valid: Boolean,
-    val canSave: Boolean,
-)
+    val confirmed: RemoteDeviceSharingAudience,
+    private val enabled: Boolean,
+) {
+    val changed = audience != confirmed
+    val valid =
+        audience !is RemoteDeviceSharingAudience.Members ||
+            audience.userIds.size in 1..RemoteDeviceSharingMaxMembers
+    val canSave = enabled && changed && valid
+}
 
 internal fun visibleSharingMembers(
     members: List<WorkspaceMemberSummary>?,
@@ -159,7 +164,6 @@ internal fun sharingForm(
     enabled: Boolean,
 ): SharingForm {
     val active = draft ?: SharingDraft(confirmed)
-    val confirmedAudience = confirmed.effectiveSharingAudience(visibleMemberIds)
     val selectedIds =
         when (active.mode) {
             SharingAudienceMode.Members ->
@@ -173,17 +177,12 @@ internal fun sharingForm(
             SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
             SharingAudienceMode.Members -> RemoteDeviceSharingAudience.Members(selectedIds.sorted())
         }
-    val changed = audience != confirmedAudience
-    val valid =
-        audience !is RemoteDeviceSharingAudience.Members ||
-            audience.userIds.size in 1..RemoteDeviceSharingMaxMembers
     return SharingForm(
         mode = active.mode,
         selectedIds = selectedIds,
         audience = audience,
-        changed = changed,
-        valid = valid,
-        canSave = enabled && changed && valid,
+        confirmed = confirmed.effectiveSharingAudience(visibleMemberIds),
+        enabled = enabled,
     )
 }
 

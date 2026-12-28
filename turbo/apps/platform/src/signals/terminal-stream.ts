@@ -3,6 +3,7 @@ import type {
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
 import { command, computed, state, type Command } from "ccstate";
+import { animationFrame } from "signal-timers";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -11,6 +12,7 @@ import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "./remote-device-directory.ts";
+import { createResourceMonitor } from "./node-resources.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   detach,
@@ -19,6 +21,18 @@ import {
   resetSignal,
   waitForAnimationFrame,
 } from "./utils.ts";
+
+export const standaloneResources = createResourceMonitor("standalone");
+
+export const revealSession$ = onRef(
+  command((_context, button: HTMLButtonElement, signal: AbortSignal) => {
+    const reveal = () => {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    reveal();
+    window.addEventListener("resize", reveal, { signal });
+  }),
+);
 
 export interface TerminalStream {
   element: HTMLDivElement;
@@ -29,7 +43,8 @@ export interface TerminalStream {
 export type StreamPhase = "connecting" | "disconnected" | "denied";
 
 export function createTerminalStream(
-  target: "agent" | "terminal" | "standalone",
+  target: "agent" | "terminal",
+  location: "standalone" | "sidebar",
   run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
   resetView$: Command<void, [StreamPhase]>,
 ) {
@@ -63,9 +78,10 @@ export function createTerminalStream(
       parent.throwIfAborted();
       const signal = set(reset$, parent);
       const element = document.createElement("div");
-      // Center whole cells without clipping the origin while a resize is in flight.
+      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+      // when the grid would otherwise fill the height exactly.
       element.className =
-        "relative flex size-full bg-[#000000] [&>canvas]:m-auto [&>canvas]:flex-none";
+        "relative flex size-full bg-[#000000] py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
       set(surface$, element);
       get(host$)?.append(element);
       set(resetView$, "connecting");
@@ -81,9 +97,9 @@ export function createTerminalStream(
 
       let phase: StreamPhase = "disconnected";
       async function open() {
-        // A standalone link can refer to a host outside the sidebar directory.
-        // Both paths still require reverification and a signed stream grant.
-        if (target !== "standalone") {
+        // Only standalone shells can target a host outside the directory.
+        // Agent links require the same capability and feature switch as the sidebar.
+        if (target === "agent" || location === "sidebar") {
           const devices = await get(remoteDeviceDirectory$);
           signal.throwIfAborted();
           const enabled =
@@ -104,7 +120,7 @@ export function createTerminalStream(
         const response = await set(
           openBrowserStream$,
           connectionId,
-          target === "standalone" ? "terminal" : target,
+          target,
           signal,
         );
         if (response.status !== 200) {
@@ -120,7 +136,15 @@ export function createTerminalStream(
         }
         const owner = set(resetStream$, signal);
         owner.addEventListener("abort", close, { once: true });
-        await set(run$, { element, ...response.body }, owner);
+        const reader = set(run$, { element, ...response.body }, owner);
+        if (location === "standalone") {
+          await Promise.all([
+            reader,
+            set(standaloneResources.start$, connectionId, owner),
+          ]);
+        } else {
+          await reader;
+        }
       }
       await open().finally(() => {
         if (!signal.aborted) {
@@ -268,7 +292,17 @@ function mountScreen(
   }
   document.addEventListener("transitionend", onPanelTransition, { signal });
   document.addEventListener("transitioncancel", onPanelTransition, { signal });
-  window.addEventListener("resize", resize, { signal });
+  // The app switches navigation at the mobile breakpoint. Wait for the
+  // new header and bottom navigation to take their space before fitting.
+  window.addEventListener(
+    "resize",
+    () => {
+      if (active()) {
+        animationFrame(resize, { signal });
+      }
+    },
+    { signal },
+  );
   document.addEventListener("fullscreenchange", resize, { signal });
   window.addEventListener("pointerup", resize, { signal });
   term.onData((data) => {
@@ -303,6 +337,15 @@ export function createScreen(
       !signal.aborted && element.isConnected && !element.closest("[hidden]")
     );
   };
+  function resize(focus = false) {
+    if (!screen || document.hidden || !active()) {
+      return;
+    }
+    screen.resize();
+    if (focus && controlledId()) {
+      screen.term.focus();
+    }
+  }
   return {
     snapshot(
       runtime: Awaited<ReturnType<typeof loadTerminalRuntime>>,
@@ -336,21 +379,14 @@ export function createScreen(
     size(cols: number, rows: number) {
       screen?.term.resize(cols, rows);
     },
-    resize() {
-      screen?.resize();
-    },
+    resize,
     async fit(focus = false) {
       if (!screen || document.hidden || !active()) {
         return;
       }
       await waitForAnimationFrame(signal);
       signal.throwIfAborted();
-      if (active()) {
-        screen.resize();
-        if (focus && controlledId()) {
-          screen.term.focus();
-        }
-      }
+      resize(focus);
     },
   };
 }

@@ -17,6 +17,8 @@ const EXPECTED_GOOGLE_OAUTH_SLUGS = [
   "google-play",
   "google-search-console",
   "google-sheets",
+  "google-workspace-drive-mcp",
+  "google-workspace-slides-mcp",
   "youtube",
 ] as const;
 

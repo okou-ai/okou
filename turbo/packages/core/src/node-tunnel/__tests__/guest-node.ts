@@ -1,6 +1,6 @@
 import { decode, encode } from "@ably/msgpack-js";
 import { WebSocketServer } from "ws";
-import { number, object } from "zod";
+import { array, number, object, string } from "zod";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -17,7 +17,7 @@ const binary = fileURLToPath(
 );
 
 // A local API and Ably peer drive the native host through real admission.
-export async function startGuest(runId: string) {
+export async function startGuest(runId: string, onDemandRelayUrl?: string) {
   const threadId = randomUUID();
   const assignment = {
     orgId: "org",
@@ -68,7 +68,8 @@ export async function startGuest(runId: string) {
               nodeId: threadId,
               subject: "org:user",
               v3Channel: channel,
-              irohRelays: ["https://127.0.0.1:1"],
+              ...(onDemandRelayUrl ? { relayOnDemand: true } : {}),
+              irohRelays: [onDemandRelayUrl ?? "https://127.0.0.1:1"],
               irohRelayToken: "local-test",
             }),
           );
@@ -107,21 +108,24 @@ export async function startGuest(runId: string) {
     });
   });
   const realtime = new WebSocketServer({ server: api });
-  let entered = false;
+  let epoch: string | undefined;
   realtime.on("connection", (peer) => {
     peer.send(encode({ action: 4, connectionId: runId }));
     peer.on("message", (frame) => {
       if (!Buffer.isBuffer(frame)) throw new Error("Expected MessagePack");
-      const { action, msgSerial } = object({
+      const { action, msgSerial, presence } = object({
         action: number(),
         msgSerial: number().nullish(),
+        presence: array(
+          object({ data: object({ epoch: string() }).nullish() }),
+        ).nullish(),
       }).parse(decode(frame));
       switch (action) {
         case 10: // ATTACH
           peer.send(encode({ action: 11, channel }));
           break;
         case 14: // PRESENCE
-          entered = true;
+          epoch = presence?.[0]?.data?.epoch;
           peer.send(encode({ action: 1, msgSerial, count: 1 }));
           break;
         case 7: // CLOSE
@@ -169,8 +173,22 @@ export async function startGuest(runId: string) {
     withdrawn,
     stop,
     privateKey,
+    get epoch() {
+      return epoch;
+    },
+    requestRelay() {
+      for (const peer of realtime.clients) {
+        peer.send(
+          encode({
+            action: 15,
+            channel,
+            messages: [{ name: "relayRequested" }],
+          }),
+        );
+      }
+    },
     get state() {
-      return entered ? state : undefined;
+      return epoch ? state : undefined;
     },
   };
 }

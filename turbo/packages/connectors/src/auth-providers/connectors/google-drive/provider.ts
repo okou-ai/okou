@@ -5,8 +5,14 @@ import {
   refreshGoogleToken,
 } from "../../oauth/google";
 import { oauthRefreshResultToProviderResult } from "../../oauth/types";
-export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> =
-  {
+
+type FileConnector =
+  "google-drive" | "google-workspace-drive-mcp" | "google-workspace-slides-mcp";
+
+export function googleFileProvider(
+  slug: FileConnector,
+): AuthCodeConnectorAuthProvider<FileConnector> {
+  return {
     grant: {
       kind: "auth-code",
       buildAuthUrl: (args) => {
@@ -15,7 +21,7 @@ export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> 
         const state = args.state;
         return buildGoogleAuthorizationUrl(
           args.authCodeGrant,
-          "google-drive",
+          slug,
           clientId,
           redirectUri,
           state,
@@ -27,7 +33,7 @@ export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> 
         const redirectUri = args.redirectUri;
         const result = await exchangeGoogleOAuthCode(
           args.authCodeGrant,
-          "google-drive",
+          slug,
           clientId,
           clientSecret,
           code,
@@ -56,7 +62,7 @@ export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> 
         const refreshToken = args.inputs.refreshToken;
         return oauthRefreshResultToProviderResult(
           await refreshGoogleToken(
-            "google-drive",
+            slug,
             clientId,
             clientSecret,
             refreshToken,
@@ -67,3 +73,4 @@ export const googleDriveProvider: AuthCodeConnectorAuthProvider<"google-drive"> 
     },
     revoke: { kind: "none" },
   };
+}

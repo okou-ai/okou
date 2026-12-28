@@ -290,21 +290,20 @@ function computerWindow() {
   };
 }
 
-test("Mac chat starts without permissions and opens setup only from Computer", async () => {
+test("Mac chat opens local controls in personal settings before registration", async () => {
   const { open, update } = computerWindow();
-  await setupPage({ context, path: "/" });
+  context.mocks.data.org({ role: "member" });
+  await setupPage({ context, path: "/?settings=preference" });
   await findComposerEditor();
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findFastControl("button", "This Mac", settings));
+  const region = await within(settings).findByRole("region", {
+    name: "This Mac",
+  });
   expect(open).not.toHaveBeenCalled();
-  click(await findFastControl("link", /This Mac/));
-  const region = await screen.findByRole("region", { name: "This Mac" });
   const card = within(region);
   expect(card.getByText("Local Mac")).toBeInTheDocument();
   expect(card.getByText("Setup needed")).toBeInTheDocument();
-  await screen.findByText("Build Mac");
-  expect(screen.getByText(/Okou runs tasks in the cloud/)).toBeInTheDocument();
-  expect(
-    screen.queryByText(/Start a chat on a connected device/),
-  ).not.toBeInTheDocument();
   expect(
     queryFastControl("button", "Install…", region),
   ).not.toBeInTheDocument();
@@ -322,26 +321,37 @@ test("Mac chat starts without permissions and opens setup only from Computer", a
   expect(
     queryFastControl("button", "Install…", region),
   ).not.toBeInTheDocument();
-  update({ permissionsReady: true, status: "online" });
+  update({ permissionsReady: true, status: "online", connectionId: localId });
   click(await findFastControl("button", "Install…", region));
   expect(open).toHaveBeenLastCalledWith("chrome");
-  expect(open).toHaveBeenCalledTimes(5);
+  click(await findFastControl("button", "More options", region));
+  click(await findFastControl("menuitem", "Go offline"));
+  expect(open).toHaveBeenLastCalledWith("offline");
+  update({ permissionsReady: true, chromeAvailable: false, status: "offline" });
+  await card.findByText("Offline");
+  expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
 });
 
-test("local registration moves one exact connection into This Mac and routes other viewers to Swift", async () => {
+test("a browser opening a local Mac settings link stays in personal preferences", async () => {
+  await setupPage({ context, path: "/?settings=this-mac" });
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("Theme");
+  expect(queryFastControl("button", "This Mac", settings)).toBeNull();
+});
+
+test("Mac lists the local device with other devices and opens only remote viewers in Swift", async () => {
   const { open, update } = computerWindow();
-  await setupPage({ context, path: "/computers" });
-  await screen.findByText("Build Mac");
+  await setupPage({ context, path: "/" });
   update({ permissionsReady: true, status: "online", connectionId: localId });
-  const region = await screen.findByRole("region", { name: "This Mac" });
-  const card = within(region);
-  await card.findByText("My laptop");
-  expect(screen.getAllByText("My laptop")).toHaveLength(1);
-  expect(
-    queryFastControl("button", "Terminal", region),
-  ).not.toBeInTheDocument();
-  click(await findFastControl("button", "Terminal"));
-  click(await findFastControl("button", "Desktop"));
+  click(await findFastControl("link", "Devices"));
+  await screen.findByRole("heading", { name: "Remote devices" });
+  const devices = within(
+    await screen.findByRole("tabpanel", { name: /My devices\s*2/ }),
+  );
+  await devices.findByText("My laptop");
+  await devices.findByText("Build Mac");
+  click(devices.getByLabelText("Terminal"));
+  click(devices.getByLabelText("Desktop"));
   expect(open.mock.calls).toStrictEqual([
     ["terminal", deviceId],
     ["desktop", deviceId],
@@ -355,7 +365,6 @@ test("local registration moves one exact connection into This Mac and routes oth
   await waitFor(() => {
     expect(queryFastControl("button", "Terminal")).not.toBeInTheDocument();
   });
-  expect(card.queryByText("Chrome extension")).not.toBeInTheDocument();
 });
 
 test("a shared viewer URL requires a click and never mounts a browser terminal on Mac", async () => {
@@ -365,7 +374,7 @@ test("a shared viewer URL requires a click and never mounts a browser terminal o
   expect(open).not.toHaveBeenCalled();
   click(button);
   expect(open).toHaveBeenCalledExactlyOnceWith("terminal", deviceId);
-  await screen.findByRole("region", { name: "This Mac" });
+  await screen.findByRole("heading", { name: "Remote devices" });
 });
 
 test("Mac dashboard keeps Agent available and opens both viewers outside the panel", async () => {

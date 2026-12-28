@@ -118,7 +118,8 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
 
     @Test
     fun chatFormsNeverAllowsWriteInsForMemberProviderOrToolDecisions() {
-        val switches = FeatureSwitchSnapshot(full = setOf("chatForms", "_googleOAuthRemediation"))
+        val switches =
+            FeatureSwitchSnapshot(full = setOf("chatForms", "_googleDriveOAuthRemediation"))
         for (source in listOf("google-drive", "other-service")) runWithModel(switches = switches) {
             onRead { pendingMemberForm(memberPayload(source = source)) }
             activate()

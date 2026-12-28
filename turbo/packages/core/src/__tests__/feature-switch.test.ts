@@ -23,9 +23,30 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
+    FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+  ])("keeps %s off for staff until explicitly enabled", (key) => {
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(
+      isFeatureEnabled(FeatureSwitchKey.GoogleOAuthRemediation, staff),
+    ).toBe(true);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    expect(isFeatureEnabled(key, {})).toBe(false);
+    const states = getAllFeatureStates({
+      ...staff,
+      overrides: { [key]: true },
+    });
+    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
+    );
+    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
+      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+    );
+  });
+
+  it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
-    FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatMediaQuote,
@@ -65,7 +86,6 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.TemplateUsage, "internal"],
     [FeatureSwitchKey.ComposerImageCategories, "released"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.NewYear, "released"],

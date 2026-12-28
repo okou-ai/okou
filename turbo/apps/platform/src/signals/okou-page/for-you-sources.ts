@@ -1,25 +1,76 @@
 import type { SuggestionImpression } from "../../lib/posthog.ts";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
 import { accept } from "../../lib/accept.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { createDeferredPromise, onRef } from "../utils.ts";
+import { searchParams$ } from "../route.ts";
 
 const feedVersion$ = state(0);
-const summaryVersion$ = state(0);
+export const forYouTarget$ = computed((get) => {
+  return get(searchParams$).get("suggestion");
+});
+
+// A visit and the sidebar initially share this read. After a read receipt
+// only the badge needs a new query, even if the list is still loading.
+function createSummaryQuery() {
+  const summary$ = computed(async (get) => {
+    const owner = get(authenticatedSessionKey$);
+    const result = await accept(
+      get(apiClient$)(feedContract).summary(),
+      [200],
+      undefined,
+      { showErrorToast: false },
+    );
+    return { owner, ...result.body };
+  });
+  return summary$;
+}
+type SummaryQuery = ReturnType<typeof createSummaryQuery>;
+const sidebarQuery$ = state(createSummaryQuery());
+const visitQuery$ = state<SummaryQuery | null>(null);
+export const forYouSummary$ = computed(async (get) => {
+  const query$ = get(sidebarQuery$);
+  return { query$, ...(await get(query$)) };
+});
+export const forYouPageSummary$ = computed((get) => {
+  const query$ = get(visitQuery$);
+  return query$ ? get(query$) : undefined;
+});
+
+// Hand off only the result visible at navigation. The sidebar can retain a
+// previous badge during refresh, but a stale card must never start a visit.
+type Summary = Awaited<ReturnType<typeof forYouSummary$.read>>;
+const navigation$ = state<Summary | "failed" | undefined>(undefined);
+export const prepareForYouVisit$ = command(
+  ({ set }, summary: Summary | "failed" | undefined) => {
+    set(navigation$, summary);
+  },
+);
+export const captureForYouSummary$ = command(({ get, set }) => {
+  const query$ = get(sidebarQuery$);
+  set(visitQuery$, query$);
+  const summary = get(navigation$);
+  set(navigation$, undefined);
+  if (summary === "failed") {
+    return summary;
+  }
+  return summary?.query$ === query$ &&
+    summary.owner === get(authenticatedSessionKey$)
+    ? summary.firstItem
+    : undefined;
+});
 
 // A new session has not received a delivery, even if the previous one did.
 export const resetForYouFeedVersion$ = command(({ set }) => {
   set(feedVersion$, 0);
+  set(navigation$, undefined);
 });
 
 const invalidateSummary$ = command(({ set }) => {
-  set(summaryVersion$, (version) => {
-    return version + 1;
-  });
+  set(sidebarQuery$, createSummaryQuery());
 });
 
 export const forYouSources$ = computed(async (get) => {
@@ -34,64 +85,6 @@ export const forYouSources$ = computed(async (get) => {
   return result.body;
 });
 
-async function readSummary(client: ApiClientFactory) {
-  const result = await accept(
-    client(feedContract).summary(),
-    [200],
-    undefined,
-    { showErrorToast: false },
-  );
-  return result.body;
-}
-
-// Only a completed sidebar response can populate the first frame. Keep its
-// snapshot with the corresponding read so a late response cannot seed a
-// newer visit, delivery or session. The request itself still rejects.
-const sidebarSummary$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(summaryVersion$);
-  const client = get(apiClient$);
-  let cached: Awaited<ReturnType<typeof readSummary>> | undefined;
-  let pending = true;
-  const read = async () => {
-    using _pending = {
-      [Symbol.dispose]() {
-        pending = false;
-      },
-    };
-    cached = await readSummary(client);
-    return cached;
-  };
-  const summary = read();
-  return {
-    summary,
-    snapshot() {
-      return { cached, pending };
-    },
-  };
-});
-export const forYouSummary$ = computed((get) => {
-  return get(sidebarSummary$).summary;
-});
-
-// Capture one summary request per visit or delivery. Reading a card can
-// change the sidebar badge without changing this snapshot.
-type Summary = ReturnType<typeof forYouSummary$.read>;
-const snapshot$ = state<{ owner: string | null; summary: Summary } | null>(
-  null,
-);
-export const forYouPageSummary$ = computed((get) => {
-  const snapshot = get(snapshot$);
-  return snapshot?.owner === get(authenticatedSessionKey$)
-    ? snapshot.summary
-    : undefined;
-});
-export const captureForYouSummary$ = command(({ get, set }) => {
-  const { summary, snapshot } = get(sidebarSummary$);
-  set(snapshot$, { owner: get(authenticatedSessionKey$), summary });
-  return snapshot();
-});
-
 // Marking a card read only changes the badge. Deliveries change the deck.
 export const forYouFeedVersion$ = computed((get) => {
   return get(feedVersion$);
@@ -102,8 +95,8 @@ export const reloadForYouSources$ = command(({ get, set }) => {
     return version + 1;
   });
   set(invalidateSummary$);
-  if (get(forYouPageSummary$)) {
-    set(captureForYouSummary$);
+  if (get(visitQuery$)) {
+    set(visitQuery$, get(sidebarQuery$));
   }
 });
 
@@ -155,54 +148,23 @@ export const setActiveSuggestionImpression$ = command(
   },
 );
 export const clearForYouVisit$ = command(({ set }) => {
-  set(snapshot$, null);
+  set(visitQuery$, null);
   set(impression$, null);
 });
 
-export function createForYouReadRef(
-  id: string,
-  show$?: Command<SuggestionImpression, []>,
-) {
-  return onRef(
-    command(
-      async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-        signal.throwIfAborted();
-        if (show$) {
-          set(show$);
-        } else {
-          set(impression$, null);
-        }
-        if (document.hidden) {
-          const visible = createDeferredPromise<void>(signal);
-          const onVisibilityChange = () => {
-            if (!document.hidden) {
-              document.removeEventListener(
-                "visibilitychange",
-                onVisibilityChange,
-              );
-              visible.resolve();
-            }
-          };
-          document.addEventListener("visibilitychange", onVisibilityChange, {
-            signal,
-          });
-          await visible.promise;
-          signal.throwIfAborted();
-        }
-        // Only the active, mounted card receives this ref. Reading never chooses
-        // an option, dismisses a card or marks the rest of the stack as read.
-        await accept(
-          get(apiClient$)(feedContract).markRead({
-            params: { id },
-            fetchOptions: { signal },
-          }),
-          [200, 404],
-          signal,
-          { showErrorToast: false },
-        );
-        signal.throwIfAborted();
-        set(invalidateSummary$);
-      },
-    ),
-  );
-}
+export const markForYouCardRead$ = command(
+  async ({ get, set }, id: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    await accept(
+      get(apiClient$)(feedContract).markRead({
+        params: { id },
+        fetchOptions: { signal },
+      }),
+      [200, 404],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    set(invalidateSummary$);
+  },
+);

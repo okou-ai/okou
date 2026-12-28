@@ -968,7 +968,7 @@ function imageActions(enabled = true) {
   };
 }
 
-async function chatWithImageActions(enabled = true) {
+async function chatWithImageActions(enabled = true, quote = false) {
   const first = artifactFile("first.png", { contentType: "image/png" });
   const report = artifactFile("report.pdf", { contentType: "application/pdf" });
   const second = artifactFile("second.png", { contentType: "image/png" });
@@ -995,7 +995,10 @@ async function chatWithImageActions(enabled = true) {
   await setupPage({
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
-    featureSwitches: imageActions(enabled),
+    featureSwitches: {
+      ...imageActions(enabled),
+      [FeatureSwitchKey.ChatMediaQuote]: quote,
+    },
   });
   return await screen.findByAltText("first.png");
 }
@@ -1009,6 +1012,21 @@ test("the gallery keeps its original link without the image preview switch", asy
   expect(
     screen.queryByRole("dialog", { name: "first.png preview" }),
   ).toBeNull();
+});
+
+test("one image action group lets the user quote and enlarge independently", async () => {
+  await chatWithImageActions(true, true);
+  const actions = await screen.findByRole("group", { name: "first.png" });
+  click(await findNamedButton("Quote first.png", actions));
+  await expect(findNamedButton("Remove first.png")).resolves.toBeEnabled();
+  expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  await expect(
+    findNamedButton("Open in sidebar", actions),
+  ).resolves.toBeEnabled();
+  click(await findNamedButton("Enlarge image", actions));
+  await expect(
+    screen.findByRole("dialog", { name: "first.png preview" }),
+  ).resolves.toBeInTheDocument();
 });
 
 test("the gallery and library share the dialog choice across page reloads while enabled", async () => {

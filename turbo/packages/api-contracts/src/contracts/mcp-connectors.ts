@@ -5,6 +5,7 @@ import {
   email,
   discriminatedUnion,
   iso,
+  int,
   json,
   record,
   strictObject,
@@ -105,6 +106,14 @@ export const gmailForwardArgumentsSchema = strictObject({
   return Boolean(to?.length || cc?.length || bcc?.length);
 }, "Specify at least one recipient");
 
+// Stored in place of provider bytes. The Runner independently computes this
+// reference from the actual wire content before consuming a provider answer.
+export const MCP_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+export const mcpUploadReferenceSchema = strictObject({
+  sha256: string().regex(/^[a-f0-9]{64}$/u),
+  byteLength: int().min(1).max(MCP_UPLOAD_MAX_BYTES),
+});
+
 export const toolRequestSchema = discriminatedUnion("action", [
   // A permission probe from an older CLI must never trigger a delivery.
   strictObject({
@@ -132,6 +141,7 @@ export const toolRequestSchema = discriminatedUnion("action", [
   strictObject({
     ...account,
     action: literal("resume"),
+    upload: mcpUploadReferenceSchema.optional(),
     toolName,
     requestId: uuid(),
   }),

@@ -382,10 +382,12 @@ test("connectors-auth-methods-016 a pending save for the first Ahrefs account le
   const second = await submitCredentials("second-fixture");
   const draft = within(second).getByRole("textbox", { name: "Account name" });
   await fill(draft, "Second account draft");
-  expect(queryButton("Save", second)).toBeDisabled();
   resume.resolve();
 
-  await findEnabledButton("Save", second);
+  await waitFor(() => {
+    expect(saved[0]?.displayName).toBe("First account");
+  });
+  await expect(findEnabledButton("Save", second)).resolves.toBeInTheDocument();
   expect(draft).toHaveValue("Second account draft");
   click(await findButton("Skip"));
   click(await findButton("Manage Ahrefs accounts"));

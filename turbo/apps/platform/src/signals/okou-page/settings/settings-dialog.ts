@@ -65,6 +65,7 @@ export const SETTINGS_SECTIONS = [
   "preference",
   "my-okou",
   "chat",
+  "this-mac",
   "tools",
   "model",
   "debug",

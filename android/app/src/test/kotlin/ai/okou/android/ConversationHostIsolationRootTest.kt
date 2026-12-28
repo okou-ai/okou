@@ -66,12 +66,10 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
 
             // Optimistic model edit surfaces pending model switch state on the list owner.
             compose.runOnIdle {
-                session.chats.saveConversationModel(
+                session.chats.selectConversationModel(
                     threadId = CHAT_PERSONAL,
                     model = "gpt-5.4",
-                    effort = SetThreadModelRequestReasoningEffort.MEDIUM,
-                    fast = false,
-                    selectingModel = true,
+                    supportedEfforts = listOf(SetThreadModelRequestReasoningEffort.MEDIUM),
                 )
             }
             awaitConversation {

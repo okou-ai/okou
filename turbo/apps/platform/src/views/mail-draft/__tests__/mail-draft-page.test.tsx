@@ -382,7 +382,7 @@ test("Reconnect Gmail opens the linked MCP account and reloads the review on its
   );
   const connector = publicStatusItem({
     connectorSlug,
-    label: "Gmail MCP",
+    label: "Gmail",
     authMethods: [browserAuthMethod()],
     singleAuthCodeAuthMethodId: "oauth",
   });
@@ -998,6 +998,60 @@ test.each(["revision", "mode", "outlook"] as const)(
     click(await findEnabledButton("Deny"));
     await findEnabledButton("Move to Trash");
     expect(writes).toStrictEqual(["replacement-id", "replacement-id"]);
+  },
+);
+
+test.each([
+  {
+    code: "GMAIL_DRAFT_UNVERIFIED",
+    notice:
+      "Gmail couldn’t verify this draft. Check it in Gmail or refresh the draft.",
+  },
+  {
+    code: "GMAIL_REVIEW_STALE",
+    notice:
+      "This review expired or the draft changed. Refresh and review it again.",
+  },
+])(
+  "a blocked move shows how to review the draft without retrying Trash ($code)",
+  async ({ code, notice }) => {
+    const server = mockDraft(gmailDraft({ gmailReview: "ready" }));
+    const writes: string[] = [];
+    context.mocks.api(mailContract.trashReviewedDraft, ({ body, respond }) => {
+      writes.push(body.messageId);
+      if (code === "GMAIL_REVIEW_STALE" && !body.answer) {
+        return respond(202, googlePrompt("Confirm moving this draft to Trash"));
+      }
+      return respond(400, { error: { code, message: "Blocked by Gmail" } });
+    });
+    await openDraftPage();
+    click(await findEnabledButton("Move to Trash"));
+    if (code === "GMAIL_REVIEW_STALE") {
+      click(await findEnabledButton("Allow once"));
+    }
+    await screen.findByText(notice);
+    expect(
+      screen.getByText("The revised budget is attached."),
+    ).toBeInTheDocument();
+    expect(button("Move to Trash")).toBeDisabled();
+    expect(button("Send")).toBeDisabled();
+    expect(providerLink("Gmail")).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/?authuser=planner%40example.com#drafts?compose=message-budget",
+    );
+    server.draft = gmailDraft({
+      gmailReview: "ready",
+      gmailMessageId: "updated-revision",
+      body: "Here is the updated budget.",
+    });
+    click(await findEnabledButton("Refresh draft"));
+    await screen.findByText("Here is the updated budget.");
+    await findEnabledButton("Move to Trash");
+    expect(writes).toStrictEqual(
+      code === "GMAIL_REVIEW_STALE"
+        ? ["message-budget", "message-budget"]
+        : ["message-budget"],
+    );
   },
 );
 

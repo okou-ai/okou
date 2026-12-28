@@ -52,10 +52,17 @@ const address = (slug: string) => {
 };
 const deployment = address("dpl-8a4d4487-18c0-44cd-a09d-206056d499b0");
 const siteId = "be311386-caaa-4bfb-a74a-7d694c27c41e";
-async function publishedReport(
-  setup?: zInfer<typeof hostedDomainSetupSchema>,
-  publication?: () => { readonly title: string; readonly slug: string },
-) {
+async function publishedReport({
+  setup,
+  publication,
+  readOnly,
+  onBannerRead,
+}: {
+  setup?: zInfer<typeof hostedDomainSetupSchema>;
+  publication?: () => { readonly title: string; readonly slug: string };
+  readOnly?: boolean;
+  onBannerRead?: () => void;
+} = {}) {
   let slug = original;
   const site = () => {
     const currentSlug = publication?.().slug ?? slug;
@@ -132,6 +139,11 @@ async function publishedReport(
     );
   });
   context.mocks.api(hostContract.siteUrl, ({ respond }) => {
+    if (readOnly) {
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Not owned" },
+      });
+    }
     return respond(200, site());
   });
   context.mocks.api(artifactAccessContract.getVisibility, ({ respond }) => {
@@ -147,6 +159,7 @@ async function publishedReport(
     });
   });
   context.mocks.api(hostContract.siteBanner, ({ respond }) => {
+    onBannerRead?.();
     return respond(200, { siteId, showBanner: true, revision: null });
   });
   context.mocks.api(hostContract.siteUrlAvailability, ({ query, respond }) => {
@@ -172,13 +185,29 @@ async function publishedReport(
   return preview;
 }
 
+function readyShareButton(preview: HTMLElement) {
+  return waitFor(() => {
+    const button = getNamedButton("Share artifact", preview);
+    expect(button).toBeEnabled();
+    return button;
+  });
+}
+
 test("chat-hosted-site-url-002 shows the owner's current banner and public audience in Share", async () => {
-  const preview = await publishedReport();
-  click(await findNamedButton("Share artifact", preview));
+  let bannerReads = 0;
+  const preview = await publishedReport({
+    onBannerRead: () => {
+      bannerReads++;
+    },
+  });
+  const share = await readyShareButton(preview);
+  expect(bannerReads).toBe(0);
+  click(share);
   const toggle = await screen.findByRole("switch", {
     name: "Show Okou banner",
   });
   const menu = toggle.closest<HTMLElement>('[role="dialog"]')!;
+  expect(bannerReads).toBe(1);
   expect(toggle).toBeEnabled();
   expect(toggle).toBeChecked();
   const audience = within(menu).getByRole("combobox", {
@@ -186,6 +215,14 @@ test("chat-hosted-site-url-002 shows the owner's current banner and public audie
   });
   expect(audience).toBeEnabled();
   expect(audience).toHaveTextContent("Anyone");
+});
+
+test("A website recipient copies the address during the first Share click", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const preview = await publishedReport({ readOnly: true });
+  const share = await readyShareButton(preview);
+  click(share);
+  expect(clipboard.writes).toStrictEqual([address(original)]);
 });
 
 test("chat-hosted-site-url-004 follows both saved addresses through the preview and Resources", async () => {
@@ -310,8 +347,10 @@ test("Opening a website from chat Resources initializes its sharing settings", a
 
 test("A publication notification updates sharing in the chat catalog preview", async () => {
   let publication = { title, slug: original };
-  const preview = await publishedReport(undefined, () => {
-    return publication;
+  const preview = await publishedReport({
+    publication: () => {
+      return publication;
+    },
   });
   click(getNamedButton("Close artifact", preview));
   await waitFor(() => {
@@ -442,11 +481,14 @@ test("custom domain verification stays manual and saves directly from the verifi
   ).toBeInTheDocument();
   expect(verifies).toBe(0);
   click(getNamedButton("Verify", menu));
-  await within(menu).findByRole("heading", { name: "Domain ready" });
+  await within(menu).findByRole("heading", {
+    name: "Verified. Save to activate",
+  });
   expect(verifies).toBe(1);
   expect(saves).toBe(0);
   expect(getNamedButton("Cancel", menu)).toBeEnabled();
-  click(getNamedButton("Save", menu));
+  expect(within(menu).queryByLabelText("Copy to clipboard")).toBeNull();
+  click(getNamedButton("Save and activate", menu));
   await waitFor(() => {
     return expect(getNamedButton("Copy link", menu)).toBeEnabled();
   });
@@ -468,6 +510,19 @@ test("custom domain verification stays manual and saves directly from the verifi
     findNamedButton("Manage www.customer-example.net", menu),
   ).resolves.toHaveAttribute("aria-current", "true");
   expect(getNamedButton("Remove www.customer-example.net", menu)).toBeEnabled();
+  expect(within(menu).getByText("Domain active")).toBeInTheDocument();
+  click(getNamedButton("Manage www.customer-example.net", menu));
+  await within(menu).findByRole("heading", { name: "Domain active" });
+  expect(
+    within(menu).getByText("https://www.customer-example.net"),
+  ).toBeVisible();
+  click(getNamedButton("Copy to clipboard", menu));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([
+      "https://www.customer-example.net",
+      "https://www.customer-example.net",
+    ]);
+  });
   click(tabNamed("Okou URL", menu));
   await expect(
     within(menu).findByLabelText("Website URL"),
@@ -598,7 +653,7 @@ test("a workspace without an active subscription cannot select an existing verif
   ).toBeEnabled();
 });
 
-test("the timeline separates DNS actions from automatic progress and applies the ready address only on Save", async () => {
+test("the timeline keeps a verified address inactive until saving succeeds", async () => {
   const hostname = "www.customer-example.net";
   const domainId = "00000000-0000-4000-8000-000000000091";
   const revision = "00000000-0000-4000-8000-000000000092";
@@ -712,8 +767,15 @@ test("the timeline separates DNS actions from automatic progress and applies the
     };
     return respond(200, settings);
   });
+  let conflict = true;
   context.mocks.api(hostContract.selectSiteDomain, ({ body, respond }) => {
     expect(body.domainId).toBe(domainId);
+    if (conflict) {
+      conflict = false;
+      return respond(409, {
+        error: { code: "REVISION_CONFLICT", message: "The address changed" },
+      });
+    }
     settings = {
       ...settings,
       selectedDomainId: domainId,
@@ -738,7 +800,7 @@ test("the timeline separates DNS actions from automatic progress and applies the
   expect(getNamedButton("Verify again", menu)).toBeEnabled();
   expect(
     queryAllByRoleFast("button", menu).find((button) => {
-      return button.textContent === "Save";
+      return button.textContent === "Save and activate";
     }),
   ).toBeUndefined();
   const name = `_okou-challenge.${hostname}`;
@@ -843,13 +905,11 @@ test("the timeline separates DNS actions from automatic progress and applies the
   await act(() => {
     return context.mocks.ably.trigger(topic);
   });
-  await findNamedButton("Save", menu);
-  expect(within(menu).getByText(`https://${hostname}`)).toBeInTheDocument();
-  click(getNamedButton("Copy to clipboard", menu));
-  await waitFor(() => {
-    return expect(clipboard.writes.at(-1)).toBe(`https://${hostname}`);
-  });
-  click(await findNamedButton("Save", menu));
+  click(await findNamedButton("Save and activate", menu));
+  await within(menu).findByText("The address changed");
+  expect(within(menu).queryByText(`https://${hostname}`)).toBeNull();
+  expect(within(menu).queryByLabelText("Copy to clipboard")).toBeNull();
+  click(getNamedButton("Save and activate", menu));
   await waitFor(() => {
     expect(getNamedButton("Copy link", menu)).toBeEnabled();
   });
@@ -968,10 +1028,12 @@ test("DNS lookup errors retain the records and retry action until background ver
   });
   const clipboard = context.mocks.browser.clipboardWriteText();
   const preview = await publishedReport({
-    providerName: "Cloudflare",
-    controlPanelUrl: "https://dash.cloudflare.com/",
-    automaticUrl: "https://dash.cloudflare.com/domain-connect?sig=fixture",
-    status: "supported",
+    setup: {
+      providerName: "Cloudflare",
+      controlPanelUrl: "https://dash.cloudflare.com/",
+      automaticUrl: "https://dash.cloudflare.com/domain-connect?sig=fixture",
+      status: "supported",
+    },
   });
   const menu = await openHostedSiteShare(preview);
   click(getNamedButton("Customize URL", menu));
@@ -1121,7 +1183,7 @@ test("reopening catches up without a verification POST, and an expired attempt c
   expect(within(reopened).queryByRole("img", { name: "Checking…" })).toBeNull();
   expect(requests).toBe(1);
   click(getNamedButton("Verify again", reopened));
-  await findNamedButton("Save", reopened);
+  await findNamedButton("Save and activate", reopened);
   expect(requests).toBe(2);
   click(getNamedButton("Cancel", reopened));
   click(getNamedButton("Cancel", reopened));
@@ -1185,6 +1247,16 @@ test.each(["list", "timeline"] as const)(
     const before = snapshot(false);
     const checkingDomain = snapshot(false, checking(id).expiresAt);
     const expired = snapshot(false, checkedAt);
+    if (view === "list") {
+      // Two different deadlines passed while the tab was asleep.
+      const earlier = new Date(Date.parse(checkedAt) - 1000).toISOString();
+      const [other] = snapshot(false, earlier).domains;
+      expired.domains.unshift({
+        ...other,
+        id: crypto.randomUUID(),
+        hostname: "earlier.customer-example.net",
+      });
+    }
     const ready = snapshot(true);
     const entryStarted = context.mocks.deferred<void>();
     const releaseEntry = context.mocks.deferred<void>();
@@ -1231,11 +1303,11 @@ test.each(["list", "timeline"] as const)(
     await act(() => {
       return context.mocks.ably.trigger(`hostedSiteDomainsChanged:${siteId}`);
     });
-    const timeoutLabel =
+    const timeouts =
       view === "timeline"
-        ? await findNamedButton("Verification timed out", menu)
-        : await within(menu).findByText("Verification timed out");
-    expect(timeoutLabel).toBeVisible();
+        ? [await findNamedButton("Verification timed out", menu)]
+        : await within(menu).findAllByText("Verification timed out");
+    expect(timeouts).toHaveLength(expired.domains.length);
     expect(within(menu).queryByRole("img", { name: "Checking…" })).toBeNull();
     await waitFor(() => {
       expect(finalReads).toBe(1);
@@ -1243,8 +1315,8 @@ test.each(["list", "timeline"] as const)(
     releaseFinal.resolve();
     const readyControl =
       view === "timeline"
-        ? await findNamedButton("Save", menu)
-        : await within(menu).findByText("HTTPS ready");
+        ? await findNamedButton("Save and activate", menu)
+        : await within(menu).findByText("Verified, inactive");
     await act(() => {
       releaseEntry.resolve();
       return releaseEntry.promise;
@@ -1289,10 +1361,12 @@ test.each(["Cloudflare", "Vercel"] as const)(
         : "https://vercel.com";
     const automaticUrl = `${origin}/domain-connect/v2/domainTemplates/providers/okou.ai/services/hosted-site/apply?domain=customer-example.net&sig=test`;
     const preview = await publishedReport({
-      providerName: provider,
-      controlPanelUrl: origin,
-      automaticUrl,
-      status: "supported",
+      setup: {
+        providerName: provider,
+        controlPanelUrl: origin,
+        automaticUrl,
+        status: "supported",
+      },
     });
     const menu = await openHostedSiteShare(preview);
     click(getNamedButton("Customize URL", menu));
