@@ -55,6 +55,11 @@ Both Android and iOS open conversation sharing from **`Share chat`** (`share-2`)
 in a confirmed chat's overflow menu (and support single-reply sharing directly
 from a reply's action bar).
 
+New conversation snapshots default to **`Anyone with the link`** wherever an
+audience selector is shown. The other choices are `People in this workspace`
+and `Only me`. Use the same labels in menus, selected values, and link
+management. Show the confirmed audience when managing an existing link.
+
 ### Selection mode
 
 Both Android and iOS enter selection mode in place at the chat's current reading
@@ -83,20 +88,13 @@ reply actions disabled so every tap toggles selection.
   - Each row is a `>= 48dp` toggle row named by its speaker and text, with a
     round `22dp` selection mark in the avatar's place (filled with a check when
     selected, outline when not).
-  - Defaults the audience selector to **`Only me`** (options: `Only me`,
-    `People in this workspace`, `Anyone with the link`). `Share` creates the
-    link at once for the selected audience and immediately opens the
+  - `Share` creates the link for the selected audience and opens the
     `Link created` panel. While the original request is unconfirmed the button
     reads `Create link`, and the selection and audience stay as sent.
 - **iOS:**
   - Top bar displays `N selected` and trailing `x` close button (without
     `Select all` / `Deselect all`); the inline footer places `Clear` at the
     trailing end beside `"Only selected messages are included"`.
-  - Defaults the audience selector to **`Anyone with the link`**. Note an
-    existing iOS copy mismatch: the footer audience menu lists
-    `Anyone with the link`, `People in this workspace`, and `Only me`, whereas
-    the closed button label and `Manage link` sheet label the workspace scope as
-    `Workspace members`.
   - Gates link creation behind the account's AI data-sharing consent check
     before calling the server. Once created, the inline footer transforms in
     place to `Manage link`, `Copy link`, and `Share…` (locking message selection
@@ -108,8 +106,7 @@ reply actions disabled so every tap toggles selection.
 
 - **Android:**
   - Sharing a single reply opens a Snapshot Preview panel first, because nothing
-    in the chat marks what it includes. Preview shows `Who can view` first
-    (`Only me` default, `People in this workspace`, `Anyone with the link`),
+    in the chat marks what it includes. Preview shows `Who can view` first,
     followed by the snapshot scope and the selected messages in conversation
     order. The summary states that the snapshot includes all choices,
     attachments, and linked artifacts in the selection and excludes future
@@ -152,8 +149,7 @@ reply actions disabled so every tap toggles selection.
     alert on failure.
   - In multi-message selection mode, tapping `Manage link` in the post-create
     footer opens the grouped `"Share chat"` sheet to inspect the URL, update
-    `Who can view` (`Anyone with the link`, `Workspace members`, `Only me`),
-    copy the link, or open the system share sheet (`Share…`).
+    `Who can view`, copy the link, or open the system share sheet (`Share…`).
 
 ## Artifact sharing, export, and access
 
@@ -224,10 +220,13 @@ revoked access.
   with inner links disabled, draft and reading-anchor retention), idempotent link
   creation, auto-copy (`Link copied`), and access-checked OS file export on both
   platforms.
+- Check the `Anyone with the link` default for new selections and Android
+  reply previews. Choose `People in this workspace` or `Only me` and verify
+  that the selector and confirmed link show the chosen audience.
 - On Android:
   - Verify Conversation Share selection crossfade, `Select all` /
-    `Deselect all`, `Only me` default, `People in this workspace` option,
-    snapshot scope, the `Link created` panel after creation, and child
+    `Deselect all`, snapshot scope, the `Link created` panel after creation,
+    and child
     `Manage access` Back. After an uncertain save, verify that a failed check
     keeps `Copy link` hidden and a successful check followed by a rejected
     change restores it for the confirmed audience.
@@ -247,8 +246,8 @@ revoked access.
     reachability at `320dp` / `200%` font scale and compact height in light and
     dark themes.
 - On iOS:
-  - Verify `Anyone with the link` default audience, `Clear`, AI data-sharing
-    consent gate before link creation, inline post-create footer transition
+  - Verify `Clear`, the AI data-sharing consent gate before link creation,
+    the inline post-create footer transition
     (`Manage link` / `Copy link` / `Share…`), and grouped `"Share chat"` sheet
     (`Link ready`, selectable URL, `Who can view`,
     `"Only the selected content is shared. New messages won’t be added."`).

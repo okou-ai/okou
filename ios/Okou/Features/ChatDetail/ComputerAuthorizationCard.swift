@@ -14,7 +14,7 @@ struct ComputerAuthorizationCard: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active && loadsState { Task { await store.refresh() } }
     }
-    .accessibilityIdentifier("computer-authorization-\(store.action.kind.rawValue)")
+    .accessibilityIdentifier("computer-authorization-browser")
   }
 }
 
@@ -34,9 +34,9 @@ private struct ComputerAuthorizationCardPhase: View {
       ComputerAuthorizationCardValue(store: store, attempt: current.attempt)
     } else {
       ComputerAuthorizationCardContent(
-        kind: store.action.kind, request: nil, loading: true, error: nil,
+        request: nil, loading: true, error: nil,
         isWorking: false, needsContinuation: false, hasContinued: false,
-        decide: { _ in }, retry: {})
+        approve: {}, retry: {})
     }
   }
 }
@@ -55,25 +55,24 @@ private struct ComputerAuthorizationCardValue: View {
 
   var body: some View {
     ComputerAuthorizationCardContent(
-      kind: store.action.kind, request: value.data, loading: value.state == .loading,
+      request: value.data, loading: value.state == .loading,
       error: attempt.error ?? value.error.map(ChatRequestFailure.message(for:)),
       isWorking: attempt.isWorking, needsContinuation: attempt.needsContinuation,
       hasContinued: attempt.hasContinued,
-      decide: { decision in requireAIDataSharing { Task { await store.decide(decision) } } },
+      approve: { requireAIDataSharing { Task { await store.approve() } } },
       retry: { Task { await store.refresh() } })
   }
 }
 
 /// The same native presentation is used by the transcript and the Debug catalog.
 struct ComputerAuthorizationCardContent: View {
-  let kind: ChatComputerAuthorizationAction.Kind
   let request: ChatComputerAuthorizationRequest?
   let loading: Bool
   let error: String?
   let isWorking: Bool
   let needsContinuation: Bool
   let hasContinued: Bool
-  let decide: (ComputerAuthorizationStore.Decision) -> Void
+  let approve: () -> Void
   let retry: () -> Void
   @State private var showsDetails = false
 
@@ -84,7 +83,7 @@ struct ComputerAuthorizationCardContent: View {
         showsDetails = true
       } label: {
         ChatCardSummary(
-          title: title, icon: icon, subtitle: request?.computerName,
+          title: title, icon: "globe", subtitle: nil,
           status: summaryStatus(status)
         )
       }
@@ -101,17 +100,14 @@ struct ComputerAuthorizationCardContent: View {
                 message: description(status), icon: "circle-check", tone: .success)
             }
           }
-          Section {
-            if let name = request?.computerName {
-              OkouApprovalDetailRow(title: "Computer", value: name)
-            }
-            if status != .approved {
+          if status != .approved {
+            Section {
               Text(verbatim: description(status))
                 .font(.okou(.body))
                 .textSelection(.enabled)
+            } header: {
+              Text("Details").okouSectionHeader()
             }
-          } header: {
-            Text("Details").okouSectionHeader()
           }
         } footer: {
           controls(status)
@@ -121,97 +117,44 @@ struct ComputerAuthorizationCardContent: View {
     }
   }
 
-  private var title: String {
-    switch kind {
-    case .browser: String(localized: "Cloud Browser")
-    case .shell: String(localized: "Shell access")
-    }
-  }
+  private var title: String { String(localized: "Cloud Browser") }
 
-  private var icon: String {
-    switch kind {
-    case .browser: "globe"
-    case .shell: "terminal"
-    }
-  }
-
-  private var approvalLabel: String {
-    kind == .shell ? String(localized: "Allow for 1 hour") : String(localized: "Authorize")
-  }
-
-  private func summaryStatus(_ status: ChatShellAuthorization.Status?) -> String {
+  private func summaryStatus(_ status: ChatComputerAuthorizationRequest.Status?) -> String {
     if error != nil { return String(localized: "Check request status") }
     if isWorking { return String(localized: "Updating access…") }
     if status == .pending { return String(localized: "Waiting for your confirmation") }
     return description(status)
   }
 
-  private func description(_ status: ChatShellAuthorization.Status?) -> String {
+  private func description(_ status: ChatComputerAuthorizationRequest.Status?) -> String {
     if loading { return String(localized: "Loading request…") }
     guard let status else { return String(localized: "Authorization unavailable") }
     switch status {
     case .approved:
       if hasContinued { return String(localized: "Authorized · Chat continued") }
       if needsContinuation { return String(localized: "Authorized · Tap again to continue chat") }
-      return kind == .shell
-        ? String(localized: "Allowed for 1 hour") : String(localized: "Authorized for this chat")
-    case .denied: return String(localized: "Denied")
-    case .revoked: return String(localized: "Access revoked")
+      return String(localized: "Authorized for this chat")
     case .expired: return String(localized: "Request expired")
-    case .pending:
-      switch request?.approvalBlockedReason {
-      case "run_active": return String(localized: "Wait for the current run to finish, then allow.")
-      case "chat_busy": return String(localized: "This chat is busy. Try again in a moment.")
-      case "computer_changed": return String(localized: "The chat now uses a different computer.")
-      case "run_unavailable": return String(localized: "The run that asked is no longer available.")
-      default: break
-      }
-      if kind == .browser { return String(localized: "Enable Cloud Browser for this chat.") }
-      let name = request?.computerName ?? ""
-      return request?.reason ?? String(localized: "Run commands on \(name)?")
+    case .pending: return String(localized: "Enable Cloud Browser for this chat.")
     }
   }
 
-  @ViewBuilder private func controls(_ status: ChatShellAuthorization.Status?) -> some View {
+  @ViewBuilder private func controls(_ status: ChatComputerAuthorizationRequest.Status?)
+    -> some View
+  {
     if loading {
       OkouLoadingRow("Loading request…")
     } else if status == .pending || (status == .approved && needsContinuation) {
-      let primaryTitle =
-        status == .approved ? String(localized: "Continue task") : approvalLabel
-      let isDisabled = loading || isWorking || request?.approvalBlockedReason != nil
-      if kind == .shell && status == .pending {
-        HStack(spacing: OkouSpace.sm) {
-          Button("Deny", role: .destructive) { decide(.deny) }
-            .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
-            .disabled(isWorking)
-          Button {
-            decide(.approve)
-          } label: {
-            ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
-          }
-          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
-          .disabled(isDisabled)
-          .accessibilityIdentifier("authorization-approve")
-        }
-      } else {
-        Button {
-          decide(.approve)
-        } label: {
-          ChatSettingsActionLabel(title: LocalizedStringKey(primaryTitle), isBusy: isWorking)
-        }
-        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
-        .disabled(isDisabled)
-        .accessibilityIdentifier("authorization-approve")
+      Button(action: approve) {
+        ChatSettingsActionLabel(
+          title: status == .approved ? "Continue task" : "Authorize", isBusy: isWorking)
       }
+      .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      .disabled(isWorking)
+      .accessibilityIdentifier("authorization-approve")
     } else if status == .approved {
-      if kind == .shell {
-        Button("Revoke access", role: .destructive) { decide(.revoke) }
-          .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
-          .disabled(isWorking)
-      } else {
-        Button("Done") { showsDetails = false }
-          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
-      }
+      Button("Done") { showsDetails = false }
+        .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
     } else {
       Button("Refresh", action: retry)
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))

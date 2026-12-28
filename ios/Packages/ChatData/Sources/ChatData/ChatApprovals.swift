@@ -193,23 +193,6 @@ public struct ChatMailDraftBatch: Decodable, Equatable, Sendable {
   public let drafts: [Member]
 }
 
-/// A request to run commands on the user's own computer, approved per chat.
-public struct ChatShellAuthorization: Decodable, Equatable, Sendable {
-  public enum Status: String, Decodable, Sendable {
-    case pending, approved, denied, revoked, expired
-  }
-
-  public let id: String
-  public let chatThreadId: String
-  public let computerUseHostId: String
-  public let computerName: String
-  public let reason: String?
-  public let status: Status
-  public let approvalBlockedReason: String?
-  public let requestExpiresAt: Date
-  public let grantExpiresAt: Date?
-}
-
 public enum ChatShareAudience: String, Codable, Sendable {
   case `private`, organization, `public`
 }
@@ -316,27 +299,6 @@ extension APIClient {
   ) async throws {
     try await streamNDJSON(
       "/api/mail/batches/\(id)/review", as: ChatMailReviewItem.self, onItem: onItem)
-  }
-
-  public func shellAuthorization(id: String) async throws -> ChatShellAuthorization {
-    try await request("/api/computer-use/shell/authorizations/\(id)")
-  }
-
-  public func approveShellAuthorization(id: String) async throws -> ChatShellAuthorization {
-    try await request(
-      "/api/computer-use/shell/authorizations/\(id)/approve", method: "POST", body: Data("{}".utf8)
-    )
-  }
-
-  public func denyShellAuthorization(id: String) async throws -> ChatShellAuthorization {
-    try await request(
-      "/api/computer-use/shell/authorizations/\(id)/deny", method: "POST", body: Data("{}".utf8))
-  }
-
-  public func revokeShellAuthorization(id: String) async throws -> ChatShellAuthorization {
-    try await request(
-      "/api/computer-use/shell/authorizations/\(id)/revoke", method: "POST", body: Data("{}".utf8)
-    )
   }
 
   /// Shares the given transcript events and returns the share's id; the web serves it at

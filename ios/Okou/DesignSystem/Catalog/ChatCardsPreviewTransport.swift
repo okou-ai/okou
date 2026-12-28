@@ -181,25 +181,6 @@
           ]}]}
           """
       }
-      if segments.count >= 4, segments[0] == "computer-use", segments[1] == "shell",
-        segments[2] == "authorizations"
-      {
-        let id = segments[3]
-        let status = Self.states.withLock { map -> String in
-          if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
-          }
-          return map[host]?[id] ?? "pending"
-        }
-        return """
-          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
-          "computerUseHostId":"75000000-0000-4000-8000-000000000053",
-          "computerName":"Ethan’s MacBook Pro",
-          "reason":"Run xcodebuild test and capture verification screenshots in this chat.",
-          "status":"\(status)","approvalBlockedReason":null,
-          "requestExpiresAt":"2099-01-01T00:00:00Z","grantExpiresAt":null}
-          """
-      }
       if segments == ["chat-threads", Self.threadID, "metadata"] {
         return """
           {"id":"\(Self.threadID)","title":"Chat cards preview","selectedModel":null,
@@ -383,10 +364,25 @@
       -> String
     {
       if segments.first == "banking" {
+        let active = Self.states.withLock { map in
+          if request.httpMethod == "POST" && segments == ["banking", "workspace", "grant"] {
+            map[host, default: [:]]["banking"] = "active"
+          } else if segments == ["banking", "workspace", "grant", "revoke"] {
+            map[host]?["banking"] = nil
+          }
+          return map[host]?["banking"] == "active"
+        }
+        let grant =
+          active
+          ? """
+          {"status":"active","accountIds":["75000000-0000-4000-8000-000000000032"],
+          "purpose":"Inspect recent cloud invoices","expiresAt":null}
+          """
+          : "null"
         return """
           {"connection":{"id":"75000000-0000-4000-8000-000000000031","status":"active",
           "accounts":[{"id":"75000000-0000-4000-8000-000000000032","name":"Operating Checking","institutionName":"Mercury","type":"checking","last4":"4821","repairRequired":false}],
-          "repairInstitutions":[]},"session":null,"grant":null}
+          "repairInstitutions":[]},"session":null,"grant":\(grant)}
           """
       }
       if segments == ["wallet", "spend", "status"] { return "{\"status\":\"pending\"}" }

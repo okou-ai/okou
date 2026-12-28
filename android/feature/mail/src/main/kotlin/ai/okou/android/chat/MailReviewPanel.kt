@@ -871,7 +871,7 @@ fun MailReviewPanel(
                                 }
                                 gmailReviewCheckFailed -> {
                                     MailReviewNotice(
-                                        MailR.string.mail_review_batch_switch_check_failed,
+                                        MailR.string.mail_review_gmail_policy_check_failed,
                                     )
                                 }
                                 bulkResult != null -> {
@@ -2106,6 +2106,6 @@ private val mailDraftFooterStatusLabels =
 
 private val mailBatchFooterStatusLabels =
     listOf(
-        MailR.string.mail_review_batch_switch_check_failed,
+        MailR.string.mail_review_gmail_policy_check_failed,
         MailR.string.mail_review_rate_limited,
     )

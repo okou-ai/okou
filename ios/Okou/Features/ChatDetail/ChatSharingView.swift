@@ -45,6 +45,34 @@ struct ChatSharingRow<Content: View>: View {
   }
 }
 
+extension ChatShareAudience {
+  fileprivate var label: String {
+    switch self {
+    case .public: String(localized: "Anyone with the link")
+    case .organization: String(localized: "People in this workspace")
+    case .private: String(localized: "Only me")
+    }
+  }
+
+  fileprivate var symbol: String {
+    switch self {
+    case .public: "globe"
+    case .organization: "users"
+    case .private: "lock"
+    }
+  }
+}
+
+private struct ChatShareAudienceOptions: View {
+  let select: (ChatShareAudience) -> Void
+
+  var body: some View {
+    ForEach([ChatShareAudience.public, .organization, .private], id: \.self) { audience in
+      Button(audience.label, okouSymbol: audience.symbol) { select(audience) }
+    }
+  }
+}
+
 struct ChatSharingFooter: View {
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @Bindable var sharing: ConversationSharing
@@ -109,13 +137,9 @@ struct ChatSharingFooter: View {
           }
         } else {
           Menu {
-            Button("Anyone with the link", okouSymbol: "globe") { sharing.audience = .public }
-            Button("People in this workspace", okouSymbol: "users") {
-              sharing.audience = .organization
-            }
-            Button("Only me", okouSymbol: "lock") { sharing.audience = .private }
+            ChatShareAudienceOptions { sharing.audience = $0 }
           } label: {
-            Label(audienceLabel, okouSymbol: audienceSymbol)
+            Label(sharing.audience.label, okouSymbol: sharing.audience.symbol)
               .font(.okou(.callout))
               .frame(minHeight: OkouControl.minimumTarget)
           }
@@ -149,22 +173,6 @@ struct ChatSharingFooter: View {
       }
     }
   }
-
-  private var audienceLabel: String {
-    switch sharing.audience {
-    case .public: String(localized: "Anyone with the link")
-    case .organization: String(localized: "Workspace members")
-    case .private: String(localized: "Only me")
-    }
-  }
-
-  private var audienceSymbol: String {
-    switch sharing.audience {
-    case .public: "globe"
-    case .organization: "users"
-    case .private: "lock"
-    }
-  }
 }
 
 struct ChatSharingCreatedView: View {
@@ -175,19 +183,13 @@ struct ChatSharingCreatedView: View {
     NavigationStack {
       Form {
         Section {
-          if let link = sharing.link {
+          if let visibility = sharing.visibility, let link = sharing.link {
             LabeledContent("Link ready", value: "\(sharing.selectedCount) selected")
             Text(link.absoluteString).font(.okou(.footnote)).textSelection(.enabled)
             Menu {
-              Button("Anyone with the link", okouSymbol: "globe") {
-                sharing.changeAudience(.public)
-              }
-              Button("Workspace members", okouSymbol: "users") {
-                sharing.changeAudience(.organization)
-              }
-              Button("Only me", okouSymbol: "lock") { sharing.changeAudience(.private) }
+              ChatShareAudienceOptions { sharing.changeAudience($0) }
             } label: {
-              LabeledContent("Who can view", value: audienceLabel)
+              LabeledContent("Who can view", value: visibility.audience.label)
             }
             .disabled(sharing.isBusy)
             Button(copied ? "Copied" : "Copy link", okouSymbol: copied ? "check" : "copy") {
@@ -211,13 +213,5 @@ struct ChatSharingCreatedView: View {
       .toolbar { OkouCloseToolbarItem { sharing.showsCreatedLink = false } }
     }
     .okouSheetBackground()
-  }
-
-  private var audienceLabel: String {
-    switch sharing.visibility?.audience ?? .private {
-    case .public: String(localized: "Anyone with the link")
-    case .organization: String(localized: "Workspace members")
-    case .private: String(localized: "Only me")
-    }
   }
 }
