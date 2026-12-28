@@ -151,6 +151,10 @@ export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
     target: nodeTunnelV3TargetSchema.extend({
       nodeId: uuid(), // Stable Thread identity
       runId: uuid(),
+      /** Browser Context grants include the signed generation for rediscovery. */
+      publicationEpoch: string()
+        .regex(/^[0-9a-f]{32}$/)
+        .optional(),
     }),
   });
 

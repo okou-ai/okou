@@ -753,6 +753,131 @@ test("a timeout after the statistics stream ends keeps the last sample", async (
   expect(reports).toMatchObject([{ message: dialTimeoutMessage }]);
 });
 
+async function openStatistics(
+  epochs: readonly (string | undefined)[],
+  rejections: readonly ("publication_stale" | "publication_unavailable")[],
+  changeRun = false,
+) {
+  const run = crypto.randomUUID();
+  let discoveries = 0;
+  let hellos = 0;
+  const node = mockTunnelNode(context, {
+    nodeId: RUN_THREAD_ID,
+    threadRun() {
+      return changeRun && discoveries === 1 ? crypto.randomUUID() : run;
+    },
+    publication: {
+      discover() {
+        const epoch = epochs[discoveries];
+        discoveries++;
+        return epoch?.repeat(32);
+      },
+      hello() {
+        const rejection = rejections[hellos];
+        hellos++;
+        return rejection;
+      },
+    },
+    diagnostics: speedSample(12),
+    fs() {
+      throw new Error("Unexpected filesystem request");
+    },
+  });
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
+  return {
+    panel: within(await screen.findByRole("dialog")),
+    traffic() {
+      return { discoveries, hellos, active: node.activeConnections() };
+    },
+  };
+}
+
+test("a stale publication refreshes statistics without another event", async () => {
+  const { panel, traffic } = await openStatistics(
+    ["a", "b"],
+    ["publication_stale"],
+  );
+  await panel.findByText("12.0 t/s");
+  expect(traffic()).toStrictEqual({ discoveries: 2, hellos: 2, active: 1 });
+});
+
+test("later events skip a withdrawn publication until the epoch changes", async () => {
+  const network = context.mocks.browser.networkState(true);
+  const { panel, traffic } = await openStatistics(
+    ["a", "a", "b"],
+    ["publication_unavailable"],
+  );
+  for (const discoveries of [1, 2]) {
+    await waitFor(() => {
+      expect(traffic()).toStrictEqual({ discoveries, hellos: 1, active: 0 });
+    });
+    network.changeTo(false);
+    network.changeTo(true);
+  }
+  await panel.findByText("12.0 t/s");
+  expect(traffic()).toStrictEqual({ discoveries: 3, hellos: 2, active: 1 });
+});
+
+test.each([
+  {
+    reason: "API rollback during refresh",
+    epochs: ["a", undefined, undefined],
+    errors: ["publication_stale"],
+  },
+  {
+    reason: "missing epoch",
+    epochs: [undefined, "c"],
+    errors: ["publication_stale"],
+  },
+  {
+    reason: "unchanged epoch",
+    epochs: ["a", "a", "c"],
+    errors: ["publication_stale"],
+  },
+  {
+    reason: "different Run",
+    epochs: ["a", "b", "c"],
+    errors: ["publication_stale"],
+  },
+  {
+    reason: "second change",
+    epochs: ["a", "b", "c"],
+    errors: ["publication_stale", "publication_stale"],
+  },
+] as const)(
+  "statistics wait for another event after $reason",
+  async ({ reason, epochs, errors }) => {
+    const network = context.mocks.browser.networkState(true);
+    const { panel, traffic } = await openStatistics(
+      epochs,
+      errors,
+      reason === "different Run",
+    );
+    await waitFor(() => {
+      expect(traffic()).toStrictEqual({
+        discoveries: epochs.length - 1,
+        hellos: errors.length,
+        active: 0,
+      });
+    });
+    expect(panel.queryByText("12.0 t/s")).toBeNull();
+    network.changeTo(false);
+    network.changeTo(true);
+    await panel.findByText("12.0 t/s");
+    expect(traffic()).toStrictEqual({
+      discoveries: epochs.length,
+      hellos: errors.length + 1,
+      active: 1,
+    });
+  },
+);
+
 test("a new run never displays the previous run's speed with a stale Thread publisher", async () => {
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();

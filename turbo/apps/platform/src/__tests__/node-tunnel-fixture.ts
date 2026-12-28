@@ -49,6 +49,10 @@ interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
   readonly controlAvailable?: () => boolean;
+  readonly publication?: {
+    discover: () => string | undefined;
+    hello: () => "publication_stale" | "publication_unavailable" | undefined;
+  };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
     send: (frame: LiveRunDiagnostics) => void,
@@ -106,7 +110,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         return respond(200, {
           ticket,
           ticketExp,
-          target: { ...target, runId: threadRun() },
+          target: {
+            ...target,
+            runId: threadRun(),
+            publicationEpoch: options.publication?.discover(),
+          },
         });
       },
     );
@@ -161,6 +169,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             const ticketExp = tickets.get(ticket);
             if (ticketExp === undefined) {
               throw new Error("hello carried a ticket the API did not issue");
+            }
+            const rejection = options.publication?.hello();
+            if (rejection) {
+              return {
+                type: "error",
+                code: rejection,
+                message: "No matching publication",
+              };
             }
             sessionTicket = ticket;
             if (withholdWelcome) {

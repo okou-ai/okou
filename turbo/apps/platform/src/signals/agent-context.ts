@@ -25,7 +25,6 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
   const frame$ = state<LiveRunDiagnostics | undefined>(undefined);
   const timedOut$ = state(false);
   return {
-    threadId,
     runId,
     activity,
     timedOut$: computed((get) => {
@@ -35,6 +34,7 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
       set(timedOut$, true);
       L.error("QUIC connection timed out while opening live Run diagnostics");
     }),
+    dial$: createContextDial(threadId, runId),
     frame$: computed((get) => {
       return get(frame$);
     }),
@@ -55,9 +55,11 @@ function createAgentTarget(threadId: string, runId: string, activity: boolean) {
 }
 
 type AgentTarget = ReturnType<typeof createAgentTarget>;
+type DialMode = "demand" | "refresh";
 
-const issue$ = command(
-  async ({ get }, { threadId, runId }: AgentTarget, signal: AbortSignal) => {
+function createContextDial(threadId: string, runId: string) {
+  const rejected$ = state<string | undefined>(undefined);
+  return command(async ({ get, set }, mode: DialMode, signal: AbortSignal) => {
     const response = await accept(
       get(apiClient$)(threadNodeContract).connectV3({
         query: { service: "sandbox" },
@@ -76,25 +78,44 @@ const issue$ = command(
     if (target.nodeId !== threadId || target.runId !== runId) {
       return;
     }
-    return response.body;
-  },
-);
-
-const connect$ = command(
-  async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
-    const { activity, receiveFrame$ } = target;
-    const issued = await set(issue$, target, signal);
-    signal.throwIfAborted();
-    if (!issued) {
+    // Older APIs omit the epoch. Allow new demand but never refresh blindly.
+    // Remove this distinction once those APIs neither serve traffic nor
+    // remain production rollback targets (#60498).
+    const publication =
+      target.publicationEpoch &&
+      `${target.endpointId}:${target.publicationEpoch}`;
+    if (!publication && mode === "refresh") {
       return;
     }
-    const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
-    const session = await tryConnectBrowserSession({
-      connect: issued,
-      client,
+    // A new ticket can still point at the publication the Node just rejected.
+    if (publication && publication === get(rejected$)) {
+      return;
+    }
+    const result = await tryConnectBrowserSession({
+      connect: response.body,
+      client: { kind: "web", version: __OKOU_APP_VERSION__ },
       signal,
       pureBrowserDialer: get(pureBrowserIrohDialer$),
     });
+    if (typeof result !== "string" || result === "timed-out") {
+      return result;
+    }
+    signal.throwIfAborted();
+    if (!publication) {
+      return;
+    }
+    set(rejected$, publication);
+    return result === "publication_stale" ? result : undefined;
+  });
+}
+
+const connect$ = command(
+  async ({ set }, target: AgentTarget, mode: DialMode, signal: AbortSignal) => {
+    const { activity, receiveFrame$ } = target;
+    const session = await set(target.dial$, mode, signal);
+    if (!session || session === "publication_stale") {
+      return session;
+    }
     if (signal.aborted) {
       if (session !== "timed-out") {
         session.close("Run diagnostics stopped");
@@ -143,7 +164,7 @@ const connect$ = command(
         }
       }
     };
-    await consume().finally(() => {
+    return consume().finally(() => {
       signal.removeEventListener("abort", close);
       close();
     });
@@ -204,9 +225,13 @@ export function createAgentStream(
       }
       set(current$, target);
       // Let a cancelled stream release its throttle slot before reopening it.
-      await get(streamSlot$)(() => {
+      await get(streamSlot$)(async () => {
         signal.throwIfAborted();
-        return set(scheduled$, target, signal);
+        const result = await set(scheduled$, target, "demand", signal);
+        signal.throwIfAborted();
+        if (result === "publication_stale" && get(target$) === target) {
+          await set(scheduled$, target, "refresh", signal);
+        }
       }).finally(() => {
         if (!signal.aborted) {
           set(current$, null);
