@@ -26,6 +26,7 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3Kind
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryAfterDeadline
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
@@ -36,7 +37,6 @@ import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,7 +46,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -2109,7 +2108,7 @@ internal class ChatComposerOwner(
                     val pending = checkNotNull(entry.pending)
                     // A replacement job inherits the remaining server delay.
                     pending.retryAt?.let {
-                        delay(-it.elapsedNow())
+                        awaitContinuousForegroundRetry(0, it, op.connection.foreground)
                         requireCurrent(op)
                     }
                     if (op.key.startsWith(SuggestionDraftPrefix))
@@ -2149,15 +2148,14 @@ internal class ChatComposerOwner(
             // A newly attached connection can resume an already dispatched input.
             if (pending.stage != TextStage.Prepared) awaitDeliveryForeground(op)
             val retry = attempt(pending) ?: return
-            val afterSeconds = retry.afterSeconds
-            if (afterSeconds != null && afterSeconds > 0 && pending.resumesWithConnection) {
+            val retryAt = store.sendClock.retryAfterDeadline(retry.afterSeconds)
+            if (pending.resumesWithConnection && retryAt != null && retryAt.hasNotPassedNow()) {
                 // The attempt may have advanced the stage or restricted the input to readback.
                 val latest = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
-                val deadline = store.sendClock.markNow() + afterSeconds.seconds
-                updatePending(op.key, latest.copy(retryAt = deadline))
+                updatePending(op.key, latest.copy(retryAt = retryAt))
             }
             retryIndex =
-                awaitContinuousForegroundRetry(retryIndex, afterSeconds, op.connection.foreground)
+                awaitContinuousForegroundRetry(retryIndex, retryAt, op.connection.foreground)
         }
     }
 

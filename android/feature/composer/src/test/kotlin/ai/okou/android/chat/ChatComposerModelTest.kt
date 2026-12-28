@@ -25,7 +25,9 @@ import java.net.ConnectException
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
@@ -1730,26 +1732,34 @@ internal class ChatComposerDraftRefreshTest : ChatComposerModelTestFixture() {
 
 internal class ChatComposerForegroundDeliveryTest : ChatComposerModelTestFixture() {
     @Test
-    fun replacingTheConnectionWhilePausedKeepsTheFirstInputServerDeadline() =
-        check { service, _, create ->
+    fun replacingTheConnectionWhilePausedKeepsTheFirstInputServerDeadline() {
+        val elapsed = TestTimeSource()
+        check(sendClock = elapsed) { service, _, create ->
+            fun awake(ms: Long) {
+                elapsed += ms.milliseconds
+                advanceAndRun(ms)
+            }
+
             val original = openModel(create, homeTarget)
             service.firstWrite = { throw httpError(503, retryAfter = 9) }
             editAndSend(original, homeTarget, "Original")
             val request = service.firstInputs.single()
-            advanceAndRun(1_000)
+            awake(1_000)
             runStep { foreground.value = false }
             val replacement = openModel(create, homeTarget, replace = true)
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
-            advanceAndRun(4_000)
+            // Only elapsed time advances while the device sleeps.
+            elapsed += 4.seconds
             runStep { foreground.value = true }
-            advanceAndRun(3_999)
+            awake(3_999)
             assertTrue(service.observations.isEmpty())
             assertEquals(listOf(request), service.firstInputs)
-            advanceAndRun(1)
+            awake(1)
             assertEquals(listOf(request.eventKey), service.observations)
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, replacement.entry(homeTarget).createdThreadId)
         }
+    }
 
     @Test
     fun existingChatWaitsForForegroundAndAcceptsAnInFlightReplayInBackground() =

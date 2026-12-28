@@ -3,6 +3,10 @@ package ai.okou.android.api
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,13 +17,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoundedReadRetryTest {
-    private suspend fun <T> retryForeground(
+    private suspend fun <T> TestScope.retryForeground(
         foreground: MutableStateFlow<Boolean>,
+        clock: TimeSource = testScheduler.timeSource,
         read: suspend () -> T,
     ): T? =
         retryContinuousForegroundRead(
             canRead = { true },
             foreground = foreground,
+            clock = clock,
             onFailure = { _, retryable -> retryable },
             read = read,
         )
@@ -147,9 +153,37 @@ class BoundedReadRetryTest {
             assertEquals(1, bgAttempts)
             foreground.value = true
             runCurrent()
+            assertTrue(resumed.isCompleted)
             assertEquals("resumed", resumed.await())
             assertEquals(2, bgAttempts)
         }
+
+    @Test
+    fun retryAfterCountsDeviceSleepAcrossForegroundReturns() = runTest {
+        val foreground = MutableStateFlow(true)
+        val elapsed = TestTimeSource()
+        var attempts = 0
+        val result = async {
+            retryForeground(foreground, elapsed) {
+                if (++attempts == 1) throw httpError(429, retryAfter = 9)
+                "ready"
+            }
+        }
+        runCurrent()
+        // Only elapsed time advances during sleep. The dispatcher clock stands still.
+        fun sleepAndReturn(duration: Duration) {
+            foreground.value = false
+            runCurrent()
+            elapsed += duration
+            foreground.value = true
+            runCurrent()
+        }
+        sleepAndReturn(5.seconds)
+        assertEquals(1, attempts)
+        sleepAndReturn(7.seconds)
+        assertTrue(result.isCompleted)
+        assertEquals("ready", result.await())
+    }
 
     @Test
     fun boundedTransportRetryDelayMillisRejectsPermanentAndSizeErrorsAndFallsBackOnInvalidHeader() {

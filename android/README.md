@@ -1978,10 +1978,10 @@ not provider-live, production synchronization or distribution evidence.
 
 Automatic delivery recovery for existing chats, first messages and For You
 suggestions pauses in the background. Returning resumes ordinary backoff
-immediately. A server `Retry-After` deadline still applies, including when
-a new connection resumes an in-memory send. Requests already in flight
-can settle in the background. Before replay, the composer checks access
-and the original request's replay window again.
+immediately. A server `Retry-After` deadline counts time spent in device
+sleep and still applies when a new connection resumes an in-memory send.
+Requests already in flight can settle in the background. Before replay, the
+composer checks access and the original request's replay window again.
 
 Run-failure titles and descriptions use exhaustive switches over the generated
 `KnownRunFailureReason` cases from the public contract. History keeps raw reason
