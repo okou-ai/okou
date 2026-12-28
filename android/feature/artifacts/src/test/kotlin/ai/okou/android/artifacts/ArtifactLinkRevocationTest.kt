@@ -90,7 +90,7 @@ class ArtifactLinkRevocationTest {
             releaseLatches(release) {
                 chat.refresh()
                 started.await()
-                chat.save()
+                chat.save(chat.state.value)
                 assertNull(chat.state.first { !it.busy }.confirmed)
             }
             val failed = chat.state.first { it.phase != ArtifactLinkPhase.Loading }
@@ -274,7 +274,7 @@ class ArtifactLinkRevocationTest {
                     second?.refresh()
                     testScheduler.runCurrent()
                     favorite.edit()
-                    favorite.save()
+                    favorite.save(favorite.state.value)
                     testScheduler.runCurrent()
                     assertTrue(favorite.state.value.busy)
                 }

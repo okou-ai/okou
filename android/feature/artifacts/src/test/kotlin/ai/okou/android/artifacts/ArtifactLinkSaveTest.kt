@@ -1,7 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LatchGate
+import ai.okou.android.jsonBody
 import ai.okou.android.releaseLatches
+import ai.okou.android.str
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.first
@@ -36,14 +39,83 @@ class ArtifactLinkSaveTest {
             }
             favorite.select(ArtifactAudience.PRIVATE)
             catalog.select(ArtifactAudience.PRIVATE)
-            favorite.save()
-            catalog.save()
+            favorite.save(favorite.state.value)
+            catalog.save(catalog.state.value)
             val saved = catalog.state.first { !it.busy }
             assertEquals(1, patches.get())
             assertEquals(ArtifactLinkPhase.Ready, saved.phase)
             assertEquals(ArtifactAudience.PRIVATE, saved.usable?.audience)
             assertEquals(ArtifactAudience.PRIVATE, favorite.state.value.usable?.audience)
             assertFalse(saved.canSave)
+        }
+    }
+
+    @Test
+    fun queuedAudienceChangeRequiresAnotherSaveAfterThePublicRoleChanges() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val requests = CopyOnWriteArrayList<String>()
+            api.onVisibility(id) { request ->
+                if (request.method == "GET") {
+                    requests += "read"
+                    sitePolicy(id, "public", "viewer", address)
+                } else {
+                    val body = request.jsonBody()
+                    val audience = body.str("visibility")
+                    requests += audience
+                    sitePolicy(
+                        id,
+                        audience,
+                        if (audience == "private") "viewer" else body.str("audienceRole"),
+                        address,
+                    )
+                }
+            }
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
+            catalog.select(ArtifactAudience.PRIVATE)
+            val reviewed = catalog.state.value
+            favorite.save(favorite.state.value)
+            catalog.save(reviewed)
+            assertTrue(catalog.state.value.busy)
+
+            val changed = catalog.state.first { !it.busy }
+            assertEquals(listOf("read", "public"), requests)
+            assertEquals(ArtifactLinkPhase.AccessChanged, changed.phase)
+            assertEquals(ArtifactAudienceRole.EDITOR, changed.usable?.audienceRole)
+            assertEquals(reviewed.draft, changed.draft)
+            assertTrue(changed.canSave)
+
+            catalog.save(reviewed)
+            assertEquals(changed, catalog.state.value)
+            catalog.save(changed)
+            val saved = catalog.state.first { !it.busy }
+            assertEquals(listOf("read", "public", "private"), requests)
+            assertEquals(ArtifactAudience.PRIVATE, saved.usable?.audience)
+            assertEquals(ArtifactAudience.PRIVATE, favorite.state.value.usable?.audience)
+            assertFalse(saved.canSave)
+        }
+    }
+
+    @Test
+    fun matchingSiteUpdateClearsTheWarningAndRetiresTheDraft() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            api.onVisibility(id) { sitePolicy(id, "organization", "viewer", address) }
+            favorite.select(ArtifactAudience.ORGANIZATION)
+            favorite.selectRole(ArtifactAudienceRole.VIEWER)
+            catalog.select(ArtifactAudience.PRIVATE)
+            favorite.save(favorite.state.value)
+            catalog.save(catalog.state.value)
+            assertEquals(ArtifactLinkPhase.AccessChanged, catalog.state.first { !it.busy }.phase)
+
+            api.makePrivate(favorite)
+            val satisfied = catalog.state.value
+            assertEquals(ArtifactLinkPhase.Ready, satisfied.phase)
+            assertEquals(ArtifactAudience.PRIVATE, satisfied.usable?.audience)
+            assertFalse(satisfied.canSave)
+
+            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
+            assertEquals(ArtifactAudience.PUBLIC, favorite.load().audience)
+            assertEquals(ArtifactAudience.PUBLIC, catalog.state.value.draft?.audience)
+            assertFalse(catalog.state.value.canSave)
         }
     }
 
@@ -107,7 +179,7 @@ class ArtifactLinkSaveTest {
         withSiteEditors { api, favorite, catalog ->
             api.onVisibility(id) { MockResponse().setResponseCode(404) }
             favorite.select(ArtifactAudience.PRIVATE)
-            favorite.save()
+            favorite.save(favorite.state.value)
             val result = favorite.state.first { !it.busy }
             assertEquals(ArtifactLinkPhase.Unavailable, result.phase)
             assertNull(catalog.state.value.confirmed)
@@ -357,13 +429,14 @@ class ArtifactLinkSaveTest {
     private suspend fun ArtifactsTestApi.makePrivate(editor: ArtifactLinkEditor) {
         onVisibility(id) { sitePolicy(id, "private", "viewer", address) }
         editor.select(ArtifactAudience.PRIVATE)
-        editor.save()
+        editor.save(editor.state.value)
         assertEquals(ArtifactAudience.PRIVATE, editor.state.first { !it.busy }.usable?.audience)
     }
 
     private suspend fun ArtifactLinkEditor.load(): ArtifactLink {
         refresh()
-        return checkNotNull(state.first { it.phase != ArtifactLinkPhase.Loading }.usable)
+        val loaded = state.first { it.phase != ArtifactLinkPhase.Loading && !it.refreshing }
+        return checkNotNull(loaded.usable)
     }
 
     private suspend fun ArtifactLinkEditor.saveExpectingFailure(
@@ -371,7 +444,7 @@ class ArtifactLinkSaveTest {
     ): ArtifactLinkState {
         val draft = state.value.draft
         assertTrue(state.value.canSave)
-        save()
+        save(state.value)
         val failed = state.first { !it.busy }
         assertEquals(phase, failed.phase)
         assertEquals(draft, failed.draft)
