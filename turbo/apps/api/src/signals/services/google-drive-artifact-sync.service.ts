@@ -338,9 +338,9 @@ const loadDriveConnection$ = command(
     if (
       connection.needsReconnect ||
       (connection.connectorSlug === DRIVE_MCP &&
-        !connection.oauthScopes?.includes(
-          "https://www.googleapis.com/auth/drive",
-        ))
+        !connection.oauthScopes?.some((scope) => {
+          return scope === "https://www.googleapis.com/auth/drive";
+        }))
     ) {
       return {
         type: "disconnected",

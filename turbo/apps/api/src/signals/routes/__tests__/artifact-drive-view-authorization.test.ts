@@ -124,10 +124,12 @@ async function connectDrive(
   actor: ApiTestUser,
   label: string,
   connectorSlug = "google-drive",
+  grantedScope?: string,
 ) {
   const email = `${label}@example.test`;
   mockGoogleDriveConnectorOAuth({
     userInfo: { id: label, email, name: label },
+    grantedScope,
   });
   const started = await connections.startOauth(actor, connectorSlug, "oauth");
   const state = new URL(started.authorizationUrl).searchParams.get("state");
@@ -504,7 +506,7 @@ test(
   },
 );
 
-test("manual saves use a Workspace Drive connection without a second login and reject stale targets", async () => {
+async function workspaceDriveSave() {
   const actor = bdd.user();
   installSharedThreadStorage(context);
   await connections.updateFeatureSwitches(actor, {
@@ -536,7 +538,46 @@ test("manual saves use a Workspace Drive connection without a second login and r
       body: { ...query, connectionId, mode: "original" },
     });
   };
-  const connectorSlug = "google-workspace-drive-mcp";
+  return {
+    actor,
+    view,
+    status,
+    save,
+    connectorSlug: "google-workspace-drive-mcp" as const,
+  };
+}
+
+test("a read-only Drive grant cannot start an artifact upload or silently change accounts", async () => {
+  const { actor, view, status, save, connectorSlug } =
+    await workspaceDriveSave();
+  const connectionId = await connectDrive(
+    actor,
+    "limited",
+    connectorSlug,
+    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/userinfo.email",
+  );
+  await connectDrive(actor, "other-writable");
+  await runSelections.select(actor, view.id, {
+    target: { kind: "builtin", connectorSlug },
+    connectionId,
+  });
+  const provider = mockGoogleDriveArtifactUpload({
+    id: "unreachable",
+    name: "report.csv",
+  });
+  const recovery = { action: "reconnect", connectorSlug, connectionId };
+  await expect(status()).resolves.toMatchObject({
+    googleDriveSync: { status: "disconnected", recovery },
+  });
+  const denied = await accept(save(connectionId), [403]);
+  expect(denied.body.recovery).toStrictEqual(recovery);
+  expect(provider.folderAuthorizationHeaders).toStrictEqual([]);
+  expect(provider.authorizationHeaders).toStrictEqual([]);
+});
+
+test("manual saves use a Workspace Drive connection without a second login and reject stale targets", async () => {
+  const { actor, view, status, save, connectorSlug } =
+    await workspaceDriveSave();
   await expect(status()).resolves.toMatchObject({
     googleDriveSync: {
       status: "disconnected",
