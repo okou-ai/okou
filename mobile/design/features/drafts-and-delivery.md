@@ -198,15 +198,21 @@ Lock the chosen destination until the first send settles.
 
 ### Queue and Stop
 
-During an active run with an empty draft, replace Send with [`Stop`](../shared/foundations.md#theme-and-color). Show a spinner and `Stopping…` while stopping. If the stop
-fails or remains uncertain, show `Stopping has not been confirmed.` above the
-composer. Keep `Check status` and `Stop again` together when possible and stack
-them in that order when space is short.
+During an active run with an empty draft, replace Send with
+[`Stop`](../shared/foundations.md#theme-and-color). Show a spinner and
+`Stopping…` while stopping. If the stop fails or remains uncertain, show
+`Stopping has not been confirmed.` above the composer. `Check status` checks
+the displayed run without sending another stop. Clear the banner on
+confirmation or run completion.
 
-Checking the displayed run disables both actions in place. Re-enable them if
-the run is still active or checking fails. Only `Stop again` repeats the
-request. Clear the banner on confirmation or run completion. For queued
-triggers see [Automation Queue](conversation-tools.md#automation-queue).
+- **Android** keeps `Check status` and `Stop again` on one line when possible,
+  stacking them in that order when space is short. Disable both in place
+  while checking. Re-enable them if the run is still active or checking fails.
+- **iOS** offers `Stop again` only for a rejected stop when history is
+  available. For an uncertain result, offer `Check status` alone. Retrying
+  leaves newer work untouched.
+
+For queued triggers see [Automation Queue](conversation-tools.md#automation-queue).
 
 ## Verification
 
@@ -218,4 +224,5 @@ triggers see [Automation Queue](conversation-tools.md#automation-queue).
 - Type while sending and check the next draft after rejection or interruption.
 - Compare first-send recovery inside and outside a Project. Confirm that a
   status check never creates a duplicate.
-- Check the Stop banner in a narrow window, after a failed check and on completion.
+- Compare rejected and uncertain stops in a narrow window. Check which actions
+  remain after a failed check and when the run ends.
