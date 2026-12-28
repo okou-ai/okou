@@ -17,12 +17,15 @@ import {
 
 const context = testContext();
 const href = "https://example.org/ride?day=sat&group=2#join";
+const sameOriginHref = "https://app.okou.ai/settings";
+const relativeProjectHref = "/projects/proj-1";
+const resolvedProjectHref = "https://app.okou.ai/projects/proj-1";
 
 async function conversation(enabled: boolean) {
   mockAttachmentChat(context, {
     chatEvents: [
       assistantRow(
-        `[Sign up](${href}), [same origin](https://app.okou.ai/settings), or [read the route](https://example.org/map).`,
+        `[Sign up](${href}), [same origin](${sameOriginHref}), [open project](${relativeProjectHref}), [jump to details](#details), or [email us](mailto:team@okou.ai).`,
       ),
     ],
   });
@@ -74,7 +77,7 @@ test("chat-external-link-copy-002 clipboard denial leaves the complete link sele
   expect(link).toHaveFocus();
 });
 
-test("chat-external-link-copy-003 keyboard Tab reaches the copy action and returns to the link, skipping same-origin links", async () => {
+test("chat-external-link-copy-003 keyboard Tab reaches the copy action and returns to the link, copies same-origin links, and skips hash or non-HTTP links", async () => {
   const user = userEvent.setup();
   const clipboard = context.mocks.browser.clipboardWriteText();
   const link = await conversation(true);
@@ -89,16 +92,49 @@ test("chat-external-link-copy-003 keyboard Tab reaches the copy action and retur
   await user.keyboard("{Shift>}{Tab}{/Shift}");
   expect(link).toHaveFocus();
   await user.keyboard("{Escape}");
+
   const sameOriginLink = await findAction("link", "same origin");
-  sameOriginLink.focus();
   await user.hover(sameOriginLink);
+  await user.click(await findAction("button", "Copy link"));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([href, sameOriginHref]);
+  });
+  await user.unhover(sameOriginLink);
+  await user.keyboard("{Escape}");
+
+  const projectLink = await findAction("link", "open project");
+  await user.hover(projectLink);
+  await user.click(await findAction("button", "Copy link"));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([
+      href,
+      sameOriginHref,
+      resolvedProjectHref,
+    ]);
+  });
+  await user.unhover(projectLink);
+  await user.keyboard("{Escape}");
+
+  const hashLink = await findAction("link", "jump to details");
+  hashLink.focus();
+  await user.hover(hashLink);
+  expect(queryAction("button", "Copy link")).toBeNull();
+
+  const mailtoLink = await findAction("link", "email us");
+  mailtoLink.focus();
+  await user.hover(mailtoLink);
   expect(queryAction("button", "Copy link")).toBeNull();
 });
 
-test("chat-external-link-copy-004 with the switch off, hovering an external link keeps the original link without a copy card", async () => {
+test("chat-external-link-copy-004 with the switch off, hovering external or same-origin links keeps the original link without a copy card", async () => {
   const user = userEvent.setup();
   const link = await conversation(false);
   link.focus();
   await user.hover(link);
+  expect(queryAction("button", "Copy link")).toBeNull();
+
+  const projectLink = await findAction("link", "open project");
+  projectLink.focus();
+  await user.hover(projectLink);
   expect(queryAction("button", "Copy link")).toBeNull();
 });
