@@ -192,7 +192,7 @@ export function RemoteBatchContent({
   const review = useBatchReview(signals);
   const { ready, resume, receipt, summary, saved, eligible, data } = review;
   const signal = useGet(pageSignal$);
-  const [submission, confirm] = useLoadableSet(signals.confirm$);
+  const [submission, submitDecision] = useLoadableSet(signals.confirm$);
   const busy = submission.state === "loading";
   const title = t(($) => {
     return $.remoteDevices.approval;
@@ -238,7 +238,7 @@ export function RemoteBatchContent({
             variant="quiet"
             disabled={busy}
             onClick={() => {
-              detach(confirm("deny", signal), Reason.DomCallback);
+              detach(submitDecision("deny", signal), Reason.DomCallback);
             }}
           >
             {t(($) => {
@@ -251,7 +251,7 @@ export function RemoteBatchContent({
             disabled={busy || (!resume && !eligible)}
             pending={busy}
             onClick={() => {
-              detach(confirm("approve", signal), Reason.DomCallback);
+              detach(submitDecision("approve", signal), Reason.DomCallback);
             }}
           >
             {resume
