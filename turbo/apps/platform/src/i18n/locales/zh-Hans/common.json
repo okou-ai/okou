@@ -1579,7 +1579,7 @@
     "capabilityHome": {
       "back": "返回全部功能",
       "build": {
-        "description": "在本地文件夹中编写和修改代码。",
+        "description": "选一个本地项目文件夹，让 Okou 帮你修复 Bug 或添加新功能。",
         "title": "开发"
       },
       "capabilities": "Okou 能做什么",

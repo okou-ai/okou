@@ -1584,7 +1584,7 @@
     "capabilityHome": {
       "back": "Alle Funktionen",
       "build": {
-        "description": "Bearbeite Code in einem lokalen Ordner.",
+        "description": "Wähle einen lokalen Ordner und lass Okou einen Fehler beheben oder eine Funktion hinzufügen.",
         "title": "Entwickeln"
       },
       "capabilities": "Was kann Okou?",

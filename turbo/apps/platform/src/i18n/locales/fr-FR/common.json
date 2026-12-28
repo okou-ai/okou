@@ -1598,7 +1598,7 @@
     "capabilityHome": {
       "back": "Toutes les fonctionnalités",
       "build": {
-        "description": "Modifiez le code dans un dossier local.",
+        "description": "Choisissez un dossier local et demandez à Okou de corriger un bug ou d’ajouter une fonctionnalité.",
         "title": "Développer"
       },
       "capabilities": "Que peut faire Okou ?",

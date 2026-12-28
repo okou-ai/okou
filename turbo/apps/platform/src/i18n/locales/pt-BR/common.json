@@ -1598,7 +1598,7 @@
     "capabilityHome": {
       "back": "Todos os recursos",
       "build": {
-        "description": "Trabalhe no código de uma pasta local.",
+        "description": "Escolha uma pasta local e peça ao Okou para corrigir um bug ou adicionar uma funcionalidade.",
         "title": "Desenvolver"
       },
       "capabilities": "O que o Okou pode fazer?",
