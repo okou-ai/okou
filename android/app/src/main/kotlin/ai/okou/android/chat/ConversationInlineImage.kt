@@ -110,6 +110,7 @@ internal data class InlineGalleryPage(
     val imageRatio: Float?,
     val placeholder: Bitmap?,
     val layout: MarkdownImageLayout = MarkdownImageLayout.Gallery,
+    val mixed: Boolean = false,
 )
 
 @Composable
@@ -124,6 +125,7 @@ internal fun ConversationInlineImage(
     page: InlineGalleryPage? = null,
 ) {
     val gallery = page != null
+    val mixed = page?.mixed == true
     val selected = page?.selected != false
     val imageRatio = page?.imageRatio
     val placeholder = page?.placeholder
@@ -317,10 +319,13 @@ internal fun ConversationInlineImage(
                 }
                 .clip(shape)
                 .then(
-                    if (gallery && bitmap != null) Modifier
-                    else
-                        Modifier.background(colors.surfaceContainerHigh)
-                            .border(OkouSpace.hairline, colors.outlineVariant, shape),
+                    when {
+                        mixed -> Modifier.background(colors.surfaceVariant)
+                        gallery && bitmap != null -> Modifier
+                        else ->
+                            Modifier.background(colors.surfaceContainerHigh)
+                                .border(OkouSpace.hairline, colors.outlineVariant, shape)
+                    },
                 )
                 .then(
                     if (selected)
@@ -337,11 +342,10 @@ internal fun ConversationInlineImage(
             if (bitmap != null) {
                 val ratio = bitmap.width.toFloat() / bitmap.height
                 val list = page?.layout == MarkdownImageLayout.List
-                val grid = page?.layout == MarkdownImageLayout.Grid
-                val topCrop =
-                    gallery && !list && !grid && !isVideo && ratio < MinimumGalleryRatio.toFloat()
+                val fitToBitmap = page?.layout == MarkdownImageLayout.Gallery && !mixed
+                val topCrop = fitToBitmap && !isVideo && ratio < MinimumGalleryRatio.toFloat()
                 val image =
-                    if (gallery && !list && !grid)
+                    if (fitToBitmap)
                         Modifier.aspectRatio(ratio.coerceAtLeast(MinimumGalleryRatio.toFloat()))
                             .align(if (isVideo) Alignment.Center else Alignment.CenterStart)
                             .clip(shape)
