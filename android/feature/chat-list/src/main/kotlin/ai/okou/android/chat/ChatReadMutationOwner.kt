@@ -390,7 +390,9 @@ internal class ChatReadMutationOwner(
             val latest = mutable.value
             if (latest.automaticReadIntents[threadId] === intent) {
                 mutable.value =
-                    latest.copy(automaticReadIntents = latest.automaticReadIntents - threadId)
+                    latest
+                        .copy(automaticReadIntents = latest.automaticReadIntents - threadId)
+                        .pruneInvalidUndo(threadId)
             }
         }
     }

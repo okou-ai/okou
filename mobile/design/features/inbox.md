@@ -602,7 +602,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   `200%` font scale.
 - On Android, verify that a failed `Mark as unread` restores the previous
   `Undo` action if the chat is still read and unmuted. A refresh that mutes
-  the chat or reverses an archive must retire the corresponding offer.
+  the chat or reverses an archive must retire the corresponding offer. If a
+  failed automatic read restores the unread dot, the previous `Mark as read`
+  offer must disappear.
 - On iPad, rotate and resize with a draft, switch chats, and hide and restore
   the list. Verify the active chat, reading position, draft, and selected filter.
 - In tiled and floating iPad windows, verify that the workspace switcher
