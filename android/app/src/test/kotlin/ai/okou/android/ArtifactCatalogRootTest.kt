@@ -169,7 +169,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstDisplayAndSourceReturnUseTheNativeCatalogAndReferenceAuthority() {
         val firstPage = CountDownLatch(1)
         val fixture = installFixture { beforeCatalog = { firstPage.await() } }
